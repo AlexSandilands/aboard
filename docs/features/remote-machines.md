@@ -219,8 +219,8 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `GET /machine/changes`     | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it |
 | `POST /machine/edits`      | yes   | An edit made on the board to a task the runner holds                        |
 | `POST /machine/replies`    | yes   | The board's answer to something the runner asked                            |
-| `POST /machine/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)) |
-| `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome      |
+| `POST /machine/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
+| `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
 | `PUT /machine/settings`    | yes   | The board's settings the machine works by                                   |
 | `POST /machine/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
 | `PUT /machine/attachments/:id` | yes | One of a held task's pasted images                                        |
@@ -663,6 +663,28 @@ since, 200 entries at a time. The loop runs for every connected machine whether 
 - An entry the board can't read stops replay there. The loop then waits as for a machine it can't reach (2 seconds,
   doubling to 30) before asking again, and says so in the log once.
 
+#### After a wake
+
+When the board boots or wakes from suspend, what it has of a held task is what the machine logged before then, and
+the agent there may have carried on all night. Anything that judges a held task from the board's copy waits until
+that copy is current: the quiet-task, waiting-thread and unblocked [reminders](notifications.md), and an
+automation that looks over a whole project (`judgesHeldTasks`, set on Orchestrate), whose project candidate is
+skipped unrecorded while any of its tasks waits.
+
+`integrations/machines/freshness.ts` keeps, per machine, how the latest round of `pump` ended and when it began:
+log read through, more to read, or the machine not reached. It also keeps when the board last woke: boot, or a
+gap of more than two ticks between the Autopilot engine's passes. A machine's held tasks are judged again once the
+latest round that began since the wake read its log through, or once every round has failed for two minutes
+(`OFFLINE_AFTER_MS`) since the wake, or since the last round that reached the machine. An offline machine leaves
+nothing newer to wait for, so its tasks are judged on the last-known state. The two minutes are there because
+right after a resume the network is usually still coming back and an ssh route's tunnel has to be opened again, so
+the first rounds fail for a machine that answers moments later with its night's work. A round that began before the
+wake doesn't count: it may have read the log before the machine's night's work. An entry the board can't read
+counts as read through, because replay stays stuck there until a fix. The wait is usually one poll, a few
+seconds, and the task is judged on the next pass after it. An automation over a single task is usually the
+machine's own Autopilot's to run ([below](#autopilot-on-the-machine)); where the board runs it instead (a runner
+from before Autopilot ran there), its candidate for a held task waits the same way, unrecorded.
+
 ### Edits from the board
 
 Whoever changes a held task on the board (the web app, an agent over MCP, a poller finishing a merged PR) goes
@@ -805,7 +827,8 @@ open up to 8 seconds while nothing is new, until the job is `done` or `failed`, 
 twice starts one job. Jobs are in memory, and a run's outcome is also in the runner's record of the run (below):
 
 - A runner that restarted while a job was going answers that it was cut short, and the board fails the run with
-  "<machine> restarted while this was going". There is still no cancel.
+  "<machine> restarted while this was going". A job for a task can't be cancelled; one
+  [without a task](#jobs-without-a-task) can.
 - A machine the board can't reach is asked again (2 seconds, doubling to 30) until it has been silent for 15
   minutes (5 for a command or a script), counted from its last answer and not from when the job began: a link that
   drops late in a long run costs nothing. The job goes on there meanwhile, and what the agent does to the task
@@ -821,6 +844,47 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
 | `run`    | A headless agent run: the `RunnerRequest` the board's runner would have taken                      |
 | `shell`  | A custom automation's command, in the machine's clone of the project                               |
 | `script` | A custom automation's script, the same way                                                         |
+
+#### Jobs without a task
+
+Some work on a machine belongs to no task: a project's clone (#202), a missing prerequisite's fix (#203), a
+project's checks (#228). It goes as a job too, of the kind `operation`, behind the `tasklessJobs` capability:
+
+```text
+ board                                                      runner
+ remoteWork.taskless(machine, target, spec, args)
+   ├─ checks: tasklessJobs, the scope, args against spec
+   └──POST /machine/jobs {kind: "operation", target, operation, args, timeoutMs}──►
+                                                         runnerWork: the operation is registered here, the scope
+                                                         is one it runs in, args parse, the folder exists
+        ◄──GET /machine/jobs/:id── updates, then the result   operation.run({args, cwd, exec, signal, update})
+   (signal aborts) ──DELETE /machine/jobs/:id──►          cancelled: its process tree is killed
+```
+
+- **Operations, never commands.** The board names an operation by its id with its arguments; the runner runs only
+  the ones in `MACHINE_OPERATIONS` (`integrations/machines/operations.ts`), so a board (or whoever holds its token)
+  can't run a command line there. Each operation's spec (`defineMachineOperation` in contracts: its id, the scopes
+  it runs in, a zod schema of its arguments, its longest run) is shared: the board checks the arguments before
+  sending, the runner again before running. A feature that needs one adds its spec and what it does.
+- **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
+  "project", projectId}` (the board's id) runs in the machine's checkout of that project, the copy it made with the
+  first task it was handed; a project it has no copy of, or one with no repository there, is refused with a
+  CONFLICT saying so.
+- **Timeout and cancel.** Each job runs for at most the shorter of what the board asks and its spec's time (an hour
+  at most). Past it, or when the board cancels (`DELETE` while it runs), the job's signal aborts: what it started
+  through `exec` is killed with its whole tree (SIGTERM, then SIGKILL 5 seconds on), and the job ends `failed`
+  ("It was stopped after …") or `cancelled`. An operation that ignores its signal is given up on 10 seconds later.
+  The board sends the `DELETE` again (2 seconds, doubling to 30) until the job has ended, since one can be lost or
+  reach the machine before the job does; a call that was cancelled rejects even when the job finished first.
+- **Output.** `exec` runs a program without a shell, with the server's environment less the board's own variables
+  and inherited git config (`childEnvironment`). It keeps the last 8,000 characters of the interleaved output and
+  the first 64,000 of stdout, with secrets taken out by the transcript redactor; an operation's error is redacted
+  the same way.
+- **Refusals.** The board refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
+  hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
+  arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.
+- Like every job, it is in memory: a runner that restarts has forgotten it, and the board's call fails with "it was
+  cut short". There is no record to read it again from, so nothing re-attaches.
 
 #### After a restart
 
@@ -1409,17 +1473,19 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
 | `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
+| `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board                      |
 | `apps/server/src/integrations/machines/checkouts.ts` | A runner's clones of the board's projects                  |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
-| `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands and scripts, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
+| `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
 | `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings |
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
 | `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: ssh route, tmux script, quoting, preflight (tested) |
-| `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, and the errors that travel        |
+| `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
+| `apps/server/src/integrations/machines/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
 | `packages/contracts/src/machineAutopilot.ts` | What a board sends a machine of its Autopilot, limits, the settings page's view of each machine |
 | `apps/server/src/autopilot/placement.ts` | Which engine acts on which candidate: the board's or a machine's            |
 | `apps/server/src/integrations/machines/autopilotSync.ts` | The board sending its Autopilot to each machine, and what each has taken |

@@ -1,10 +1,14 @@
+import { homedir } from "node:os";
 import {
   AutopilotRun,
+  MACHINE_OPERATION_KIND,
+  MAX_OPERATION_TIMEOUT_MS,
+  MachineJobRequest,
+  MachineOperationRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
   taskLabel,
   type AppSettings,
-  type MachineJobRequest,
   type MachineJobState,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -13,8 +17,10 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { RunShell, ShellRequest } from "../shellCommand.ts";
+import { redact } from "../claudeTranscript.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
+import { operationExec, type MachineOperation } from "./operations.ts";
 
 // What a runner does for its board on a task it holds (docs/features/remote-machines.md#work-on-the-machine): a
 // headless run with the same runner code a board uses, and a custom automation's command or script, in this
@@ -85,8 +91,11 @@ const ScriptParams = z.object({
 });
 
 export interface RunnerWork {
-  /** Starts a job the board sent. Throws VALIDATION for one this version can't do, CONFLICT for a task not held here. */
-  start(request: MachineJobRequest): MachineJobState;
+  /**
+   * Starts a job the board sent: work on a held task, or an operation without one. Throws VALIDATION for one this
+   * version can't do (or arguments it can't take), CONFLICT for a task not held here or a project with no checkout.
+   */
+  start(request: unknown): MachineJobState;
   /**
    * A job's state, `after` an update and waiting up to `wait` ms as `MachineJobs.read`. A run's job this machine no
    * longer has in memory (it restarted, or forgot it) is answered from its record of the run: how it ended, or that
@@ -105,9 +114,83 @@ export function createRunnerWork(deps: {
   runEnded?: (sessionId: string) => void;
   runShell: RunShell;
   runScript: RunScript;
+  /** The operations a task-less job may name. */
+  operations: readonly MachineOperation[];
+  /** Where a machine-wide operation runs: the user's home folder. */
+  home?: () => string;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
+  const operations = new Map(deps.operations.map((op) => [op.spec.id, op]));
+  const machineName = () => deps.services().settings.get().machineName;
+
+  /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
+  const operationCwd = (target: MachineOperationRequest["target"]): string => {
+    if (target.scope === "machine") return (deps.home ?? homedir)();
+    const project = deps.services().workingCopies.projectFor({
+      id: target.projectId,
+      // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
+      title: "",
+      remote: null,
+      remoteUrl: null,
+    });
+    if (!project) {
+      throw new AppError("CONFLICT", `That project isn't set up on ${machineName()}, so nothing runs for it here`);
+    }
+    if (!project.workspaceRoot) {
+      throw new AppError("CONFLICT", `${project.title} has no checkout on ${machineName()} to run that in`);
+    }
+    return project.workspaceRoot;
+  };
+
+  /** Checks a task-less job against what this machine does and starts it, with its timeout, cancellable. */
+  const startOperation = (raw: unknown): MachineJobState => {
+    const parsed = MachineOperationRequest.safeParse(raw);
+    if (!parsed.success) {
+      throw new AppError("VALIDATION", `That job isn't one this machine can read: ${parsed.error.issues[0]?.message}`);
+    }
+    const request = parsed.data;
+    const operation = operations.get(request.operation);
+    if (!operation) {
+      throw new AppError(
+        "VALIDATION",
+        `${machineName()}'s version doesn't know the operation "${request.operation}"; update it`,
+      );
+    }
+    const { spec } = operation;
+    if (!spec.scopes.includes(request.target.scope)) {
+      throw new AppError(
+        "VALIDATION",
+        `The operation "${spec.id}" doesn't run ${request.target.scope === "machine" ? "machine-wide" : "in a project"}`,
+      );
+    }
+    const args = spec.args.safeParse(request.args);
+    if (!args.success) {
+      throw new AppError(
+        "VALIDATION",
+        `The operation "${spec.id}" can't take those arguments: ${args.error.issues[0]?.message}`,
+      );
+    }
+    const cwd = operationCwd(request.target);
+    const timeoutMs = Math.min(request.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS);
+    const deadline = Date.now() + timeoutMs;
+    const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
+      try {
+        return await operation.run({
+          args: args.data,
+          cwd,
+          signal,
+          update,
+          exec: operationExec(cwd, signal, deadline),
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // What an operation fails with may quote what a program printed.
+        throw new Error(redact(messageOf(error)), { cause: error });
+      }
+    };
+    return deps.jobs.start(request, handler, { timeoutMs, cancellable: true });
+  };
 
   /** The folder a held task's commands run in: this machine's checkout of its project. */
   const checkoutOf = (taskId: string): string => {
@@ -120,7 +203,7 @@ export function createRunnerWork(deps: {
     return project.workspaceRoot;
   };
 
-  const run: JobHandler = async (job, update) => {
+  const run: JobHandler<MachineJobRequest> = async (job, update) => {
     const s = deps.services();
     const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
     const task = s.tasks.summary(job.taskId);
@@ -153,12 +236,12 @@ export function createRunnerWork(deps: {
     }
   };
 
-  const shell: JobHandler = (job) => {
+  const shell: JobHandler<MachineJobRequest> = (job) => {
     const { request } = ShellParams.parse(job.params);
     return deps.runShell({ ...request, cwd: checkoutOf(job.taskId), taskId: job.taskId } satisfies ShellRequest);
   };
 
-  const script: JobHandler = (job) => {
+  const script: JobHandler<MachineJobRequest> = (job) => {
     const { request } = ScriptParams.parse(job.params);
     return deps.runScript({
       ...request,
@@ -167,7 +250,7 @@ export function createRunnerWork(deps: {
     } as ScriptRequest);
   };
 
-  const handlers: Record<string, JobHandler> = { run, shell, script };
+  const handlers: Record<string, JobHandler<MachineJobRequest>> = { run, shell, script };
 
   /** A run's job as its record here tells it, for one no longer in memory. */
   const fromRecord = (id: string, after: number): MachineJobState => {
@@ -183,6 +266,8 @@ export function createRunnerWork(deps: {
       detail: row.detail,
       exitCode: row.exitCode,
       model: row.model,
+      // Raised by the runner while the run went on (a replaced push guard); a replay never clears it.
+      ...(row.needsAttention ? { needsAttention: true } : {}),
     };
     // Everything it recorded, as one update the board applies as it would the job's own.
     const updates = after < 1 ? [{ seq: 1, patch: patch as Record<string, unknown> }] : [];
@@ -205,7 +290,10 @@ export function createRunnerWork(deps: {
   };
 
   return {
-    start(request) {
+    start(raw) {
+      // A task-less job has no task to be held: it is checked against the operations instead.
+      if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
+      const request = MachineJobRequest.parse(raw);
       const handler = handlers[request.kind];
       if (!handler) {
         throw new AppError("VALIDATION", `This machine's version can't do "${request.kind}"; update it`);

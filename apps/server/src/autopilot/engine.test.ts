@@ -753,6 +753,19 @@ describe("failures and attention", () => {
     });
   });
 
+  it("keeps a flag its runner raised while the run went on, however the action ends", () => {
+    const { s, task } = setup();
+    const run = s.autopilot.record({
+      automation: "agent",
+      candidate: { dedupeKey: "agent:guard", summary: "start it", taskId: task.id, projectId: task.projectId },
+      dryRun: false,
+    })!;
+    s.autopilot.start(run.id);
+    // A replaced push guard (runner.ts guardReplaced).
+    s.autopilot.update(run.id, { needsAttention: true });
+    expect(s.autopilot.finish(run.id, { summary: "Started", needsAttention: false }).needsAttention).toBe(true);
+  });
+
   it("clears the flag when a later run of the same automation succeeds, not another automation's", async () => {
     const { s, engine, task, started } = setup();
     s.autopilot.setScope("board", null, "agent", { mode: "on" });
@@ -1011,5 +1024,30 @@ describe("events", () => {
     await wait(40);
     await engine.idle();
     expect(checks()).toBe(2);
+  });
+});
+
+describe("waking", () => {
+  it("tells the held tasks' freshness the board woke when its passes stop for longer than two ticks", async () => {
+    let at = Date.UTC(2026, 0, 5, 10);
+    const woke: Date[] = [];
+    const h = createTestHarness();
+    const engine = createAutopilotEngine({
+      services: () => h.services,
+      bus: h.bus,
+      now: () => new Date(at),
+      tickMs: 60_000,
+      freshness: { woke: (when) => woke.push(when), round: () => {}, settled: () => true },
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    // The first pass is boot, which the freshness counts already.
+    await settle(engine);
+    at += 90_000;
+    await settle(engine);
+    expect(woke).toEqual([]);
+    at += 8 * 3_600_000;
+    await settle(engine);
+    expect(woke).toEqual([new Date(at)]);
   });
 });

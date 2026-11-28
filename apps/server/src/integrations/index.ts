@@ -38,6 +38,7 @@ import { createMachineSecrets, createMemoryMachineSecrets } from "./machineSecre
 import { createBridgeChannel } from "./machines/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./machines/checkouts.ts";
 import { createMachinesIntegration } from "./machines/index.ts";
+import { ALWAYS_SETTLED, createHeldFreshness } from "./machines/freshness.ts";
 import { createMachineSync } from "./machines/sync.ts";
 import { createAutopilotSync } from "./machines/autopilotSync.ts";
 import { createStuckStarts } from "./machines/stuckStarts.ts";
@@ -49,6 +50,7 @@ import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
 import { asRunnerRequest, createRunnerWork } from "./machines/runnerWork.ts";
+import { MACHINE_OPERATIONS, type MachineOperation } from "./machines/operations.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
@@ -136,6 +138,10 @@ export interface IntegrationOverrides {
     logins?: Partial<LoginProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
+    /** The operations task-less jobs may name, instead of MACHINE_OPERATIONS. */
+    operations?: readonly MachineOperation[];
+    /** The folder machine-wide operations run in, instead of the user's home. */
+    home?: () => string;
   };
   /** The connected machine a task not held yet would run on (`taskRunsOn` unless set), for its dependents' hand-over. */
   machineFor?: (taskId: string) => string | null;
@@ -364,6 +370,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             remoteWork.runner(localRunner),
           ).start(request, update),
       };
+  // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
+  const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.autopilotGit ?? defaultRunGit);
   const autopilot = createAutopilotEngine({
@@ -391,6 +399,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ? runnerPlacement(deps.services, deps.config.instanceId)
       : boardPlacement(deps.services, (machineId) => machines.can(machineId, "autopilot")),
     reminders: !isRunner,
+    freshness: heldFreshness,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const digests = createDigestGenerator({
@@ -452,6 +461,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
     // go with a flagged task, so the machine can start them while the board is off.
+    freshness: heldFreshness,
     machineFor: overrides.machineFor ?? ((taskId) => taskRunsOn(deps.services(), taskId).machineId),
     // A start handed to a machine that never gets going there is the user's to hear of.
     afterRead: (machineId, result) => stuckStarts.read(machineId, result),
@@ -488,6 +498,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
+      operations: overrides.runnerHost?.operations ?? MACHINE_OPERATIONS,
+      ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge: createBridgeChannel(overrides.now ? { now: overrides.now } : {}),
@@ -538,6 +550,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     modelPrices,
     machines,
     machineSync,
+    heldFreshness,
     autopilotSync,
     runnerHost,
     remoteWork,

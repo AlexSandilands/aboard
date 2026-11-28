@@ -1307,7 +1307,8 @@ export function createAutopilotService(
           status,
           summary: summary ?? run.summary,
           error: error ?? null,
-          needsAttention: needsAttention ?? false,
+          // A flag the runner raised while the run went on (a replaced push guard) stands whatever the action says.
+          needsAttention: Boolean(needsAttention) || run.needsAttention,
           finishedAt: at,
           updatedAt: at,
         },

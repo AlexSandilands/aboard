@@ -313,6 +313,7 @@ export const orchestrate = defineAutomation({
     "Every few minutes, an agent looks over the project's work: nudges or restarts stalled threads, retries failed runs, " +
     "lists what's ready to merge, and flags what needs you.",
   needsAgent: true,
+  judgesHeldTasks: true,
   group: "ship",
   // A schedule per project, with no task, so an epic has nothing to switch.
   epicScope: false,

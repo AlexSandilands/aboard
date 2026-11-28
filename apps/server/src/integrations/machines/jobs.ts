@@ -1,4 +1,4 @@
-import type { MachineJobError, MachineJobRequest, MachineJobState } from "@repo/contracts";
+import type { MachineJobError, MachineJobState } from "@repo/contracts";
 import { WorktreeHeadError } from "../../autopilot/types.ts";
 import { messageOf } from "../util.ts";
 
@@ -9,13 +9,45 @@ import { messageOf } from "../util.ts";
 /** How long a finished job is kept for a board that hasn't read its outcome yet. */
 const KEEP_FINISHED_MS = 6 * 60 * 60_000;
 
+/**
+ * How long a job that was cancelled or timed out gets to stop (its processes are killed first) before it is
+ * recorded as ended anyway: longer than the grace a killed process gets.
+ */
+const STOP_GRACE_MS = 10_000;
+
 export type JobUpdate = (patch: Record<string, unknown>) => void;
-/** Does a job's work, reporting what it records as it goes; what it returns is the job's result. */
-export type JobHandler = (request: MachineJobRequest, update: JobUpdate) => Promise<unknown>;
+/** What every job request has: the board's id for it and its kind. */
+export interface JobRequest {
+  id: string;
+  kind: string;
+}
+/**
+ * Does a job's work, reporting what it records as it goes; what it returns is the job's result. `signal` aborts when
+ * the job is cancelled or times out: the handler kills what it started and ends.
+ */
+export type JobHandler<R extends JobRequest = JobRequest> = (
+  request: R,
+  update: JobUpdate,
+  signal: AbortSignal,
+) => Promise<unknown>;
+
+export interface JobOptions {
+  /** When the job is stopped and fails as timed out. Without it the handler keeps its own time. */
+  timeoutMs?: number;
+  /** Whether a `cancel` stops it. Task jobs can't be: a board's DELETE of one only forgets it once it has ended. */
+  cancellable?: boolean;
+}
+
+/** A job stopped by its timeout. */
+export class JobTimeoutError extends Error {
+  override name = "JobTimeoutError";
+}
 
 export interface MachineJobs {
   /** Starts the job unless one with its id is known, and returns it as it stands. */
-  start(request: MachineJobRequest, handler: JobHandler): MachineJobState;
+  start<R extends JobRequest>(request: R, handler: JobHandler<R>, options?: JobOptions): MachineJobState;
+  /** Stops a cancellable job that is still running; it ends as `cancelled`. False for any other. */
+  cancel(id: string): boolean;
   /** The job with its updates after `after`, waiting up to `wait` ms while it is running and has none. */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
   /** Drops a finished job: the board has its outcome. A running one is kept. */
@@ -27,13 +59,27 @@ export interface MachineJobs {
 interface Job {
   id: string;
   kind: string;
-  state: "running" | "done" | "failed";
+  state: "running" | "done" | "failed" | "cancelled";
   updates: Array<{ seq: number; patch: Record<string, unknown> }>;
   result?: unknown;
   error?: MachineJobError;
   finishedAt: number | null;
   waiters: Set<() => void>;
+  controller: AbortController;
+  cancellable: boolean;
 }
+
+/** A job the board cancelled. */
+class JobCancelledError extends Error {
+  override name = "JobCancelledError";
+}
+
+const durationOf = (ms: number): string =>
+  ms >= 60_000 && ms % 60_000 === 0
+    ? `${ms / 60_000} min`
+    : ms >= 1000
+      ? `${Number((ms / 1000).toFixed(1))} s`
+      : `${ms} ms`;
 
 /** An error as it travels: the ones a board's automations branch on keep what they carry. */
 export function jobError(error: unknown): MachineJobError {
@@ -74,7 +120,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
   };
 
   return {
-    start(request, handler) {
+    start(request, handler, options = {}) {
       prune();
       const known = jobs.get(request.id);
       if (known) return stateOf(known, 0);
@@ -85,23 +131,45 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         updates: [],
         finishedAt: null,
         waiters: new Set(),
+        controller: new AbortController(),
+        cancellable: options.cancellable ?? false,
       };
+      const { signal } = job.controller;
       jobs.set(job.id, job);
       const update: JobUpdate = (patch) => {
         if (job.state !== "running") return;
         job.updates.push({ seq: job.updates.length + 1, patch });
         wake(job);
       };
+      const timeout =
+        options.timeoutMs === undefined
+          ? null
+          : setTimeout(() => {
+              job.controller.abort(new JobTimeoutError(`It was stopped after ${durationOf(options.timeoutMs!)}`));
+            }, options.timeoutMs);
+      timeout?.unref();
+      /** Settles once the handler has stopped after an abort, or its grace is up: one that ignores it can't hang the job. */
+      const stopped = new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          setTimeout(() => reject(signal.reason as Error), STOP_GRACE_MS).unref();
+        });
+      });
+      stopped.catch(() => {});
       void (async () => {
         try {
           // Awaited first, so the board has its answer before the work begins.
           await Promise.resolve();
-          job.result = (await handler(request, update)) ?? null;
+          const result = await Promise.race([handler(request, update, signal), stopped]);
+          // A handler that returned after an abort was stopped, whatever it answered.
+          if (signal.aborted) throw signal.reason;
+          job.result = result ?? null;
           job.state = "done";
         } catch (error) {
-          job.state = "failed";
-          job.error = jobError(error);
+          const reason: unknown = signal.aborted ? signal.reason : error;
+          job.state = reason instanceof JobCancelledError ? "cancelled" : "failed";
+          job.error = jobError(reason);
         }
+        if (timeout) clearTimeout(timeout);
         job.finishedAt = now();
         wake(job);
       })();
@@ -125,6 +193,13 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         });
       }
       return stateOf(job, after);
+    },
+
+    cancel(id) {
+      const job = jobs.get(id);
+      if (!job || job.state !== "running" || !job.cancellable) return false;
+      job.controller.abort(new JobCancelledError("The board cancelled it"));
+      return true;
     },
 
     forget(id) {

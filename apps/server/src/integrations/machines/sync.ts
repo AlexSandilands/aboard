@@ -26,6 +26,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { messageOf, type Logger } from "../util.ts";
 import { remoteIdentity } from "./checkouts.ts";
+import type { HeldFreshness } from "./freshness.ts";
 import type { MachinesIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
@@ -69,6 +70,8 @@ export interface MachineSyncDeps {
   machineFor?: (taskId: string) => string | null;
   /** After each read of a machine's log, with what it applied; null when the machine couldn't be read. */
   afterRead?: (machineId: string, result: ApplyResult | null) => void;
+  /** Told how each round ended, so what judges a held task waits for its log after a wake. */
+  freshness?: HeldFreshness;
   now?: () => Date;
   log?: Logger;
 }
@@ -235,16 +238,22 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   }
 
   async function pump(machineId: string, opts: { wait?: number } = {}): Promise<ApplyResult> {
+    const startedAt = now();
     let result: ApplyResult | null = null;
     try {
-      result = await readLog(machineId, opts);
+      result = await round(machineId, opts);
+      // An entry the board can't read holds replay where it is: the rest is as current as it will get for now.
+      deps.freshness?.round(machineId, startedAt, result.more && !result.error ? "behind" : "caught_up");
       return result;
+    } catch (error) {
+      deps.freshness?.round(machineId, startedAt, "unreachable");
+      throw error;
     } finally {
       deps.afterRead?.(machineId, result);
     }
   }
 
-  async function readLog(machineId: string, opts: { wait?: number }): Promise<ApplyResult> {
+  async function round(machineId: string, opts: { wait?: number }): Promise<ApplyResult> {
     // Sent when they changed since the last round: rules run on the machine by them (whether a move opens a review).
     await deps.work?.syncSettings(machineId).catch(() => {});
     await deps.autopilot?.sync(machineId).catch(() => {});

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { RunGit } from "../integrations/backup.ts";
-import { installPushGuard } from "./pushGuard.ts";
+import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
 // Git worktrees for Autopilot's headless runs. Each run gets its own, under the board's data dir, so an agent never
 // works in the user's checkout and runs side by side never share one.
@@ -38,8 +38,8 @@ export interface Worktree {
   /** The branch on origin the work goes to: `branch` itself, or the existing branch asked for. */
   pushTo: string;
   defaultBranch: string | null;
-  /** The push guard's hooks folder, with `pushGuard`: the agent's git is pointed at it (pushGuardEnv). */
-  hooksPath: string | null;
+  /** The push guard, with `pushGuard`: armPushGuard points the agent's git at it at the start of each run. */
+  pushGuard: PushGuard | null;
 }
 
 /** Whether `child` is `parent` or inside it. */
@@ -146,10 +146,10 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
-  let hooksPath: string | null = null;
+  let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {
     try {
-      hooksPath = await installPushGuard(runGit, path, defaultBranch);
+      pushGuard = await installPushGuard(runGit, path, defaultBranch);
     } catch (error) {
       // An agent must not work where its pushes aren't guarded; nothing has happened in the worktree yet.
       await runGit(["worktree", "remove", "--force", path], checkout).catch(() => null);
@@ -157,7 +157,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, hooksPath };
+  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
 }
 
 export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";

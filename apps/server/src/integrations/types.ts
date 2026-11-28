@@ -61,6 +61,7 @@ import type { RemoteWork } from "./machines/remoteWork.ts";
 import type { RunnerWork } from "./machines/runnerWork.ts";
 import type { AutopilotSync } from "./machines/autopilotSync.ts";
 import type { RunnerInteractive } from "./machines/runnerInteractive.ts";
+import type { HeldFreshness } from "./machines/freshness.ts";
 import type { MachineSync } from "./machines/sync.ts";
 import type { SelfUpdater } from "./machines/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
@@ -106,6 +107,8 @@ export interface Integrations {
   readonly runnerHost: RunnerHost;
   /** A board's hand-overs, replay and edit queue for the tasks its machines hold. */
   readonly machineSync: MachineSync;
+  /** Whether the board's copy of each machine's held tasks is current after a wake (machines/freshness.ts). */
+  readonly heldFreshness: HeldFreshness;
   /** The board's Autopilot sent to the machines that run their own, and what each has of it. */
   readonly autopilotSync: AutopilotSync;
   /** A board's work on its machines: runs, commands and transcripts for the tasks they hold. */

@@ -87,11 +87,19 @@ export interface CheckContext<C> {
   ownsTask?: (taskId: string) => boolean;
 }
 
-/** What a runner recorded about an agent action. */
+/** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
 export type RunPatch = Partial<
   Pick<
     AutopilotRun,
-    "runner" | "sessionId" | "threadUrl" | "worktreePath" | "costUsd" | "detail" | "exitCode" | "model"
+    | "runner"
+    | "sessionId"
+    | "threadUrl"
+    | "worktreePath"
+    | "costUsd"
+    | "detail"
+    | "exitCode"
+    | "model"
+    | "needsAttention"
   >
 >;
 
@@ -174,6 +182,12 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
    * under that one's.
    */
   partOf?: string;
+  /**
+   * Its action judges every task of a project it looks over, held ones included (Orchestrate): after the board wakes,
+   * a project's candidate waits until the logs of the machines holding its tasks have been read, so a task the agent
+   * there carried on with overnight isn't taken for stalled.
+   */
+  judgesHeldTasks?: boolean;
   /**
    * Why it can't work as it is (a custom automation with an empty required tool slot), or null. The service refuses to
    * switch it on, the UI says why, and its check finds nothing meanwhile.

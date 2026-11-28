@@ -23,6 +23,8 @@ export interface CaptureRequest {
   timeoutMs: number;
   /** The tail of the interleaved output the result keeps. */
   tail: number;
+  /** Ends the program and everything it started, as a timeout does (without counting as one). */
+  signal?: AbortSignal;
 }
 
 export interface Captured {
@@ -87,19 +89,26 @@ export function captureProcess(request: CaptureRequest): Promise<Captured> {
       settled = true;
       clearTimeout(timer);
       if (grace) clearTimeout(grace);
+      request.signal?.removeEventListener("abort", stop);
       if (group !== undefined) liveGroups.delete(group);
       if (outcome instanceof Error) reject(outcome);
       else resolve(outcome);
     };
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const stop = () => {
+      if (grace || settled) return;
       killTree(child);
       // A tree that ignores SIGTERM (or holds the pipes open) mustn't keep the run going forever.
       grace = setTimeout(() => {
         killTree(child, true);
         finish(result(null));
       }, KILL_GRACE_MS);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
     }, request.timeoutMs);
+    if (request.signal?.aborted) stop();
+    else request.signal?.addEventListener("abort", stop, { once: true });
     child.on("error", (error) => finish(error));
     child.on("close", (code) => finish(result(code)));
     if (request.stdin !== undefined && child.stdin) {
