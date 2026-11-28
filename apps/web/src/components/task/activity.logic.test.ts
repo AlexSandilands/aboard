@@ -240,6 +240,25 @@ describe("a task a machine holds", () => {
     ).toBe("handed this back: archived. Kept 2 worktrees there with work not pushed: /w/a, /w/b");
   });
 
+  it("says what waits for the machine holding the task, what was cancelled, and why one couldn't be done", () => {
+    expect(text("intent_waiting", { action: "archive", machine: "engine" })).toBe(
+      "asked to archive this once engine gives it back",
+    );
+    expect(text("intent_waiting", { action: "move_project", machine: "engine", to: "p2" })).toBe(
+      "asked to move this to project storefront once engine gives it back",
+    );
+    expect(text("intent_waiting", { action: "delete", machine: "engine", tasks: ["#3", "#E5"] })).toBe(
+      "asked to delete this once engine gives #3, #E5 back",
+    );
+    expect(text("intent_cancelled", { action: "move_project" })).toBe("cancelled the move waiting for its machine");
+    const failed = describeEvent(
+      event("intent_failed", { action: "archive", reason: "Epic #4 still has open tasks (#6)" }),
+      ctx,
+    );
+    expect(failed.text).toBe("couldn't archive this once it was back");
+    expect(failed.quote).toBe("Epic #4 still has open tasks (#6)");
+  });
+
   it("gives the machine's reason for refusing a change made on the board", () => {
     expect(text("edit_refused", { edit: "plans.updateStep", reason: "Step not found" })).toBe(
       "took back a change made here: the machine refused it (Step not found)",

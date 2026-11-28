@@ -66,7 +66,8 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 - **Automation drafts** (`autopilot_drafts`, [autopilot](autopilot.md#drafts)) are a hand-off from an agent that
   expires; only importing one makes it the user's, as a custom automation, which is backed up.
 - **Which machine holds a task** ([remote machines](remote-machines.md#held-tasks)): `task_holds`, the position in
-  each machine's log (`machine_sync`) and the edits waiting for a machine (`held_edits`), like the `machines` table
+  each machine's log (`machine_sync`), the edits waiting for a machine (`held_edits`) and the archives, deletes and
+  moves waiting for one (`held_intents`), like the `machines` table
   itself, belong to this board and that machine. The dump lists its tables by name, so none of them is in it, and a
   runner's working copies and change log aren't either. A held task is backed up as the board last saw it; restored,
   it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit
@@ -284,7 +285,8 @@ from; running tasks on another machine is #12.
   run beside the dump: its projects' origins (`git remote get-url origin` in each `workspaceRoot` that exists,
   `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Autopilot run
   or a running agent session, and tasks a connected machine holds (a move of one is refused like any busy task's:
-  the machine orders its changes; a move that arrives anyway ends the hold). Neither is in the dump (runs and link snapshots aren't backed up), which is why the
+  the machine orders its changes; a move that arrives anyway ends the hold), with `heldBy` naming each one's machine
+  so the refusal says where to take it back. Neither is in the dump (runs and link snapshots aren't backed up), which is why the
   file exists; it is not part of `BoardDump`.
 - **Import.** `POST /api/backup/import-tasks` (`machine`, `taskIds`, `mode`, `projectMap`) runs
   `backup.importTasks`, each task in its own write (epics first, so a task picked with its epic goes back into it):

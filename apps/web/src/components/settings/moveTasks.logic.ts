@@ -5,6 +5,9 @@ export function blockedReason(task: ImportTask, mode: TransferMode): string | nu
   if (task.onBoard === "here") return "Already on this board";
   if (mode === "move" && task.movedTo)
     return `Moved to ${task.movedTo.machine} #${task.movedTo.number}: move it from there`;
+  // Its machine is that board's to ask: this board can't take the task back from it.
+  if (mode === "move" && task.heldBy)
+    return `${task.heldBy} holds it there: take it back from ${task.heldBy} on that board first, then move it`;
   if (mode === "move" && task.busy) return "Work was going on it there: copy it, or move it once that's done";
   return null;
 }
@@ -15,7 +18,7 @@ export function taskNote(task: ImportTask, projectTitle: string | null): string 
     projectTitle ?? "Unknown project",
     task.archived ? "archived there" : task.status.replace("_", " "),
     task.onBoard === "archived" ? "replaces the archived copy here" : null,
-    task.busy ? "busy there" : null,
+    task.heldBy ? `held by ${task.heldBy} there` : task.busy ? "busy there" : null,
   ]
     .filter(Boolean)
     .join(" · ");

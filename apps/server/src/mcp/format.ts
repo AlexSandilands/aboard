@@ -395,6 +395,21 @@ export function eventText(event: TaskEvent): string {
     case "autopilot_run":
       what = autopilotRunEventText(p);
       break;
+    // An archive, delete or move waiting for the machine holding the task.
+    case "intent_waiting":
+    case "intent_cancelled":
+    case "intent_failed": {
+      const action = { archive: "archive", delete: "delete", move_project: "move to another project" }[
+        str("action") ?? ""
+      ];
+      what =
+        event.type === "intent_waiting"
+          ? `asked to ${action ?? "act on this"} once ${str("machine") ?? "its machine"} gives it back`
+          : event.type === "intent_cancelled"
+            ? `cancelled the ${action ?? "action"} waiting for its machine`
+            : `couldn't ${action ?? "act on this"} once it was back${str("reason") ? `: ${str("reason")}` : ""}`;
+      break;
+    }
     default: {
       const json = Object.keys(p).length ? ` ${JSON.stringify(p)}` : "";
       what = `${event.type.replace(/_/g, " ")}${json.length > 160 ? `${json.slice(0, 157)}...` : json}`;
@@ -920,6 +935,26 @@ export function renderTaskDetail(
       `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
         "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back",
     );
+    const intents = task.hold.intents ?? [];
+    if (intents.length > 0) {
+      const what = intents.map((intent) =>
+        intent.action === "move_project"
+          ? "move to another project"
+          : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
+      );
+      lines.push(
+        `Waiting for ${task.hold.machineName}: ${[...new Set(what)].join(", ")}. ` +
+          "The board takes the task back once nothing works on it there, then does it; the user can cancel it from the task",
+      );
+    }
+  } else if (task.waitingOnHeld?.length) {
+    const what = { archive: "archive", delete: "delete", move_project: "move to another project" };
+    for (const waiting of task.waitingOnHeld) {
+      lines.push(
+        `Waiting for ${waiting.tasks.join(", ")} to come back from ${waiting.machines.join(", ") || "its machine"}: ` +
+          `${what[waiting.action]}. The board takes them back once nothing works on them there, then does it; the user can cancel it from this task`,
+      );
+    }
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
     // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).

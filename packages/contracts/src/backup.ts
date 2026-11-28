@@ -447,6 +447,8 @@ export const ImportTask = z.object({
   onBoard: z.enum(["no", "here", "archived"]),
   /** An agent session or Autopilot run was going on it at that machine's backup: it can be copied, not moved. */
   busy: z.boolean(),
+  /** The machine that holds it on that board, which has to give it back there before it can move; null otherwise. */
+  heldBy: z.string().nullable().optional(),
   /** Where it went when it was already moved off that machine: move it from there instead. Null otherwise. */
   movedTo: z.object({ machine: z.string(), number: z.number() }).nullable(),
 });
@@ -503,6 +505,8 @@ export const MachineInfo = z.object({
   remotes: z.record(z.string(), z.string()).default({}),
   /** Tasks with an agent session or Autopilot run going at backup time, which another machine may copy, not move. */
   busyTaskIds: z.array(z.string()).default([]),
+  /** Of those, the ones one of its machines holds, with that machine's name: it has to be taken back there first. */
+  heldBy: z.record(z.string(), z.string()).optional(),
 });
 export type MachineInfo = z.infer<typeof MachineInfo>;
 

@@ -18,13 +18,15 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
+import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useMachines, useProjectCheckouts } from "~/state/machines";
-import { usePullBack, useSetRunOn } from "~/state/mutations";
+import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations";
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
   heldLabel,
+  intentText,
   machineUsable,
   placementOf,
   ranLabel,
@@ -264,9 +266,10 @@ function HeldChip({
   const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
   const run = useTaskActiveRun(task.id);
   const pullBack = usePullBack(task.id);
+  const cancelIntent = useCancelHeldIntent(task.id);
   const tone = placement.offline
     ? "text-muted-foreground"
-    : placement.waiting > 0
+    : placement.waiting + placement.intents.length > 0
       ? "border-transparent bg-warning/8 text-warning-foreground dark:bg-warning/16"
       : "text-foreground/80";
   const label = taskLabel(task);
@@ -360,6 +363,30 @@ function HeldChip({
                 </p>
               </div>
             </div>
+            {placement.intents.length > 0 ? (
+              <div className="space-y-1">
+                <p className="font-medium text-foreground">Waiting for {placement.machineName} to give it back</p>
+                {placement.intents.map((intent) => (
+                  <div
+                    key={intent.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-foreground">{intentText(intent, task.id)}</span>
+                      <span className="block text-muted-foreground">{askedText(intent.requestedAt)}</span>
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={cancelIntent.isPending}
+                      onClick={() => cancelIntent.mutate(intent.id)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <PullBackAction
               disabledReason={
                 run
@@ -386,6 +413,12 @@ function HeldChip({
     </Popover>
   );
 }
+
+/** "Asked just now", "Asked 5m ago". */
+const askedText = (at: string) => {
+  const elapsed = formatElapsedDurationLabel(at);
+  return elapsed === "just now" ? "Asked just now" : `Asked ${elapsed} ago`;
+};
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -507,7 +540,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     );
   }
   const offline = placement.state === "held" && placement.offline;
-  const waiting = placement.state === "held" && placement.waiting > 0 && !offline;
+  const waiting = placement.state === "held" && placement.waiting + placement.intents.length > 0 && !offline;
   return (
     <span
       title={placementTitle(placement) ?? undefined}

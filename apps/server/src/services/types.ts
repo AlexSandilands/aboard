@@ -62,6 +62,7 @@ import type { AttentionService } from "./attention.ts";
 import type { MachineAuthService } from "./machineAuth.ts";
 import type { MachinesService } from "./machines.ts";
 import type { HoldsService } from "./holds.ts";
+import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerAutopilotService } from "./runnerAutopilot.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -110,6 +111,8 @@ export interface Services {
   machines: MachinesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
+  /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
+  heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */
   workingCopies: WorkingCopiesService;
   /** A runner's Autopilot, as its board sends it (remote-machines.md#autopilot-on-the-machine). */
