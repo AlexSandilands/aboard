@@ -12,6 +12,7 @@ import {
   automationTitleOf,
   autoPauseReason,
   engineHints,
+  AUTOPILOT_ORCHESTRATE,
   failureStreak,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
@@ -221,9 +222,10 @@ export interface AutopilotService {
   hasRun(automation: string, dedupeKey: string, dryRun: boolean): boolean;
   /**
    * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
-   * none yet. A failed run leaves none, so the one before it is passed on.
+   * none yet. A failed run leaves none, so the one before it is passed on. With `own`, only this server's own runs
+   * count, not those kept from a machine's log (Orchestrate's standby on a machine, whose look covered only its tasks).
    */
-  lastHandover(automation: string, projectId: string): string | null;
+  lastHandover(automation: string, projectId: string, options?: { own?: boolean }): string | null;
   /** The run that made this headless session; null when Autopilot didn't. */
   runForSession(sessionId: string): AutopilotRun | null;
   /**
@@ -298,6 +300,25 @@ export interface AutopilotService {
   rekey(runId: string, dedupeKey: string): AutopilotRun;
   /** Ends a run with the action's result, logging it on the task. */
   finish(runId: string, result: ActionResult): AutopilotRun;
+  /**
+   * Records that a run's job was given up on because `machineId` couldn't be reached, so that once it is reached
+   * again how the job really ended can be read there (remote-machines.md#a-machine-that-couldnt-be-reached).
+   */
+  markUnreachable(runId: string, machineId: string): void;
+  /**
+   * The runs given up on because `machineId` couldn't be reached that can still be corrected: failed, and neither
+   * retried nor made history by a later run of the same work since. A marked run past correcting loses its mark.
+   */
+  unreachableOn(machineId: string): AutopilotRun[];
+  /** Takes the mark `markUnreachable` set off a run whose job can no longer say how it ended. */
+  clearUnreachable(runId: string): void;
+  /**
+   * Rewrites a run failed because its machine couldn't be reached with how its job really ended, read from that
+   * machine once it could be: status, summary, error and what the runner recorded. The flag goes unless the real
+   * outcome raises it, and with a success its inbox entry is marked read and an auto-pause this run caused is lifted.
+   * One activity line on the task says so; nothing new is notified. Returns the run as it now stands.
+   */
+  correctOutcome(runId: string, result: ActionResult, machineName: string): AutopilotRun;
   /**
    * On a runner: keeps a run its board started and sent here, under the board's id, as running. It is the board's run:
    * nothing here logs it on the task, flags it or notifies anyone, since the board does when it ends. Kept so the
@@ -904,10 +925,16 @@ export function createAutopilotService(
     if (deps.autoPause === false || run.dryRun || !run.projectId) return;
     // A part has no switch to resume it from; each failure is flagged on its task instead.
     if (find(run.automation)?.partOf) return;
+    // A machine's Orchestrate is its standby while the board was away: its failures say something about that machine,
+    // not about the board's own looks, which they mustn't pause just as the board takes over again (orchestrate.ts).
+    const standbyRun = (r: AutopilotRun) => r.automation === AUTOPILOT_ORCHESTRATE && r.machine !== null;
+    if (standbyRun(run)) return;
     const current = repos.autopilotAutoPauses.get(run.automation, run.projectId);
     if (current?.pausedAt) return;
     const streak = failureStreak(
-      repos.autopilotRuns.finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20),
+      repos.autopilotRuns
+        .finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20)
+        .filter((r) => !standbyRun(r)),
     );
     if (streak.count < AUTOPILOT_AUTO_PAUSE_FAILURES) return;
     const project = repos.projects.get(run.projectId);
@@ -916,7 +943,7 @@ export function createAutopilotService(
     const reason = autoPauseReason(streak.count, streak.last);
     const title = titleOf(run.automation);
     core.write((fx) => {
-      repos.autopilotAutoPauses.pause(run.automation, run.projectId!, at, reason);
+      repos.autopilotAutoPauses.pause(run.automation, run.projectId!, at, reason, run.id);
       fx.autopilot();
     });
     deps.notifications.notify({
@@ -1174,9 +1201,9 @@ export function createAutopilotService(
       });
     },
     hasRun: (automation, dedupeKey, dryRun) => repos.autopilotRuns.exists(automation, dedupeKey, dryRun),
-    lastHandover(automation, projectId) {
+    lastHandover(automation, projectId, options) {
       const parsed = ScheduledAgentRunOutput.safeParse(
-        repos.autopilotRuns.lastScheduledAnswer(automation, projectId)?.output,
+        repos.autopilotRuns.lastScheduledAnswer(automation, projectId, options)?.output,
       );
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },
@@ -1316,6 +1343,68 @@ export function createAutopilotService(
       );
       if (finished.status === "failed") autoPauseAfter(finished);
       return finished;
+    },
+    markUnreachable(runId, machineId) {
+      runOf(runId);
+      repos.autopilotRuns.markUnreachable(runId, machineId);
+    },
+    unreachableOn(machineId) {
+      return repos.autopilotRuns.unreachableOn(machineId).filter((run) => {
+        if (!isRetried(run.dedupeKey) && !isSupersededRun(run, runsAround(run))) return true;
+        // Tried again, or done again since: the run is history, which a late answer mustn't rewrite.
+        repos.autopilotRuns.clearUnreachable(run.id);
+        return false;
+      });
+    },
+    clearUnreachable(runId) {
+      repos.autopilotRuns.clearUnreachable(runId);
+    },
+    correctOutcome(runId, result, machineName) {
+      const run = runOf(runId);
+      if (run.status !== "failed") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not failed`);
+      const { status = "succeeded", summary, error, needsAttention, ...patch } = result;
+      const corrected: AutopilotRun = {
+        ...run,
+        ...patch,
+        status,
+        summary: summary ?? run.summary,
+        error: status === "failed" ? (error ?? run.error) : (error ?? null),
+        // The flag was raised for an outcome that wasn't known; what is known now decides it.
+        needsAttention: Boolean(needsAttention),
+        updatedAt: nowIso(),
+      };
+      let lifted: string | null = null;
+      core.write((fx) => {
+        repos.autopilotRuns.update(corrected);
+        repos.autopilotRuns.clearUnreachable(run.id);
+        written(corrected);
+        if (run.taskId) {
+          fx.log(run.taskId, AUTOPILOT_ACTOR, "autopilot_run", {
+            automation: run.automation,
+            title: titleOf(run.automation),
+            status: "corrected",
+            outcome: corrected.status,
+            machine: machineName,
+            summary: corrected.summary,
+            ...(corrected.error ? { error: corrected.error } : {}),
+          });
+          fx.task(run.taskId);
+        }
+        if (corrected.status !== "failed") {
+          deps.notifications.resolve({ keyPrefix: `autopilot:${run.id}` });
+          const pause = run.projectId ? repos.autopilotAutoPauses.get(run.automation, run.projectId) : null;
+          // Only the pause this run's failure caused: another failure's stands, whatever this one turned out to be.
+          if (pause?.pausedAt && pause.runId === run.id) {
+            repos.autopilotAutoPauses.unpause(run.automation, pause.projectId);
+            deps.notifications.resolve({ keyPrefix: `autopilot-paused:${run.automation}:${pause.projectId}:` });
+            lifted = pause.projectId;
+          }
+        }
+        fx.autopilot();
+      });
+      // As for a resume: what keeps its own schedule doesn't catch up on what passed while paused.
+      if (lifted) deps.onEnabled?.(run.automation, [lifted]);
+      return runOf(runId);
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
     touch: () => core.write((fx) => fx.autopilot()),

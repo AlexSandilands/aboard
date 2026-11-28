@@ -75,6 +75,8 @@ export interface CheckContext<C> {
   gitHosts?: GitHostActions;
   /** The repository a project's folder pushes to (its `origin`), or null when it has none the board can read. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
+  /** Set on a runner whose board is away, for the automation that stands in for it there (Placement.standby). */
+  standby?: Standby;
   /**
    * Whether starting this task only hands it to a machine whose own Autopilot starts it (Placement.handsOver): such a
    * start runs no agent here. Unset on a runner.
@@ -85,6 +87,15 @@ export interface CheckContext<C> {
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
    */
   ownsTask?: (taskId: string) => boolean;
+}
+
+/**
+ * A runner standing in for its board while the board is away (docs/features/remote-machines.md#orchestrate-while-the-board-is-away):
+ * how long it has been away, and a signal aborted when it polls again, which ends what the stand-in started.
+ */
+export interface Standby {
+  awayMs: number;
+  signal: AbortSignal;
 }
 
 /** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
@@ -121,6 +132,8 @@ export interface ActionContext<C> {
   actor: string;
   /** Records runner details on the run while the action is still going. */
   update(patch: RunPatch): void;
+  /** As CheckContext's, when the candidate came from a standby check: the run ends once the board is back. */
+  standby?: Standby;
 }
 
 export interface ActionResult extends RunPatch {
@@ -200,7 +213,9 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
   needs?: (projects: readonly Project[]) => string | null;
   /**
    * How a run of it that a board restart left going on a machine ends once the board reads the job's end again
-   * (remote-machines.md#after-a-restart): its `act`, which would have judged the answer, is gone. `flag` (the default)
+   * (remote-machines.md#after-a-restart), and how one failed because its machine couldn't be reached is corrected once
+   * it can be (remote-machines.md#a-machine-that-couldnt-be-reached): its `act`, which would have judged the answer,
+   * is gone. `flag` (the default)
    * records what the job did and flags the run, since what the action does with the answer never happened. `finish`
    * takes a job that ended well as the run's success, for an action whose agent is the whole of the work; a function
    * does the same with a judgement of its own, given the job's result. A job that failed fails the run either way.
@@ -317,6 +332,11 @@ export interface RunnerRequest {
    * wanted (the task moved on meanwhile), which ends the wait with a RunAbandonedError.
    */
   stillWanted?: () => boolean;
+  /**
+   * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason. A
+   * runner's standby Orchestrate passes the one aborted when the board is back.
+   */
+  signal?: AbortSignal;
 }
 
 /**

@@ -140,7 +140,12 @@ export interface IntegrationOverrides {
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
   /** Reaching connected machines: `ssh`, the tunnel's ports, the network and name lookups. */
-  machines?: TunnelDeps & { fetch?: typeof fetch; resolve?: (hostname: string) => Promise<string[]> };
+  machines?: TunnelDeps & {
+    fetch?: typeof fetch;
+    resolve?: (hostname: string) => Promise<string[]>;
+    /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
+    backgroundSshChecks?: boolean;
+  };
   /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
   runnerHost?: {
     logins?: Partial<LoginProbes>;
@@ -383,6 +388,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             remoteWork.runner(localRunner),
           ).start(request, update),
       };
+  // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
+  const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
@@ -409,7 +416,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's: a runner's Autopilot acts on the tasks it holds (remote-machines.md).
     placement: isRunner
-      ? runnerPlacement(deps.services, deps.config.instanceId)
+      ? runnerPlacement(deps.services, deps.config.instanceId, bridge)
       : boardPlacement(deps.services, (machineId) => machines.can(machineId, "autopilot")),
     reminders: !isRunner,
     freshness: heldFreshness,
@@ -447,15 +454,20 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     open: createRouteOpener(overrides.machines),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
-    // Never the real ssh with pollers off (tests, the sandbox) unless a test stands in for it.
-    backgroundSshChecks: deps.config.pollers || overrides.machines?.spawn !== undefined,
+    // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
+    backgroundSshChecks: deps.config.pollers || overrides.machines?.backgroundSshChecks === true,
     releaseUrl: deps.config.releaseUrl ?? null,
+    // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
+    // ended.
+    onConnected: (machineId) => void reattacher.correct(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   remoteWork = createRemoteWork({
     services: deps.services,
     machines,
     runGit: overrides.runGit ?? defaultRunGit,
+    // Built below; only called once a job has ended.
+    pump: (machineId) => machineSync.pump(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
@@ -490,6 +502,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     work: remoteWork,
     pump: (machineId) => machineSync.pump(machineId),
+    comingUp: (machineId) => machines.comingUp(machineId),
     runEnded,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -517,7 +530,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
-    bridge: createBridgeChannel(overrides.now ? { now: overrides.now } : {}),
+    bridge,
     checkouts: createCheckouts({
       dir: deps.config.reposDir,
       machineName: () => deps.services().settings.get().machineName,

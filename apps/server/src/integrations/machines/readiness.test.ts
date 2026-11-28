@@ -231,7 +231,7 @@ describe("readiness between a board and its machine", () => {
     };
     const p = await createBoardAndRunner({
       remotes: { "/work/app": "git@github.com:acme/app.git" },
-      board: { machines: { spawn } },
+      board: { machines: { spawn, backgroundSshChecks: true } },
       runner: {
         runnerHost: {
           clone: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),

@@ -888,6 +888,13 @@ export function autopilotRunEventText(payload: Record<string, unknown>): string 
         : `asked ${title} to try again: ${summary}`;
     case "dismissed":
       return `dismissed the ${title} flag: ${summary}`;
+    // A run failed as its machine couldn't be reached, read again once it could (remote-machines.md).
+    case "corrected": {
+      const machine = text("machine") ?? "its machine";
+      return text("outcome") === "failed"
+        ? `${title} read again on ${machine} once it could be reached: ${text("error") ?? summary}`
+        : `${title} finished after all, as ${machine} said once it could be reached again: ${summary}`;
+    }
     default:
       return payload.dryRun === true ? `${title} (dry run): ${summary}` : `skipped ${title}: ${summary}`;
   }

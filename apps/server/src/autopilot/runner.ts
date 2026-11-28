@@ -53,6 +53,7 @@ import {
   type ProbeHooks,
   type PushGuard,
 } from "./pushGuard.ts";
+import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type PushCheckStart } from "./pushCheck.ts";
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
 import { readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
@@ -215,7 +216,11 @@ export function createAutopilotRunner(deps: {
    * and checkPushGuard put it back: the run is flagged, and the task says why, since its pushes may not have been
    * guarded meanwhile.
    */
-  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void, note = GUARD_REPLACED_NOTE) => {
+  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void, note = GUARD_REPLACED_NOTE) =>
+    flagRun(task, update, note);
+
+  /** Flags the run (needsAttention) and notes why on its task. The task's Autopilot flag is the user's to change. */
+  const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string) => {
     log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
     // A run with no task (a read-only checkout) has no card to flag or note on, and can't push anyway.
     if (!task) return;
@@ -223,7 +228,7 @@ export function createAutopilotRunner(deps: {
     try {
       deps.services().tasks.addNote(task.id, note, AUTOPILOT_ACTOR);
     } catch (error) {
-      log.warn(`[autopilot] couldn't note the replaced push guard on ${taskLabel(task)}: ${messageOf(error)}`);
+      log.warn(`[autopilot] couldn't note on ${taskLabel(task)} why its run was flagged: ${messageOf(error)}`);
     }
   };
 
@@ -447,6 +452,8 @@ export function createAutopilotRunner(deps: {
       prompt: string;
       /** The worktree's push guard, which the agent's git is pointed at (armPushGuard). */
       pushGuard?: PushGuard | null;
+      /** The branch on origin the run pushes to, for the push check after the run (checkRunPushes). */
+      pushTo?: string;
     },
     /** The run's first patch, which a preset session id joins. */
     started: RunPatch,
@@ -480,6 +487,18 @@ export function createAutopilotRunner(deps: {
     const armed = guard ? await armPushGuard(guard, probeHooks) : null;
     if (armed?.replaced) guardReplaced(task, update);
     const tools = request.runTools ? await mintRunTools(request.run.id, request.runTools, options) : null;
+    // The window the push check reads the clone's reflog in: from just before the agent starts to after it ends.
+    let pushStart: PushCheckStart | null = null;
+    if (task && where.pushTo && access === "edit") {
+      try {
+        pushStart = await startPushCheck(runGit, where.cwd, {
+          defaultBranch: where.defaultBranch ?? null,
+          branch: where.pushTo,
+        });
+      } catch (error) {
+        update({ detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n") });
+      }
+    }
     try {
       const env = {
         ...(armed ? armed.env : {}),
@@ -512,6 +531,7 @@ export function createAutopilotRunner(deps: {
           prompt: where.prompt,
           timeoutMs: options.timeoutMinutes * 60_000,
           ...(Object.keys(env).length > 0 ? { env } : {}),
+          ...(request.signal ? { signal: request.signal } : {}),
           ...(driver.sessionIdOf
             ? {
                 onStdoutLine: (line: string) => {
@@ -556,7 +576,33 @@ export function createAutopilotRunner(deps: {
           guardReplaced(task, update, guardLostNote(messageOf(error)));
         }
       }
+      if (pushStart) await checkPushes(where.cwd, pushStart, task, update, plan.note);
     }
+  };
+
+  /**
+   * After a task's headless run, however it ended: what the clone's reflog says it pushed (checkRunPushes). A push to
+   * the default branch or a rewrite of its branch flags the run; one that can't be checked is recorded on the run.
+   */
+  const checkPushes = async (
+    cwd: string,
+    start: PushCheckStart,
+    task: TaskSummary | null,
+    update: (patch: RunPatch) => void,
+    detail: string,
+  ) => {
+    let unknown: string[];
+    try {
+      const checked = await checkRunPushes(runGit, cwd, start);
+      if (checked.flagged.length > 0) flagRun(task, update, pushCheckNote(checked.flagged));
+      unknown = checked.unknown;
+    } catch (error) {
+      unknown = [messageOf(error)];
+    }
+    if (unknown.length === 0) return;
+    const note = pushCheckUnknown(unknown);
+    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
+    update({ detail: [detail, note].filter(Boolean).join("\n") });
   };
 
   /**
@@ -649,6 +695,7 @@ export function createAutopilotRunner(deps: {
           prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
           defaultBranch: worktree.defaultBranch,
           pushGuard: worktree.pushGuard,
+          pushTo: worktree.pushTo,
           ...(ownMcp ? { ownMcp } : {}),
         },
         { runner: "headless", worktreePath: worktree.path },

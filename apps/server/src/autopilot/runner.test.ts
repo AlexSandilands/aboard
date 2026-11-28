@@ -334,6 +334,43 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
   });
 
+  it("flags a run that pushed to the default branch past the guard, naming the commits", async () => {
+    const { h, task, start, patches } = setup({
+      agent: async (job) => {
+        const env = childEnvironment(job.env);
+        const run = (...args: string[]) => execFileSync("git", args, { cwd: job.cwd, env, encoding: "utf8" });
+        writeFileSync(join(job.cwd, "sneaky.txt"), "sneaky\n");
+        run("add", "sneaky.txt");
+        run("commit", "--quiet", "-m", "sneaky");
+        // --no-verify skips the guard's pre-push: only the check afterwards sees it.
+        run("push", "--quiet", "--no-verify", "origin", "HEAD:main");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
+    expect(patches).toContainEqual({ needsAttention: true });
+    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+    const texts = notes.map((e) => (e.payload as { text: string }).text);
+    expect(texts).toContainEqual(expect.stringMatching(/pushed to the default branch: origin\/main \w{7} → \w{7}/));
+    // The user decides about the task's Autopilot flag.
+    expect(h.services.tasks.summary(task.id).autopilot).toBe(task.autopilot);
+  });
+
+  it("records on the run, without flagging it, that its pushes couldn't be checked", async () => {
+    const { start, patches } = setup({
+      agent: async (job) => {
+        const env = childEnvironment(job.env);
+        execFileSync("git", ["config", "core.logAllRefUpdates", "false"], { cwd: job.cwd, env });
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
+    expect(patches).toContainEqual({
+      detail: expect.stringMatching(/Autopilot couldn't check what this run pushed: .*core\.logAllRefUpdates/),
+    });
+    expect(patches).not.toContainEqual({ needsAttention: true });
+  });
+
   // Needs a folder its owner can't write to: not on Windows, and not as root.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "flags the run with what went wrong when the guard can't be put back",

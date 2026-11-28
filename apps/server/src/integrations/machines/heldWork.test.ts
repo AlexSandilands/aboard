@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { claudeProjectSlug } from "../claudeSessionTitle.ts";
-import { AUTOPILOT_REVIEW_PRS } from "@repo/contracts";
+import { AUTOPILOT_REVIEW_PRS, AUTOPILOT_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
 import { InterpreterMissingError } from "../scriptRunner.ts";
 import { createRemoteWork } from "./remoteWork.ts";
@@ -345,9 +345,14 @@ describe("a job the board reads on a machine", () => {
     const clock = { now: 0 };
     const waits: number[] = [];
     const sent: string[] = [];
+    const checks: string[] = [];
     const link = {
       /** Requests that fail before they reach the machine. */
       down: 0,
+      /** Whether the board's link to the machine is still making its first try of its routes. */
+      comingUp: false,
+      /** How far the clock jumps during the next request that fails: the board sleeping in it. */
+      jump: 0,
       can: true as boolean | null,
       respond: null as ((path: string, init?: RequestInit) => Response | null) | null,
     };
@@ -355,10 +360,17 @@ describe("a job the board reads on a machine", () => {
       services: () => pair.board.services,
       machines: {
         can: () => link.can,
+        comingUp: () => link.comingUp,
+        check: (id) => {
+          checks.push(id);
+          return Promise.resolve(pair.board.integrations.machines.list().machines[0]!);
+        },
         request: (id, path, init, opts) => {
           sent.push(`${init?.method ?? "GET"} ${path.split("?")[0]}`);
           if (link.down > 0) {
             link.down -= 1;
+            clock.now += link.jump;
+            link.jump = 0;
             return Promise.reject(new TypeError("fetch failed"));
           }
           const canned = link.respond?.(path, init);
@@ -374,7 +386,7 @@ describe("a job the board reads on a machine", () => {
       },
       log: { warn: () => {} },
     });
-    return { ...pair, remote, link, waits, sent, clock };
+    return { ...pair, remote, link, waits, sent, clock, checks };
   }
 
   it("asks again while the machine can't be reached, and starts the job once", async () => {
@@ -438,6 +450,109 @@ describe("a job the board reads on a machine", () => {
     };
     expect(await remote.script(script(task.id))).toMatchObject({ exitCode: 0, output: "late\n" });
     expect(waits).toEqual([2_000, 4_000, 8_000]);
+  });
+
+  it("doesn't count the board's own sleep: a request it slept through costs no more than its timeout", async () => {
+    const { remote, link, waits, checks, task, machine } = await work({
+      runner: {
+        runScript: () =>
+          Promise.resolve({
+            exitCode: 0,
+            output: "slept\n",
+            stdout: "slept\n",
+            stderr: "",
+            timedOut: false,
+            stdoutTruncated: false,
+          }),
+      },
+    });
+    let reads = 0;
+    link.respond = (path, init) => {
+      if (init?.method || !path.startsWith("/machine/jobs/")) return null;
+      reads += 1;
+      if (reads > 1) return null;
+      // The board suspends for four hours in the next read, and wakes to a tunnel that died with it.
+      link.down = 1;
+      link.jump = 4 * 60 * 60_000;
+      return answer({ id: "x", state: "running", updates: [] });
+    };
+    expect(await remote.script(script(task.id))).toMatchObject({ exitCode: 0, output: "slept\n" });
+    expect(waits).toEqual([2_000]);
+    // Its routes looked at again at once: a tunnel can keep its port with nothing behind it after a suspend.
+    expect(checks).toEqual([machine.id]);
+  });
+
+  it("waits for a link still making its first try of its routes without counting it, up to a longer bound", async () => {
+    const ok = {
+      exitCode: 0,
+      output: "back\n",
+      stdout: "back\n",
+      stderr: "",
+      timedOut: false,
+      stdoutTruncated: false,
+    };
+    const { remote, link, waits, checks, task } = await work({ runner: { runScript: () => Promise.resolve(ok) } });
+    // Twenty minutes of tries while the board's routes come up, past the five minutes of grace: then it answers.
+    link.comingUp = true;
+    link.down = 45;
+    expect(await remote.script(script(task.id))).toMatchObject({ output: "back\n" });
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(15 * 60_000);
+    // Looked at once, not on every try.
+    expect(checks).toHaveLength(1);
+
+    // Routes that never come up are given up on all the same, after half an hour.
+    const again = await work();
+    again.link.comingUp = true;
+    again.link.down = Number.POSITIVE_INFINITY;
+    await expect(again.remote.script(script(again.task.id))).rejects.toThrow(
+      "engine couldn't be reached, so what became of this is unknown",
+    );
+    const waited = again.waits.reduce((sum, ms) => sum + ms, 0);
+    expect(waited).toBeGreaterThan(30 * 60_000 - 30_000);
+    expect(waited).toBeLessThanOrEqual(30 * 60_000);
+  });
+
+  it("gives up within the grace on a machine whose routes have all been tried and failed: it is off", async () => {
+    const { remote, link, waits, task } = await work();
+    // The link has tried every route (`unreachable`): no longer coming up, so the five minutes of grace apply.
+    link.comingUp = false;
+    link.down = Number.POSITIVE_INFINITY;
+    await expect(remote.script(script(task.id))).rejects.toThrow(
+      "engine couldn't be reached, so what became of this is unknown",
+    );
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(5 * 60_000);
+  });
+
+  it("marks a run it gave up on as unreachable on that machine, to be read again, and no other failure", async () => {
+    const { board, remote, link, task, machine } = await work();
+    const here = { start: () => Promise.reject(new Error("ran on the board")) };
+    const run = (key: string, automation = AUTOPILOT_START_PLANNED) => {
+      const recorded = board.services.autopilot.record({
+        automation,
+        candidate: { dedupeKey: key, summary: "start", taskId: task.id, projectId: task.projectId },
+        dryRun: false,
+      })!;
+      return board.services.autopilot.start(recorded.id);
+    };
+    const start = (r: ReturnType<typeof run>) =>
+      remote.runner(here).start({ run: r, prompt: "Do the task", operation: "taskRun", options: {} });
+
+    const lost = run("lost");
+    link.down = Number.POSITIVE_INFINITY;
+    await expect(start(lost)).rejects.toThrow("engine couldn't be reached, so what became of this is unknown");
+    // As the action ends it, whatever it makes of the error.
+    board.services.autopilot.finish(lost.id, { status: "failed", error: "stopped", needsAttention: true });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([lost.id]);
+
+    // A job the machine says it lost is its answer, not silence: nothing to read again. (Another automation's run:
+    // a later Start planned on the task would make the first history.)
+    const forgotten = run("forgotten", AUTOPILOT_REVIEW_PRS);
+    link.down = 0;
+    link.respond = (path, init) =>
+      !init?.method && path.startsWith("/machine/jobs/") ? answer({ id: "x", state: "unknown", updates: [] }) : null;
+    await expect(start(forgotten)).rejects.toThrow("engine restarted while this was going");
+    board.services.autopilot.finish(forgotten.id, { status: "failed", error: "cut short", needsAttention: true });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([lost.id]);
   });
 
   it("fails a job the machine no longer knows: it restarted", async () => {

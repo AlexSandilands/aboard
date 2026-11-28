@@ -547,7 +547,7 @@ session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second time
 `sshFailure`'s sentence and, for a login that asks for a password, `ssh-copy-id <target>` to run here, or for a host key
 never seen, `ssh <target>` once; `unknown` when ssh won't start here; `none` when the machine has no SSH route. It runs
 after a status read when the last check is over 5 minutes old (with background work on: never with the pollers off,
-as in tests and the sandbox, unless an ssh stand-in is given), and on demand: `POST /api/machines/:id/readiness` checks
+as in tests and the sandbox, unless a test asks for it), and on demand: `POST /api/machines/:id/readiness` checks
 the ssh login and the status again (a check under 15 seconds old is reused), which the card calls when it opens and
 from Check now, and the hand-off menu when it opens on a held task. Kept in memory, as `Machine.ssh`.
 
@@ -910,8 +910,24 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
   [without a task](#jobs-without-a-task) can.
 - A machine the board can't reach is asked again (2 seconds, doubling to 30) until it has been silent for 15
   minutes (5 for a command or a script), counted from its last answer and not from when the job began: a link that
-  drops late in a long run costs nothing. The job goes on there meanwhile, and what the agent does to the task
-  arrives through the log either way. The run's own timeout is kept on the machine, which stops the agent.
+  drops late in a long run costs nothing. The silence is the board's own awake time (`integrations/machines/silence.ts`):
+  the waits between tries plus what each failed request took, at most its timeout. A board that slept for hours
+  mid-job (an idle suspend) hasn't heard hours of silence, and its first failed read after waking costs seconds. The
+  first failure after an answer has the link try its routes at once (`machines.check`), since after a suspend an ssh
+  tunnel can keep its local port with nothing behind it. While the machine's link is still making its first try of
+  its routes (`connecting`: a board just booted, a machine just added) the tries don't count towards the 15 minutes,
+  only towards a bound of 30 minutes (`COMING_UP_MAX_MS`). A link that has tried every route and failed
+  (`unreachable`: the machine is off, the network is down) counts like any other silence, so a machine that is gone
+  fails a run within its grace. A tunnel opening again after a resume usually takes a minute or two of that grace,
+  which counts in awake time. The job goes on there meanwhile, and what the agent does to the task arrives through the log either way. The run's own timeout is
+  kept on the machine, which stops the agent.
+- Once a run's job has ended there, done or failed, the board reads the machine's log through (`catchUp`, with the
+  same awake-time budget; an entry it can't read ends it at once, as asking again won't get past it) before handing
+  the outcome to the automation: what the agent did to the task (Start
+  planned's move out of Planned) reaches the board only through the log, and would otherwise be judged against the
+  board's copy from before it.
+- A run given up on because its machine couldn't be reached is read again once it can be
+  ([below](#a-machine-that-couldnt-be-reached)).
 - A board that restarts mid-run reads the job again ([after a restart](#after-a-restart)) rather than failing the
   run. It is never redone: a second agent would work on the same branch beside the first.
 - A machine that never said it can do this (no `runs` among its capabilities: a runner from before it) is refused
@@ -972,8 +988,8 @@ own T3) running, with the detail "Re-attaching to <machine> after a board restar
 `Integrations.reattach` (`integrations/machines/reattach.ts`) once it is up. A queued run was never sent, and fails
 and is flagged as before. Each run's job is read again by the run's id with `GET /machine/jobs/:id?after=0`, never a
 `POST`: a POST of an id the machine forgot would start a second agent. Everything the job recorded is applied again
-from the start, and a machine that can't be reached is asked again as above, for 15 minutes counted from the board's
-start, since its machine routes come up after `recover()`.
+from the start, and a machine that can't be reached is asked again as above: its silence counts from nothing, and the
+tries while its link makes its first try of its routes after `recover()` count only towards the longer bound.
 
 A job that is gone from the runner's memory (the runner restarted or updated since, or the 6 hours a finished job is
 kept are out) is answered from the runner's record of the run (`autopilot.adopted`, the row `runnerWork` keeps under
@@ -989,10 +1005,11 @@ the board's id):
 
 A run that never started is retired (`autopilot.retireUnstarted`, key `retried:<id>:<key>`), so the engine starts the
 work again; unless a restart already cut the same work short, when it is flagged, as `recover` does. A machine that
-stays unreachable past the grace period fails the run and flags it.
+stays unreachable past the grace period fails the run and flags it, and the run is read again once the machine is
+reached ([below](#a-machine-that-couldnt-be-reached)).
 
 Once a job's end is read (`done` or `failed`) the board reads that machine's log until it has no more, tried again for
-up to 15 minutes, and only then judges the run: the agent's move out of Planned reaches the board through the log, and
+up to 15 minutes of awake time, and only then judges the run: the agent's move out of Planned reaches the board through the log, and
 a job that ended while the board was off would otherwise be judged against the board's stale copy of the task. Then
 the run ends through `autopilot.finish` and the engine's `runEnded` listener, and the job is deleted on the machine.
 
@@ -1057,6 +1074,37 @@ the runner runs as, with the values in its environment as on a board. The run's 
 the builder's Runs-as-you badge and the script warning name the connected machines. A check script has no task (it
 runs once per project), so it runs on the board.
 
+#### A machine that couldn't be reached
+
+A run whose job the board gave up on, because the machine stayed silent past the grace period (or its link never
+finished its first try of its routes), fails as before ("<machine> couldn't be reached, so what became of this is unknown"), and
+is flagged by its automation. The job may well have finished there. So the run is marked with the machine's id
+(`autopilot_runs.unreachable_machine_id`, migration 060: a fact on the run, not its text, and not found through the
+task's hold, which a hand-back can end meanwhile), by `remoteWork` when the run's job was given up on and by the
+reattacher when a re-attach ended unreachable.
+
+Whenever a pass of the machine's link finds it connected (as it comes up, and on each check after, about every 30
+seconds: `MachinesDeps.onConnected`), `reattacher.correct` goes through that machine's marked runs, one pass per
+machine at a time. Every check rather than only the moment the link comes up, because a run can be given up on while
+the link still looks up (requests failing behind a route that hasn't been dropped yet), or be marked during a pass.
+With nothing marked it is one indexed lookup. For each run:
+
+1. A run retried since, or made history by a later run of the same automation on its task (`isSupersededRun`),
+   loses its mark and is left as it is: a late answer mustn't rewrite what stands now.
+2. The run's job is read with `work.reattach` (GET only, never a POST), to its end if it is still going. A machine
+   still out of reach keeps the mark for a later pass; one that can't say what became of the job (`unknown`,
+   `never_started`) loses it.
+3. The machine's log is read through (`catchUp`; an entry the board can't read ends it at once), and the run is judged as a re-attached one is (`afterRestart`): Start
+   planned succeeds when its agent moved the task out of Planned.
+4. `autopilot.correctOutcome` rewrites the run: status, summary, error and what the job recorded (cost, session). The
+   flag stays only when the real outcome raises it. A run that succeeded has its inbox entry marked read and lifts
+   the auto-pause its own failure caused ([auto-pause](autopilot.md)). One activity line says so ("Start planned
+   finished after all, as engine said once it could be reached again: …"); nothing new is notified. Then the engine's
+   `runEnded` listener and the job is deleted on the machine.
+
+There is no age limit: a run job is answered from the runner's record of the run long after the job itself is gone
+([after a restart](#after-a-restart)). A command or a script has no such record and isn't marked.
+
 #### Sessions, usage and transcripts
 
 A session's files are on the machine it ran on. A link made there says so: `ref.machine` is the runner's instance
@@ -1101,7 +1149,8 @@ machine holds when that machine runs Autopilot (`machines.can(id, "autopilot")`,
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
 PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
-the board's: Recurring tasks, the digest, Orchestrate's look over a project, Auto-archive, other people's PRs and the
+the board's: Recurring tasks, the digest, Orchestrate's look over a project (but for the machine's own look while the
+board is away, [below](#orchestrate-while-the-board-is-away)), Auto-archive, other people's PRs and the
 reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
 **What the board sends** (`PUT /machine/autopilot`, `MachineAutopilotConfig`): every Autopilot switch and its config,
@@ -1186,6 +1235,47 @@ button name such machines.
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
+
+#### Orchestrate while the board is away
+
+The board's Orchestrate looks over every project, the tasks machines hold included, while the board is up. When it
+is off, asleep or cut off, the tasks a machine holds still get started, reviewed, fixed and merged there, but nothing
+notices a stall. So a machine runs Orchestrate itself over the tasks it holds, only while the board is away (#240):
+
+- **Away** is no board poll of the machine's log for three of the project's intervals (`STANDBY_AWAY_SLOTS`, 90 minutes
+  at the default 30). The runner keeps when the board last polled (`bridge.lastPollAt()`); `bridge.awayMs()` counts
+  from the runner's own start when it hasn't seen a poll since, so a restarted runner doesn't take a board that polls
+  every few seconds for one that has been away for hours. A board that is up polls every few seconds, so this is
+  never a board between looks.
+- **Placement.** `runnerPlacement` gets the bridge, and `Placement.standby` hands Orchestrate a `Standby`
+  (`{awayMs, signal}`) once the board has been away for three of the shortest interval; the check skips each
+  project until it has been away for three of that project's. The standby looks only at the tasks this machine holds
+  (`workingCopies.role === "held"`), by the board's switch and settings for the project, under the machine's limits,
+  with the same fingerprint, so a night with nothing new costs nothing. Its slot key is
+  `orchestrate:<project>:standby:<stamp>`: run keys reach the board in its project ids, and the board's own key would
+  make the board retire its run of that slot as the machine's (`keepFromMachine`) and run it again. Run now stays the board's.
+- **Failing.** Nothing pauses Orchestrate on a runner (it takes auto-pauses only from the board's config, which can't
+  arrive while the board is away), so a standby that has failed three times in a row since the board was last seen
+  (`AUTOPILOT_AUTO_PAUSE_FAILURES`, `standbyFailing`) stops until the board is back, rather than failing every slot all
+  night. On the board those failures don't count toward its own Orchestrate's auto-pause in the project
+  (`autoPauseAfter` leaves a machine's Orchestrate runs out), since they were the machine's.
+- **Tools and prompt.** `message_task_thread` and `retry_autopilot_run` are board-only here (`BOARD_ONLY_TOOLS`), so
+  the standby is denied them as well (`STANDBY_DENIED_TOOLS`). Its prompt says it runs on this machine while the board
+  is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with
+  `start_task_session` where the board would message a thread, only when nothing is working on the task, and leaves
+  retries to the board, naming them in its handover. It may be stopped at any moment, so it notes what it starts on each
+  task with `add_note` as it goes. A session it asks for is this machine's Task sessions' to run,
+  and the board's request for the same task within the hour is refused on the machine, so none runs twice.
+- **Standing down.** The bridge's `untilBoardPolls()` signal is aborted by the board's next poll, and a standby run
+  passes it to the agent (`RunnerRequest.signal`, down to `runClaude`, which ends the agent's process tree), so a
+  look still going when the board is back stops and ends **skipped** ("Stood down in App: the board is back"),
+  which counts toward no auto-pause. From then on Orchestrate doesn't run on the machine, not even its check
+  (`runsHere` is false), so nothing there asks the user about a task the board looks after again.
+- **Handing back.** The standby's runs reach the board in the log like any run of the machine's, with their
+  handovers. The board reads them only as a note in its next look, never as its own Orchestrate's state, and waits an
+  interval after one ([Orchestrate](autopilot.md#automations)). [After a wake](#after-a-wake), it judges the machine's
+  tasks only once their log is read, so it sees what the standby did first.
+
 ### Interactive work
 
 What the user starts from the board on a held task runs on the machine too. Both are synchronous requests the dialog
@@ -1558,7 +1648,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
 | `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
 | `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
-| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board                      |
+| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
 | `apps/server/src/integrations/machines/checkouts.ts` | A runner's clones of the board's projects                  |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |

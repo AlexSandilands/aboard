@@ -10,6 +10,7 @@ import { addressKind } from "../http/addresses.ts";
 import { runPairCommand } from "../pairCli.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { harnessHomesFrom } from "../services/skillSync.ts";
+import { withoutProcesses } from "../test/harness.ts";
 import { MachineClientError, createMachineClient, type MachineClientDeps } from "./machineClient.ts";
 import { createMachineSecrets, machineSecretsPath } from "./machineSecrets.ts";
 
@@ -65,7 +66,7 @@ interface Runner {
 
 async function startRunner(overrides: Partial<Config> = {}): Promise<Runner> {
   const cfg = config(overrides);
-  const server = await startServer(cfg);
+  const server = await startServer(cfg, withoutProcesses());
   cleanups.push(() => server.close());
   const cli = (...args: string[]) => {
     const lines: string[] = [];
@@ -324,7 +325,7 @@ describe("where the board sends a token", { timeout: 30_000 }, () => {
   });
 
   it("says so when the address is a board, something else, or nothing", async () => {
-    const boardServer = await startServer(config({ role: "board" }));
+    const boardServer = await startServer(config({ role: "board" }), withoutProcesses());
     cleanups.push(() => boardServer.close());
     const other = await listen(createServer((_req, res) => res.end("<html>hello</html>")));
     const { client } = board();

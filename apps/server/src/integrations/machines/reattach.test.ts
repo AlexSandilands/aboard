@@ -1,6 +1,11 @@
-import { AUTOPILOT_REVIEW_PRS, AUTOPILOT_START_PLANNED, type AutopilotRun } from "@repo/contracts";
+import {
+  AUTOPILOT_REVIEW_PRS,
+  AUTOPILOT_START_PLANNED,
+  autopilotRunEventText,
+  type AutopilotRun,
+} from "@repo/contracts";
 import { AUTOPILOT_AUTO_ARCHIVE } from "../../autopilot/automations/autoArchive.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import type { JobUpdate } from "./jobs.ts";
 import { createReattacher } from "./reattach.ts";
@@ -255,7 +260,7 @@ describe("re-attaching, by how the job ended", () => {
       log: { warn: () => {} },
     });
     await reattacher.reattach(run, machine.id);
-    return { run: runOf(run.id), forgot };
+    return { run: runOf(run.id), forgot, marked: board.services.autopilot.unreachableOn(machine.id) };
   }
 
   it("fails and flags what an older machine can't say (a plain unknown), as before", async () => {
@@ -266,9 +271,11 @@ describe("re-attaching, by how the job ended", () => {
   });
 
   it("fails and flags a machine that couldn't be reached", async () => {
-    const { run } = await ending({ kind: "unreachable", error: "engine couldn't be reached" });
+    const { run, marked } = await ending({ kind: "unreachable", error: "engine couldn't be reached" });
     expect(run).toMatchObject({ status: "failed", needsAttention: true });
     expect(run.error).toBe("The board restarted while this run was going, and engine couldn't be reached");
+    // Read again once the machine is reached.
+    expect(marked.map((r) => r.id)).toEqual([run.id]);
   });
 });
 
@@ -343,13 +350,249 @@ describe("reading a job again", () => {
     });
   });
 
-  it("keeps asking a machine that can't be reached until the grace period from the board's start is out", async () => {
+  it("keeps asking a machine that can't be reached for the grace period, counted from nothing when it is asked", async () => {
     const { remote, asked, clock } = work([]);
+    // However long the board has been up (or asleep) before.
+    clock.now = 10 * 60 * 60_000;
     const ended = await remote.reattach("m", "r", () => {});
     expect(ended).toMatchObject({ kind: "unreachable", error: expect.stringContaining("engine couldn't be reached") });
     expect(asked.length).toBeGreaterThan(5);
     expect(asked.every((a) => a.startsWith("GET "))).toBe(true);
-    expect(clock.now).toBeLessThanOrEqual(15 * 60_000);
-    expect(clock.now).toBeGreaterThan(14 * 60_000);
+    expect(clock.now - 10 * 60 * 60_000).toBeLessThanOrEqual(15 * 60_000);
+    expect(clock.now - 10 * 60 * 60_000).toBeGreaterThan(14 * 60_000);
+  });
+
+  it("waits for routes still coming up after a boot without counting it, then reads the job", async () => {
+    const connected = { now: false };
+    let tries = 0;
+    const asked: string[] = [];
+    const clock = { now: 0 };
+    const remote = createRemoteWork({
+      services: () => ({ machines: { get: () => ({ name: "engine" }) } }) as never,
+      machines: {
+        request: (_id, path, init) => {
+          asked.push(`${init?.method ?? "GET"} ${path}`);
+          // Down for the first fifty tries (some twenty minutes, past the grace): an ssh tunnel opening again.
+          if ((tries += 1) <= 50) return Promise.reject(new Error("engine isn't connected."));
+          connected.now = true;
+          return Promise.resolve(json({ id: "r", state: "done", updates: [], result: { result: "ok" } }));
+        },
+        can: () => true,
+        comingUp: () => !connected.now,
+      },
+      runGit: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
+      now: () => clock.now,
+      sleep: (ms) => {
+        clock.now += ms;
+        return Promise.resolve();
+      },
+      log: { warn: () => {} },
+    });
+    expect(await remote.reattach("m", "r", () => {})).toEqual({ kind: "done", result: { result: "ok" } });
+    expect(clock.now).toBeGreaterThan(15 * 60_000);
+    expect(asked.every((a) => a.startsWith("GET "))).toBe(true);
+  });
+
+  it("gives up on routes that never come up once the longer bound is spent", async () => {
+    const clock = { now: 0 };
+    const remote = createRemoteWork({
+      services: () => ({ machines: { get: () => ({ name: "engine" }) } }) as never,
+      machines: {
+        request: () => Promise.reject(new Error("engine isn't connected.")),
+        can: () => true,
+        comingUp: () => true,
+      },
+      runGit: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
+      now: () => clock.now,
+      sleep: (ms) => {
+        clock.now += ms;
+        return Promise.resolve();
+      },
+      log: { warn: () => {} },
+    });
+    expect(await remote.reattach("m", "r", () => {})).toMatchObject({ kind: "unreachable" });
+    expect(clock.now).toBeGreaterThan(30 * 60_000 - 30_000);
+    expect(clock.now).toBeLessThanOrEqual(30 * 60_000);
+  });
+});
+
+describe("a run failed because its machine couldn't be reached", () => {
+  const UNREACHABLE =
+    "Autopilot's agent stopped before finishing: engine couldn't be reached, so what became of this is unknown: fetch failed";
+
+  /** A run whose job is going on the machine, failed by the board as it lost touch with the machine. */
+  async function lost() {
+    const ctx = await setup();
+    const { board, machine, going, job } = ctx;
+    const given = async (key?: string) => {
+      const run = going(AUTOPILOT_START_PLANNED, key);
+      const work = await job(run);
+      board.services.autopilot.finish(run.id, { status: "failed", error: UNREACHABLE, needsAttention: true });
+      board.services.autopilot.markUnreachable(run.id, machine.id);
+      return { run, work };
+    };
+    /** The link drops and comes back: the board reads what it gave up on again. */
+    const reconnect = async () => {
+      await ctx.link(false);
+      await ctx.link(true);
+    };
+    return { ...ctx, given, reconnect };
+  }
+
+  it("is corrected quietly once the machine is back: real outcome, no flag, its inbox entry read", async () => {
+    const { board, runner, task, machine, net, given, reconnect, runOf } = await lost();
+    const { run, work } = await given();
+    expect(runOf(run.id)).toMatchObject({ status: "failed", needsAttention: true });
+    const inbox = () => board.services.notifications.list().items.filter((n) => n.kind === "autopilot_failed");
+    expect(inbox()).toMatchObject([{ readAt: null }]);
+
+    // Meanwhile the agent there moved the task and finished.
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", costUsd: 0.6, result: "Done" });
+    await reconnect();
+
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
+    expect(runOf(run.id)).toMatchObject({
+      summary: "Started #1 headless",
+      error: null,
+      costUsd: 0.6,
+      needsAttention: false,
+    });
+    expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
+    expect(board.services.tasks.summary(task.id).attention.map((a) => a.kind)).not.toContain("autopilot");
+    // The one entry it raised, read; nothing new.
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]!.readAt).not.toBeNull();
+    const lines = board.services.tasks
+      .detail(task.id)
+      .events.filter((e) => e.type === "autopilot_run" && e.payload.status === "corrected");
+    expect(lines).toMatchObject([{ payload: { outcome: "succeeded", machine: "engine" } }]);
+    // Read, never started again; and nothing left to correct.
+    expect(net.sent.filter((r) => r.path === "/machine/jobs" && r.method === "POST")).toEqual([]);
+    expect(board.services.autopilot.unreachableOn(machine.id)).toEqual([]);
+  });
+
+  it("is corrected though the link never seemed to drop: every check that finds the machine looks", async () => {
+    const { board, runner, task, machine, given, runOf } = await lost();
+    const { run, work } = await given();
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    await board.integrations.machines.check(machine.id);
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded", needsAttention: false }));
+  });
+
+  it("corrects an automation that acts on its answer to what it is: finished there, not acted on, still flagged", async () => {
+    const { board, task, machine, going, job, reconnect, runOf } = await lost();
+    const run = going(AUTOPILOT_REVIEW_PRS, "review:pr:abc");
+    const work = await job(run);
+    board.services.autopilot.finish(run.id, { status: "failed", error: UNREACHABLE, needsAttention: true });
+    board.services.autopilot.markUnreachable(run.id, machine.id);
+    work.end({ runner: "headless", costUsd: 0.3, result: "Looks fine" });
+    await reconnect();
+
+    await vi.waitFor(() =>
+      expect(runOf(run.id).error).toBe(
+        "It finished on engine once it could be reached again, but what it answered wasn't acted on: look at the task",
+      ),
+    );
+    expect(runOf(run.id)).toMatchObject({ status: "failed", needsAttention: true, costUsd: 0.3 });
+    const line = board.services.tasks
+      .detail(task.id)
+      .events.find((e) => e.type === "autopilot_run" && e.payload.status === "corrected");
+    expect(autopilotRunEventText(line!.payload)).toBe(
+      "Review PRs read again on engine once it could be reached: It finished on engine once it could be reached again, but what it answered wasn't acted on: look at the task",
+    );
+    expect(board.services.autopilot.unreachableOn(machine.id)).toEqual([]);
+  });
+
+  it("keeps the mark when the machine answers with something other than the job, and tries again", async () => {
+    const { board, runner, task, machine, net, given, reconnect, runOf } = await lost();
+    const { run, work } = await given();
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    let refused = 0;
+    net.rewrite = (path, res) => {
+      if (path !== `/machine/jobs/${run.id}` || refused > 0) return res;
+      refused += 1;
+      return new Response(JSON.stringify({ error: { code: "INTERNAL", message: "disk full" } }), { status: 500 });
+    };
+    await reconnect();
+    await vi.waitFor(() => expect(refused).toBe(1));
+    await tick();
+    // Not how the job ended: the run stands as it was, still to be read again.
+    expect(runOf(run.id)).toMatchObject({ status: "failed", error: UNREACHABLE });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([run.id]);
+    expect(net.sent.some((r) => r.path === `/machine/jobs/${run.id}` && r.method === "DELETE")).toBe(false);
+
+    await board.integrations.machines.check(machine.id);
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
+  });
+
+  /** A failed Start planned run in the project, on a task of the board's own. */
+  const failHere = (ctx: Awaited<ReturnType<typeof lost>>, key: string) => {
+    const own = ctx.board.services.tasks.create({ projectId: ctx.project.id, title: key });
+    const run = ctx.board.services.autopilot.record({
+      automation: AUTOPILOT_START_PLANNED,
+      candidate: { dedupeKey: key, summary: "start", taskId: own.id, projectId: ctx.project.id },
+      dryRun: false,
+    })!;
+    ctx.board.services.autopilot.start(run.id);
+    ctx.board.services.autopilot.finish(run.id, { status: "failed", error: "no worktree", needsAttention: true });
+  };
+
+  it("lifts the auto-pause its own failure caused", async () => {
+    const ctx = await lost();
+    const { board, runner, task, project, given, reconnect, runOf } = ctx;
+    failHere(ctx, "one");
+    failHere(ctx, "two");
+    // The third failure in a row pauses Start planned in the project.
+    const { run, work } = await given();
+    const paused = () => board.services.autopilot.isAutoPaused(AUTOPILOT_START_PLANNED, project.id);
+    expect(paused()).toBe(true);
+
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    await reconnect();
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
+    expect(paused()).toBe(false);
+    const pauses = board.services.notifications.list().items.filter((n) => n.title.includes("paused"));
+    expect(pauses).toHaveLength(1);
+    expect(pauses[0]!.readAt).not.toBeNull();
+  });
+
+  it("leaves a pause another failure caused", async () => {
+    const ctx = await lost();
+    const { board, runner, task, project, given, reconnect, runOf } = ctx;
+    const { run, work } = await given();
+    failHere(ctx, "one");
+    failHere(ctx, "two");
+    const paused = () => board.services.autopilot.isAutoPaused(AUTOPILOT_START_PLANNED, project.id);
+    expect(paused()).toBe(true);
+
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    await reconnect();
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
+    expect(paused()).toBe(true);
+  });
+
+  it("is left alone once done again since, and corrected as failed when its job failed", async () => {
+    const { board, machine, net, given, reconnect, runOf } = await lost();
+    const old = await given("old");
+    old.work.end({ runner: "headless", result: "Done" });
+    // Start planned ran on the task again since: that is the run that stands.
+    const failed = await given("failed");
+    failed.work.fail(new Error("claude: not logged in"));
+    await tick();
+    await reconnect();
+
+    await vi.waitFor(() =>
+      expect(runOf(failed.run.id)).toMatchObject({ error: "claude: not logged in", needsAttention: true }),
+    );
+    expect(runOf(failed.run.id).status).toBe("failed");
+    // The older run's job wasn't even read: it is history.
+    expect(runOf(old.run.id)).toMatchObject({ status: "failed", error: UNREACHABLE });
+    expect(net.sent.some((r) => r.path === `/machine/jobs/${old.run.id}` && r.method === "GET")).toBe(false);
+    expect(board.services.autopilot.unreachableOn(machine.id)).toEqual([]);
   });
 });

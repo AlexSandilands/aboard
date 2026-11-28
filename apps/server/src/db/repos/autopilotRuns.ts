@@ -284,6 +284,23 @@ export function createAutopilotRunsRepo(sql: Sql) {
     update(run: AutopilotRun): void {
       sql.update("autopilot_runs", toRow(run));
     },
+    /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
+    markUnreachable(id: string, machineId: string): void {
+      sql.run("UPDATE autopilot_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);
+    },
+    /** Takes the mark off: the run has been corrected, or is past correcting. */
+    clearUnreachable(id: string): void {
+      sql.run("UPDATE autopilot_runs SET unreachable_machine_id = NULL WHERE id = ?", id);
+    },
+    /** The failed runs given up on because `machineId` couldn't be reached, oldest first. */
+    unreachableOn(machineId: string): AutopilotRun[] {
+      return sql
+        .all<RunRow>(
+          `SELECT * FROM autopilot_runs WHERE unreachable_machine_id = ? AND status = 'failed' ORDER BY created_at, id`,
+          machineId,
+        )
+        .map(toRun);
+    },
     /** Task-less runs of these automations that were retried since `since` (by when the run last changed). */
     retriedTaskless(automations: readonly string[], since: string): AutopilotRun[] {
       if (automations.length === 0) return [];
@@ -322,10 +339,11 @@ export function createAutopilotRunsRepo(sql: Sql) {
      * The newest real run of a scheduled agent in a project that succeeded and left an answer: the one whose handover
      * the next run gets. A failed or skipped run leaves no answer to pick, so the one before it still counts.
      */
-    lastScheduledAnswer(automation: string, projectId: string): AutopilotRun | null {
+    lastScheduledAnswer(automation: string, projectId: string, options: { own?: boolean } = {}): AutopilotRun | null {
       const row = sql.get<RunRow>(
         `SELECT * FROM autopilot_runs WHERE automation = ? AND project_id = ? AND task_id IS NULL AND dry_run = 0
          AND status = 'succeeded' AND json_extract(output_json, '$.kind') = 'scheduled_agent'
+         ${options.own ? "AND machine_id IS NULL" : ""}
          ORDER BY finished_at DESC, rowid DESC LIMIT 1`,
         automation,
         projectId,
