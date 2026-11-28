@@ -589,6 +589,74 @@ const threads: Scenario = (s, opts) => {
   );
   s.links.setSnapshot(inT3Session.id, { status: "busy", inApp: true });
 
+  // A thread and a session that run on a connected machine, beside ones on this board: their rows name the machine,
+  // and the thread offers no "Open in browser" (the board's T3 origin isn't the machine's).
+  const onMachine = addTask(s, project.id, { title: "Thread and session on a machine", status: "in_progress" });
+  const engine = { id: "sandbox-engine", name: "Engine" };
+  const machineThread = s.links.add(
+    onMachine,
+    { t3Thread: { environmentId: "engine-env", threadId: "engine-thread", machine: engine } },
+    AGENT,
+  );
+  s.links.setSnapshot(machineThread.id, {
+    title: "Build the cart on Engine",
+    status: "working",
+    lastActivityAt: now,
+    model: "claude-opus",
+    branch: "feat/cart",
+  });
+  const machineSession = s.links.add(
+    onMachine,
+    {
+      agentSession: {
+        harness: "claude-code",
+        sessionId: "00000000-0000-4000-8000-000000000009",
+        cwd: "/home/engine/work/shop",
+        machine: engine,
+      },
+      label: "Implementing the cart",
+    },
+    AGENT,
+  );
+  s.links.setSnapshot(machineSession.id, { status: "busy", inApp: false });
+  // No thread to fold into, so these are session rows: one on the machine, one here.
+  const sessionsOnly = addTask(s, project.id, { title: "Sessions on a machine and here", status: "in_progress" });
+  const machineOnlySession = s.links.add(
+    sessionsOnly,
+    {
+      agentSession: {
+        harness: "claude-code",
+        sessionId: "00000000-0000-4000-8000-000000000010",
+        cwd: "/home/engine/work/shop",
+        machine: engine,
+      },
+      label: "Implementing the cart",
+    },
+    AGENT,
+  );
+  s.links.setSnapshot(machineOnlySession.id, { status: "busy", inApp: false });
+  const hereSession = s.links.add(
+    sessionsOnly,
+    {
+      agentSession: { harness: "claude-code", sessionId: "00000000-0000-4000-8000-000000000011", cwd: sessionCwd },
+      label: "Planning the cart",
+    },
+    AGENT,
+  );
+  s.links.setSnapshot(hereSession.id, { status: "idle", inApp: false });
+  const hereThread = addTask(s, project.id, {
+    title: "Thread on this board, for comparison",
+    status: "in_progress",
+    links: ["t3code://threads/sandbox-env/thread-on-board"],
+  });
+  s.links.setSnapshot(s.tasks.detail(hereThread).links[0]!.id, {
+    title: "Build the cart here",
+    status: "working",
+    lastActivityAt: now,
+    model: "claude-opus",
+    branch: "feat/cart",
+  });
+
   // Tasks with many sessions, for the panel's Sessions and Links groups: without a T3 thread every session is a
   // row; beside one, its Claude Code sessions fold into the thread's menu and Autopilot's stay rows.
   let manyN = 100;

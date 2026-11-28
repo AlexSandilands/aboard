@@ -119,6 +119,9 @@ polling until the server restarted.
   polls it (every 20 seconds, with no browser needed) and the snapshot arrives with the task's changes
   ([remote machines](remote-machines.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
   ssh ([On a machine](#on-a-machine)).
+- The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
+  label as an Autopilot run (`MachineLabel`). A machine's thread offers only Open in T3 Code: the browser link is
+  built from the board's own T3 origin, which isn't the machine's, so `t3LinkTargets` leaves it out.
 
 ### Opening a session
 
