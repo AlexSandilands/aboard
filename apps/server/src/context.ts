@@ -103,6 +103,7 @@ export function createContext(
     modelPrices: () => integrations.modelPrices.current(),
     role: config.role ?? "board",
     machineRunsAutopilot: (machineId) => integrations.machines.can(machineId, "autopilot"),
+    machineCan: (machineId, capability) => integrations.machines.can(machineId, capability),
     onHeldEdit: (machineId) => integrations.machineSync.flush(machineId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),

@@ -33,6 +33,11 @@ export const MachineCapability = z.enum([
   "t3Connect",
   /** `POST /machine/sessions` takes a `launch` token, and the `link` tool finds a terminal by it. */
   "launchTokens",
+  /**
+   * The `taskSessions.request` held edit: a session Orchestrate asked for on a task the machine holds, which the
+   * machine's own Task sessions starts.
+   */
+  "taskSessions",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

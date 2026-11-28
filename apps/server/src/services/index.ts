@@ -6,6 +6,7 @@ import {
   customAutomationId,
   effectiveVariables,
   epicArmKey,
+  type MachineCapability,
   type NotifyInput,
   type T3IntegrationStatus,
 } from "@repo/contracts";
@@ -99,6 +100,8 @@ export interface ServiceDeps {
   role?: "board" | "runner";
   /** Whether a connected machine runs Autopilot for the tasks it holds (null until it has said). */
   machineRunsAutopilot?: (machineId: string) => boolean | null;
+  /** Whether a connected machine said it can do `capability` (null until it has said). */
+  machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   /** Called when an edit to a held task is queued for its machine, so it is sent at once. */
   onHeldEdit?: (machineId: string) => void;
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
@@ -264,6 +267,7 @@ export function createServices(deps: ServiceDeps): Services {
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error) => void all!.autopilot.endMachineRuns(machineId, error),
+      takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     workingCopies,
     runnerAutopilot: createRunnerAutopilotService(core, { logRun: (run) => workingCopies.logRun(run) }),
@@ -273,11 +277,13 @@ export function createServices(deps: ServiceDeps): Services {
       projects,
       runsForTask: (taskId) => all!.autopilot.runsForTask(taskId, 20),
       // As boardPlacement: a machine whose answer is unknown counts as running Autopilot itself.
-      heldElsewhere: (taskId) => {
+      holder: (taskId) => {
         const hold = all!.holds.get(taskId);
         if (!hold || (deps.machineRunsAutopilot?.(hold.machineId) ?? null) === false) return null;
-        return all!.machines.list().find((m) => m.id === hold.machineId)?.name ?? "a connected machine";
+        const name = all!.machines.list().find((m) => m.id === hold.machineId)?.name ?? "a connected machine";
+        return { id: hold.machineId, name };
       },
+      ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
     autopilot: createAutopilotService(core, {
       automations,
