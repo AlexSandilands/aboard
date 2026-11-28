@@ -2,7 +2,15 @@
 // After the board boots or wakes from suspend, what it has of a held task is what the machine last logged before
 // then: the agent there may have carried on all night. Anything that judges a held task from that copy (a quiet-task
 // reminder, Orchestrate's look over a project) waits until the machine's log has been read through since, or the
-// machine couldn't be reached, in which case the last-known state is all there is and it is judged on that.
+// machine has stayed out of reach for OFFLINE_AFTER_MS, in which case the last-known state is all there is and it is
+// judged on that.
+
+/**
+ * How long every round since the wake must have failed before the machine counts as offline. Right after a resume
+ * the network is usually still coming back and an ssh route's tunnel has to be opened again (the link retries at 2s,
+ * 4s, 8s, …), so the first rounds fail for a machine that answers moments later with its night's work.
+ */
+export const OFFLINE_AFTER_MS = 2 * 60_000;
 
 /** How a round with a machine ended: its log read through, more still to read, or the machine not reached. */
 export type RoundOutcome = "caught_up" | "behind" | "unreachable";
@@ -13,8 +21,8 @@ export interface HeldFreshness {
   /** A round with the machine that began at `startedAt` ended so. */
   round(machineId: string, startedAt: Date, outcome: RoundOutcome): void;
   /**
-   * Whether the machine's held tasks can be judged: the latest round with it that began since the wake either read
-   * its log through (`caughtUpAt`) or couldn't reach it.
+   * Whether the machine's held tasks can be judged: the latest round with it that began since the wake read its log
+   * through, or every round has failed for OFFLINE_AFTER_MS since the wake (or since the last one that reached it).
    */
   settled(machineId: string): boolean;
 }
@@ -22,7 +30,8 @@ export interface HeldFreshness {
 export function createHeldFreshness(now: () => Date = () => new Date()): HeldFreshness {
   // Booting counts as waking: the board has slept for as long as it was off.
   let wokeAt = now().getTime();
-  const latest = new Map<string, { startedAt: number; outcome: RoundOutcome }>();
+  /** Per machine, the round that began last, and when the run of failed rounds it ends began. */
+  const latest = new Map<string, { startedAt: number; outcome: RoundOutcome; failingSince: number | null }>();
   return {
     woke(at) {
       wokeAt = Math.max(wokeAt, at.getTime());
@@ -30,13 +39,18 @@ export function createHeldFreshness(now: () => Date = () => new Date()): HeldFre
     round(machineId, startedAt, outcome) {
       const at = startedAt.getTime();
       // Rounds can overlap (a release reads the log beside the loop): the one that began last says the most.
-      if ((latest.get(machineId)?.startedAt ?? -Infinity) > at) return;
-      latest.set(machineId, { startedAt: at, outcome });
+      const previous = latest.get(machineId);
+      if ((previous?.startedAt ?? -Infinity) > at) return;
+      const failingSince = outcome !== "unreachable" ? null : (previous?.failingSince ?? at);
+      latest.set(machineId, { startedAt: at, outcome, failingSince });
     },
     settled(machineId) {
       const last = latest.get(machineId);
       // A round that began before the wake may have read the log before the machine's night's work.
-      return !!last && last.startedAt >= wokeAt && last.outcome !== "behind";
+      if (!last || last.startedAt < wokeAt || last.outcome === "behind") return false;
+      if (last.outcome === "caught_up") return true;
+      // Failures from before the wake say nothing about now: the wait starts again at the wake.
+      return now().getTime() - Math.max(last.failingSince ?? last.startedAt, wokeAt) >= OFFLINE_AFTER_MS;
     },
   };
 }

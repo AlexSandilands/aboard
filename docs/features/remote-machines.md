@@ -602,8 +602,11 @@ skipped unrecorded while any of its tasks waits.
 `integrations/machines/freshness.ts` keeps, per machine, how the latest round of `pump` ended and when it began:
 log read through, more to read, or the machine not reached. It also keeps when the board last woke: boot, or a
 gap of more than two ticks between the Autopilot engine's passes. A machine's held tasks are judged again once the
-latest round that began since the wake read its log through, or couldn't reach the machine. An offline machine
-leaves nothing newer to wait for, so its tasks are judged on the last-known state. A round that began before the
+latest round that began since the wake read its log through, or once every round has failed for two minutes
+(`OFFLINE_AFTER_MS`) since the wake, or since the last round that reached the machine. An offline machine leaves
+nothing newer to wait for, so its tasks are judged on the last-known state. The two minutes are there because
+right after a resume the network is usually still coming back and an ssh route's tunnel has to be opened again, so
+the first rounds fail for a machine that answers moments later with its night's work. A round that began before the
 wake doesn't count: it may have read the log before the machine's night's work. An entry the board can't read
 counts as read through, because replay stays stuck there until a fix. The wait is usually one poll, a few
 seconds, and the task is judged on the next pass after it. Automations over single tasks don't need it: the

@@ -1,10 +1,9 @@
-import type { TaskSummary } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAutopilotEngine } from "../../autopilot/engine.ts";
-import { sendReminders } from "../../autopilot/reminders.ts";
 import { defineAutomation } from "../../autopilot/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { OFFLINE_AFTER_MS } from "./freshness.ts";
 
 // After the board wakes, a held task is judged only once its machine's log has been read since
 // (docs/features/remote-machines.md#after-a-wake).
@@ -56,9 +55,21 @@ async function setup() {
   const idle = await working("Idle overnight");
   await pair.sync();
   const freshness = board.integrations.heldFreshness;
-  const judgeable = (t: TaskSummary) => !t.hold || freshness.settled(t.hold.machineId);
-  /** The board's first pass after the wake: the reminders, as the engine sends them. */
-  const remind = () => sendReminders(board.services, clock.now, judgeable);
+  // The board's Autopilot, on the board's clock and told of the board's freshness, as integrations/index.ts makes it.
+  const engine = createAutopilotEngine({
+    services: () => board.services,
+    bus: board.bus,
+    freshness,
+    now: () => clock.now,
+    tickMs: 1_000_000,
+    log: { warn: () => {} },
+  });
+  stops.push(() => engine.stop());
+  /** One pass of it: the reminders first, then the automations. */
+  const pass = async () => {
+    await engine.pass();
+    await engine.idle();
+  };
   const quiet = () =>
     board.services.notifications
       .list({ kind: "task_quiet" })
@@ -71,58 +82,69 @@ async function setup() {
     pair.runner.services.tasks.addNote(busy.id, "Still at it", "claude");
     freshness.woke(clock.now);
   };
-  return { ...pair, project, busy, idle, freshness, remind, quiet, sleep };
+  return { ...pair, project, busy, idle, freshness, pass, quiet, sleep };
 }
 
 describe("held tasks after the board wakes", () => {
   it("judges nothing about a held task until the log is read, then judges it on what the machine logged", async () => {
-    const { busy, idle, freshness, machine, sync, remind, quiet, sleep } = await setup();
+    const { busy, idle, freshness, machine, sync, pass, quiet, sleep } = await setup();
     sleep();
-    remind();
+    await pass();
     // Before the fix, both had gone quiet here: the board's copy of the busy task ended a day ago.
     expect(quiet()).toEqual([]);
     expect(freshness.settled(machine.id)).toBe(false);
 
     await sync();
     expect(freshness.settled(machine.id)).toBe(true);
-    remind();
+    await pass();
+    expect(quiet()).toEqual([`#${idle.number} has gone quiet`]);
+    expect(quiet()).not.toContain(`#${busy.number} has gone quiet`);
+  });
+
+  it("waits out a link that is still coming back after the wake", async () => {
+    const { busy, idle, net, clock, sync, pass, quiet, sleep } = await setup();
+    sleep();
+    // The network isn't back yet: the first rounds fail, as they do for a while after a resume.
+    net.up = false;
+    await expect(sync()).rejects.toThrow("Nothing answers");
+    clock.now = new Date(clock.now.getTime() + 30_000);
+    await expect(sync()).rejects.toThrow("Nothing answers");
+    await pass();
+    expect(quiet()).toEqual([]);
+
+    net.up = true;
+    await sync();
+    await pass();
     expect(quiet()).toEqual([`#${idle.number} has gone quiet`]);
     expect(quiet()).not.toContain(`#${busy.number} has gone quiet`);
   });
 
   it("judges an offline machine's held tasks on what the board last had", async () => {
-    const { busy, idle, net, sync, remind, quiet, sleep } = await setup();
+    const { busy, idle, net, clock, sync, pass, quiet, sleep } = await setup();
     sleep();
     net.up = false;
-    remind();
+    await pass();
     // Not looked at the machine yet since the wake: it might still answer.
     expect(quiet()).toEqual([]);
 
     await expect(sync()).rejects.toThrow("Nothing answers");
-    remind();
+    clock.now = new Date(clock.now.getTime() + OFFLINE_AFTER_MS);
+    await expect(sync()).rejects.toThrow("Nothing answers");
+    await pass();
     expect(quiet()).toEqual([`#${busy.number} has gone quiet`, `#${idle.number} has gone quiet`].sort());
   });
 
   it("holds a look over a project with held tasks until their machine's log is read", async () => {
-    const { board, project, freshness, sync, sleep } = await setup();
+    const { board, project, sync, pass, sleep } = await setup();
     board.services.autopilot.setScope("project", project.id, "look_over", { mode: "on" });
-    const engine = createAutopilotEngine({
-      services: () => board.services,
-      bus: board.bus,
-      freshness,
-      tickMs: 1_000_000,
-      log: { warn: () => {} },
-    });
     sleep();
-    await engine.pass();
-    await engine.idle();
+    await pass();
     // Not recorded either: the pass after the log is read runs it.
     expect(looks).toEqual([]);
     expect(board.services.autopilot.runsForProject(project.id)).toEqual([]);
 
     await sync();
-    await engine.pass();
-    await engine.idle();
+    await pass();
     expect(looks).toEqual([project.id]);
   });
 });

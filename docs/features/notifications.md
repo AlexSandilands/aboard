@@ -44,7 +44,7 @@ dedupe key exists, or when the retired automation has a run under that key (its 
 default, so they may never have been stored), so an upgrade doesn't repeat what was already reported. The key lives in
 the notification, which is pruned after 30 days: a task left quiet, or a thread left waiting, longer than that is
 reminded of once more, with another note, each month. After the board boots or wakes, a task a machine holds is
-skipped until that machine's log has been read since (or the machine couldn't be reached), so a night's work there
+skipped until that machine's log has been read since (or the machine has stayed out of reach for two minutes), so a night's work there
 isn't taken for quiet ([remote machines](remote-machines.md#after-a-wake)). They were the Remind me about stuck tasks
 (`unstick`) and Unblock dependents (`unblock_dependents`) automations, with the same detection and dedupe keys. One thing
 is gone: a quiet task no longer gets a "Stale" reason on its card and in the sidebar's Needs attention list, because
