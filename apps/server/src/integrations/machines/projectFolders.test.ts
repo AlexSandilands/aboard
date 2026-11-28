@@ -1,0 +1,256 @@
+import { execFile, execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RunGit } from "../backup.ts";
+import { testEnv } from "../../test/gitEnv.ts";
+import { cloneProgress, cloneProjectOperation, type OperationContext } from "./operations.ts";
+import {
+  checkCheckout,
+  checkCloneTarget,
+  expandHome,
+  shortenHome,
+  suggestCheckouts,
+  type FolderRules,
+} from "./projectFolders.ts";
+
+const REMOTE = "github.com/acme/app";
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync(
+    "git",
+    ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args],
+    {
+      cwd,
+      env: testEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+
+const runGit: RunGit = (args, cwd) =>
+  new Promise((resolve) => {
+    execFile("git", args, { cwd, env: testEnv() }, (error, stdout, stderr) =>
+      resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }),
+    );
+  });
+
+/** A repository at `dir` whose origin is `url`, with a commit. */
+function repo(dir: string, url: string | null): string {
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "--quiet");
+  if (url) git(dir, "remote", "add", "origin", url);
+  writeFileSync(join(dir, "README.md"), "hi\n");
+  git(dir, "add", "README.md");
+  git(dir, "commit", "--quiet", "-m", "first");
+  return dir;
+}
+
+let home: string;
+let rules: FolderRules;
+
+beforeAll(() => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), "folders-")));
+  repo(join(home, "Projects", "app"), "git@github.com:Acme/App.git");
+  repo(join(home, "Projects", "other"), "https://github.com/acme/other.git");
+  repo(join(home, "Projects", "nameless"), null);
+  mkdirSync(join(home, "Projects", "plain"));
+  git(join(home, "Projects", "app"), "worktree", "add", "--quiet", "-b", "wt", join(home, "Projects", "app-wt"));
+  mkdirSync(join(home, "Projects", "app", "src"));
+  symlinkSync(join(home, "Projects", "app"), join(home, "app-link"));
+  // The runner's own data dir, with an old clone the runner made itself.
+  repo(join(home, ".runner", "repos", "github.com-acme-app"), "https://github.com/acme/app.git");
+  rules = {
+    home,
+    forbidden: [join(home, ".runner"), join(home, ".runner", "worktrees")],
+    runGit,
+    machineName: () => "engine",
+  };
+});
+
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+describe("checking a folder for a project's checkout", () => {
+  it("takes a main checkout whose origin names the same repository, whatever the URL's form", async () => {
+    const { check, folder } = await checkCheckout("~/Projects/app", REMOTE, rules);
+    expect(check).toEqual({ ok: true, path: "~/Projects/app", branch: "main", error: null });
+    expect(folder).toBe(join(home, "Projects", "app"));
+  });
+
+  it("follows a symlink and records where it leads", async () => {
+    const { check, folder } = await checkCheckout(join(home, "app-link"), REMOTE, rules);
+    expect(check.ok).toBe(true);
+    expect(folder).toBe(join(home, "Projects", "app"));
+  });
+
+  it.each([
+    ["~/Projects/other", "~/Projects/other is a clone of github.com/acme/other, not github.com/acme/app"],
+    ["~/Projects/plain", "~/Projects/plain isn't a git repository"],
+    ["~/Projects/nameless", "~/Projects/nameless has no `origin` remote to check against github.com/acme/app"],
+    [
+      "~/Projects/app-wt",
+      "~/Projects/app-wt is a worktree of ~/Projects/app; choose the main checkout, ~/Projects/app",
+    ],
+    [
+      "~/Projects/app/src",
+      "~/Projects/app/src is inside the repository at ~/Projects/app; choose ~/Projects/app itself",
+    ],
+    ["~/.runner/repos/github.com-acme-app", "That folder is the runner's own (~/.runner); choose one of yours"],
+    ["~", "That folder holds the runner's own data (~/.runner); choose the project's own folder"],
+    ["~/nowhere", "There's no folder ~/nowhere on engine"],
+    ["Projects/app", "Type the folder's full path, starting with / or ~"],
+  ])("refuses %s", async (input, error) => {
+    const { check, folder } = await checkCheckout(input, REMOTE, rules);
+    expect(check.ok).toBe(false);
+    expect(check.error).toBe(error);
+    expect(folder).toBeNull();
+  });
+
+  it("reads origin as configured, not as an insteadOf rewrite would send it", async () => {
+    const dir = repo(join(home, "Projects", "mirrored"), "https://github.com/acme/app.git");
+    git(dir, "config", "url./srv/mirror/app.git.insteadOf", "https://github.com/acme/app.git");
+    expect((await checkCheckout(dir, REMOTE, rules)).check.ok).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("writes paths under the home folder with ~, and expands ~ back", () => {
+    expect(shortenHome(join(home, "a", "b"), home)).toBe("~/a/b");
+    expect(shortenHome("/srv/app", home)).toBe("/srv/app");
+    expect(expandHome("~/a", home)).toBe(join(home, "a"));
+    expect(expandHome("~", home)).toBe(home);
+  });
+});
+
+describe("where a clone may go", () => {
+  it("takes a new or empty folder, and refuses one with files, a file, or the runner's own", () => {
+    mkdirSync(join(home, "empty"));
+    expect(checkCloneTarget("~/new/app", rules)).toEqual({ error: null, folder: join(home, "new", "app") });
+    expect(checkCloneTarget("~/empty", rules).error).toBeNull();
+    expect(checkCloneTarget("~/Projects/app", rules).error).toBe("~/Projects/app isn't empty; choose a new folder");
+    expect(checkCloneTarget("~/Projects/app/README.md", rules).error).toBe("~/Projects/app/README.md is a file");
+    expect(checkCloneTarget("~/.runner/repos/x", rules).error).toMatch(/runner's own/);
+    expect(checkCloneTarget("relative", rules).error).toMatch(/full path/);
+  });
+});
+
+describe("suggesting folders", () => {
+  it("finds main checkouts of the repository under home, and nothing hidden, linked or the runner's", async () => {
+    repo(join(home, "code", "acme", "app"), "https://github.com/acme/app");
+    repo(join(home, "node_modules", "app"), "https://github.com/acme/app");
+    const found = await suggestCheckouts(REMOTE, rules);
+    expect(found.sort()).toEqual(["~/Projects/app", "~/code/acme/app"]);
+  });
+
+  it("stops at its limits", async () => {
+    expect(await suggestCheckouts(REMOTE, rules, { depth: 4, folders: 4_000, ms: 2_000, results: 1 })).toHaveLength(1);
+    // ~/Projects/app is two folders down; a walk of one level finds nothing.
+    expect(await suggestCheckouts(REMOTE, rules, { depth: 1, folders: 4_000, ms: 2_000, results: 8 })).toEqual([]);
+    expect(await suggestCheckouts(REMOTE, rules, { depth: 4, folders: 2, ms: 2_000, results: 8 })).toEqual([]);
+  });
+});
+
+describe("cloning a project", () => {
+  const ctx = (
+    args: { path: string; url: string; remote: string },
+    clone: (dest: string, onOutput?: (text: string) => void) => number,
+  ) => {
+    const updates: Array<Record<string, unknown>> = [];
+    const calls: string[][] = [];
+    const context: OperationContext<typeof args> = {
+      args,
+      cwd: home,
+      signal: new AbortController().signal,
+      update: (patch) => updates.push(patch),
+      exec: (exe, argv, opts) => {
+        calls.push([exe, ...argv]);
+        const code = clone(argv.at(-1)!, opts?.onOutput);
+        return Promise.resolve({
+          exitCode: code,
+          output: code === 0 ? "" : "Cloning...\nfatal: Authentication failed",
+          stdout: "",
+          stdoutTruncated: false,
+        });
+      },
+    };
+    return { context, updates, calls };
+  };
+
+  it("clones the URL into the folder named, reporting git's progress", async () => {
+    const { context, updates, calls } = ctx(
+      { path: "~/fresh/app", url: "https://github.com/acme/app.git", remote: REMOTE },
+      (dest, onOutput) => {
+        mkdirSync(join(dest, ".git"), { recursive: true });
+        onOutput?.("Cloning into 'app'...\rReceiving objects:  42% (42/100), 1.00 MiB | 2.00 MiB/s\r");
+        return 0;
+      },
+    );
+    const result = await cloneProjectOperation(rules).run(context);
+    expect(result).toEqual({ path: "~/fresh/app" });
+    expect(calls[0]).toEqual([
+      "git",
+      "clone",
+      "--progress",
+      "--",
+      "https://github.com/acme/app.git",
+      join(home, "fresh", "app"),
+    ]);
+    expect(updates).toEqual([{ progress: "Receiving objects:  42% (42/100)" }]);
+  });
+
+  it("leaves nothing behind when the clone fails", async () => {
+    const { context } = ctx(
+      { path: "~/failed/app", url: "https://github.com/acme/app.git", remote: REMOTE },
+      (dest) => {
+        mkdirSync(join(dest, ".git"), { recursive: true });
+        return 128;
+      },
+    );
+    await expect(cloneProjectOperation(rules).run(context)).rejects.toThrow(
+      "Couldn't clone https://github.com/acme/app.git: Authentication failed",
+    );
+    expect(existsSync(join(home, "failed", "app"))).toBe(false);
+    // An empty folder the user named is kept, emptied.
+    mkdirSync(join(home, "kept"));
+    const again = ctx({ path: "~/kept", url: "https://github.com/acme/app.git", remote: REMOTE }, (dest) => {
+      mkdirSync(join(dest, ".git"), { recursive: true });
+      return 128;
+    });
+    await expect(cloneProjectOperation(rules).run(again.context)).rejects.toThrow("Couldn't clone");
+    expect(readdirSync(join(home, "kept"))).toEqual([]);
+  });
+
+  it.each([
+    ["https://github.com/acme/other.git", "isn't a URL of github.com/acme/app"],
+    ["ext::sh -c touch% /tmp/x", "isn't a URL of github.com/acme/app"],
+    ["--upload-pack=x@github.com:acme/app", "isn't a URL of github.com/acme/app"],
+  ])("refuses %s, running nothing", async (url, error) => {
+    const { context, calls } = ctx({ path: "~/refused/app", url, remote: REMOTE }, () => 0);
+    await expect(cloneProjectOperation(rules).run(context)).rejects.toThrow(error);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a folder that isn't empty, running nothing", async () => {
+    const { context, calls } = ctx(
+      { path: "~/Projects/app", url: "https://github.com/acme/app.git", remote: REMOTE },
+      () => 0,
+    );
+    await expect(cloneProjectOperation(rules).run(context)).rejects.toThrow("isn't empty");
+    expect(calls).toEqual([]);
+  });
+
+  it("reads git's last percentage", () => {
+    expect(cloneProgress("remote: Counting objects: 100% (5/5), done.\nReceiving objects:  12% (1/8)\r")).toBe(
+      "Receiving objects:  12% (1/8)",
+    );
+    expect(cloneProgress("Cloning into 'app'...")).toBeNull();
+  });
+});

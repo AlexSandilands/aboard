@@ -54,6 +54,7 @@ describe("machine descriptor", () => {
         "launchTokens",
         "taskSessions",
         "tasklessJobs",
+        "checkouts",
       ],
       paired: false,
     });

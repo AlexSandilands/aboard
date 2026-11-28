@@ -56,6 +56,8 @@ export interface CopiedProjectRecord {
   boardId: string | null;
   remote: string | null;
   remoteUrl: string | null;
+  /** The folder the user chose for it here (ADR 0019), as resolved when chosen; null until they choose one. */
+  checkout: string | null;
 }
 
 interface ProjectRow {
@@ -63,6 +65,7 @@ interface ProjectRow {
   board_id: string | null;
   remote: string | null;
   remote_url: string | null;
+  checkout: string | null;
 }
 
 const toProject = (r: ProjectRow): CopiedProjectRecord => ({
@@ -70,6 +73,7 @@ const toProject = (r: ProjectRow): CopiedProjectRecord => ({
   boardId: r.board_id,
   remote: r.remote,
   remoteUrl: r.remote_url,
+  checkout: r.checkout,
 });
 
 /** A board's edit a runner has dealt with. */
@@ -167,7 +171,8 @@ export function createWorkingCopiesRepo(sql: Sql) {
         (remote ? sql.get<ProjectRow>("SELECT * FROM copied_projects WHERE remote = ?", remote) : undefined);
       return row ? toProject(row) : null;
     },
-    setProject(record: CopiedProjectRecord): void {
+    /** Maps a project; its checkout is set apart, with setCheckout, and kept here. */
+    setProject(record: Omit<CopiedProjectRecord, "checkout">): void {
       sql.run(
         `INSERT INTO copied_projects (project_id, board_id, remote, remote_url) VALUES (?, ?, ?, ?)
          ON CONFLICT (project_id) DO UPDATE SET board_id = excluded.board_id, remote = excluded.remote,
@@ -177,6 +182,9 @@ export function createWorkingCopiesRepo(sql: Sql) {
         record.remote,
         record.remoteUrl,
       );
+    },
+    setCheckout(projectId: string, checkout: string | null): void {
+      sql.run("UPDATE copied_projects SET checkout = ? WHERE project_id = ?", checkout, projectId);
     },
 
     appliedEdit(id: string): AppliedEditRecord | null {

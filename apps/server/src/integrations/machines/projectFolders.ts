@@ -1,0 +1,243 @@
+import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { MachineCheckoutCheck } from "@repo/contracts";
+import type { RunGit } from "../backup.ts";
+import { remoteIdentity } from "./checkouts.ts";
+
+// The folders a runner checks before one becomes a project's checkout there (ADR 0019,
+// docs/features/remote-machines.md#projects-on-a-machine): what the user typed, a clone's destination, and the clones
+// of a repository found under the home folder to suggest. Every answer is a sentence the board shows as it is.
+
+export interface FolderRules {
+  /** The home folder of the user the runner runs as: what `~` means. */
+  home: string;
+  /** The runner's own folders (its data dir, its worktrees): never a checkout, never inside one. */
+  forbidden: readonly string[];
+  runGit: RunGit;
+  machineName: () => string;
+}
+
+/** `~` and `~/…` as the home folder; anything else as it is. */
+export function expandHome(input: string, home: string): string {
+  const typed = input.trim();
+  if (typed === "~") return home;
+  if (typed.startsWith("~/") || typed.startsWith("~\\")) return join(home, typed.slice(2));
+  return typed;
+}
+
+/** A folder as the user reads it: under the home folder, as `~/…`. */
+export function shortenHome(path: string, home: string): string {
+  if (path === home) return "~";
+  const rel = relative(home, path);
+  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? `~/${rel.split(sep).join("/")}` : path;
+}
+
+const within = (path: string, folder: string): boolean => path === folder || path.startsWith(folder + sep);
+
+/** A folder with its symlinks resolved, as far as it exists: a destination that doesn't yet keeps its last parts. */
+function realOrNearest(path: string): string {
+  let existing = path;
+  const rest: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return path;
+    rest.unshift(existing.slice(parent.length).replace(/^[/\\]+/, ""));
+    existing = parent;
+  }
+  try {
+    return join(realpathSync(existing), ...rest);
+  } catch {
+    return path;
+  }
+}
+
+/** Why `path` is one of the runner's own folders, or holds one; null when it is neither. */
+function forbiddenReason(path: string, rules: FolderRules): string | null {
+  for (const own of rules.forbidden) {
+    const real = realOrNearest(own);
+    if (within(path, real))
+      return `That folder is the runner's own (${shortenHome(real, rules.home)}); choose one of yours`;
+    if (within(real, path))
+      return `That folder holds the runner's own data (${shortenHome(real, rules.home)}); choose the project's own folder`;
+  }
+  return null;
+}
+
+const refused = (error: string, path: string | null = null): MachineCheckoutCheck => ({
+  ok: false,
+  path,
+  branch: null,
+  error,
+});
+
+/**
+ * Whether the folder the user typed can be `remote`'s checkout here: an absolute folder (after `~`, symlinks
+ * resolved) outside the runner's own, the top of a main checkout (not a linked worktree or a folder inside one) whose
+ * `origin` names the same repository. `folder` is what to record when it can.
+ */
+export async function checkCheckout(
+  input: string,
+  remote: string,
+  rules: FolderRules,
+): Promise<{ check: MachineCheckoutCheck; folder: string | null }> {
+  const machine = rules.machineName();
+  const typed = expandHome(input, rules.home);
+  if (!isAbsolute(typed)) {
+    return { check: refused("Type the folder's full path, starting with / or ~"), folder: null };
+  }
+  const shown = shortenHome(typed, rules.home);
+  let folder: string;
+  try {
+    folder = realpathSync(typed);
+  } catch {
+    return { check: refused(`There's no folder ${shown} on ${machine}`), folder: null };
+  }
+  const display = shortenHome(folder, rules.home);
+  if (!statSync(folder).isDirectory()) return { check: refused(`${display} is a file, not a folder`), folder: null };
+  const own = forbiddenReason(folder, rules);
+  if (own) return { check: refused(own, display), folder: null };
+
+  const parsed = await rules.runGit(
+    ["rev-parse", "--is-bare-repository", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+    folder,
+  );
+  if (parsed.code !== 0) return { check: refused(`${display} isn't a git repository`, display), folder: null };
+  const [bare = "", top = "", gitDir = "", common = ""] = parsed.stdout.trim().split("\n");
+  if (bare.trim() === "true") {
+    return { check: refused(`${display} is a bare repository; choose a checkout with files`, display), folder: null };
+  }
+  const real = (path: string) => {
+    try {
+      return realpathSync(resolve(folder, path.trim()));
+    } catch {
+      return resolve(folder, path.trim());
+    }
+  };
+  const commonDir = real(common);
+  if (real(gitDir) !== commonDir) {
+    const main = shortenHome(dirname(commonDir), rules.home);
+    return {
+      check: refused(`${display} is a worktree of ${main}; choose the main checkout, ${main}`, display),
+      folder: null,
+    };
+  }
+  const topLevel = real(top);
+  if (topLevel !== folder) {
+    const root = shortenHome(topLevel, rules.home);
+    return {
+      check: refused(`${display} is inside the repository at ${root}; choose ${root} itself`, display),
+      folder: null,
+    };
+  }
+
+  // As configured: `remote get-url` applies `insteadOf` rewrites, which can name a mirror or a local path.
+  const origin = await rules.runGit(["config", "--get", "remote.origin.url"], folder);
+  const url = origin.code === 0 ? origin.stdout.trim() : "";
+  if (!url)
+    return { check: refused(`${display} has no \`origin\` remote to check against ${remote}`, display), folder: null };
+  const found = remoteIdentity(url);
+  if (found !== remote) {
+    return {
+      check: refused(
+        found ? `${display} is a clone of ${found}, not ${remote}` : `${display}'s origin, ${url}, names no repository`,
+        display,
+      ),
+      folder: null,
+    };
+  }
+  const branch = await rules.runGit(["branch", "--show-current"], folder);
+  return {
+    check: {
+      ok: true,
+      path: display,
+      branch: branch.code === 0 && branch.stdout.trim() ? branch.stdout.trim() : null,
+      error: null,
+    },
+    folder,
+  };
+}
+
+/**
+ * Where a clone may go: an absolute folder (after `~`) that doesn't exist yet or is empty, outside the runner's own.
+ * The folder is what to clone into when it can.
+ */
+export function checkCloneTarget(input: string, rules: FolderRules): { error: string | null; folder: string } {
+  const typed = expandHome(input, rules.home);
+  if (!isAbsolute(typed)) return { error: "Type the folder's full path, starting with / or ~", folder: typed };
+  const folder = realOrNearest(resolve(typed));
+  const shown = shortenHome(folder, rules.home);
+  const own = forbiddenReason(folder, rules);
+  if (own) return { error: own, folder };
+  if (existsSync(folder)) {
+    if (!statSync(folder).isDirectory()) return { error: `${shown} is a file`, folder };
+    if (readdirSync(folder).length > 0) return { error: `${shown} isn't empty; choose a new folder`, folder };
+  }
+  return { error: null, folder };
+}
+
+/** How far the suggestion scan looks: deep enough for `~/code/acme/app`, short enough to answer while the user types. */
+export interface ScanLimits {
+  depth: number;
+  folders: number;
+  ms: number;
+  results: number;
+}
+
+export const SCAN_LIMITS: ScanLimits = { depth: 4, folders: 4_000, ms: 2_000, results: 8 };
+
+/** Folders nobody keeps a project in, and that are slow to walk. */
+const SKIPPED = new Set(["node_modules", "Library", "AppData", "snap", "go", "venv", "target", "vendor"]);
+
+/** The `origin` URL in a repository's config, read as a file: no git per folder. */
+async function originOf(gitDir: string): Promise<string | null> {
+  const config = await readFile(join(gitDir, "config"), "utf8").catch(() => "");
+  const section = /\[remote\s+"origin"\]([^[]*)/.exec(config)?.[1] ?? "";
+  return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] ?? null;
+}
+
+/**
+ * Main checkouts of `remote` under the home folder, nearest first, `~`-relative: a breadth-first walk that skips
+ * hidden folders and symlinks, stops descending at a repository, and gives up at the limits.
+ */
+export async function suggestCheckouts(
+  remote: string,
+  rules: Pick<FolderRules, "home" | "forbidden">,
+  limits: ScanLimits = SCAN_LIMITS,
+): Promise<string[]> {
+  const found: string[] = [];
+  const own = rules.forbidden.map((dir) => realOrNearest(dir));
+  const deadline = Date.now() + limits.ms;
+  let queue: string[] = [rules.home];
+  let seen = 0;
+  for (let depth = 0; depth <= limits.depth && queue.length > 0; depth++) {
+    const next: string[] = [];
+    for (const dir of queue) {
+      if (found.length >= limits.results || seen >= limits.folders || Date.now() > deadline) return found;
+      seen++;
+      let entries: Dirent[];
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      const git = entries.find((e) => e.name === ".git");
+      if (git) {
+        // A `.git` file is a linked worktree or a submodule: never a main checkout, and nothing to look in.
+        if (git.isDirectory() && dir !== rules.home) {
+          const url = await originOf(join(dir, ".git"));
+          if (url && remoteIdentity(url) === remote) found.push(shortenHome(dir, rules.home));
+        }
+        if (dir !== rules.home) continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || SKIPPED.has(entry.name)) continue;
+        const child = join(dir, entry.name);
+        if (own.some((o) => within(child, o))) continue;
+        next.push(child);
+      }
+    }
+    queue = next;
+  }
+  return found;
+}

@@ -295,7 +295,6 @@ export function createHoldsService(
       }
       const project = deps.projects.get(task.projectId);
       const state = readTaskState(repos, task);
-      void machine;
       return {
         identity: identityOf(task),
         project: {
@@ -312,6 +311,9 @@ export function createHoldsService(
           .forTask(taskId, HANDOVER_RUNS)
           .filter((run) => !run.dryRun && run.finishedAt !== null)
           .map(({ machine: _machine, ...run }) => run),
+        // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
+        checkouts: true,
+        machineName: machine.name,
       };
     },
 
