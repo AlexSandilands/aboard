@@ -11,6 +11,7 @@ import {
   type MachineCheckoutCheck,
   type MachineFolderSuggestions,
   type MachineProjectsView,
+  type MachineProjectT3,
   type MachinesResponse,
   type UpdateMachineInput,
 } from "@repo/contracts";
@@ -186,6 +187,40 @@ export function useDismissMachineClone() {
     mutationFn: ({ machineId, projectId }: { machineId: string; projectId: string }) =>
       api<void>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/clone`, { method: "DELETE" }),
     onError: failed("Couldn't stop the clone"),
+  });
+}
+
+/**
+ * Whether the machine's own T3 Code has the project's checkout there. Apart from the machines key, which every clone's
+ * progress refetches: each read has the machine list its T3 projects and run git in their folders. `t3State` (the
+ * machine's T3 Code as last reported) is in the key, so connecting it there reads this again.
+ */
+export function useMachineProjectT3(
+  machineId: string,
+  projectId: string,
+  options: { enabled: boolean; t3State: string | null },
+) {
+  return useQuery({
+    queryKey: ["machineProjectT3", machineId, projectId, options.t3State],
+    queryFn: ({ signal }) =>
+      api<MachineProjectT3>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/t3`, { signal }),
+    enabled: options.enabled,
+    staleTime: 30_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Adds the project's checkout to the machine's T3 Code; the row shows the answer, a refusal as a toast. */
+export function useAddMachineProjectToT3() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, projectId }: { machineId: string; projectId: string }) =>
+      api<MachineProjectT3>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/t3`, { method: "POST" }),
+    onSuccess: (answer, { machineId, projectId }) => {
+      queryClient.setQueriesData<MachineProjectT3>({ queryKey: ["machineProjectT3", machineId, projectId] }, answer);
+    },
+    onError: failed("Couldn't add it to T3 Code"),
   });
 }
 

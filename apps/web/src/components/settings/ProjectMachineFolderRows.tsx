@@ -4,6 +4,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/machines/machines.logic";
+import { CheckoutT3Line } from "~/components/settings/machines/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckoutDialog";
 import { machineUsable } from "~/components/task/runOn.logic";
 import { useMachineProjects, useMachines } from "~/state/machines";
@@ -34,6 +35,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
               {line.text}
             </span>
           ) : null}
+          <CheckoutT3Line machine={machine} view={view} />
         </span>
       }
       control={

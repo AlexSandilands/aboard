@@ -491,7 +491,9 @@ export function createWorkingCopiesService(
             return existing;
           }
           // The project it has, moved: never a second one, which would leave the board's id on the old one.
-          const moved = deps.projects.update(mapping.projectId, { workspaceRoot: folder });
+          deps.projects.update(mapping.projectId, { workspaceRoot: folder });
+          // The T3 Code project it matched was for the old folder; the new one is matched afresh.
+          const moved = deps.projects.setT3Project(mapping.projectId, null);
           copies.setProject(named);
           copies.setCheckout(mapping.projectId, folder);
           return moved;

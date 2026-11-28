@@ -1,0 +1,199 @@
+import { realpathSync } from "node:fs";
+import {
+  normalizeWorkspaceKey,
+  type CopiedProject,
+  type MachineProjectT3,
+  type MachineT3Status,
+  type Project,
+} from "@repo/contracts";
+import { AppError } from "../../errors.ts";
+import type { Services } from "../../services/types.ts";
+import type { RunGit } from "../backup.ts";
+import type { T3Integration, T3ShellProject } from "../t3.ts";
+import { messageOf } from "../util.ts";
+import { remoteIdentity } from "./checkouts.ts";
+import { shortenHome } from "./projectFolders.ts";
+
+// A project's checkout on this runner as a project in this machine's own T3 Code
+// (docs/features/remote-machines.md#its-project-in-t3-code): found by folder, then by the one stored, then by another
+// clone of the same repository, and added only when the user asks. Never made twice.
+
+export interface T3ProjectMatch {
+  project: T3ShellProject;
+  via: "folder" | "repository";
+}
+
+/** A folder's key with its symlinks resolved where it exists, so `~/code` and the folder it links to are the same. */
+const folderKey = (path: string): string => {
+  try {
+    return normalizeWorkspaceKey(realpathSync.native(path));
+  } catch {
+    return normalizeWorkspaceKey(path);
+  }
+};
+
+/** The repository a folder's `origin` names, as configured (as the checkout was checked); null for none. */
+export async function originOf(folder: string, runGit: RunGit): Promise<string | null> {
+  const result = await runGit(["config", "--get", "remote.origin.url"], folder).catch(() => null);
+  const url = result?.code === 0 ? result.stdout.trim() : "";
+  return url ? remoteIdentity(url) : null;
+}
+
+/**
+ * The T3 project for a checkout: the one at the checkout's own folder, else the one stored (when T3 still has it),
+ * else one whose folder is a clone of the same repository. Null when T3 has none.
+ */
+export async function matchT3Project(input: {
+  checkout: string;
+  remote: string | null;
+  storedId: string | null;
+  projects: readonly T3ShellProject[];
+  remoteOf: (folder: string) => Promise<string | null>;
+}): Promise<T3ProjectMatch | null> {
+  const key = folderKey(input.checkout);
+  const via = (project: T3ShellProject): T3ProjectMatch["via"] =>
+    folderKey(project.workspaceRoot) === key ? "folder" : "repository";
+  const atFolder = input.projects.find((p) => folderKey(p.workspaceRoot) === key);
+  if (atFolder) return { project: atFolder, via: "folder" };
+  const stored = input.storedId ? input.projects.find((p) => p.id === input.storedId) : undefined;
+  if (stored) return { project: stored, via: via(stored) };
+  if (!input.remote) return null;
+  const remotes = await Promise.all(input.projects.map((p) => input.remoteOf(p.workspaceRoot).catch(() => null)));
+  const same = input.projects.find((_, i) => remotes[i] === input.remote);
+  return same ? { project: same, via: "repository" } : null;
+}
+
+export interface RunnerT3Projects {
+  /** Whether this machine's T3 Code has the board's project; a match is stored on the runner's copy. */
+  state(project: Pick<CopiedProject, "id" | "remote">, machineName: string): Promise<MachineProjectT3>;
+  /** Adds the checkout to T3 Code here unless it has a project for it already. Throws a sentence when it can't. */
+  add(project: CopiedProject, machineName: string): Promise<MachineProjectT3>;
+  /** For a launch on a runner's copy that neither its stored id nor its folder found: another clone's T3 project. */
+  findForLaunch(project: Project, projects: readonly T3ShellProject[]): Promise<T3ShellProject | null>;
+  /** Why a launch found no T3 project for one of the runner's copies, saying where to add it. */
+  missingSentence(project: Project): string;
+}
+
+const answer = (
+  state: MachineProjectT3["state"],
+  rest: Partial<Omit<MachineProjectT3, "state">> = {},
+): MachineProjectT3 => ({ state, t3Project: null, via: null, canAdd: false, detail: null, ...rest });
+
+/** What a T3 Code that can't be asked means for the project, in the machine's words. */
+function notConnected(status: MachineT3Status, machine: string): MachineProjectT3 | null {
+  switch (status.state) {
+    case "not-running":
+      return answer("not-connected", { detail: status.detail ?? `T3 Code isn't running on ${machine}` });
+    case "not-connected":
+      return answer("not-connected", { detail: `T3 Code on ${machine} isn't connected` });
+    case "error":
+      return answer("not-connected", { detail: status.detail ?? `T3 Code on ${machine} refused the connection` });
+    default:
+      return null;
+  }
+}
+
+export function createRunnerT3Projects(deps: {
+  services: () => Pick<Services, "workingCopies" | "projects">;
+  t3: Pick<T3Integration, "liveProjects" | "createProject">;
+  /** This machine's T3 Code, as `/machine/status` reports it. */
+  t3Status: () => MachineT3Status;
+  runGit: RunGit;
+  /** The home folder, so a folder reads as `~/…`. */
+  home: string;
+  machineName: () => string;
+}): RunnerT3Projects {
+  const remoteOf = (folder: string) => originOf(folder, deps.runGit);
+
+  /** The runner's copy of a board project and its checkout, or why there is none. */
+  const local = (
+    project: Pick<CopiedProject, "id" | "remote">,
+    machine: string,
+  ): { own: Project; checkout: string } | { error: string } => {
+    const copies = deps.services().workingCopies;
+    const copied = { ...project, title: "", remoteUrl: null };
+    const own = copies.projectFor(copied);
+    const checkout = copies.checkoutOf(copied);
+    if (!own || checkout === null) return { error: `Choose the project's folder on ${machine} first` };
+    return { own, checkout };
+  };
+
+  const matched = (own: Project, match: T3ProjectMatch): MachineProjectT3 => {
+    deps.services().projects.setT3Project(own.id, match.project.id);
+    return answer("in-t3", {
+      t3Project: {
+        id: match.project.id,
+        title: match.project.title,
+        path: shortenHome(match.project.workspaceRoot, deps.home),
+      },
+      via: match.via,
+    });
+  };
+
+  const state: RunnerT3Projects["state"] = async (project, machine) => {
+    const found = local(project, machine);
+    if ("error" in found) return answer("unavailable", { detail: found.error });
+    const status = deps.t3Status();
+    const off = notConnected(status, machine);
+    if (off) return off;
+    let projects: T3ShellProject[];
+    try {
+      projects = await deps.t3.liveProjects();
+    } catch (error) {
+      return answer("unavailable", { detail: messageOf(error) });
+    }
+    const match = await matchT3Project({
+      checkout: found.checkout,
+      remote: project.remote,
+      storedId: found.own.t3ProjectId,
+      projects,
+      remoteOf,
+    });
+    if (match) return matched(found.own, match);
+    const readOnly = status.state === "read-only";
+    const detail = readOnly
+      ? `This connection to T3 Code on ${machine} can only read; pair a link that allows “Operate tasks” to add it`
+      : null;
+    // The stored one is still kept, so a launch says the same until it is added again.
+    return answer(found.own.t3ProjectId ? "gone" : "not-in-t3", { canAdd: !readOnly, detail });
+  };
+
+  return {
+    state,
+
+    async add(project, machine) {
+      const now = await state(project, machine);
+      if (now.state === "in-t3") return now;
+      if (!now.canAdd) throw new AppError("CONFLICT", now.detail ?? `Can't add it to T3 Code on ${machine} now`);
+      const found = local(project, machine);
+      if ("error" in found) throw new AppError("CONFLICT", found.error);
+      const made = await deps.t3.createProject({ title: project.title, workspaceRoot: found.checkout });
+      return matched(found.own, { project: made, via: "folder" });
+    },
+
+    async findForLaunch(project, projects) {
+      const mapping = deps
+        .services()
+        .workingCopies.boardProjects()
+        .find((p) => p.project.id === project.id);
+      if (!mapping?.checkout || !mapping.remoteUrl) return null;
+      const match = await matchT3Project({
+        checkout: mapping.checkout,
+        remote: remoteIdentity(mapping.remoteUrl),
+        storedId: project.t3ProjectId,
+        projects,
+        remoteOf,
+      });
+      if (!match) return null;
+      deps.services().projects.setT3Project(project.id, match.project.id);
+      return match.project;
+    },
+
+    missingSentence(project) {
+      const where = `Settings › Machines › ${deps.machineName()} › Projects`;
+      return project.t3ProjectId
+        ? `${project.title}'s project in T3 Code here was removed; add it again under ${where}`
+        : `${project.title} isn't a project in T3 Code here yet; add it under ${where}`;
+    },
+  };
+}

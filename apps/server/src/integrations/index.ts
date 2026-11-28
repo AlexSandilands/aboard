@@ -1,7 +1,14 @@
 import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { randomUUID } from "node:crypto";
-import { taskLabel, epicBranchName, planningSessionLabel, type AutopilotRun, type T3ThreadRef } from "@repo/contracts";
+import {
+  taskLabel,
+  epicBranchName,
+  planningSessionLabel,
+  type AutopilotRun,
+  type Project,
+  type T3ThreadRef,
+} from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
 import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
 import { createDigestGenerator } from "../autopilot/digest.ts";
@@ -67,7 +74,8 @@ import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
 import { createSettingsAsker } from "./settingsAsk.ts";
-import { createT3Integration, type FetchFn } from "./t3.ts";
+import { createT3Integration, type FetchFn, type T3ShellProject } from "./t3.ts";
+import { createRunnerT3Projects } from "./machines/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
@@ -190,7 +198,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
-    ...(isRunner ? { always: true, machine: thisMachine } : {}),
+    ...(isRunner
+      ? {
+          always: true,
+          machine: thisMachine,
+          // Built with the runner host below; only called once a launch is under way.
+          findProject: (project: Project, projects: readonly T3ShellProject[]) =>
+            runnerHost.t3Projects.findForLaunch(project, projects),
+          missingProject: (project: Project) => runnerHost.t3Projects.missingSentence(project),
+        }
+      : {}),
   });
   // On a board, the threads of a task a machine holds are in that machine's T3 Code: everything here reaches them
   // through it. Built before the machines are (below), and only called after.
@@ -562,6 +579,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     onRestart: (restart) => {
       restartRunner = restart;
     },
+    t3Projects: createRunnerT3Projects({
+      services: deps.services,
+      t3: ownT3,
+      t3Status: () => runnerHost.interactive.t3Status(),
+      runGit: overrides.autopilotGit ?? defaultRunGit,
+      home: folders.home,
+      machineName: () => deps.services().settings.get().machineName,
+    }),
     interactive: createRunnerInteractive({
       services: deps.services,
       t3: ownT3,

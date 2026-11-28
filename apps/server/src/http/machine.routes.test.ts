@@ -55,6 +55,7 @@ describe("machine descriptor", () => {
         "taskSessions",
         "tasklessJobs",
         "checkouts",
+        "t3Projects",
       ],
       paired: false,
     });

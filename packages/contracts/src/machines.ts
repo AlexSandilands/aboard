@@ -47,6 +47,8 @@ export const MachineCapability = z.enum([
    * by itself and doesn't say it.
    */
   "checkouts",
+  /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
+  "t3Projects",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

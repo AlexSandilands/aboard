@@ -695,6 +695,77 @@ describe("T3 thread launch", () => {
     return { ...fake, socket, t3 };
   };
 
+  it("creates a project with projects.mutate and project.create, on the operate scope the board already has", async () => {
+    const { t3, socket } = setup((frame) =>
+      success(frame.id, {
+        id: (frame.payload as { projectId: string }).projectId,
+        title: "Acme",
+        workspaceRoot: "/srv/acme",
+      }),
+    );
+    const made = await t3.createProject({ title: "Acme", workspaceRoot: "/srv/acme" });
+    expect(socket.sent).toHaveLength(1);
+    const [frame] = socket.sent;
+    expect(frame!.tag).toBe("projects.mutate");
+    expect(frame!.payload).toEqual({
+      type: "project.create",
+      commandId: expect.any(String),
+      projectId: made.id,
+      title: "Acme",
+      workspaceRoot: "/srv/acme",
+    });
+    expect(made).toEqual({ id: made.id, title: "Acme", workspaceRoot: "/srv/acme" });
+    expect(socket.closed).toBe(true);
+  });
+
+  describe("a project T3 Code has no project for by id or folder", () => {
+    const elsewhere: Project = {
+      ...acme,
+      workspaceRoot: "/srv/acme",
+      workspaceKey: normalizeWorkspaceKey("/srv/acme"),
+    };
+    const launchWith = (project: Project, findProject?: (p: Project) => Promise<{ id: string } | null>) => {
+      const fake = fakeServices({ token: "tok", projects: [project] });
+      const socket = fakeSocket((frame) =>
+        frame.tag === "server.getConfig"
+          ? success(frame.id, SERVER_CONFIG)
+          : success(frame.id, { isRepo: true, refs: [] }),
+      );
+      const found = vi.fn<(p: Project) => Promise<{ id: string } | null>>(findProject ?? (async () => null));
+      const t3 = createT3Integration({
+        t3Home: makeT3Home(),
+        bus: new EventBus(),
+        services: () => fake.services,
+        fetch: t3Fetch(),
+        openSocket: socket.open,
+        findProject: async (p, projects) => {
+          const hit = await found(p);
+          return hit ? (projects.find((t) => t.id === hit.id) ?? null) : null;
+        },
+        missingProject: (p) =>
+          p.t3ProjectId
+            ? `${p.title}'s project in T3 Code here was removed; add it again`
+            : `${p.title} isn't a project in T3 Code here yet; add it`,
+      });
+      return { t3, found };
+    };
+
+    it("starts in the project the runner matches by repository", async () => {
+      const { t3, found } = launchWith(elsewhere, async () => ({ id: "t3-p1" }));
+      expect((await t3.launchOptions("task-1")).t3ProjectId).toBe("t3-p1");
+      expect(found).toHaveBeenCalledOnce();
+    });
+
+    it("says where to add one, and that a stored one was removed", async () => {
+      await expect(launchWith(elsewhere).t3.launchOptions("task-1")).rejects.toThrow(
+        "Acme isn't a project in T3 Code here yet; add it",
+      );
+      await expect(
+        launchWith({ ...elsewhere, t3ProjectId: "deleted-in-t3" }).t3.launchOptions("task-1"),
+      ).rejects.toThrow("Acme's project in T3 Code here was removed; add it again");
+    });
+  });
+
   it("loads launch options for the T3 project with the same folder", async () => {
     const { t3, socket } = setup((frame) =>
       frame.tag === "server.getConfig"

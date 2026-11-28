@@ -231,6 +231,8 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `PUT /machine/references`  | yes   | The tasks held ones point at, as the board has them now                     |
 | `GET /machine/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
 | `PUT /machine/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
+| `GET /machine/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
+| `POST /machine/projects/:id/t3` | yes | Add the checkout to its T3 Code, unless it has a project for it already |
 
 ```json
 {
@@ -1310,6 +1312,54 @@ that board's Settings instead. This board's own runner says the same under **Let
 A session that can't open in a terminal on the machine offers this too ([agent sessions](agent-sessions.md#on-a-machine)):
 a T3 Code thread there when its T3 Code is connected, else connecting it, which opens this part.
 
+#### Its project in T3 Code
+
+A thread started on the machine goes in the project its T3 Code has for the project's checkout there, so it shows
+in T3 Code like any thread the user started: same project, same worktrees. The runner finds that project, and adds
+one only when the user asks (`integrations/machines/t3Projects.ts`):
+
+1. **By folder**: a T3 project whose folder is the checkout (symlinks resolved).
+2. **By the one stored**: the runner keeps its match in its copy of the project's `t3ProjectId`
+   (`projects.setT3Project`, kept out of the API's project update), and uses it while T3 Code still has it.
+3. **By repository**: a T3 project whose folder's `origin` (as configured, as the checkout was checked) names the same
+   `host/owner/repo`, another clone of it there. The thread then works in that clone.
+
+Nothing else matches, so a project is never made twice. Choosing another folder for the checkout forgets the stored
+match.
+
+| State           | Means                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `in-t3`         | Found, with the T3 project's title and folder, and whether by folder or by repository       |
+| `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                    |
+| `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                         |
+| `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
+| `unavailable`   | The board can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
+
+`GET /machine/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
+the checkout under the board's title with T3's `projects.mutate` (`project.create`, `T3Integration.createProject`),
+which the `orchestration:operate` scope the board already pairs with allows. It matches first, so a project made in
+T3 Code meanwhile is found, not doubled. Both are a normal runner's only, under the `t3Projects` capability; a board's
+own runner refuses them like the rest of `/machine/projects`. On the board they are
+`GET`/`POST /api/machines/:id/projects/:projectId/t3` (`machineProjects.t3`, `addToT3`), and `t3` never throws: an
+older runner or a failed call reads as `unavailable` with the reason.
+
+**A launch** on the runner uses the stored id, else the folder, else asks the same matcher by repository
+(`createT3Integration`'s `findProject`). With none it is refused with where to add it ("App isn't a project in T3 Code
+here yet; add it under Settings › Machines › engine › Projects", or "was removed; add it again" for a stored one),
+which the board shows as "On engine: …".
+
+**On the board**, each set-up checkout on the machine's card and on the project's settings has a line under its folder
+(`CheckoutT3Line`): "In T3 Code on engine." (with the project and folder when matched by repository), "Not in T3 Code
+on engine. Add", "Its project in T3 Code on engine was removed. Add again", or T3 Code's own state with Connect…,
+which brings the card's T3 Code part into view. Its query is apart from the machines key, which a clone's progress
+refetches every second, since each read lists T3's projects and runs git on the machine; it is read again when the
+machine's T3 state changes.
+
+**The hand-off menu** on a task a machine holds offers "New T3 Code thread on engine…" whatever the board's own T3
+Code, off with the reason (`heldT3Entry`, `handoff/machineT3.logic.ts`) while the machine or its T3 Code can't be
+reached or the project isn't in T3 Code there; the T3 launch window shows the same reason and keeps Start off. A state
+not known yet leaves it on, and the window then shows what the machine answers.
+
 #### Terminals on the machine
 
 A CLI session of a held task, and any session whose link names a machine, opens in a terminal on the board that runs
@@ -1622,7 +1672,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
 | `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
 | `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
-| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`) |
+| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
+| `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
@@ -1630,6 +1681,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
+| `apps/server/src/integrations/machines/t3Projects.ts` | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code)) |
 | `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: ssh route, tmux script, quoting, preflight (tested) |
 | `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
 | `apps/server/src/integrations/machines/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
