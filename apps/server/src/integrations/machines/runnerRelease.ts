@@ -58,8 +58,11 @@ export function createRunnerRelease(deps: {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
     for (const link of s.tasks.summary(taskId).links) {
-      // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder.
-      if (link.kind === "agent_session" && !isRunningSession(link.snapshot?.status)) paths.add(link.ref.cwd);
+      // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder, and so
+      // does one linked too recently for its status to have been read.
+      if (link.kind === "agent_session" && link.snapshot && !isRunningSession(link.snapshot.status)) {
+        paths.add(link.ref.cwd);
+      }
     }
     // Never a project's own checkout, nor anything else the user keeps: only what this machine made for runs.
     return [...paths].filter((path) => {
@@ -85,9 +88,11 @@ export function createRunnerRelease(deps: {
     const kept: KeptWorktree[] = [];
     for (const path of paths) {
       try {
+        const merged = await inMerged(path, mergedHeads);
         const outcome = await removeWorktree(deps.runGit, path, {
           // Commits on no branch of `origin` are kept, unless they are what a merged PR ended at.
-          onlyEmpty: !(await inMerged(path, mergedHeads)),
+          onlyEmpty: !merged,
+          mergedBranch: merged,
           branchPrefixes: [AUTOPILOT_BRANCH_PREFIX, SESSION_BRANCH_PREFIX],
         });
         if (outcome === "dirty") kept.push({ path, why: "dirty" });

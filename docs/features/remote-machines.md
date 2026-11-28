@@ -817,11 +817,12 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   Pull back does, but leaves where the task runs alone: a reopened task starts where it, or its project, is set to.
 - **Cleaning up on the machine.** Before it releases, the runner reads the task's worktrees while it still has the
   task's rows (a release may drop them): its runs' `worktreePath` and the folders of its agent sessions whose process
-  is gone (an open session, idle at its prompt, keeps its folder), only those inside its worktrees folder, never a
+  is gone (an open session, idle at its prompt, keeps its folder, and so does one whose status hasn't been read yet), only those inside its worktrees folder, never a
   project's checkout. Each goes through `removeWorktree` with the Autopilot and session branch prefixes: one with
   uncommitted changes is kept (`dirty`), and one whose branch has commits on no branch of `origin` too (`unpushed`),
   so a Won't do task's unpushed work is never lost, unless its tip is one of `mergedHeads` or behind one: a squash
-  merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged. Then it checks
+  merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged, so
+  such a worktree's branch is deleted by force (`mergedBranch`), which git's own merge check would refuse. Then it checks
   again that nothing started meanwhile, and logs `released` with `handBack {reason, kept}`.
 - **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
   done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.

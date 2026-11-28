@@ -227,15 +227,23 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     // A session still open at its prompt: its folder stays, though it has nothing to lose.
     const open = repo.worktree("1-dddddddd", "autopilot/1-dddddddd");
     const sessions = [empty, unpushed, dirty, repo.repo, open];
-    const links = sessions.map(
-      (cwd, i) =>
-        runner.services.links.add(
-          task.id,
-          { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
-          "claude",
-        ).id,
-    );
+    const links = sessions.map((cwd, i) => {
+      const id = runner.services.links.add(
+        task.id,
+        { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
+        "claude",
+      ).id;
+      runner.services.links.setSnapshot(id, { status: "not_running", inApp: false });
+      return id;
+    });
     runner.services.links.setSnapshot(links[4]!, { status: "idle", inApp: false });
+    // Linked a moment ago, its status not read yet: its new worktree stays too.
+    const fresh = repo.worktree("1-eeeeeeee", "autopilot/1-eeeeeeee");
+    runner.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, "9"), cwd: fresh } },
+      "claude",
+    );
     await finishThere(pair, "wont_do");
 
     await pair.handBack();
@@ -247,6 +255,7 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     expect(existsSync(dirty)).toBe(true);
     expect(existsSync(join(repo.repo, "README.md"))).toBe(true);
     expect(existsSync(open)).toBe(true);
+    expect(existsSync(fresh)).toBe(true);
     const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
     expect(released?.payload).toMatchObject({
       handedBack: "wont_do",
@@ -275,11 +284,12 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     const beyond = repo.worktree("1-bbbbbbbb", "autopilot/1-bbbbbbbb");
     commit(beyond, "other.txt");
     [merged, beyond].forEach((cwd, i) => {
-      runner.services.links.add(
+      const link = runner.services.links.add(
         task.id,
         { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
         "claude",
       );
+      runner.services.links.setSnapshot(link.id, { status: "not_running", inApp: false });
     });
     runner.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
     await finishThere(pair);
@@ -299,6 +309,8 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
 
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     expect(existsSync(merged)).toBe(false);
+    // Squashed, so git can't tell it merged: it goes by force all the same.
+    expect(repo.git(repo.repo, "branch", "--list", "autopilot/1-aaaaaaaa")).toBe("");
     expect(existsSync(beyond)).toBe(true);
     const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
     expect(released?.payload).toMatchObject({ handedBack: "done", kept: [{ path: beyond, why: "unpushed" }] });
