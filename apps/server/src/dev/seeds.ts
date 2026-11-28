@@ -1,4 +1,5 @@
 import {
+  CHANGE_LOG_FORMAT,
   taskLabel,
   autopilotSessionName,
   BOARD_REVIEWER,
@@ -1730,7 +1731,49 @@ const machine: Scenario = (s, opts) => {
   });
 };
 
+/**
+ * Held tasks and one a machine handed back, for the card's number and the panel's chip
+ * (docs/features/remote-machines.md#where-a-task-ran). The machine is made up, so it never connects: held tasks show it
+ * as away.
+ */
+const handback: Scenario = (s) => {
+  const project = s.projects.create({ title: "Shop", workspaceRoot: "/nonexistent/shop" });
+  const engine = s.machines.add({
+    instanceId: "00000000-0000-4000-8000-00000000e001",
+    name: "Engine",
+    prefix: "E",
+    routes: [{ kind: "direct", url: "http://127.0.0.1:9/" }],
+  });
+  const holdOn = (taskId: string) => {
+    const request = s.holds.prepare(taskId, engine.id, null);
+    s.holds.confirm(taskId, engine.id, request.state, 0, "user");
+    return request;
+  };
+  holdOn(addTask(s, project.id, { title: "Split the checkout into steps", status: "in_progress", labels: ["web"] }));
+  holdOn(addTask(s, project.id, { title: "Retry failed card payments", status: "done", labels: ["backend"] }));
+  // Handed over, finished there and given back: what the machine's `released` entry does on the board.
+  const back = addTask(s, project.id, { title: "Send receipts by email", status: "done", labels: ["backend"] });
+  const { state } = holdOn(back);
+  s.holds.apply(engine.id, {
+    epoch: "seed",
+    head: 1,
+    held: [],
+    entries: [
+      {
+        id: 1,
+        version: CHANGE_LOG_FORMAT,
+        kind: "released",
+        taskId: back,
+        at: new Date().toISOString(),
+        payload: { state, events: [], handBack: { reason: "done", kept: [] } },
+      },
+    ],
+  });
+  addTask(s, project.id, { title: "Show stock on the product page", status: "review", labels: ["web"] });
+};
+
 export const SCENARIOS = {
+  handback,
   machine,
   branches,
   basic,

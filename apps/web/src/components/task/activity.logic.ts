@@ -53,6 +53,19 @@ const LINK_KIND_LABEL: Record<string, string> = {
 };
 
 const str = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
+
+/** Why a machine gave a finished task back by itself (remote-machines.md#handing-a-finished-task-back). */
+const HAND_BACK_TEXT: Record<string, string> = { done: "done", wont_do: "won't do", archived: "archived" };
+
+/** ". Kept 1 worktree there with work not pushed: <path>", for the worktrees the machine didn't remove. */
+function keptText(value: unknown): string {
+  const kept = Array.isArray(value)
+    ? value.filter((k): k is { path: string } => typeof (k as { path?: unknown } | null)?.path === "string")
+    : [];
+  if (kept.length === 0) return "";
+  const what = kept.length === 1 ? "1 worktree" : `${kept.length} worktrees`;
+  return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
+}
 const num = (value: unknown): number | null => (typeof value === "number" ? value : null);
 /** Another task's number as an entry stored it: `42`, or `E7` for one a machine numbered. */
 const taskNum = storedTaskNumber;
@@ -298,6 +311,12 @@ export function describeEvent(event: TaskEvent, ctx: ActivityContext): ActivityL
       if (p.forced === true) return line("other", `took this back from ${machine} without waiting for it`);
       if (p.lost === true) return line("other", `took this back: ${machine} no longer has it`);
       if (p.moved === true) return line("other", "took this back from its machine: it moved to another board");
+      const handedBack = str(p.handedBack);
+      if (handedBack) {
+        const why = HAND_BACK_TEXT[handedBack] ?? handedBack.replace(/_/g, " ");
+        // The machine is the actor, so the line reads "engine handed this back: done".
+        return line("other", `handed this back: ${why}${keptText(p.kept)}`);
+      }
       return line("other", `took this back from ${machine}`);
     }
     case "edit_refused": {

@@ -42,6 +42,7 @@ import { createMachinesIntegration } from "./machines/index.ts";
 import { ALWAYS_SETTLED, createHeldFreshness } from "./machines/freshness.ts";
 import { createMachineSync } from "./machines/sync.ts";
 import { createAutopilotSync } from "./machines/autopilotSync.ts";
+import { createRunnerRelease } from "./machines/runnerRelease.ts";
 import { createStuckStarts } from "./machines/stuckStarts.ts";
 import { handOverFirst } from "./machines/startOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
@@ -517,6 +518,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runnerHost: RunnerHost = {
     folders,
     jobs,
+    release: createRunnerRelease({
+      services: deps.services,
+      jobs,
+      runGit: overrides.autopilotGit ?? defaultRunGit,
+      worktreesDir: deps.config.worktreesDir,
+      ...(overrides.log ? { log: overrides.log } : {}),
+    }),
     workInFlight,
     work: createRunnerWork({
       services: deps.services,

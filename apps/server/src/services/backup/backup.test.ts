@@ -560,6 +560,8 @@ describe("restore", () => {
           moved_to_json: _mt,
           deleted_at: _del,
           run_on: _ron,
+          ran_on_machine_name: _rn,
+          ran_on_machine_prefix: _rp,
           number_prefix: _np,
           attention_message: _atm,
           attention_actor: _aa,

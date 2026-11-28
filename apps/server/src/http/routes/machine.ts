@@ -10,6 +10,7 @@ import {
   MACHINE_REPLIES_PATH,
   MACHINE_REFERENCES_PATH,
   ReferencesUpdate,
+  ReleaseQuery,
   MACHINE_TASKS_PATH,
   MACHINE_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
@@ -81,6 +82,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchTokens",
   "taskSessions",
   "tasklessJobs",
+  "releaseIfIdle",
 ];
 
 /**
@@ -255,7 +257,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,
-    handle((c) => {
+    handle(async (c) => {
       const id = idParam(c);
       let label = id;
       try {
@@ -263,7 +265,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       } catch {
         // Not here (given back already): its id says which.
       }
-      const position = copies.release(id);
+      const position = await integrations.runnerHost.release.release(id, parseQuery(c, ReleaseQuery));
       logInfo(console, "machines", `gave ${label} back to the board; log at ${position.head}`);
       return c.json(position);
     }),
