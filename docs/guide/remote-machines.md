@@ -95,8 +95,21 @@ Only the providers something would run there are checked: one you added but don'
 menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
 opens with what it can do so far.
 
-Fix things on the machine yourself; the board never changes its credentials or installs anything. It checks again
-within a minute, or now with **Check now**.
+Where the board can help, a check has a **Fix** button, and its arrow lists every way to fix it, each saying what it
+does or why it can't:
+
+- **Fix** runs the check's own command on the machine and checks again. It is offered only for commands that need no
+  password, browser or `sudo`: Homebrew installs, installing a CLI with npm, and `gh auth setup-git` once `gh` is
+  logged in there. If it fails, its output shows under the check.
+- **Fix with agent** has Claude Code on the machine try what Fix can't, without `sudo` (installing into your home
+  folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the
+  machine and `sudo` asks for a password there: where `sudo` works without one, an agent could run anything as root,
+  so the board doesn't offer it.
+- **Copy command** copies the command for you to run on the machine.
+
+Logins that open a browser or ask for a password (`claude`, `codex login`, `gh auth login`), anything that needs
+`sudo`, and `ssh-copy-id` stay yours: run them yourself, and the board checks again within a minute, or now with
+**Check now**. **Stop** ends a fix that is still running.
 
 ### Routes
 

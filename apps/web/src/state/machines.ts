@@ -9,7 +9,10 @@ import {
   type UpdateHostedRunnerInput,
   type Machine,
   type MachineCheckoutCheck,
+  type MachineFixesResponse,
+  type MachineFixId,
   type MachineFolderSuggestions,
+  type StartMachineFixInput,
   type MachineProjectsView,
   type MachineProjectT3,
   type MachinesResponse,
@@ -126,6 +129,36 @@ export function useMachineProjects(machineId: string | null) {
     queryKey: [...queryKeys.machines, machineId, "projects"],
     queryFn: ({ signal }) => api<MachineProjectsView>(`/api/machines/${enc(machineId!)}/projects`, { signal }),
     enabled: machineId !== null,
+  });
+}
+
+/**
+ * The fixes asked of the machine (its card's Fix menu), running or ended. Under the machines key, so `machines.changed`
+ * (a fix starting or ending) refetches it.
+ */
+export function useMachineFixes(machineId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.machines, machineId, "fixes"],
+    queryFn: ({ signal }) => api<MachineFixesResponse>(`/api/machines/${enc(machineId)}/fixes`, { signal }),
+    enabled,
+  });
+}
+
+/** Starts a fix on the machine; the card follows it. */
+export function useStartMachineFix() {
+  return useMutation({
+    mutationFn: ({ machineId, ...input }: StartMachineFixInput & { machineId: string }) =>
+      api<void>(`/api/machines/${enc(machineId)}/fixes`, { method: "POST", body: input }),
+    onError: failed("Couldn't start the fix"),
+  });
+}
+
+/** Stops a fix still running, or forgets one that ended. */
+export function useDismissMachineFix() {
+  return useMutation({
+    mutationFn: ({ machineId, fix }: { machineId: string; fix: MachineFixId }) =>
+      api<void>(`/api/machines/${enc(machineId)}/fixes/${enc(fix)}`, { method: "DELETE" }),
+    onError: failed("Couldn't stop the fix"),
   });
 }
 

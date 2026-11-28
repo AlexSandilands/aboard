@@ -610,6 +610,12 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
   Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. The board checks
   the same before it sends anything (`integrations/machines/fixes.ts`).
+- **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
+  offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
+  with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
+  the row with its output until dismissed, and the row stays under Needs you until then, even once its check
+  passes. A row with no fix id (a login in a browser, `ssh-copy-id`), or on a runner without `prerequisiteFixes`,
+  keeps its command and Copy.
 - **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
   `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
   check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
