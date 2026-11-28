@@ -1,0 +1,276 @@
+import {
+  ApiErrorBody,
+  CLONE_PROJECT_OPERATION,
+  MACHINE_PROJECTS_PATH,
+  MachineCheckoutCheck,
+  MachineProjectsResponse,
+  machineProjectPath,
+  type CloneMachineProjectInput,
+  type CopiedProject,
+  type MachineCloneProgress,
+  type MachineCloneUrl,
+  type MachineProjectView,
+  type MachineProjectsView,
+  type Project,
+  type SetMachineCheckoutRequest,
+} from "@repo/contracts";
+import type { EventBus } from "../../bus.ts";
+import { AppError } from "../../errors.ts";
+import type { Services } from "../../services/types.ts";
+import type { RunGit } from "../backup.ts";
+import { remoteRepo } from "../gitRemote.ts";
+import { messageOf, type Logger } from "../util.ts";
+import { remoteIdentity } from "./checkouts.ts";
+import type { MachinesIntegration } from "./index.ts";
+import type { RemoteWork } from "./remoteWork.ts";
+
+// The board's side of each project's folder on a machine (docs/features/remote-machines.md#projects-on-a-machine,
+// ADR 0019): the Projects part of a machine's card and the Set up dialog. The machine checks and records the folder;
+// the board shows what it last reported, and follows a clone it asked for.
+
+export interface MachineProjects {
+  /** The board's projects with a repository, each with its checkout on the machine as last reported. */
+  view(machineId: string): Promise<MachineProjectsView>;
+  /** Clones of the project's repository the machine found under its user's home folder. */
+  suggestions(machineId: string, projectId: string): Promise<string[]>;
+  /** Whether a folder on the machine can be the project's checkout, changing nothing. */
+  check(machineId: string, projectId: string, path: string): Promise<MachineCheckoutCheck>;
+  /** Makes a folder on the machine the project's checkout there. Throws the machine's sentence when it can't be. */
+  set(machineId: string, projectId: string, path: string): Promise<MachineCheckoutCheck>;
+  /** Starts a clone on the machine, then sets it as the checkout; follow it in `view`. */
+  clone(machineId: string, projectId: string, input: CloneMachineProjectInput): void;
+  /** Cancels a clone still going, or forgets one that failed. */
+  dismissClone(machineId: string, projectId: string): void;
+}
+
+export function createMachineProjects(deps: {
+  services: () => Services;
+  machines: Pick<MachinesIntegration, "request" | "can" | "checkouts" | "updatesWithApp" | "refresh" | "list">;
+  work: Pick<RemoteWork, "taskless">;
+  bus: EventBus;
+  runGit: RunGit;
+  log?: Logger;
+}): MachineProjects {
+  const log = deps.log ?? console;
+  const clones = new Map<string, MachineCloneProgress & { abort: AbortController }>();
+  const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
+  const changed = () => deps.bus.publish({ type: "machines.changed" });
+
+  const remoteOf = async (project: Project): Promise<{ remote: string; remoteUrl: string } | null> => {
+    if (!project.workspaceRoot) return null;
+    const result = await deps.runGit(["remote", "get-url", "origin"], project.workspaceRoot).catch(() => null);
+    const remoteUrl = result?.code === 0 ? result.stdout.trim() : "";
+    const remote = remoteUrl ? remoteIdentity(remoteUrl) : null;
+    return remote ? { remote, remoteUrl } : null;
+  };
+
+  /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
+  const copiedOf = async (projectId: string): Promise<CopiedProject & { remote: string; remoteUrl: string }> => {
+    const project = deps.services().projects.get(projectId);
+    const found = await remoteOf(project);
+    if (!found)
+      throw new AppError("VALIDATION", `${project.title} has no repository, so it needs no folder on a machine`);
+    return { id: project.id, title: project.title, ...found };
+  };
+
+  /** Why the machine's projects can't be set up from here, or null when they can. */
+  const blockedReason = (machineId: string): string | null => {
+    const machine = deps.services().machines.get(machineId);
+    if (deps.machines.updatesWithApp(machineId)) {
+      return `${machine.name} is part of a board's own install, which clones the projects it is given by itself`;
+    }
+    const can = deps.machines.can(machineId, "checkouts");
+    if (can === false) {
+      return `${machine.name} runs a version that clones projects by itself; update it to choose each project's folder there`;
+    }
+    if (can === null) return `${machine.name} hasn't answered yet; its projects show once it is connected`;
+    return null;
+  };
+
+  const assertCan = (machineId: string) => {
+    const reason = blockedReason(machineId);
+    if (reason) throw new AppError("CONFLICT", reason);
+  };
+
+  /** The machine's answer, or its refusal as an AppError with its own sentence. */
+  const call = async <T>(
+    machineId: string,
+    path: string,
+    init: RequestInit | undefined,
+    parse: (json: unknown) => T,
+    timeoutMs?: number,
+  ): Promise<T> => {
+    const machine = deps.services().machines.get(machineId);
+    const res = await deps.machines.request(machineId, path, init, timeoutMs ? { timeoutMs } : undefined);
+    const json: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      const refused = ApiErrorBody.safeParse(json);
+      if (refused.success) throw new AppError(refused.data.error.code, refused.data.error.message);
+      throw new AppError(
+        "CONFLICT",
+        res.status === 404
+          ? `${machine.name} runs a version that can't set up projects; update it first`
+          : `${machine.name} answered ${res.status}`,
+      );
+    }
+    return parse(json);
+  };
+
+  const put = (machineId: string, request: Omit<SetMachineCheckoutRequest, "machineName">) => {
+    const body: SetMachineCheckoutRequest = { ...request, machineName: deps.services().machines.get(machineId).name };
+    return call(
+      machineId,
+      machineProjectPath(body.project.id),
+      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+      (json) => MachineCheckoutCheck.parse(json),
+      // A folder's check runs git a few times; a slow disk shouldn't read as a failure.
+      15_000,
+    );
+  };
+
+  /**
+   * The URLs to offer for a clone: the board's own `origin` and the same repository over the other transport, the
+   * one pushes already work over on the machine (#220's checks) first.
+   */
+  const cloneUrlsOf = (machineId: string, remoteUrl: string): MachineCloneUrl[] => {
+    const repo = remoteRepo(remoteUrl);
+    if (!repo) return [];
+    const own: MachineCloneUrl["transport"] = /^https?:\/\//i.test(remoteUrl) ? "https" : "ssh";
+    const urls: Record<MachineCloneUrl["transport"], string> = {
+      https: own === "https" ? remoteUrl : `https://${repo.host}/${repo.repo}.git`,
+      ssh: own === "ssh" ? remoteUrl : `git@${repo.host}:${repo.repo}.git`,
+    };
+    const pushes = deps.machines.list().machines.find((m) => m.id === machineId)?.pushes ?? [];
+    const works = (transport: MachineCloneUrl["transport"]): boolean | null => {
+      const tried = pushes.filter((p) => p.host === repo.host && p.transport === transport);
+      if (tried.some((p) => p.state === "ok")) return true;
+      return tried.some((p) => p.state === "failing") ? false : null;
+    };
+    const rank = (t: MachineCloneUrl["transport"]) => (works(t) === true ? 0 : t === own ? 1 : 2);
+    return (["https", "ssh"] as const)
+      .map((transport) => ({ url: urls[transport], transport, pushes: works(transport) }))
+      .sort((a, b) => rank(a.transport) - rank(b.transport));
+  };
+
+  const startClone = async (
+    machineId: string,
+    project: CopiedProject & { remote: string },
+    input: CloneMachineProjectInput,
+    entry: MachineCloneProgress & { abort: AbortController },
+  ) => {
+    const result = (await deps.work.taskless(
+      machineId,
+      { scope: "machine" },
+      CLONE_PROJECT_OPERATION,
+      { path: input.path, url: input.url, remote: project.remote },
+      {
+        signal: entry.abort.signal,
+        onUpdate: (patch) => {
+          if (typeof patch.progress === "string") {
+            entry.progress = patch.progress;
+            changed();
+          }
+        },
+      },
+    )) as { path?: unknown } | null;
+    const path = typeof result?.path === "string" ? result.path : input.path;
+    await put(machineId, { project, path, dryRun: false });
+  };
+
+  return {
+    async view(machineId) {
+      const blocked = blockedReason(machineId);
+      const report = deps.machines.checkouts(machineId);
+      const reported = new Map((report ?? []).map((c) => [c.projectId, c]));
+      const projects: MachineProjectView[] = [];
+      for (const project of deps.services().projects.list()) {
+        const found = await remoteOf(project);
+        if (!found) continue;
+        const checkout = reported.get(project.id);
+        const clone = clones.get(cloneKey(machineId, project.id));
+        projects.push({
+          projectId: project.id,
+          title: project.title,
+          remote: found.remote,
+          // A project the machine never had is one not set up there, once the machine says anything at all.
+          state: blocked || !report ? "unknown" : (checkout?.state ?? "not-set-up"),
+          path: checkout?.path ?? null,
+          cloneUrls: cloneUrlsOf(machineId, found.remoteUrl),
+          clone: clone ? { state: clone.state, path: clone.path, progress: clone.progress, error: clone.error } : null,
+        });
+      }
+      return { blocked, projects };
+    },
+
+    async suggestions(machineId, projectId) {
+      assertCan(machineId);
+      const project = await copiedOf(projectId);
+      const query = new URLSearchParams({ remote: project.remote });
+      // The machine walks its home folder, which can take a couple of seconds.
+      const answer = await call(
+        machineId,
+        `${MACHINE_PROJECTS_PATH}?${query.toString()}`,
+        undefined,
+        (json) => MachineProjectsResponse.parse(json),
+        10_000,
+      );
+      return answer.suggestions;
+    },
+
+    async check(machineId, projectId, path) {
+      assertCan(machineId);
+      return put(machineId, { project: await copiedOf(projectId), path, dryRun: true });
+    },
+
+    async set(machineId, projectId, path) {
+      assertCan(machineId);
+      const check = await put(machineId, { project: await copiedOf(projectId), path, dryRun: false });
+      // Shown at once, not after the next half-minute check.
+      await deps.machines.refresh(machineId);
+      changed();
+      return check;
+    },
+
+    clone(machineId, projectId, input) {
+      assertCan(machineId);
+      const key = cloneKey(machineId, projectId);
+      if (clones.get(key)?.state === "running") {
+        throw new AppError("CONFLICT", "That project is being cloned there already");
+      }
+      const entry = {
+        state: "running" as const,
+        path: input.path,
+        progress: null,
+        error: null,
+        abort: new AbortController(),
+      };
+      const tracked: MachineCloneProgress & { abort: AbortController } = entry;
+      clones.set(key, tracked);
+      changed();
+      void (async () => {
+        try {
+          await startClone(machineId, await copiedOf(projectId), input, tracked);
+          clones.delete(key);
+          await deps.machines.refresh(machineId);
+        } catch (error) {
+          if (tracked.abort.signal.aborted) clones.delete(key);
+          else {
+            tracked.state = "failed";
+            tracked.error = messageOf(error);
+            log.warn(`[machines] clone for ${projectId} failed: ${tracked.error}`);
+          }
+        }
+        changed();
+      })();
+    },
+
+    dismissClone(machineId, projectId) {
+      const key = cloneKey(machineId, projectId);
+      const entry = clones.get(key);
+      if (!entry) return;
+      if (entry.state === "running") entry.abort.abort();
+      else clones.delete(key);
+      changed();
+    },
+  };
+}

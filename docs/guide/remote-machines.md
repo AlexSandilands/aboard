@@ -49,6 +49,33 @@ open it. A machine that needs something from you opens by itself.
 | Needs updating     | It runs a version the board can't talk to. Nothing is exchanged until it has updated   |
 | Not paired         | It no longer accepts this board. Run `aboard-server pair` on it and enter the new code |
 
+### Projects
+
+A task runs on a machine in **that project's folder on the machine**, which you choose. The machine never clones a
+project by itself. Open the machine's row: **Projects on <machine>** lists each of this board's projects that has a
+git repository, with its folder there or **Not set up**. **Set up…** offers two ways:
+
+- **Use a folder** that is already a clone of the project there. Type its path (`~/code/app` works); the machine
+  checks it as you type, and suggests the clones of the same repository it finds in its home folder. It has to be
+  the main checkout (not a worktree), outside the runner's own folder, with `origin` pointing at the same repository.
+- **Clone into a folder** you name, new or empty, over the URL you pick. The one that pushes already work over on
+  that machine is listed first. The row shows the clone's progress, and the project is set up when it finishes.
+
+Agents work in worktrees made from that folder, and a custom automation's command or script, or a session on the
+current checkout, runs in the folder itself, so it is the same project you open there in T3 Code or a terminal.
+**Use another folder…** moves the project, once the machine holds none of its tasks. The same row is in Settings ›
+Projects › General as **Folder on <machine>**. A project with no repository needs no folder.
+
+Until a project is set up on a machine, its tasks can't be handed to that machine: the board says so and points you
+here. If the folder is later moved or deleted, the row says **Folder missing**; set it up again.
+
+> [!NOTE]
+> **After updating from a version that cloned by itself:** the machine's earlier clones in
+> `~/.aboard-runner/repos/` are not used. Pull back any tasks the machine holds, delete that `repos` folder and the
+> runner's `worktrees` folder beside it on the machine, then set each project up from its row. A task the machine
+> already holds keeps working in the old clone until you pull it back, and so does a scheduled automation pinned to
+> the machine until its project is set up there.
+
 ### Logins
 
 Agents on the other machine use **that machine's** logins, not this one's. The board checks four and shows what is
@@ -109,8 +136,8 @@ machine whose prefix is E.
 work happens there. A thread or a session from the hand-off window would run on this machine, so the window won't
 start the work of a task set to another machine: pick **This machine** in its strip to start it here instead. Planning
 it from the window (Plan with me) is fine, since that doesn't start the task. If the
-machine can't be reached or can't clone the repository when Autopilot starts the task, the run fails with the reason
-and nothing starts here.
+machine can't be reached, or the project isn't [set up](#projects) there, when Autopilot starts the task, the run
+fails with the reason and nothing starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
 machine stays there until it is finished, or until you pull it back.
@@ -145,7 +172,7 @@ letter (**D**182), and its panel says where it is: **On devbox**.
 - **Reviews happen there too.** Review rounds open and the board's reviewer runs on the machine, by your review
   settings; the findings show in the task's panel as usual, and Run review or resolving a finding on the board
   reaches the machine.
-- **A custom automation's command or script** for the task runs on the machine, in its copy of the project, as the
+- **A custom automation's command or script** for the task runs on the machine, in the project's folder there, as the
   user the runner runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on
   devbox" in Usage) and, for agents, its transcript.

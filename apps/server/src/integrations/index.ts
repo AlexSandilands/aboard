@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { randomUUID } from "node:crypto";
 import { taskLabel, epicBranchName, planningSessionLabel, type AutopilotRun, type T3ThreadRef } from "@repo/contracts";
@@ -47,11 +48,13 @@ import { handOverFirst } from "./machines/startOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
+import { createMachineProjects } from "./machines/projects.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
 import { asRunnerRequest, createRunnerWork } from "./machines/runnerWork.ts";
-import { MACHINE_OPERATIONS, type MachineOperation } from "./machines/operations.ts";
+import { machineOperations, type MachineOperation } from "./machines/operations.ts";
+import type { FolderRules } from "./machines/projectFolders.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
@@ -139,7 +142,7 @@ export interface IntegrationOverrides {
     logins?: Partial<LoginProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
-    /** The operations task-less jobs may name, instead of MACHINE_OPERATIONS. */
+    /** The operations task-less jobs may name, instead of machineOperations'. */
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
@@ -451,6 +454,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     pump: (machineId) => machineSync.pump(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const machineProjects = createMachineProjects({
+    services: deps.services,
+    machines,
+    work: remoteWork,
+    bus: deps.bus,
+    runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
@@ -496,7 +507,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const jobs = createMachineJobs();
   const workInFlight = () => deps.services().autopilot.status().active.length + jobs.inFlight((kind) => kind !== "run");
+  const folders: FolderRules = {
+    // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
+    home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
+    // The runner's own: its data dir (its database, the old clones in `repos/`) and its worktrees.
+    forbidden: [dirname(deps.config.reposDir), deps.config.worktreesDir],
+    runGit: overrides.autopilotGit ?? defaultRunGit,
+    machineName: () => deps.services().settings.get().machineName,
+  };
   const runnerHost: RunnerHost = {
+    folders,
     jobs,
     release: createRunnerRelease({
       services: deps.services,
@@ -514,7 +534,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
-      operations: overrides.runnerHost?.operations ?? MACHINE_OPERATIONS,
+      operations: overrides.runnerHost?.operations ?? machineOperations({ folders }),
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
@@ -532,7 +552,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           .workingCopies.boardProjects()
           // A project with no repository has nothing to push.
           .filter(({ remoteUrl }) => remoteUrl !== null)
-          .map(({ boardId, project }) => ({ projectId: boardId, title: project.title, dir: project.workspaceRoot })),
+          // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
+          // not as the clone it made by itself before. A board's own runner still pushes from its clones.
+          .map(({ boardId, project, checkout }) => ({
+            projectId: boardId,
+            title: project.title,
+            dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
+          })),
     }),
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
@@ -570,6 +596,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     autopilotSync,
     runnerHost,
     remoteWork,
+    machineProjects,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },

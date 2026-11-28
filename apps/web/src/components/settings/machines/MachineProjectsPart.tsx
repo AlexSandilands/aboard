@@ -1,0 +1,142 @@
+import type { Machine, MachineProjectView } from "@repo/contracts";
+import { useState } from "react";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
+import { useDismissMachineClone, useMachineProjects } from "~/state/machines";
+import { CHECKOUT_BADGES, asSentence, checkoutLine } from "./machines.logic";
+import { Callout, Hint, Part } from "./parts";
+import { SetUpCheckoutDialog } from "./SetUpCheckoutDialog";
+
+/** Whether the board can talk to the machine now, which setting a folder up needs. */
+const reachable = (machine: Machine) => machine.connection === "connected";
+
+/** One project's checkout on the machine: its folder or state, and the one thing to do about it. */
+export function CheckoutRow({
+  machine,
+  view,
+  onSetUp,
+  showTitle = true,
+}: {
+  machine: Machine;
+  view: MachineProjectView;
+  onSetUp: () => void;
+  /** Off where the row is already the project's (its settings page). */
+  showTitle?: boolean;
+}) {
+  const dismiss = useDismissMachineClone();
+  const line = checkoutLine(view, machine.name);
+  const badge = CHECKOUT_BADGES[view.clone?.state === "running" ? "unknown" : view.state];
+  const clone = view.clone;
+  return (
+    <li className="flex min-w-0 flex-col gap-2 py-1.5">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+        {/* Wide enough for a folder's path: on a phone the button goes under it rather than squeezing it. */}
+        <div className="min-w-0 flex-1 basis-60">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {showTitle ? <span className="font-medium">{view.title}</span> : null}
+            {clone?.state === "running" ? (
+              <Badge variant="info">
+                <Spinner className="size-3" /> Cloning
+              </Badge>
+            ) : (
+              <Badge variant={badge.tone}>{badge.label}</Badge>
+            )}
+          </span>
+          {line.text ? (
+            <p
+              className={
+                view.state === "ready" && clone?.state !== "running"
+                  ? "font-mono text-xs break-all text-foreground/80"
+                  : "text-xs break-words text-muted-foreground"
+              }
+            >
+              {clone?.state === "running" ? `${clone.path}: ${line.text}` : line.text}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {clone?.state === "running" ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={dismiss.isPending}
+              onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}
+            >
+              Cancel
+            </Button>
+          ) : line.action ? (
+            <Button
+              size="xs"
+              variant={view.state === "ready" ? "ghost" : view.state === "missing" ? "outline" : "default"}
+              disabled={!reachable(machine)}
+              onClick={onSetUp}
+            >
+              {line.action}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {clone?.state === "failed" ? (
+        <Callout tone="error">
+          <p className="break-words">{asSentence(clone.error ?? "The clone failed")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="xs" variant="outline" disabled={!reachable(machine)} onClick={onSetUp}>
+              Try again…
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={dismiss.isPending}
+              onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </Callout>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * An open machine's Projects part (docs/features/remote-machines.md#projects-on-a-machine): each of the board's
+ * projects with a repository, the folder chosen for it there, and Set up. A board's own runner and an older runner
+ * say why there is nothing to set.
+ */
+export function MachineProjectsPart({ machine }: { machine: Machine }) {
+  const projects = useMachineProjects(machine.id);
+  const [setting, setSetting] = useState<string | null>(null);
+  const data = projects.data;
+  const open = data?.projects.find((p) => p.projectId === setting) ?? null;
+  return (
+    <Part title={`Projects on ${machine.name}`}>
+      {!data ? (
+        <Hint>{projects.error ? projects.error.message : "Loading projects…"}</Hint>
+      ) : data.blocked ? (
+        <Hint>{asSentence(data.blocked)}</Hint>
+      ) : data.projects.length === 0 ? (
+        <Hint>No project on this board has a repository yet, so there is nothing to set up here.</Hint>
+      ) : (
+        <>
+          <ul className="flex flex-col divide-y divide-border/40">
+            {data.projects.map((view) => (
+              <CheckoutRow
+                key={view.projectId}
+                machine={machine}
+                view={view}
+                onSetUp={() => setSetting(view.projectId)}
+              />
+            ))}
+          </ul>
+          <Hint>
+            {reachable(machine)
+              ? `Agents on ${machine.name} work in worktrees made from each project's folder. Projects with no repository need none.`
+              : `Folders can be set once ${machine.name} is connected.`}
+          </Hint>
+        </>
+      )}
+      {open ? <SetUpCheckoutDialog machine={machine} view={open} onClose={() => setSetting(null)} /> : null}
+    </Part>
+  );
+}

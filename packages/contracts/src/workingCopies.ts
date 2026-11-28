@@ -402,6 +402,13 @@ export const HandOverRequest = z.object({
    * rounds and fix attempts used). Absent from a board from before Autopilot ran on machines.
    */
   runs: z.array(AutopilotRun).optional(),
+  /**
+   * The board sets each project's folder on the machine (ADR 0019), so a runner may refuse a project that has none.
+   * Absent from a board from before that, which a runner with `checkouts` refuses, saying to update the board.
+   */
+  checkouts: z.boolean().optional(),
+  /** What the board calls the machine, for the sentences the machine answers with; its own name otherwise. */
+  machineName: z.string().max(100).optional(),
 });
 export type HandOverRequest = z.infer<typeof HandOverRequest>;
 

@@ -244,7 +244,7 @@ describe("Autopilot on a machine", () => {
   });
 
   it("runs a scheduled automation pinned to the machine there, and not on the board", async () => {
-    const { board, runner, machine, project, sync, cloned } = await setup();
+    const { board, runner, machine, project, sync, cloned, setUpFor } = await setup();
     const custom = board.services.customAutomations.create({
       name: "Nightly",
       trigger: {
@@ -271,8 +271,15 @@ describe("Autopilot on a machine", () => {
     expect(runnerSide.runsHere(automation(runner.services))).toBe(true);
     expect(runnerSide.owns(candidate, automation(runner.services))).toBe(true);
 
-    // The machine clones the project it runs in and switches the automation on there, as the board has it.
-    await vi.waitFor(() => expect(cloned).toHaveLength(1));
+    // The machine waits for the project it runs in to be set up there (ADR 0019), then switches the automation on
+    // there, as the board has it.
+    expect(cloned).toEqual([]);
+    await setUpFor({
+      id: project.id,
+      title: project.title,
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    });
     const cloneThere = await vi.waitFor(() => {
       const found = runner.services.workingCopies.projectFor({
         id: project.id,

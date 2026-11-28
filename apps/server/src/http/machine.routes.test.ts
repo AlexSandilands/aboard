@@ -55,6 +55,7 @@ describe("machine descriptor", () => {
         "taskSessions",
         "tasklessJobs",
         "releaseIfIdle",
+        "checkouts",
       ],
       paired: false,
     });
