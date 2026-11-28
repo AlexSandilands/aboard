@@ -10,6 +10,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useDismissAutopilotRun, useRetryAutopilotRun } from "~/state/mutations";
 import { useAutopilotOverview, useAutopilotRuns } from "~/state/queries";
+import { FlagRetryButton } from "./FlagRetryButton";
 import { pausedForRun } from "./health.logic";
 import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
 import { threadLinkLabel } from "./runHistory.logic";
@@ -17,6 +18,7 @@ import {
   automationTitle,
   dismissableRun,
   formatCost,
+  retryTitle,
   runStatusLabel,
   runStatusVariant,
   summaryRun,
@@ -53,7 +55,7 @@ export function AutopilotSection({ task }: { task: TaskDetail }) {
       }
     >
       {epic ? null : <AutopilotFlags task={task} />}
-      {flag && flagged ? <FlagNotice runId={flag.id} reason={flagged} /> : null}
+      {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
       {runs.length === 0 ? (
         <p className="px-1.5 text-xs text-muted-foreground">Autopilot hasn&apos;t run on this task.</p>
       ) : (
@@ -73,15 +75,17 @@ export function AutopilotSection({ task }: { task: TaskDetail }) {
 }
 
 /**
- * The flag Autopilot put on the task, with a Dismiss for when the user has dealt with it. Unlike Retry it redoes
- * nothing: the run stays as it was, so it can't repeat an action that already took effect.
+ * The flag Autopilot put on the task, with Retry when its run can be tried again (as on the flag at the top of the
+ * panel) and a Dismiss for when the user has dealt with it. Unlike Retry, Dismiss redoes nothing: the run stays as it
+ * was, so it can't repeat an action that already took effect.
  */
-function FlagNotice({ runId, reason }: { runId: string; reason: AttentionReason }) {
+function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; reason: AttentionReason }) {
   const { mutate: dismiss, isPending } = useDismissAutopilotRun();
   return (
     <div className="mx-1.5 mb-1.5 flex min-w-0 items-start gap-2 rounded-md border border-border/60 bg-card/40 p-2 text-xs">
       <AttentionIcon severity={reason.severity} className="mt-0.5" />
       <span className="min-w-0 flex-1 text-muted-foreground [overflow-wrap:anywhere]">{reason.message}</span>
+      <FlagRetryButton task={task} />
       <Button
         size="xs"
         variant="outline"
@@ -114,7 +118,7 @@ function RunRow({ run, title, retryable }: { run: AutopilotRun; title: string; r
           {formatElapsedDurationLabel(at)}
         </span>
         {/* What you can do sits on the header line, as in Runs; what it can open is a link on the line below. */}
-        {retryable ? <RetryButton runId={run.id} /> : null}
+        {retryable ? <RetryButton runId={run.id} title={retryTitle(run)} /> : null}
       </div>
       {run.summary ? <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{run.summary}</p> : null}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
@@ -142,7 +146,7 @@ function RunRow({ run, title, retryable }: { run: AutopilotRun; title: string; r
 }
 
 /** Frees the run's work for the engine's next pass, which acts again if there is still work to do. */
-function RetryButton({ runId }: { runId: string }) {
+function RetryButton({ runId, title }: { runId: string; title: string }) {
   const retry = useRetryAutopilotRun();
   return (
     <Button
@@ -150,7 +154,7 @@ function RetryButton({ runId }: { runId: string }) {
       variant="ghost"
       className="-my-0.5 shrink-0"
       disabled={retry.isPending}
-      title="Let Autopilot try this again on its next pass"
+      title={title}
       onClick={() => retry.mutate(runId)}
     >
       <RotateCwIcon />

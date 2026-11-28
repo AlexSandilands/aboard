@@ -390,6 +390,15 @@ longer stands (`CONFLICT`), does nothing for one already dismissed, logs an `aut
 `autopilot.changed` and the task so open boards refresh. REST only, no MCP tool: it is the user saying they dealt with it.
 Backups leave runs out, so the column is not in the dump.
 
+**Retry on the flag.** The flag offers **Retry** beside Dismiss, both on its row at the top of the task panel
+(`AttentionFlags`) and on the Autopilot section's notice, since its message often says to retry and the run's own Retry is
+further down. Both use `FlagRetryButton`, which shows it only when the run's row would (`flagRetryRun` in
+`autopilot.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
+`canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
+retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
+run row): "Allow one more review round" for a skipped Review PRs run, a fresh set of attempts for Fix PRs' gave-up
+notice, otherwise "Let Autopilot try this again on its next pass". UI only: the server and MCP are unchanged.
+
 "After" is decided by stored times, so a status change never ties with a flag: `statusChangeTime` in
 `services/tasks.ts` stores a time a millisecond past the task's latest flagged run when the move would otherwise
 land in the same millisecond. A flag raised after a move stands, except in the rare case the move had to step
