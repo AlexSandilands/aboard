@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createContext } from "../context.ts";
+import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { seedModelPrices, seedUsage } from "./usageSeed.ts";
 import type { Db } from "../db/database.ts";
@@ -1527,6 +1528,7 @@ const branches: Scenario = (s, opts) => {
     execFileSync("git", ["-c", "user.name=Seed", "-c", "user.email=seed@example.com", ...args], {
       cwd,
       stdio: "ignore",
+      env: childEnvironment(),
     });
   git(repo, "init", "--quiet", "--initial-branch=main");
   writeFileSync(join(repo, "README.md"), "Branch picker demo\n");
@@ -1607,6 +1609,7 @@ const machine: Scenario = (s, opts) => {
     execFileSync("git", ["-c", "user.name=Seed", "-c", "user.email=seed@example.com", ...args], {
       cwd,
       stdio: "ignore",
+      env: childEnvironment(),
     });
   mkdirSync(origin, { recursive: true });
   mkdirSync(repo, { recursive: true });

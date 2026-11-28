@@ -450,7 +450,7 @@ export function createAutopilotRunner(deps: {
     const tools = request.runTools ? await mintRunTools(request.run.id, request.runTools, options) : null;
     try {
       const env = {
-        ...(where.hooksPath ? pushGuardEnv(where.hooksPath, process.env.GIT_CONFIG_PARAMETERS) : {}),
+        ...(where.hooksPath ? pushGuardEnv(where.hooksPath) : {}),
         ...mcpWaitEnv({ access, untrusted: request.untrustedInput, tools: request.tools, runTools: Boolean(tools) }),
         ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
       };

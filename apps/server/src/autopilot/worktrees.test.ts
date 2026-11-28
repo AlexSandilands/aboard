@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup.ts";
+import { childEnvironment } from "../integrations/childEnv.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { pushGuardEnv } from "./pushGuard.ts";
@@ -91,13 +92,11 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   describe("the push guard", () => {
-    it("passes core.hooksPath on as one quoted key=value, after any parameters already set", () => {
-      expect(pushGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks", undefined)).toEqual({
+    it("passes core.hooksPath on as one quoted key=value", () => {
+      expect(pushGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks")).toEqual({
         GIT_CONFIG_PARAMETERS: "'core.hooksPath=C:/w/.git/worktrees/x/autopilot-hooks'",
       });
-      expect(pushGuardEnv("/r/it's/hooks", " 'user.name=A' ").GIT_CONFIG_PARAMETERS).toBe(
-        "'user.name=A' 'core.hooksPath=/r/it'\\''s/hooks'",
-      );
+      expect(pushGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
     });
 
     /** git as the agent runs it: with the guard's hooks in its environment. */
@@ -106,7 +105,7 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         cwd: wt.path,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, ...pushGuardEnv(wt.hooksPath!, process.env.GIT_CONFIG_PARAMETERS) },
+        env: childEnvironment(pushGuardEnv(wt.hooksPath!)),
       }).trim();
     const push = (wt: Worktree, ...args: string[]) => {
       try {

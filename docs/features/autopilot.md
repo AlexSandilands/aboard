@@ -1432,7 +1432,8 @@ the automation. Runs stay, under the old key.
   passed as arguments to another program are still unsafe there, since Windows PowerShell doesn't escape their quotes
   and `.cmd`/`.bat` programs re-parse them in cmd.exe; only the guide and the editor can warn about it), in the
   project's `workspaceRoot`, with the
-  server's environment minus every `brandEnv` variable (the API token) plus the values as `brandEnv` variables
+  server's environment minus every `brandEnv` variable (the API token) and inherited git config (see
+  [the agent's environment](#the-agents-environment)) plus the values as `brandEnv` variables
   (`customShellEnv`). The command is never interpolated, and `{{…}}` in it is refused on save. A timeout kills the
   process tree (`processTree.ts`, shared with `claude -p`), with SIGKILL and giving up on the run 5 seconds later if
   it doesn't end. Non-zero exits and timeouts fail the run and flag the task; the output's last 4,000 characters and
@@ -2026,9 +2027,27 @@ refuses a delete, a push to `refs/heads/<default branch>`, and a push whose remo
 local one (a force-push; a remote commit the worktree hasn't fetched is refused too, as it can't be told apart). It
 then runs the repository's own `pre-push`; every other hook just runs the repository's own (where git would look:
 `git rev-parse --git-path hooks`, so a `~` in `core.hooksPath` is expanded), so its lint and commit-message checks
-still apply. Git run by the board itself, or by the user in that worktree, doesn't use the guard. If the guard can't be installed the
+still apply. Git run by the board itself, or by the user in that worktree, doesn't use the guard. The server's own
+`GIT_CONFIG_PARAMETERS` isn't chained in: an agent doesn't inherit it, so the guard's is the only one it sees. If the guard can't be installed the
 worktree is removed and the run fails. It is a guard rail, not a sandbox: `git push --no-verify` skips it. Codex has
 nothing that refuses `gh pr merge`; only the prompt says not to.
+
+#### The agent's environment
+
+Every agent, command, script and terminal the board or a runner starts gets `childEnvironment(extra)`
+(`integrations/childEnv.ts`): the server's environment without its own variables (every `brandEnv` name: the API
+token, a runner service's `SERVICE` and `LAUNCHER`, `HOME`, `PORT`, `ROLE`...) and without inherited git config
+(`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`), then the run's own values on top, untouched: the
+push guard, the run token, `MCP_CONNECTION_NONBLOCKING`, a command's task values. Names compare case-insensitively,
+as Windows treats them. The board's own git (backups, a runner's checkouts) drops inherited git config the same way.
+Agents reach the board through their MCP config, never these variables. Without it, a runner service's `SERVICE=1`
+made an agent's own test suite see a self-updating install, and a parent run's push guard refused the pushes its
+test fixtures make to temp repositories.
+
+This repo's server tests are immune to both too: a vitest setup file (`src/test/inheritedEnv.ts`) removes the same
+variables, the git fixtures (`src/test/gitRepo.ts`, `gitEnv.ts`) take git redirects out of what their git sees, and
+the self-updater tests inject an empty environment. `pnpm --filter @repo/server test:hostile-env` runs the suite with
+a runner service's variables and a refusing push guard exported and the setup file's cleanup off, to prove it.
 
 **Cleanup** (`autopilot/cleanup.ts`) runs hourly with the pollers. It removes a finished headless run's worktree
 once the task has a merged PR, or `worktreeRetentionDays` after the run finished. It uses `git worktree remove`

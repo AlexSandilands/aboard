@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { captureProcess } from "./captureProcess.ts";
-import { powershellScript, shellEnvironment, SHELL_OUTPUT_TAIL } from "./shellCommand.ts";
+import { childEnvironment } from "./childEnv.ts";
+import { powershellScript, SHELL_OUTPUT_TAIL } from "./shellCommand.ts";
 
 // Autopilot's script actions: a script the user wrote, run in a project's folder by its language's interpreter. As
 // with shell actions, task values reach it only as environment variables (and, here, as JSON on stdin): the body is
@@ -142,7 +143,7 @@ export const asciiJson = (value: unknown): string =>
     .join("");
 
 export const runScript: RunScript = async (request) => {
-  const env = shellEnvironment(request.env);
+  const env = childEnvironment(request.env);
   // Checked before anything is written: a missing interpreter is the user's to fix, not a spawn error.
   const probe = scriptInvocation(request.language, "script", env);
   if ("missing" in probe) throw new InterpreterMissingError(probe.missing);
