@@ -303,7 +303,6 @@ export interface RunnerRequest {
   stillWanted?: () => boolean;
 }
 
-/** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 /**
  * The run's task went to the machine it is set to run on, which runs Autopilot itself and starts it there: nothing
  * starts here (remote-machines.md#handing-over-at-start).
@@ -318,6 +317,7 @@ export class HandedOverError extends Error {
   }
 }
 
+/** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
   constructor(message: string) {
     super(message);
