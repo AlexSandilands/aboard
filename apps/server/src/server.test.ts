@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import { startServer } from "./server.ts";
 import { harnessHomesFrom } from "./services/skillSync.ts";
 import { runningServerUrl } from "./serverFile.ts";
+import { withoutProcesses } from "./test/harness.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -41,7 +42,7 @@ function testConfig(overrides: Partial<Config> = {}): Config {
 // Each test boots real servers (DB + migrations), which can exceed vitest's 5s default on the Windows CI runner.
 describe("startServer", { timeout: 20_000 }, () => {
   it("listens on a free port, serves health, and closes despite an open SSE stream", async () => {
-    const server = await startServer(testConfig());
+    const server = await startServer(testConfig(), withoutProcesses());
     expect(server.port).toBeGreaterThan(0);
     expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
 
@@ -61,7 +62,7 @@ describe("startServer", { timeout: 20_000 }, () => {
   });
 
   it("reports the runner role in health", async () => {
-    const server = await startServer(testConfig({ role: "runner" }));
+    const server = await startServer(testConfig({ role: "runner" }), withoutProcesses());
     const health = await fetch(`${server.url}/api/health`);
     expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "runner" });
     await server.close();
@@ -71,20 +72,20 @@ describe("startServer", { timeout: 20_000 }, () => {
     const config = testConfig();
     const projectsOf = async (url: string) =>
       (await (await fetch(`${url}/api/projects`)).json()) as Array<{ id: string; title: string }>;
-    const first = await startServer(config);
+    const first = await startServer(config, withoutProcesses());
     const before = await projectsOf(first.url);
     expect(before.map((p) => p.title)).toEqual(["General"]);
     await first.close();
 
-    const second = await startServer(config);
+    const second = await startServer(config, withoutProcesses());
     expect(await projectsOf(second.url)).toEqual(before);
     await second.close();
   });
 
   it("rejects when the port is taken and releases the database", async () => {
-    const first = await startServer(testConfig());
+    const first = await startServer(testConfig(), withoutProcesses());
     const config = testConfig({ port: first.port });
-    await expect(startServer(config)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    await expect(startServer(config, withoutProcesses())).rejects.toMatchObject({ code: "EADDRINUSE" });
     // The failed attempt must not leave the DB file locked (Windows can't delete open files).
     rmSync(config.homeDir, { recursive: true, force: true });
     await first.close();
@@ -93,7 +94,7 @@ describe("startServer", { timeout: 20_000 }, () => {
   it("records itself in the data dir while running, so a restore can refuse", async () => {
     const config = testConfig();
     expect(await runningServerUrl(config.homeDir)).toBeNull();
-    const server = await startServer(config);
+    const server = await startServer(config, withoutProcesses());
     expect(await runningServerUrl(config.homeDir)).toBe(server.url);
     await server.close();
     expect(await runningServerUrl(config.homeDir)).toBeNull();

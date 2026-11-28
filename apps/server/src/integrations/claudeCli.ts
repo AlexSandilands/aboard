@@ -85,6 +85,10 @@ export function spawnCli(
   return { child, group };
 }
 
+/** What an aborted job rejects with: the signal's reason when it is an error. */
+const abortReason = (signal: AbortSignal): Error =>
+  signal.reason instanceof Error ? signal.reason : new Error("The run was stopped");
+
 function run(
   exe: string,
   args: string[],
@@ -95,9 +99,15 @@ function run(
     env?: NodeJS.ProcessEnv;
     label?: string;
     onStdoutLine?: (line: string) => void;
+    signal?: AbortSignal;
   },
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
+    const { signal } = opts;
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
     const { child, group } = spawnCli(exe, args, opts);
     let stdout = "";
     let stderr = "";
@@ -107,6 +117,16 @@ function run(
       killTree(child);
       reject(new Error(`${opts.label ?? "Claude Code"} didn't finish within ${formatDuration(opts.timeoutMs)}`));
     }, opts.timeoutMs);
+    const aborted = () => {
+      killTree(child);
+      reject(abortReason(signal!));
+    };
+    signal?.addEventListener("abort", aborted, { once: true });
+    const settled = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+      if (group !== undefined) liveGroups.delete(group);
+    };
     const decoder = new StringDecoder("utf8");
     child.stdout.on("data", (chunk: Buffer) => {
       const text = decoder.write(chunk);
@@ -118,13 +138,11 @@ function run(
     });
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.on("error", (error) => {
-      clearTimeout(timer);
-      if (group !== undefined) liveGroups.delete(group);
+      settled();
       reject(error);
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      if (group !== undefined) liveGroups.delete(group);
+      settled();
       if (partial) opts.onStdoutLine?.(partial);
       resolve({ code, stdout, stderr });
     });
@@ -228,6 +246,8 @@ export interface ClaudeJob {
   timeoutMs: number;
   /** Replaces the environment (build it with childEnvironment); defaults to the server's, less the board's own. */
   env?: NodeJS.ProcessEnv;
+  /** Ends the CLI and what it started when aborted, rejecting with the signal's reason. */
+  signal?: AbortSignal;
 }
 
 const cliPath = (cli: string | null, command = "claude", label = "Claude Code"): string => {
@@ -247,6 +267,7 @@ export async function runClaude({
   timeoutMs,
   env,
   onStdoutLine,
+  signal,
 }: ClaudeJob): Promise<string> {
   const result = await run(cliPath(cli, command, label), args, {
     cwd,
@@ -255,6 +276,7 @@ export async function runClaude({
     label,
     ...(env ? { env } : {}),
     ...(onStdoutLine ? { onStdoutLine } : {}),
+    ...(signal ? { signal } : {}),
   });
   if (result.stdout.trim()) return result.stdout;
   throw new Error(`${label} exited with code ${result.code}: ${result.stderr.trim().slice(0, 300) || "no output"}`);
