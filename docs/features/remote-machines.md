@@ -448,8 +448,9 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
   does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
 - `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
-  checkout there yet), or `unknown` (being checked, or didn't finish). Any host reports its real result; only the
-  `gh auth setup-git` / `gh auth login` fix is GitHub's. Other failures quote git's last line.
+  checkout there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
+  with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result; only the
+  `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed. Other failures quote git's last line.
 - It never slows the status: `/machine/status` answers with the last result (`unknown` "Being checked." at first)
   and starts a check in the background when one is due. A pass is checked again after 10 minutes, anything else after
   a minute, so a fix the user makes shows within a minute. gh's login is read only when a push fails, for the fix text.
@@ -457,7 +458,8 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   a "Fix with agent" can run).
 
 `pushes` is null when the runner has no projects, and from a runner before this check; the board keeps it in memory
-like `t3`. While it has entries, the card shows a row per project in place of the `git` login, and a failing one puts
+like `t3`. The card shows a row per project, and once one of them was actually tried (`ok` or `failing`) they
+replace the `git` login, which until then is all there is, and a failing one puts
 "Can't push N projects" on the machine's closed row and opens it.
 
 ### Updates

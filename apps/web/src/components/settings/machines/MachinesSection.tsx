@@ -42,13 +42,13 @@ import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader, StatusD
 import { AddMachineDialog } from "./AddMachineDialog";
 import {
   LOGIN_WORDS,
-  PUSH_WORDS,
   asSentence,
   directRouteFrom,
   loginName,
   machineSummary,
   moveRoute,
   pushName,
+  pushWords,
   shownLogins,
   t3Line,
   untilLabel,
@@ -261,7 +261,7 @@ function LoginsPart({ machine }: { machine: Machine }) {
               key={push.projectId}
               badge={PUSH_BADGES[push.state]}
               name={pushName(push)}
-              words={PUSH_WORDS[push.state]}
+              words={pushWords(push)}
               detail={push.detail}
               command={push.state === "failing" ? push.command : null}
             />

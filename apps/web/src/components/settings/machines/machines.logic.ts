@@ -1,6 +1,7 @@
 // Pure helpers for Settings › Integrations › Machines: what a machine's closed row says, and the sentences in it.
 import {
   BRAND,
+  MACHINE_PUSH_CHECKING,
   type Machine,
   type MachineLogin,
   type MachinePush,
@@ -32,7 +33,10 @@ export const loginMissing = (login: MachineLogin): boolean => login.state === "l
  */
 export function shownLogins(machine: Machine): MachineLogin[] {
   const logins = machine.logins ?? [];
-  return machine.pushes?.length ? logins.filter((login) => login.name !== "git") : logins;
+  // Only a push that was actually tried says more than the git login; until then (not cloned, still being checked)
+  // the machine-wide check is all there is.
+  const tried = machine.pushes?.some((push) => push.state === "ok" || push.state === "failing");
+  return tried ? logins.filter((login) => login.name !== "git") : logins;
 }
 
 /** A project the machine can't push from. `unknown` and `not-cloned` aren't counted: nothing was refused. */
@@ -45,6 +49,10 @@ export const PUSH_WORDS: Record<MachinePush["state"], string> = {
   "not-cloned": "Not cloned yet",
   unknown: "Couldn't check",
 };
+
+/** How a project's push reads, telling a first check still running from one that couldn't be made. */
+export const pushWords = (push: MachinePush): string =>
+  push.state === "unknown" && push.detail === MACHINE_PUSH_CHECKING ? "Checking" : PUSH_WORDS[push.state];
 
 /** "git push · aboard (https)": the project, and the transport when known. */
 export const pushName = (push: MachinePush): string =>

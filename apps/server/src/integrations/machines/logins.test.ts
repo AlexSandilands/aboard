@@ -112,18 +112,26 @@ describe("pushing from each project's checkout", () => {
   };
 
   /** A runner whose git answers `push` with `push` and `get-url` with `url`; gh logged in or not. */
-  function runner(opts: { url: string; push: ProbeResult | (() => Promise<ProbeResult>); gh?: boolean; dir?: string }) {
+  function runner(opts: {
+    url: string;
+    push: ProbeResult | (() => Promise<ProbeResult>);
+    gh?: boolean | "missing";
+    dir?: string;
+    unborn?: boolean;
+  }) {
     let clock = 0;
     const runs: Array<{ args: string[]; env: Record<string, string> | undefined }> = [];
     const dir = opts.dir ?? checkout();
     const detector = createLoginDetector(
       {
         env: { PATH: "/usr/bin", GIT_SSH_COMMAND: "ssh -i ~/.ssh/work" },
-        find: (command) => (["git", "gh"].includes(command) ? `/usr/bin/${command}` : null),
+        find: (command) =>
+          command === "git" || (command === "gh" && opts.gh !== "missing") ? `/usr/bin/${command}` : null,
         run: (exe, args, _timeout, env) => {
           runs.push({ args, env });
           if (exe.endsWith("gh")) return Promise.resolve(opts.gh === false ? failed : ok);
           if (args.includes("get-url")) return Promise.resolve({ code: 0, stdout: `${opts.url}\n`, stderr: "" });
+          if (args.includes("rev-parse")) return Promise.resolve(opts.unborn ? failed : ok);
           if (args.includes("push")) return typeof opts.push === "function" ? opts.push() : Promise.resolve(opts.push);
           return Promise.resolve(failed);
         },
@@ -167,6 +175,28 @@ describe("pushing from each project's checkout", () => {
     const other = await runner({ url: "https://gitlab.example.com/acme/app.git", push: noCredentials }).settle();
     expect(other).toMatchObject({ host: "gitlab.example.com", state: "failing", command: null });
     expect(other.detail).toContain("credential helper for gitlab.example.com");
+  });
+
+  it("names no command when gh isn't installed, since `gh auth login` would fail", async () => {
+    const push = await runner({
+      url: "https://github.com/acme/aboard.git",
+      push: noCredentials,
+      gh: "missing",
+    }).settle();
+    expect(push).toMatchObject({ state: "failing", command: null });
+    expect(push.detail).toContain("Install gh on engine");
+  });
+
+  it("doesn't fail a checkout with no commit yet, which has nothing to push", async () => {
+    const r = runner({ url: "https://github.com/acme/empty.git", push: ok, unborn: true });
+    r.detector.pushes();
+    await vi.waitFor(() =>
+      expect(r.detector.pushes()?.[0]).toMatchObject({
+        state: "unknown",
+        detail: "Checked once the checkout has a commit.",
+      }),
+    );
+    expect(r.runs.some((run) => run.args.includes("push"))).toBe(false);
   });
 
   it("passes when the dry run gets through, over HTTPS with a helper or SSH with a key", async () => {

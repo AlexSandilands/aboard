@@ -1,7 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { BRAND, type MachineLogin, type MachineLoginName, type MachinePush } from "@repo/contracts";
+import {
+  BRAND,
+  MACHINE_PUSH_CHECKING,
+  type MachineLogin,
+  type MachineLoginName,
+  type MachinePush,
+} from "@repo/contracts";
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../claudeCli.ts";
 import { remoteRepo } from "../gitRemote.ts";
@@ -179,6 +185,12 @@ export function pushFailure(
         command: "gh auth setup-git",
       };
     }
+    if (host === "github.com" && context.gh?.state === "missing") {
+      return {
+        detail: `HTTPS push to github.com has no credentials. Install gh on ${context.machine} and run \`gh auth login\`, then \`gh auth setup-git\`; or set up another credential helper, or use an SSH remote.`,
+        command: null,
+      };
+    }
     if (host === "github.com") {
       return {
         detail: `HTTPS push to github.com has no credentials. Run \`gh auth login\` on ${context.machine}, then \`gh auth setup-git\`, or use an SSH remote.`,
@@ -233,6 +245,11 @@ async function pushCheck(
     return { ...base, ...none, state: "unknown", detail: "The checkout has no `origin` to push to." };
   }
   const where = pushTransport(url.stdout.trim());
+  // A clone of an empty repository has no commit to push, which says nothing about credentials.
+  const head = await probes.run(git, ["-C", target.dir, "rev-parse", "--verify", "-q", "HEAD"], PROBE_TIMEOUT_MS, env);
+  if (head.code !== 0) {
+    return { ...base, ...where, state: "unknown", detail: "Checked once the checkout has a commit.", command: null };
+  }
   const result = await probes.run(
     git,
     ["-C", target.dir, "push", "--dry-run", "--no-verify", "origin", `HEAD:refs/heads/${BRAND.id}-push-probe`],
@@ -326,7 +343,7 @@ export function createLoginDetector(
     transport: null,
     host: null,
     state: "unknown",
-    detail: "Being checked.",
+    detail: MACHINE_PUSH_CHECKING,
     command: null,
   });
 

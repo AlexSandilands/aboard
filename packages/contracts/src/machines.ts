@@ -151,6 +151,9 @@ export type MachineT3Status = z.infer<typeof MachineT3Status>;
 export const MachinePushState = z.enum(["ok", "failing", "not-cloned", "unknown"]);
 export type MachinePushState = z.infer<typeof MachinePushState>;
 
+/** The `detail` of an `unknown` push whose first check is still running, so the card can say so rather than "Couldn't check". */
+export const MACHINE_PUSH_CHECKING = "Being checked.";
+
 export const MachinePush = z.object({
   /** The board's id for the project. */
   projectId: z.string(),
