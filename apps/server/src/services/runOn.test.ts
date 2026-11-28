@@ -82,9 +82,20 @@ describe("where a task runs, in get_task", () => {
     expect(renderTaskDetail(detail, undefined)).not.toContain("Machine:");
   });
 
-  it("says a held task stays on its machine until the user pulls it back", () => {
+  it("says a held task comes back once it is finished, or when the user pulls it back", () => {
     const { s, task } = setup();
     const held = { ...s.tasks.detail(task.id), hold: { machineId: "m", machineName: "engine", since: "", waiting: 0 } };
-    expect(renderTaskDetail(held, undefined)).toContain("It stays there until the user pulls it back");
+    const text = renderTaskDetail(held, undefined);
+    expect(text).toContain("Held by: engine");
+    expect(text).toContain("It comes back to the board by itself once it is finished");
+    expect(text).toContain("or when the user pulls it back");
+    expect(text).not.toContain("Ran on:");
+  });
+
+  it("says where a task that is back from its machine ran", () => {
+    const { s, task } = setup();
+    const back = { ...s.tasks.detail(task.id), ranOn: { machineId: "m", machineName: "engine", prefix: "E" } };
+    expect(renderTaskDetail(back, undefined)).toContain("Ran on: engine (the machine that last held this task");
+    expect(renderTaskDetail(s.tasks.detail(task.id), undefined)).not.toContain("Ran on:");
   });
 });

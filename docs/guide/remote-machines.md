@@ -140,7 +140,7 @@ machine can't be reached, or the project isn't [set up](#projects) there, when A
 fails with the reason and nothing starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
-machine stays there until you pull it back.
+machine stays there until it is finished, or until you pull it back.
 
 ## Tasks a machine holds
 
@@ -194,12 +194,28 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
   on <machine>** is off and says why.
 - **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
-  project, and moving it to another board.
+  project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
+  it is still being worked on.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 
 **When the machine can't be reached**, the chip reads **devbox · offline**, the card's letter is greyed and struck
 through, and the panel says since when, with **Try now**. The agent on the machine carries on meanwhile.
+
+### When the task is finished
+
+A task the machine holds comes back to the board **by itself** once it is Done (its PR merged, or it was closed) or
+Won't do, and nothing is working on it there any more: no Autopilot run, no job and no busy session. There is
+nothing to click. If the machine can't be reached at that moment, the task comes back once it can.
+
+- **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 in a softer colour,
+  with no pill. The panel says **Ran on devbox**.
+- **The activity says so in one line**: "devbox handed this back: done".
+- **The machine tidies up after it.** It removes the task's worktrees and branches that have nothing to lose (a
+  session still open there keeps its folder). A
+  worktree with uncommitted changes, or with commits that aren't on GitHub, is kept, and the activity line names it:
+  "Kept 1 worktree there with work not pushed: …". Push your work before you finish a task on a machine.
+- **Reopening it** follows the usual rules: it starts where the task, or its project, is set to run.
 
 ### Pulling a task back
 

@@ -24,6 +24,8 @@ export interface PairOptions {
    * from before then expect. False leaves every project not set up, for tests of that.
    */
   autoSetUp?: boolean;
+  /** Where the runner makes its worktrees, for tests that check what it removes. */
+  runnerWorktreesDir?: string;
 }
 
 /**
@@ -56,6 +58,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     role: "runner",
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
     ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
+    ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),
     integrations: {
       now: () => clock.now,
       readRemote: () => null,

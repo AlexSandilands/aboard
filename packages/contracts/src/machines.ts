@@ -47,6 +47,11 @@ export const MachineCapability = z.enum([
    * by itself and doesn't say it.
    */
   "checkouts",
+  /**
+   * `DELETE /machine/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
+   * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
+   */
+  "releaseIfIdle",
   /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
   "t3Projects",
 ]);
