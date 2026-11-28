@@ -9,6 +9,7 @@ import {
   isSupersededRun,
   orchestrateChanged,
   orchestrateQuietSince,
+  orchestrateSeenStuck,
   orchestrateStallBucket,
   resolveAutopilot,
   unretiredKey,
@@ -241,5 +242,12 @@ describe("Orchestrate's fingerprint", () => {
     expect(orchestrateChanged(["a"], ["a", "b"])).toBe(false);
     expect(orchestrateChanged(["a", "c"], ["a", "b"])).toBe(true);
     expect(orchestrateChanged([], [])).toBe(false);
+  });
+
+  it("says a task was seen stuck only when the last look saw it 8 hours quiet or more", () => {
+    expect(orchestrateSeenStuck(null, "t1")).toBe(false);
+    expect(orchestrateSeenStuck(["t1|in_progress||quiet:2"], "t1")).toBe(false);
+    expect(orchestrateSeenStuck(["t1|in_progress||quiet:3"], "t1")).toBe(true);
+    expect(orchestrateSeenStuck(["t10|in_progress||quiet:4"], "t1")).toBe(false);
   });
 });

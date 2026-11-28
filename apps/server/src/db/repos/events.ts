@@ -78,13 +78,14 @@ export function createEventsRepo(sql: Sql) {
         )?.n ?? 0
       );
     },
-    /** When the latest event not by `actor` happened, or null when there is none. */
-    lastAtExcept(taskId: string, actor: string): string | null {
+    /** When the latest event by none of `actors` happened, or null when there is none. */
+    lastAtExcept(taskId: string, actors: string | readonly string[]): string | null {
+      const list = typeof actors === "string" ? [actors] : actors;
       return (
         sql.get<{ at: string | null }>(
-          "SELECT MAX(at) AS at FROM task_events WHERE task_id = ? AND actor <> ?",
+          `SELECT MAX(at) AS at FROM task_events WHERE task_id = ? AND actor NOT IN (${list.map(() => "?").join(", ")})`,
           taskId,
-          actor,
+          ...list,
         )?.at ?? null
       );
     },

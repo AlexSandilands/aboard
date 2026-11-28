@@ -1083,17 +1083,21 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   look is skipped. `orchestrateFingerprint` in contracts gives one entry per task `orchestrateNeedsLooking` counts: its
   status, its attention kinds, each PR's state, head, checks and mergeability, each thread's or session's status, and
   a **stall bucket** (`orchestrateStallBucket`: under 30 minutes, 30 minutes, 2, 8 or 24 hours) of how long it has been
-  quiet. Quiet (`orchestrateQuietSince`) runs from the task's last activity by anyone but Orchestrate (its runs write
-  as `ORCHESTRATE_ACTOR` through `boardActor`, so their notes and requests don't count) or its thread's last activity;
-  a thread or session at work is activity now. The candidate carries the entries as `Candidate.output`, which
+  quiet. Quiet (`orchestrateQuietSince`) runs from the task's last activity by anyone but Orchestrate and Autopilot
+  (Orchestrate's runs write as `ORCHESTRATE_ACTOR` through `boardActor`, so their notes and requests don't count, and
+  the quiet-task reminder's note at 24 hours mustn't start it over; what else Autopilot does shows in the fingerprint)
+  or its thread's last activity; a thread or session at work is activity now. The candidate carries the entries as `Candidate.output`, which
   `record` writes to the run from the start (dry runs too), and the run's scheduled-agent answer keeps them as
   `fingerprint`. A slot runs only when an entry is new since the latest run (`orchestrateChanged`, against
   `lastFingerprint`): a task dropping out (done, or now waiting on the user) needs no look, and a latest run that
   failed, was cut short or has no fingerprint (from before #241) leaves nothing to go by, so the slot runs. Crossing a
   bucket is new, so a stall that outlives a look is looked at again, less and less often. Run now always runs.
-- **A day stuck.** A task the check finds in the 24-hour bucket has outlived every look, and a skipped slot runs no
-  agent to tell the user, so the check asks them itself: `attention.request` as `ORCHESTRATE_ACTOR` ("… has been
-  stuck for a day"), not in Preview nor while paused (`escalateStuck`). The request makes the task wait on the user, so
+- **A day stuck.** A task the check finds in the 24-hour bucket that the latest look already saw at 8 hours or more
+  (`orchestrateSeenStuck`) has outlived Orchestrate's looks, and a skipped slot runs no agent to tell the user, so the
+  check asks them itself: `attention.request` as `ORCHESTRATE_ACTOR` ("… has been stuck for a day")
+  (`escalateStuck`). One found a day quiet without such a look (Orchestrate just switched on, or the first check
+  after an upgrade) gets that look first. Not in Preview, nor while paused, auto-paused in the project or in quiet
+  hours, nor for a task a connected machine holds (its own Orchestrate asks). The request makes the task wait on the user, so
   it drops out of the fingerprint; whoever clears it does so as themselves, which starts its quiet over.
 - **Run now.** The first run-now path in Autopilot. `POST /api/autopilot/orchestrate/:projectId/run`
   (`requestOrchestrateRun`) puts a request for the project in `AutopilotService.requestRun`, an in-memory map (a

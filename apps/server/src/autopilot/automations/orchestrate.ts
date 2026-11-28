@@ -1,4 +1,5 @@
 import {
+  AUTOPILOT_ACTOR,
   AUTOPILOT_ORCHESTRATE,
   BRAND,
   capHandover,
@@ -14,6 +15,7 @@ import {
   orchestrateFingerprint,
   orchestrateNeedsLooking,
   orchestrateQuietSince,
+  orchestrateSeenStuck,
   orchestrateStallBucket,
   taskLabel,
   ScheduledAgentAnswer,
@@ -117,6 +119,12 @@ function lastFingerprint(services: Services, projectId: string, dryRun: boolean)
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * Whose activity doesn't end a task's quiet: Orchestrate's own, and Autopilot's, whose quiet-task reminder writes a
+ * note at 24 hours. What Autopilot does that matters (a start, a session, a push) shows in the fingerprint anyway.
+ */
+const NOT_ACTIVITY = [ORCHESTRATE_ACTOR, AUTOPILOT_ACTOR] as const;
+
 /** The project's tasks with when each went quiet, for `orchestrateFingerprint`. */
 function fingerprintTasks(services: Services, projectId: string, now: Date) {
   return services.tasks
@@ -124,19 +132,27 @@ function fingerprintTasks(services: Services, projectId: string, now: Date) {
     .filter(orchestrateNeedsLooking)
     .map((t) => ({
       ...t,
-      quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, ORCHESTRATE_ACTOR), now),
+      quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, NOT_ACTIVITY), now),
     }));
 }
 
 /**
- * A task quiet for the last stall bucket (24 hours) has outlived every look Orchestrate gave it, and a skipped slot
- * runs no agent to ask the user, so the check asks them itself, once: the request makes the task wait on the user, so
- * it drops out of the fingerprint until someone answers it, which is activity and starts its quiet over.
+ * A task quiet for the last stall bucket (24 hours) that the last look already saw stuck (`orchestrateSeenStuck`) has
+ * outlived Orchestrate's looks, and a skipped slot runs no agent to ask the user, so the check asks them itself, once:
+ * the request makes the task wait on the user, so it drops out of the fingerprint until someone answers it, which is
+ * activity and starts its quiet over. One found that quiet without such a look (just switched on, or after an upgrade)
+ * gets that look first. A task a connected machine holds is that machine's Orchestrate's to ask about.
  */
-function escalateStuck(services: Services, tasks: ReturnType<typeof fingerprintTasks>, now: Date): string[] {
+function escalateStuck(
+  services: Services,
+  tasks: ReturnType<typeof fingerprintTasks>,
+  last: readonly string[] | null,
+  now: Date,
+): string[] {
   const asked: string[] = [];
   for (const t of tasks) {
     if (orchestrateStallBucket(t.quietSince, now) < ORCHESTRATE_ESCALATE_BUCKET) continue;
+    if (t.hold || !orchestrateSeenStuck(last, t.id)) continue;
     try {
       services.attention.request(
         t.id,
@@ -350,8 +366,15 @@ export const orchestrate = defineAutomation({
     return projects.flatMap(({ project, config, dryRun }): Candidate[] => {
       if (busy.has(project.id)) return [];
       const tasks = fingerprintTasks(services, project.id, now);
-      // Asking the user changes the board, so not in Preview, nor while Autopilot is paused.
-      const asked = dryRun || services.autopilot.status().paused ? [] : escalateStuck(services, tasks, now);
+      const last = lastFingerprint(services, project.id, dryRun);
+      // Asking the user changes the board, so not in Preview, and not while Orchestrate would be held here: paused,
+      // auto-paused after failures, or quiet hours.
+      const held =
+        dryRun ||
+        services.autopilot.status().paused ||
+        services.autopilot.isAutoPaused(AUTOPILOT_ORCHESTRATE, project.id) ||
+        inQuietHours(services.autopilot.engine().quietHours, now.getHours() * 60 + now.getMinutes());
+      const asked = held ? [] : escalateStuck(services, tasks, last, now);
       const fingerprint = orchestrateFingerprint(
         tasks.filter((t) => !asked.includes(t.id)),
         now,
@@ -386,7 +409,7 @@ export const orchestrate = defineAutomation({
       // A Run now since the slot began has looked already; the next slot is the next look.
       if (ranManuallySince(services, project.id, slot, dryRun)) return [];
       // Nothing new since the last look: the user may be away for days, and each look over the same flags costs a run.
-      if (!orchestrateChanged(fingerprint, lastFingerprint(services, project.id, dryRun))) return [];
+      if (!orchestrateChanged(fingerprint, last)) return [];
       const stamp = localStamp(slot);
       return [
         {

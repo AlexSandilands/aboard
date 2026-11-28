@@ -1,4 +1,11 @@
-import { BRAND, ORCHESTRATE_ACTOR, type PlanInput, type PrReviewThreadInfo, type PrSnapshot } from "@repo/contracts";
+import {
+  AUTOPILOT_ACTOR,
+  BRAND,
+  ORCHESTRATE_ACTOR,
+  type PlanInput,
+  type PrReviewThreadInfo,
+  type PrSnapshot,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
@@ -119,6 +126,8 @@ describe("Orchestrate", () => {
     // It starts sessions only through its own run tool, bound to its project, which goes through Autopilot's limits.
     expect(request.deniedTools).toContain(`mcp__${BRAND.id}__start_task_thread`);
     expect(request.runTools).toEqual({ toolSet: "orchestrate", target: { kind: "project", projectId: project.id } });
+    // What it writes is recorded as Orchestrate's, so its notes don't end a task's quiet.
+    expect(request.boardActor).toBe(ORCHESTRATE_ACTOR);
     expect(request.outputSchema).toMatchObject({ required: ["summary", "handover"] });
     // The allow list takes plain commands only, so the prompt says so rather than leaving a refusal to read as "Bash is off".
     expect(request.prompt).toContain("Run each `gh` command on its own, one per Bash call");
@@ -344,6 +353,57 @@ describe("Orchestrate skipping slots with nothing new", () => {
     await pass(30 * 60 * MINUTE);
     expect(agentRuns).toHaveLength(2);
     expect(s.attention.clear(task.id, "user").cleared).toBe(true);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("looks first at a task it finds already a day quiet, and asks only after that look", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass(25 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    await pass(26 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+  });
+
+  it("doesn't count the quiet-task reminder's note as activity", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    const start = Date.now();
+    vi.setSystemTime(start + 24 * 60 * MINUTE);
+    s.tasks.addNote(task.id, "Gone quiet for 1 day", AUTOPILOT_ACTOR);
+    vi.setSystemTime(start);
+    await pass(24 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+  });
+
+  it("doesn't ask while Orchestrate is auto-paused in the project or in quiet hours", async () => {
+    const { s, project, busyTask, pass, on } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    const at = new Date(Date.now() + 24 * 60 * MINUTE);
+    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    s.autopilot.updateEngine({
+      quietHours: {
+        enabled: true,
+        start: hhmm(new Date(at.getTime() - 60 * MINUTE)),
+        end: hhmm(new Date(at.getTime() + 60 * MINUTE)),
+      },
+    });
+    await pass(24 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    s.autopilot.updateEngine({ quietHours: { enabled: false } });
+    vi.spyOn(s.autopilot, "isAutoPaused").mockImplementation((_a, projectId) => projectId === project.id);
+    await pass(25 * 60 * MINUTE);
     expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
   });
 

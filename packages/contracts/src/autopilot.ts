@@ -757,6 +757,16 @@ export function orchestrateFingerprint(tasks: readonly OrchestrateFingerprintTas
 export const orchestrateChanged = (current: readonly string[], last: readonly string[] | null): boolean =>
   last === null || current.some((entry) => !last.includes(entry));
 
+/**
+ * Whether the look that left `last` saw the task stuck already: in the bucket before the last (8 hours) or later. Only
+ * such a task has outlived Orchestrate's looks; one found quiet for a day without one gets a look first.
+ */
+export function orchestrateSeenStuck(last: readonly string[] | null, taskId: string): boolean {
+  const entry = last?.find((e) => e.startsWith(`${taskId}|`));
+  const bucket = entry ? Number(/\|quiet:(\d+)$/.exec(entry)?.[1] ?? -1) : -1;
+  return bucket >= ORCHESTRATE_ESCALATE_BUCKET - 1;
+}
+
 /** `GET /api/autopilot/orchestrate/:projectId`: Orchestrate in one project, for its section of the lane popover. */
 export const OrchestrateState = z.object({
   enabled: z.boolean(),
