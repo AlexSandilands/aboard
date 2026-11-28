@@ -107,6 +107,25 @@ describe.skipIf(process.platform === "win32")("the runner's fix operations", () 
     expect(d.forgotten).toEqual(["readiness", "logins"]);
   });
 
+  it("runs a fix and its check with what an ssh session gets, not the runner service's PATH", async () => {
+    const dir = tempDir();
+    // The shell records the PATH and a service-only variable it was started with.
+    const shell = script(dir, "env-shell.sh", [
+      `printf '%s|%s\\n' "$PATH" "$RUNNER_ONLY" >> '${join(dir, "env.log")}'`,
+    ]);
+    const d = deps(dir, { pm: "brew" });
+    const op = fixCommandOperation({
+      ...d,
+      readiness: { ...d.readiness, shell },
+      env: { HOME: dir, USER: "riv", PATH: "/opt/nvm/bin:/usr/bin:/bin", RUNNER_ONLY: "1" },
+    });
+    await op.run(ctx({ fix: "install-tmux" as const }, dir));
+    const seen = readFileSync(join(dir, "env.log"), "utf8").trim().split("\n");
+    // The fix's command, then its check: both see sshd's PATH and nothing of the service's.
+    expect(seen).toHaveLength(2);
+    for (const line of seen) expect(line).toBe("/usr/local/bin:/usr/bin:/bin|");
+  });
+
   it("won't start the agent where sudo works without a password, or nobody can tell", async () => {
     const dir = tempDir();
     for (const sudo of ["passwordless", null] as const) {

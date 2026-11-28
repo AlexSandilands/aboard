@@ -586,8 +586,10 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
   Homebrew installs, npm installs of the CLIs, and `gh auth setup-git`. Anything else is refused on both sides with
   "run `…` yourself"; an id outside the list doesn't parse.
-- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell, as the card's
-  own check does, with the installers' folders on `PATH`, stdin closed and nothing that prompts
+- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
+  card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
+  service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
+  missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
   (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
   Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`: `command -v
   tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end

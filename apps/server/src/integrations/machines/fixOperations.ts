@@ -18,7 +18,7 @@ import { shQuote } from "../terminal.ts";
 import { EXTRA_PATH } from "./checkScript.ts";
 import type { LoginDetector } from "./logins.ts";
 import { defineOperation, type MachineOperation, type OperationContext } from "./operations.ts";
-import type { ReadinessDetector } from "./readiness.ts";
+import { loginShellEnvironment, type ReadinessDetector } from "./readiness.ts";
 
 // Fixing what this machine is missing, for its board (docs/features/remote-machines.md#fixing-from-the-board). The
 // board names a fix by its id; what runs is looked up here, with this machine's own OS, and only a command that
@@ -33,6 +33,8 @@ export interface FixDeps {
   claude?: () => string | null;
   /** util-linux's `setpriv`, which starts the agent with no_new_privs on Linux; found on the runner's PATH unless given. */
   setpriv?: () => string | null;
+  /** What the login shell's environment is made from (HOME, USER, …): the runner's own unless given. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /** How long a fix waits for the OS the readiness check found, which it needs to pick the command. */
@@ -54,13 +56,22 @@ export const NO_PROMPT_ENV: Record<string, string> = {
 const loginScript = (script: string) => `PATH=${EXTRA_PATH}:$PATH; export PATH; ${script}`;
 
 /** Runs `script` in the user's login shell, the way the card's own check does, so it finds what a session would. */
-function inLoginShell(ctx: OperationContext<unknown>, shell: string, script: string) {
-  return ctx.exec(shell, ["-c", remoteSh(loginScript(script))], { env: NO_PROMPT_ENV });
+/**
+ * Runs `script` in the user's login shell started as the card's own check starts it (loginShellEnvironment: what sshd
+ * gives a session, not the runner service's PATH), so a fix and its check find what that check finds. Otherwise a CLI
+ * installed where only the service's PATH looks (an nvm prefix, say) would pass here and stay missing on the card.
+ */
+function inLoginShell(ctx: OperationContext<unknown>, deps: FixDeps, script: string) {
+  const shell = deps.readiness.shell;
+  return ctx.exec(shell, ["-c", remoteSh(loginScript(script))], {
+    env: { ...loginShellEnvironment(deps.env ?? process.env), ...NO_PROMPT_ENV, SHELL: shell },
+    cleanEnv: true,
+  });
 }
 
 /** Whether the fix's check passes now; null when it couldn't be run. */
-async function verify(ctx: OperationContext<unknown>, shell: string, fix: MachineFixId): Promise<boolean | null> {
-  const result = await inLoginShell(ctx, shell, fixVerifyCommand(fix)).catch(() => null);
+async function verify(ctx: OperationContext<unknown>, deps: FixDeps, fix: MachineFixId): Promise<boolean | null> {
+  const result = await inLoginShell(ctx, deps, fixVerifyCommand(fix)).catch(() => null);
   if (!result || result.exitCode === null) return null;
   return result.exitCode === 0;
 }
@@ -96,10 +107,10 @@ export function fixCommandOperation(deps: FixDeps): MachineOperation<typeof FIX_
         );
       }
       ctx.update({ progress: `Running ${plan.command}` });
-      const ran = await inLoginShell(ctx, deps.readiness.shell, plan.argv.map(shQuote).join(" "));
+      const ran = await inLoginShell(ctx, deps, plan.argv.map(shQuote).join(" "));
       deps.readiness.forget();
       deps.logins.forget();
-      const verified = await verify(ctx, deps.readiness.shell, fix);
+      const verified = await verify(ctx, deps, fix);
       return {
         ok: ran.exitCode === 0,
         exitCode: ran.exitCode,
@@ -183,7 +194,9 @@ export function fixAgentPrompt(input: {
     `- ~/.local/bin, ~/bin and ~/.npm-global/bin are on the PATH the board checks.`,
     "- If it can't be done without root, stop and say so in one sentence: the user will run the usual fix themselves.",
     "",
-    `Done means this exits 0 in a new login shell: \`sh -lc '${verifyCommand}'\`. Check it before you finish.`,
+    "Done means this exits 0 in a login shell started as an ssh session starts it, with only the bare environment " +
+      `sshd gives (your own PATH here may have more): \`env -i HOME="$HOME" USER="$USER" PATH=/usr/local/bin:/usr/bin:/bin "$SHELL" -c "sh -lc '${verifyCommand}'"\`. ` +
+      "Check it before you finish.",
     "End with one or two sentences on what you did.",
   ].join("\n");
 }
@@ -245,7 +258,7 @@ export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FI
       });
       deps.readiness.forget();
       deps.logins.forget();
-      const verified = await verify(ctx, deps.readiness.shell, fix);
+      const verified = await verify(ctx, deps, fix);
       let said: string | null = null;
       let failed = ran.exitCode !== 0;
       try {
