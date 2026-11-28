@@ -93,6 +93,8 @@ interface LaunchSubject {
   runOnTask?: TaskSummary;
   /** Where the task runs, for whether the thread can start here (launchElsewhere); absent for an epic. */
   placement?: Placement;
+  /** The task's number for the hand-over warning ("#7"); a fix PR has no runOnTask but still names its task. */
+  taskNumber?: string;
 }
 
 /** The subject's launch mutation, with its id already bound. */
@@ -218,7 +220,7 @@ function TaskLaunchContent({
   const followup = defaultHandoffMode(task) === "followup";
   const epicBranch = useFollowupEpicBranch(task);
   const { placement } = useRunOn(task);
-  const where = epic ? {} : { runOnTask: fix ? undefined : task, placement };
+  const where = epic ? {} : { runOnTask: fix ? undefined : task, placement, taskNumber: taskLabel(task) };
   const base: LaunchSubject = fix
     ? {
         label: `Fix PR #${fix.number} · ${taskLabel(task)} ${task.title}`,
@@ -438,7 +440,7 @@ function Composer({
   // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const placed = subject.placement
-    ? launchElsewhere(subject.placement, planWithMe, "t3")
+    ? launchElsewhere(subject.placement, planWithMe, "t3", subject.taskNumber)
     : { blocker: null, status: null };
   // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
   // the project's checkout there. When loading the options already failed with the machine's own refusal (and its

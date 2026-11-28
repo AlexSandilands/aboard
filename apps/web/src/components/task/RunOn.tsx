@@ -31,6 +31,7 @@ import {
   placementTitle,
   runOnLabel,
   runOnGroups,
+  runOnMenuLabel,
   runOnOptions,
   sinceText,
   stripShowsMachine,
@@ -473,7 +474,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
-          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
+          <RunOnItems label={runOnMenuLabel(task)} options={menu.options} value={menu.value} onPick={menu.onPick} />
         </MenuPopup>
       </Menu>
       {menu.dialog}
