@@ -13,6 +13,8 @@ import {
   type MachineProjectsView,
   type MachineProjectT3,
   type MachinesResponse,
+  type ProjectChecklistView,
+  type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -286,4 +288,58 @@ export function useUnpairHostedRunner() {
     onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
     onError: failed("Couldn't unpair the board"),
   });
+}
+
+// --- A project's checklist on each machine (docs/features/remote-machines.md#a-projects-checklist) ---
+
+/**
+ * The project's checklist, how its agent run stands and each machine's last results. Under the machines key: the
+ * runs and the agent publish `machines.changed`, which refetches it.
+ */
+export const projectChecklistKey = (projectId: string) => [...queryKeys.machines, "checklist", projectId] as const;
+
+export function useProjectChecklist(projectId: string) {
+  return useQuery({
+    queryKey: projectChecklistKey(projectId),
+    queryFn: ({ signal }) => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { signal }),
+  });
+}
+
+/** The routes answer with the view, which goes straight into the cache. */
+function useChecklistMutation<Input>(
+  projectId: string,
+  request: (input: Input) => Promise<ProjectChecklistView>,
+  failure: string,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (view) => client.setQueryData(projectChecklistKey(projectId), view),
+    onError: failed(failure),
+  });
+}
+
+export function useSaveProjectChecklist(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    (input: SetProjectChecklistInput) =>
+      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
+    "Couldn't save the checklist",
+  );
+}
+
+export function useRegenerateProjectChecklist(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
+    "Couldn't read the repository",
+  );
+}
+
+export function useRunProjectChecks(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
+    "Couldn't run the checks",
+  );
 }

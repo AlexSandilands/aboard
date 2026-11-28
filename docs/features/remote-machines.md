@@ -1092,6 +1092,13 @@ checklist was proposed from, the view says it may be out of date (`stale`). Noth
 `GET /api/machines/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
+**Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
+a folder): Regenerate and the on/off switch, the agent's run and the out-of-date callout, then the checks, drafts dashed
+with Accept / Edit / Discard, accepted ones with a badge per machine. On a machine's card, the project's row in
+[Projects](#projects-on-a-machine) gets a badge (`checksBadge`: "2 of 3 checks pass") and Show checks; a check that
+fails or is missing joins [Ready for](#ready-for)'s Needs you (`projectNeeds`), named with its project and with its
+fix to run in the project's folder there. There is no tile per project: the list grows only with what is wrong.
+
 ### Work on the machine
 
 A task a machine holds is worked on there, with the code a board runs locally. A machine that runs Autopilot itself
@@ -1920,6 +1927,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/projectChecklist.ts` | The agent that proposes a project's checks from its repository |
 | `apps/server/src/integrations/machines/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
 | `apps/server/src/integrations/stackFingerprint.ts` | What a checklist was made from: lockfiles, version files, CI workflows |
+| `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks |
 | `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |

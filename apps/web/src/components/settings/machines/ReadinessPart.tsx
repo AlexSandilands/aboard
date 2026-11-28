@@ -5,6 +5,7 @@ import {
   type AppSettings,
   type Machine,
   type MachineCheckState,
+  type MachineProjectView,
   type ProviderId,
   type ReadinessGroupState,
   type ReadinessGroupView,
@@ -15,11 +16,12 @@ import { useState, type Ref } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { useCheckMachineReadiness } from "~/state/machines";
+import { useCheckMachineReadiness, useMachineProjects } from "~/state/machines";
 import { useSettingsSelect } from "~/state/queries";
 import { CopyButton } from "../settingsLayout";
 import { Part } from "./parts";
 import { connectLine, groupNeeds, listWords, showConnectSummary } from "./machines.logic";
+import { projectNeeds } from "../projectChecklist.logic";
 
 // The machine card's "Ready for" part (docs/features/remote-machines.md#ready-for): a tile per kind of work the board
 // starts there, then only what needs the user, each with the command that fixes it; every check behind "Show all".
@@ -56,12 +58,23 @@ function MarkBadge({ mark }: { mark: Mark }) {
 }
 
 /** One check: its mark, name and state, why, and the command that fixes it with where to run it. */
-export function CheckRow({ row, machineName }: { row: ReadinessRow; machineName: string }) {
+export function CheckRow({
+  row,
+  machineName,
+  where,
+}: {
+  row: ReadinessRow;
+  machineName: string;
+  /** Where to run the fix, when it's more than the machine ("in ~/Projects/app on engine"). */
+  where?: string | undefined;
+}) {
+  // A project's check is named in words ("pnpm 11"); the machine's own are commands (`tmux`, `claude`).
+  const words = row.id.startsWith("project:") || row.id.startsWith("check:");
   return (
     <li className="flex min-w-0 items-start gap-2">
       <MarkBadge mark={CHECK_MARKS[row.state]} />
       <div className="min-w-0">
-        <span className="font-mono text-xs break-words">{row.name}</span>{" "}
+        <span className={cn("text-xs break-words", words ? "font-medium" : "font-mono")}>{row.name}</span>{" "}
         <span className="text-xs text-muted-foreground">{row.words}</span>
         {row.detail ? <p className="text-xs break-words text-muted-foreground">{row.detail}</p> : null}
         {row.fix ? (
@@ -71,7 +84,7 @@ export function CheckRow({ row, machineName }: { row: ReadinessRow; machineName:
             </code>
             <CopyButton text={row.fix.command} label="Copy command" />
             <span className="text-2xs text-muted-foreground">
-              {row.fix.where === "here" ? "on this machine" : `on ${machineName}`}
+              {where ?? (row.fix.where === "here" ? "on this machine" : `on ${machineName}`)}
             </span>
           </div>
         ) : null}
@@ -93,6 +106,7 @@ function Tile({ group }: { group: ReadinessGroupView }) {
 }
 
 const NO_PROVIDERS: ProviderId[] = [];
+const NO_PROJECTS: MachineProjectView[] = [];
 const activeIds = (settings: AppSettings): ProviderId[] => settings.providers.filter((p) => p.enabled).map((p) => p.id);
 
 const providerNames = (ids: readonly ProviderId[]) => listWords(ids.map((id) => PROVIDERS[id].label));
@@ -111,6 +125,8 @@ export function ReadinessPart({
   const check = useCheckMachineReadiness();
   const [all, setAll] = useState(false);
   const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
+  // Each project's checks there that fail join the machine's own (#228): one list of what to fix on it.
+  const projects = useMachineProjects(machine.id).data?.projects ?? NO_PROJECTS;
   if (machine.connection === "needs-update" || !machine.logins) {
     return (
       <Part title="Ready for" ref={anchorRef}>
@@ -123,7 +139,14 @@ export function ReadinessPart({
     );
   }
   const view = machineReadiness(machine, providersInUse, active);
-  const missing = view.groups.flatMap((g) => g.missing);
+  const projectRows = projectNeeds(projects);
+  const missing = [...view.groups.flatMap((g) => g.missing), ...projectRows];
+  const folderOf = new Map(
+    projectRows.map((row) => {
+      const project = projects.find((p) => row.id.startsWith(`project:${p.projectId}:`));
+      return [row.id, project?.path ? `in ${project.path} on ${machine.name}` : undefined] as const;
+    }),
+  );
   const unknown = view.groups.every((g) => g.state === "unknown" || g.state === "ready") && missing.length === 0;
   return (
     <Part
@@ -145,7 +168,7 @@ export function ReadinessPart({
           <p className="text-xs font-medium">Needs you</p>
           <ul className="grid gap-y-2">
             {missing.map((row) => (
-              <CheckRow key={row.id} row={row} machineName={machine.name} />
+              <CheckRow key={row.id} row={row} machineName={machine.name} where={folderOf.get(row.id)} />
             ))}
           </ul>
         </div>

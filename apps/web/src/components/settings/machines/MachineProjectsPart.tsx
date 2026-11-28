@@ -1,16 +1,60 @@
-import type { Machine, MachineProjectView } from "@repo/contracts";
+import type { Machine, MachineProjectChecks, MachineProjectView, ReadinessRow } from "@repo/contracts";
+import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useDismissMachineClone, useMachineProjects } from "~/state/machines";
+import { cn } from "~/lib/utils";
+import { checksBadge, rowWords } from "../projectChecklist.logic";
 import { CHECKOUT_BADGES, asSentence, checkoutLine } from "./machines.logic";
+import { CheckRow } from "./ReadinessPart";
 import { CheckoutT3Line } from "./CheckoutT3Line";
 import { Callout, Hint, Part } from "./parts";
 import { SetUpCheckoutDialog } from "./SetUpCheckoutDialog";
 
 /** Whether the board can talk to the machine now, which setting a folder up needs. */
 const reachable = (machine: Machine) => machine.connection === "connected";
+
+/**
+ * The project's checks there (#228): how many pass in a badge, and every check behind Show checks. What fails is also
+ * in Ready for's Needs you, with its fix, so the rows here only say how each stands.
+ */
+function ProjectChecks({ checks, machineName }: { checks: MachineProjectChecks; machineName: string }) {
+  const [open, setOpen] = useState(false);
+  const rows = checks.rows.map((row): ReadinessRow => ({
+    id: `check:${row.id}`,
+    group: "cli",
+    name: row.label,
+    state: row.state,
+    words: rowWords(row),
+    detail: row.state === "ok" ? null : row.detail,
+    fix: null,
+  }));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="inline-flex w-fit cursor-pointer items-center gap-0.5 rounded-sm text-xs text-info-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRightIcon aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+        {open ? "Hide checks" : "Show checks"}
+      </button>
+      {open ? (
+        <>
+          <ul className="grid gap-y-1.5 pl-1">
+            {rows.map((row) => (
+              <CheckRow key={row.id} row={row} machineName={machineName} />
+            ))}
+          </ul>
+          {checks.error ? <Hint>{checks.error}</Hint> : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 /** One project's checkout on the machine: its folder or state, and the one thing to do about it. */
 export function CheckoutRow({
@@ -43,6 +87,9 @@ export function CheckoutRow({
             ) : (
               <Badge variant={badge.tone}>{badge.label}</Badge>
             )}
+            {view.checks && view.state === "ready" ? (
+              <Badge variant={checksBadge(view.checks).tone}>{checksBadge(view.checks).label}</Badge>
+            ) : null}
           </span>
           {line.text ? (
             <p
@@ -79,6 +126,9 @@ export function CheckoutRow({
           ) : null}
         </div>
       </div>
+      {view.checks && view.state === "ready" && view.checks.rows.length > 0 ? (
+        <ProjectChecks checks={view.checks} machineName={machine.name} />
+      ) : null}
       {clone?.state === "failed" ? (
         <Callout tone="error">
           <p className="break-words">{asSentence(clone.error ?? "The clone failed")}</p>
