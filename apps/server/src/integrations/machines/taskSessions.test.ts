@@ -279,6 +279,22 @@ describe("Task sessions on a machine", () => {
     expect(notes().filter((text) => text === ASKED)).toHaveLength(1);
   });
 
+  it("closes a passed request past its two hours without another note when the machine releases the task", async () => {
+    const { board, task, clock, link, ask, sync, boardPass, onBoard, sessions, notes } = await setup();
+    await link(false);
+    const request = ask();
+    clock.now = new Date(clock.now.getTime() + 3 * HOUR);
+    await link(true);
+    await sync();
+    await board.integrations.machineSync.release(task.id, {}, "user");
+    expect(board.services.taskSessions.get(request.id)).toMatchObject({
+      droppedReason: "it waited too long on engine",
+    });
+    await boardPass();
+    expect(sessions(onBoard)).toEqual([]);
+    expect(notes().filter((text) => text.startsWith("Autopilot dropped Orchestrate's request"))).toHaveLength(1);
+  });
+
   it("forgets a passed request with a note when the task is taken back by force before the machine had it", async () => {
     const { board, machine, task, link, ask, boardPass, onBoard, sessions, notes } = await setup();
     await link(false);

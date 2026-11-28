@@ -263,7 +263,12 @@ export function createTaskSessionsService(
         // The machine took it up: its run came back, and is what counts.
         if (repos.autopilotRuns.exists(AUTOPILOT_TASK_SESSIONS, taskSessionKey(request.id), false)) continue;
         if (forced) forget(request.id, `the task came back from ${name} before its session was known to start`);
-        else {
+        else if (core.now().getTime() - Date.parse(request.createdAt) > TASK_SESSION_REQUEST_TTL_MS) {
+          // Past its two hours, the machine dropped it with a note already: closed here without another.
+          core.write(() => {
+            repos.taskSessionRequests.drop(request.id, core.now().toISOString(), `it waited too long on ${name}`);
+          });
+        } else {
           core.write((fx) => {
             repos.taskSessionRequests.reopen(request.id);
             fx.autopilot();

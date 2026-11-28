@@ -1186,7 +1186,8 @@ and can be retried.
   `edit_refused`, and its row deleted so it doesn't hold the hour. The note on the task is added once: the board's
   copy is the edit's, and the machine's log replaces it. When the hold ends before the machine ran it (no
   `task_sessions:<id>` run came back; `takeBack`), a release gives it back to the board, whose Task sessions runs it on
-  its own two hours, and the machine drops its copy; a forced or lost one forgets it with a note asking Orchestrate to
+  its own two hours (one past them is closed without another note: the machine noted it), and the machine drops its
+  copy; a forced or lost one forgets it with a note asking Orchestrate to
   ask again, since the machine may have started it unseen. A machine that doesn't run Autopilot keeps the board's way:
   the board's Task sessions runs the request and sends the job to the machine, as for any run of a held task.
 - **Check.** Each request from the last day not dropped and without a run of its key (`task_sessions:<requestId>`)
