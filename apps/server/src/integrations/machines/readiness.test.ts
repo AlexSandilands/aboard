@@ -163,7 +163,8 @@ describe("the runner's check of what a CLI session there would find", () => {
   it("starts the login shell with what sshd gives a session, not the service's PATH", () => {
     expect(
       loginShellEnvironment({ HOME: "/home/riv", USER: "riv", PATH: "/opt/service/bin", SECRET_TOKEN: "x" }),
-    ).toEqual({ HOME: "/home/riv", USER: "riv", PATH: "/usr/local/bin:/usr/bin:/bin" });
+    ).toMatchObject({ HOME: "/home/riv", USER: "riv", PATH: "/usr/local/bin:/usr/bin:/bin" });
+    expect(loginShellEnvironment({ SECRET_TOKEN: "x" })).not.toHaveProperty("SECRET_TOKEN");
   });
 });
 
@@ -302,4 +303,26 @@ describe("readiness between a board and its machine", () => {
     };
     expect(options.clis.every((cli) => cli.available)).toBe(true);
   });
+});
+
+describe.runIf(process.platform !== "win32")("the runner's check that runs too long", () => {
+  it("is given up on at its timeout, with what the shell started, and reads as unknown", async () => {
+    const sh = shellPath("sh");
+    if (!sh) return;
+    const dir = mkdtempSync(join(tmpdir(), "readiness-slow-"));
+    try {
+      // A startup file that never finishes, as a hung one would.
+      writeFileSync(join(dir, ".profile"), "sleep 30\n");
+      const found = createReadinessDetector(
+        { enabledProviders: () => ["codex"] },
+        { platform: "linux", shell: sh, env: { HOME: dir, USER: "riv", PATH: "/usr/bin:/bin" } },
+      );
+      const started = Date.now();
+      const ready = await found.within(30_000);
+      expect(Date.now() - started).toBeLessThan(20_000);
+      expect(ready?.items[0]).toMatchObject({ id: "tmux", state: "unknown" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

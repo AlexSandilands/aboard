@@ -58,7 +58,13 @@ export interface ReadinessOptions {
  * session would and no more.
  */
 export function loginShellEnvironment(base: NodeJS.ProcessEnv): Record<string, string> {
-  const env: Record<string, string> = { PATH: "/usr/local/bin:/usr/bin:/bin" };
+  // sshd's own variables too: a bash built to read .bashrc for a command under sshd (Debian's) looks for them, so it
+  // reads it here exactly when it would in a session.
+  const env: Record<string, string> = {
+    PATH: "/usr/local/bin:/usr/bin:/bin",
+    SSH_CLIENT: "127.0.0.1 0 22",
+    SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 22",
+  };
   for (const key of ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR"]) {
     const value = base[key];
     if (value) env[key] = value;
@@ -79,31 +85,42 @@ function userShell(env: NodeJS.ProcessEnv): string {
 
 /**
  * sshd runs a command through the user's shell (`$SHELL -c`), which reads its own startup files first (fish's
- * config.fish, zsh's .zshenv, bash's .bashrc under sshd), so the PATH they set reaches the `sh -lc` a session runs. The
+ * config.fish, zsh's .zshenv, and .bashrc where bash is built to read it under sshd), so the PATH they set reaches the `sh -lc` a session runs. The
  * check does the same, with the script quoted the way a session's is (remoteSh), so it finds what a session would.
  */
 const loginShellRunner =
   (shell: string, base: NodeJS.ProcessEnv): ReadinessProbes["run"] =>
   (script, timeoutMs) =>
     new Promise((resolve) => {
+      // Its own process group, so a timeout ends the `sh -lc` (and anything a startup file started) with the shell.
       const child = spawn(shell, ["-c", remoteSh(script)], {
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...loginShellEnvironment(base), SHELL: shell },
         windowsHide: true,
+        detached: true,
       });
       let stdout = "";
       let stderr = "";
-      const timer = setTimeout(() => child.kill(), timeoutMs);
+      let settled = false;
+      const done = (code: number | null, err = stderr) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr: err });
+      };
+      const timer = setTimeout(() => {
+        try {
+          if (child.pid) process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+        // A grandchild may still hold the pipes open: the answer doesn't wait for them.
+        done(null);
+      }, timeoutMs);
       child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
       child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-      child.once("error", (error) => {
-        clearTimeout(timer);
-        resolve({ code: null, stdout, stderr: error.message });
-      });
-      child.once("close", (code) => {
-        clearTimeout(timer);
-        resolve({ code, stdout, stderr });
-      });
+      child.once("error", (error) => done(null, error.message));
+      child.once("close", (code) => done(code));
     });
 
 const item = (
