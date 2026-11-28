@@ -11,6 +11,7 @@ import {
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../claudeCli.ts";
 import { remoteRepo } from "../gitRemote.ts";
+import { logInfo, type Logger } from "../util.ts";
 
 // What a runner can log in to (docs/features/remote-machines.md#status-and-logins): the agent CLIs it runs and what
 // it pushes with. Each is a login the machine's user makes themselves; the board only reports what is missing.
@@ -292,6 +293,8 @@ export interface LoginDetectorOptions {
   pushTargets?: () => PushTarget[];
   /** How the fix text names the machine. */
   machineName?: () => string;
+  /** Where a change in a login's or a push check's state is said. */
+  log?: Logger;
 }
 
 const LOGIN_NAMES: MachineLoginName[] = ["claude", "codex", "gh", "git"];
@@ -301,6 +304,7 @@ export function createLoginDetector(
   options: LoginDetectorOptions = {},
 ): LoginDetector {
   const now = options.now ?? Date.now;
+  const log = options.log ?? console;
   const env = overrides.env ?? process.env;
   const probes: LoginProbes = {
     env,
@@ -316,7 +320,14 @@ export function createLoginDetector(
       cliLogin(probes, "codex", ["login", "status"], "Run `codex login` on the machine."),
       cliLogin(probes, "gh", ["auth", "status"], "Run `gh auth login` on the machine."),
     ]);
-    last = [claude, codex, gh, await gitLogin(probes, gh)];
+    const next = [claude, codex, gh, await gitLogin(probes, gh)];
+    // Said only when one changed since the last check: they are checked every minute while the board looks.
+    const before = new Map((last ?? []).map((l) => [l.name, l.state]));
+    const changes = next
+      .filter((l) => before.get(l.name) !== l.state)
+      .map((l) => `${l.name} ${before.get(l.name) ?? "unchecked"} → ${l.state}`);
+    if (changes.length > 0) logInfo(log, "logins", changes.join(", "));
+    last = next;
     return last;
   };
 
@@ -352,6 +363,10 @@ export function createLoginDetector(
       // gh's login decides a failure's fix text: the cached one, or checked now.
       const gh = async () => (await logins().catch(() => last ?? [])).find((l) => l.name === "gh");
       const push = await pushCheck(probes, target, { machine: options.machineName?.() || "the machine", gh });
+      const before = pushResults.get(key)?.push.state;
+      if (before !== push.state) {
+        logInfo(log, "logins", `pushing ${target.title}: ${before ?? "unchecked"} → ${push.state}`);
+      }
       pushResults.set(key, { at: now(), push });
     })()
       .catch(() => {
