@@ -58,6 +58,7 @@ import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./m
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
+import { createMachineFixes } from "./machines/fixes.ts";
 import { createMachineProjects } from "./machines/projects.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
@@ -69,6 +70,7 @@ import {
   createT3Blocker,
   isOwnThread,
 } from "./machines/runnerWork.ts";
+import { fixOperations } from "./machines/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./machines/operations.ts";
 import type { FolderRules } from "./machines/projectFolders.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
@@ -533,6 +535,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const machineFixes = createMachineFixes({
+    services: deps.services,
+    machines,
+    work: remoteWork,
+    bus: deps.bus,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
@@ -596,6 +605,33 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.autopilotGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
+  const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
+    machineName: () => deps.services().settings.get().machineName,
+    pushTargets: () =>
+      deps
+        .services()
+        .workingCopies.boardProjects()
+        // A project with no repository has nothing to push.
+        .filter(({ remoteUrl }) => remoteUrl !== null)
+        // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
+        // not as the clone it made by itself before. A board's own runner still pushes from its clones.
+        .map(({ boardId, project, checkout }) => ({
+          projectId: boardId,
+          title: project.title,
+          dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
+        })),
+  });
+  const runnerReadiness = createReadinessDetector(
+    {
+      enabledProviders: () =>
+        deps
+          .services()
+          .settings.get()
+          .providers.filter((p) => p.enabled)
+          .map((p) => p.id),
+    },
+    overrides.runnerHost?.readiness,
+  );
   const runnerHost: RunnerHost = {
     folders,
     jobs,
@@ -615,7 +651,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
-      operations: overrides.runnerHost?.operations ?? machineOperations({ folders }),
+      operations: overrides.runnerHost?.operations ?? [
+        ...machineOperations({ folders }),
+        ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+      ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
@@ -625,33 +664,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       machineName: () => deps.services().settings.get().machineName,
       ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
     }),
-    logins: createLoginDetector(overrides.runnerHost?.logins, {
-      machineName: () => deps.services().settings.get().machineName,
-      pushTargets: () =>
-        deps
-          .services()
-          .workingCopies.boardProjects()
-          // A project with no repository has nothing to push.
-          .filter(({ remoteUrl }) => remoteUrl !== null)
-          // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
-          // not as the clone it made by itself before. A board's own runner still pushes from its clones.
-          .map(({ boardId, project, checkout }) => ({
-            projectId: boardId,
-            title: project.title,
-            dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
-          })),
-    }),
-    readiness: createReadinessDetector(
-      {
-        enabledProviders: () =>
-          deps
-            .services()
-            .settings.get()
-            .providers.filter((p) => p.enabled)
-            .map((p) => p.id),
-      },
-      overrides.runnerHost?.readiness,
-    ),
+    logins: runnerLogins,
+    readiness: runnerReadiness,
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
       ...(deps.config.hostedBy ? { withApp: true } : {}),
@@ -696,6 +710,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runnerHost,
     remoteWork,
     machineProjects,
+    machineFixes,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },

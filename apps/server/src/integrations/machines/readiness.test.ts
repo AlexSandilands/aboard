@@ -6,7 +6,7 @@ import type { MachineRoute, ProviderId } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { checkSsh } from "./index.ts";
-import { createReadinessDetector, loginShellEnvironment } from "./readiness.ts";
+import { createReadinessDetector, loginShellEnvironment, parseSudoCheck, SUDO_CHECK_SCRIPT } from "./readiness.ts";
 import type { SpawnSsh } from "./ssh.ts";
 
 // What a machine is ready for (docs/features/remote-machines.md#ready-for): the board's ssh check, and the runner's own
@@ -327,4 +327,48 @@ describe.runIf(process.platform !== "win32")("the runner's check that runs too l
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe.skipIf(process.platform === "win32")("whether the runner's user can become root without a password", () => {
+  const cleanups: Array<() => void> = [];
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+  });
+
+  /**
+   * Runs the check with only fake programs on PATH: `sudo` that lets through what `sudo` lists (`true`, `-l`), `doas`
+   * that lets through when given, and `id` that prints `groups`. Nothing real is asked.
+   */
+  function probe(fakes: { sudo?: string[]; doas?: boolean; groups?: string }): string | null {
+    const bin = mkdtempSync(join(tmpdir(), "sudo-probe-"));
+    cleanups.push(() => rmSync(bin, { recursive: true, force: true }));
+    const fake = (name: string, body: string) =>
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    if (fakes.sudo) {
+      fake("sudo", `case "$2" in ${fakes.sudo.map((a) => `${a}) exit 0;;`).join(" ")} *) exit 1;; esac`);
+    }
+    if (fakes.doas !== undefined) fake("doas", fakes.doas ? "exit 0" : "exit 1");
+    fake("id", `echo ${fakes.groups ?? "riv wheel"}`);
+    const out = execFileSync("/bin/sh", ["-c", SUDO_CHECK_SCRIPT], { env: { PATH: bin }, encoding: "utf8" });
+    return parseSudoCheck(out);
+  }
+
+  it("says asks where sudo wants a password for everything", () => {
+    expect(probe({ sudo: [] })).toBe("asks");
+  });
+
+  it("says passwordless for sudo without one, for all commands or only some (NOPASSWD: /usr/bin/apt)", () => {
+    expect(probe({ sudo: ["true"] })).toBe("passwordless");
+    expect(probe({ sudo: ["-l"] })).toBe("passwordless");
+  });
+
+  it("says passwordless for doas nopass, and for a group whose socket is root", () => {
+    expect(probe({ sudo: [], doas: true })).toBe("passwordless");
+    expect(probe({ sudo: [], doas: false })).toBe("asks");
+    expect(probe({ sudo: [], groups: "riv wheel docker" })).toBe("passwordless");
+  });
+
+  it("says none where there is neither sudo nor doas", () => {
+    expect(probe({})).toBe("none");
+  });
 });

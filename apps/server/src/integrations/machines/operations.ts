@@ -41,13 +41,20 @@ export interface OperationContext<Args> {
   update: JobUpdate;
   /**
    * Runs a program (no shell) in `cwd`, or a folder of the operation's choosing, to its end. Its environment is the
-   * server's without the board's own variables and inherited git config; its output is capped and has secrets taken
-   * out.
+   * server's without the board's own variables and inherited git config, with `env` on top, or `env` alone with
+   * `cleanEnv`; its output is capped and has secrets taken out.
    */
   exec: (
     exe: string,
     args: string[],
-    opts?: { cwd?: string; env?: Record<string, string>; stdin?: string; onOutput?: (text: string) => void },
+    opts?: {
+      cwd?: string;
+      env?: Record<string, string>;
+      /** `env` is the whole environment, not added to the server's. */
+      cleanEnv?: boolean;
+      stdin?: string;
+      onOutput?: (text: string) => void;
+    },
   ) => Promise<OperationExec>;
 }
 
@@ -60,7 +67,10 @@ export interface MachineOperation<Args extends z.ZodType = z.ZodType> {
 export const defineOperation = <Args extends z.ZodType>(operation: MachineOperation<Args>): MachineOperation<Args> =>
   operation;
 
-/** The operations this version does, given what they need of the runner (#203's fixes and #228's checks join them). */
+/**
+ * The operations this version does, given what they need of the runner, but for the fixes (`fixOperations`, which
+ * build on these types) that `createIntegrations` adds. #228's checks join them.
+ */
 export function machineOperations(deps: { folders: FolderRules }): readonly MachineOperation[] {
   return [cloneProjectOperation(deps.folders)];
 }
@@ -139,7 +149,7 @@ export function operationExec(cwd: string, signal: AbortSignal, deadline: number
       exe,
       args,
       cwd: opts.cwd ?? cwd,
-      env: childEnvironment(opts.env ?? {}),
+      env: opts.cleanEnv ? (opts.env ?? {}) : childEnvironment(opts.env ?? {}),
       ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
       ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
       timeoutMs: Math.max(1, deadline - Date.now()),

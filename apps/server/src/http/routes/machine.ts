@@ -86,6 +86,7 @@ const CAPABILITIES: MachineCapability[] = [
   "taskSessions",
   "tasklessJobs",
   "releaseIfIdle",
+  "prerequisiteFixes",
   "launchHandOver",
   "t3Runs",
 ];
@@ -177,6 +178,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
         pushes: logins.pushes(),
         os: ready?.os ?? null,
         readiness: ready?.items ?? null,
+        sudo: ready?.sudo ?? null,
         ...(hosted ? {} : { checkouts: checkouts() }),
       } satisfies MachineStatusInput);
     }),

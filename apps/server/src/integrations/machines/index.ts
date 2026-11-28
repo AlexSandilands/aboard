@@ -130,7 +130,9 @@ export interface MachinesIntegration {
 }
 
 /** What `/api/demo` may stand in for: what a machine reports, and the board's own ssh check. */
-export type DemoMachineReport = Partial<Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh">>;
+export type DemoMachineReport = Partial<
+  Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh" | "fixes">
+>;
 
 interface Live {
   link: MachineLink;
@@ -262,6 +264,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       os: entry?.status?.os ?? null,
       readiness: entry?.status?.readiness ?? null,
       ssh: entry?.ssh ?? null,
+      fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",

@@ -2,6 +2,9 @@ import {
   CloneMachineProjectInput,
   ConnectMachineInput,
   MachineCheckoutInput,
+  MachineFixId,
+  type MachineFixesResponse,
+  StartMachineFixInput,
   type MachineFolderSuggestions,
   type MachineProjectsView,
   type MachineProjectT3,
@@ -20,6 +23,7 @@ import {
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
+import { AppError } from "../../errors.ts";
 import type { HostedRunner } from "../../hostedRunner.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
 
@@ -113,6 +117,29 @@ export function registerMachinesRoutes(app: Hono, { integrations, hostedRunner }
     handle(async (c) =>
       c.json((await machineProjects.addToT3(idParam(c), projectParam(c))) satisfies MachineProjectT3),
     ),
+  );
+  // Fixing what the machine is missing (docs/features/remote-machines.md#fixing-from-the-board): starts and answers at
+  // once; the card follows it in the list.
+  const { machineFixes } = integrations;
+  app.get(
+    "/api/machines/:id/fixes",
+    handle((c) => c.json({ fixes: machineFixes.list(idParam(c)) } satisfies MachineFixesResponse)),
+  );
+  app.post(
+    "/api/machines/:id/fixes",
+    handle(async (c) => {
+      machineFixes.start(idParam(c), await parseBody(c, StartMachineFixInput));
+      return c.body(null, 202);
+    }),
+  );
+  app.delete(
+    "/api/machines/:id/fixes/:fix",
+    handle((c) => {
+      const fix = MachineFixId.safeParse(c.req.param("fix"));
+      if (!fix.success) throw new AppError("VALIDATION", "That isn't a fix the board knows");
+      machineFixes.dismiss(idParam(c), fix.data);
+      return noContent(c);
+    }),
   );
   // Tries every route now, whatever their waits.
   app.post(

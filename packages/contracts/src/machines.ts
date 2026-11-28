@@ -56,6 +56,11 @@ export const MachineCapability = z.enum([
   /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
   "t3Projects",
   /**
+   * The `fix-command` and `fix-with-agent` operations (docs/features/remote-machines.md#fixing-from-the-board), and
+   * `sudo` in its status.
+   */
+  "prerequisiteFixes",
+  /**
    * `POST /machine/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
@@ -274,6 +279,14 @@ export const MachineReadinessItem = z.object({
 export type MachineReadinessItem = z.infer<typeof MachineReadinessItem>;
 
 /**
+ * Whether the user the runner runs as can become root without a password: `passwordless` (sudo for some or all
+ * commands, doas `nopass`, or the docker, lxd or incus group, so an agent there could run anything as root), `asks`
+ * (sudo or doas wants a password), `none` (neither is there).
+ */
+export const MachineSudo = z.enum(["passwordless", "asks", "none"]);
+export type MachineSudo = z.infer<typeof MachineSudo>;
+
+/**
  * Whether the board can open an ssh session on the machine's way in for terminals (sshRouteOf) without a prompt.
  * `none`: it has no such route. Checked by the board, never by the machine.
  */
@@ -332,6 +345,11 @@ export const MachineStatus = z.object({
     .transform((value) =>
       Array.isArray(value) ? value.flatMap((item) => MachineReadinessItem.safeParse(item).data ?? []) : null,
     ),
+  /** What sudo does there; null from a runner without `prerequisiteFixes`, on Windows, or when it couldn't tell. */
+  sudo: z
+    .unknown()
+    .optional()
+    .transform((value) => MachineSudo.safeParse(value).data ?? null),
   /** Each project's checkout there (ADR 0019); null from a runner without `checkouts`. Unreadable entries are dropped. */
   checkouts: z
     .unknown()
@@ -512,6 +530,11 @@ export const Machine = z.object({
   readiness: z.array(MachineReadinessItem).nullable(),
   /** Whether the board can open an ssh session there, as last checked; null before the first check. */
   ssh: MachineSshCheck.nullable(),
+  /**
+   * Whether the board can have it fix what it is missing (`prerequisiteFixes`), and what sudo does there, which
+   * decides Fix with agent; null for a runner that can't, or one not heard from yet.
+   */
+  fixes: z.object({ sudo: MachineSudo.nullable() }).nullable(),
   /** Part of the board install on that machine, which updates it (MachineDescriptor.updatesWithApp); never asked to. */
   updatesWithApp: z.boolean(),
   /** The update this board asked for, as the runner last reported it; null when none was asked. */

@@ -567,11 +567,75 @@ brew), then `checked`. The status gains `os` and `readiness` (items `{id, group,
 `cli:<harness>`), both read tolerantly: null from an older runner, an item this board can't read dropped. On Windows
 nothing runs: tmux reads as missing, since sessions there can't hold one.
 
-**Fix commands** come from one table, `installFix`: `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
+**Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
 tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux` (gh is `github-cli` on pacman and apk),
 and npm for the CLIs (`npm install -g @openai/codex`). A login that is out gives its own (`claude`, `codex login`,
 `gh auth login`, `gh auth setup-git`). Each is shown with Copy and where to run it, on the machine or on this one.
-Nothing is run from here; the user does it, and the board checks again within a minute.
+The user runs it, and the board checks again within a minute, unless the board can run it for them
+([below](#fixing-from-the-board)).
+
+#### Fixing from the board
+
+Some of those commands the board can have the machine run (**Fix**), and some an agent there can finish without sudo
+(**Fix with agent**). Logins that open a browser or ask for a password, anything that needs sudo, and `ssh-copy-id`
+(which runs here) stay the user's, shown only as the command to copy.
+
+- **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `gh-setup-git`). The board sends the
+  id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the same table with
+  its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
+  Homebrew installs, npm installs of the CLIs, and `gh auth setup-git`. Anything else is refused on both sides with
+  "run `…` yourself"; an id outside the list doesn't parse.
+- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
+  card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
+  service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
+  missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
+  (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
+  Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`: `command -v
+  tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
+  of the output, secrets taken out.
+- **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
+  the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
+  `Bash(*"sudo *)`, …), no MCP servers
+  (`--strict-mcp-config`, so not the board's either), only the user's own settings, at most 30 turns and $1, and the
+  same no-prompt environment. Its prompt names the item, the usual command (and that it needs sudo), what the failed
+  Fix printed if there was one, the rules (no root, install under the home folder, put a folder on `PATH` in
+  `~/.profile`) and the check that means done. The check runs again when it ends. It runs on Claude Code's default
+  model, so it adds nothing to `OperationId`.
+- **What keeps the agent from becoming root.** The deny rules match commands as written, so they are a guard rail.
+  - **On Linux** the agent starts under `setpriv --no-new-privs` (util-linux): no setuid helper (sudo, su, doas,
+    pkexec) can raise its privileges, whatever sudoers or doas.conf say. Without `setpriv` it doesn't start.
+  - **Everywhere** it runs only where becoming root asks for a password, with nothing that could give one. The
+    runner's readiness check (`SUDO_CHECK_SCRIPT`, through the login shell, stdin closed) says `passwordless` for
+    `sudo -n true`, for `sudo -n -l` (which lists without a password only when some entry is NOPASSWD, as in
+    `NOPASSWD: /usr/bin/apt`), for `doas -n true`, and for membership of the docker, lxd or incus-admin groups, whose
+    sockets are root; `asks` otherwise, or `none` with neither sudo nor doas there. It is sent as `sudo` in
+    `/machine/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
+    password is logged as a failed attempt. `fix-with-agent` asks again just before it starts and refuses
+    `passwordless`, and an answer it couldn't get.
+  - Not covered: polkit rules that let this user act as root without authenticating (run0, systemctl) are rare on a
+    machine nobody is logged in to, and aren't probed.
+- **What is offered** is `fixOffer(machine, row, fixFailed)`: Fix where the plan is one the board may run; Fix with
+  agent only where Fix can't do the item (it needs sudo, the package manager isn't known, or that Fix failed), never
+  on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
+  Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. The board checks
+  the same before it sends anything (`integrations/machines/fixes.ts`).
+- **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
+  offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
+  with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
+  the row with its output until dismissed, and the row stays under Needs you until then, even once its check
+  passes. A row with no fix id (a login in a browser, `ssh-copy-id`), or on a runner without `prerequisiteFixes`,
+  keeps its command and Copy.
+- **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
+  `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
+  check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
+  forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
+  printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
+  an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
+  (npm installing outside the login shell's `PATH`) counts as failed. When one ends the board reads the machine's
+  status again, so the card's row shows the check's new answer at once.
+- **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
+  offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.
 
 **The ssh check** is the board's (`checkSsh` in `integrations/machines/index.ts`): a BatchMode `ssh` on the route a
 session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
@@ -1955,9 +2019,12 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
 | `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
 | `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
-| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, `installFix`, the card's groups, `cliSessionAvailability` |
+| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer` |
+| `packages/contracts/src/machineFixes.ts` | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API |
+| `apps/server/src/integrations/machines/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
+| `apps/server/src/integrations/machines/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
 | `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
-| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use and the OS        |
+| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
 | `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
 | `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
 | `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
