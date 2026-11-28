@@ -26,6 +26,7 @@ import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
 import { IS_MAC, isEditableTarget, isInsidePopup, isRecordingShortcut } from "./keyboard";
 import { resolveCommand, runsImmediately } from "./keyboard.logic";
+import { PendingRunOn } from "~/components/task/RunOnSetUp";
 import { useResolvedKeybindings } from "./useKeybindings";
 
 const SIDEBAR_WIDTH_STORAGE_KEY = storageKey("sidebar-width");
@@ -81,6 +82,7 @@ export function AppShell({
       <ThemeEditorHost />
       <UpdatePill />
       <ReleaseNotesHost />
+      <PendingRunOn />
     </SidebarProvider>
   );
 }
@@ -90,7 +92,14 @@ function focusedCardId(target: EventTarget | null): string | null {
   return target instanceof HTMLElement ? (target.dataset.taskCard ?? null) : null;
 }
 
-const pickDeletable = ({ id, number, title, kind }: DeletableTask): DeletableTask => ({ id, number, title, kind });
+const pickDeletable = ({ id, number, numberPrefix, title, kind, hold }: DeletableTask): DeletableTask => ({
+  id,
+  number,
+  numberPrefix,
+  title,
+  kind,
+  hold,
+});
 
 /**
  * App-wide shortcuts, from the registry in `packages/contracts/src/keybindings.ts` with the user's overrides applied

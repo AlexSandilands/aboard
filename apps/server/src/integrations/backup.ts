@@ -656,6 +656,7 @@ export function createBackupIntegration(deps: {
     const info: MachineInfo = {
       remotes: Object.fromEntries([...remotes].sort(([a], [b]) => a.localeCompare(b))),
       busyTaskIds: deps.services().backup.busyTaskIds(),
+      heldBy: deps.services().backup.heldBy(),
     };
     const path = join(folder, MACHINE_INFO_FILE);
     const contents = `${JSON.stringify(info, null, 2)}\n`;

@@ -89,7 +89,16 @@ export function machineT3Status(status: T3IntegrationStatus, tokenSet: boolean, 
 
 export function createRunnerInteractive(deps: {
   services: () => Services;
-  t3: Pick<T3Integration, "launchOptions" | "startThread" | "launchTaskThread" | "sendToThread" | "status" | "connect">;
+  t3: Pick<
+    T3Integration,
+    | "launchOptions"
+    | "projectLaunchOptions"
+    | "startThread"
+    | "launchTaskThread"
+    | "sendToThread"
+    | "status"
+    | "connect"
+  >;
   /** Set on a runner a board hosts: it uses that board's T3 Code connection, which overwrites its own. */
   hosted?: boolean;
   runGit: RunGit;
@@ -139,6 +148,20 @@ export function createRunnerInteractive(deps: {
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
+      if (request.op === "projectOptions") {
+        // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
+        const project = deps
+          .services()
+          .workingCopies.boardProjects()
+          .find((p) => p.boardId === request.projectId)?.project;
+        if (!project?.workspaceRoot) {
+          throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
+        }
+        return deps.t3.projectLaunchOptions(project.id, {
+          task: request.task,
+          ...(request.choice ? { choice: request.choice } : {}),
+        });
+      }
       held(request.taskId);
       switch (request.op) {
         case "options":

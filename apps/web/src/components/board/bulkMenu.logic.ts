@@ -114,3 +114,20 @@ export function bulkSummary(
   if (counts.failed) parts.push(`${counts.failed} failed`);
   return parts.join(", ");
 }
+
+/**
+ * The bulk archive's toast: what was archived, and what waits for the machine holding it to give it back first
+ * (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+ */
+export function archiveSummary(counts: { ok: number; waiting: number; failed: number }): string {
+  const parts = counts.ok > 0 || counts.waiting === 0 ? [`Archived ${taskCount(counts.ok)}`] : [];
+  if (counts.waiting) {
+    parts.push(
+      parts.length > 0
+        ? `${counts.waiting} once their machine gives ${counts.waiting === 1 ? "it" : "them"} back`
+        : `Archiving ${taskCount(counts.waiting)} once their machine gives ${counts.waiting === 1 ? "it" : "them"} back`,
+    );
+  }
+  if (counts.failed) parts.push(`${counts.failed} failed`);
+  return parts.join(", ");
+}

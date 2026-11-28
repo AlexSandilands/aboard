@@ -695,11 +695,12 @@ the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual)
 attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
 poller read of them: each side polls for itself, except a session that ran on the machine, whose status is the
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
-archiving and deleting. A held task can't be archived (by itself, with its epic, or by Autopilot's Auto-archive),
-deleted, moved to another project or made an epic, and its project can't be archived or deleted, until it is taken
-back (a finished one comes back by itself: [handing a finished task back](#handing-a-finished-task-back)); its epic
-and its place in the lane change on the
-board without the machine hearing of it. Pasted images are sent beside the copy
+archiving and deleting. Archiving a held task (by itself or with its epic), deleting it and moving it to another
+project wait until the machine gives it back, and are then done ([archiving, deleting and moving a held
+task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a finished one comes back by itself
+([handing a finished task back](#handing-a-finished-task-back)). It can't be made an epic, and its project can't be
+archived or deleted, until it is taken back. Its epic and its place in the lane change on the board without the
+machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
@@ -843,8 +844,17 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn}` (`tasks.setRunOn`, which logs `run_on`) and
   `PATCH /api/projects/:id {runOn}`. Only the user sets it: no MCP tool does. An epic, a manual or archived task has
   none, and an unknown machine is refused.
+- **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
+  ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
+  up first", or "<project>'s folder on <machine> isn't there any more: set it up again first" for one that went
+  `missing`. `machineChoice` in `services/projects.ts` reads it through `ServiceDeps.machineCheckout`
+  (`machineProjects.state`, from the machine's last status in memory). A machine that can't say (`unknown`: a board's
+  own runner, one without `checkouts`, one not heard from since the board started) is allowed, and so is any machine
+  for a project with no repository, which needs no folder; the hand-over finds out. Re-saving the choice a task or
+  project already has isn't checked, and a machine that can't be reached keeps the rule it has.
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
-  one that started here stays here, and one held stays held until it is finished or pulled back.
+  one that started here stays here, and one held stays held until it is finished or pulled back. Moving a started
+  task for a session that writes code is #234; one that doesn't is #235, undecided (ADR 0020).
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:
@@ -861,33 +871,61 @@ machine), then this machine. A machine the board no longer has counts as no choi
   - **A machine that doesn't** (a runner from before Autopilot ran there) gets the run as a job like every run of a
     held task, and the run keeps its `start:` key, so the board doesn't start the task again.
 
-  A hand-over that fails (the machine can't be reached, can't clone the repository) fails the run with that reason,
+  A hand-over that fails (the machine can't be reached, the project isn't set up there) fails the run with that reason,
   under its `start:` key; nothing starts here instead. After a pull-back before the machine started it, the board
   starts the task itself. A hand-over by hand (`holds.prepare`) is refused while a board Autopilot run on the task is
   queued or running, except the start doing it (`forRun`): that run's key would no longer keep the machine's engine
   off the same work. A held, flagged Planned task the machine hasn't started for 15 minutes of reads that each
   caught up with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as
   `autopilot`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
-  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. Start planned is the one way
-  a task starts on a machine for now: before the hand-over, a thread or session from the hand-off window runs on this
-  machine, so the window refuses one that would start the work of a task set to run elsewhere. Planning it is allowed
-  (the task stays in Backlog or Planned). Once a machine holds the task, its threads and sessions start there
-  ([interactive work](#interactive-work)).
+  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. For a Planned task, Start
+  planned is the one way it goes to a machine: a thread or session from the hand-off window runs on this machine, so the
+  window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
+  threads and sessions start there ([interactive work](#interactive-work)).
+- **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session
+  started from the hand-off window, or a custom hand-off, on a **Backlog** task no machine holds that resolves to a
+  machine hands the task there first (`integrations/machines/launchOn.ts`, around `startT3Thread`, `startSession` and
+  the custom hand-off launcher; not `start_task_thread`, which an agent calls). Before it hands over, `check` refuses
+  with why: the machine isn't connected; the project's folder there is `not-set-up` or `missing` (as the machine last
+  reported; not known yet is left to the hand-over); for a CLI session, a runner without `sessions` or no SSH route; for
+  a T3 thread, a runner without `launchHandOver` or a T3 Code that can't start threads (`machineT3Unavailable`). Then
+  `machineSync.handOver` (as the user, `alone`: a flagged task's dependents follow only once the launch has started,
+  `handOverDependents`), and the launch goes through the held routes. One launch at a time hands a task over; a second
+  meanwhile is refused. A CLI session's input (its mode, images, workspace) is checked before the hand-over
+  (`sessionLaunch.checkOnMachine`), so a launch refused anyway hands nothing over. A launch that fails after that takes
+  the task back (`release`, by force when the machine doesn't answer) and the error ends "#N was taken back from
+  engine."; a thread or session the machine did start before the failure stays there. The hand-off menu's entries for
+  such a task are the machine's as for a held one (`sessionMachine`): its CLIs with why one can't open there, and its T3
+  Code entry. The dialog's options for such a
+  task are the machine's: the CLI session's as for a held task, and the T3 thread's from the machine's T3 Code by the
+  board's project id (`POST /machine/t3 {op: "projectOptions"}`, which the runner answers for a project it has with a
+  folder). The task stays held in Backlog or Planned; a planning session there plans it on the machine, and its
+  Autopilot starts it.
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
-  devbox", a menu of the project's default, this machine and each machine with how it is) and, once held, is the hold
+  devbox", a menu of the project's default and this machine, then the machines under **Ready** with the project's
+  folder there, **Needs setting up** ("Not set up · Set up…") and **Can't be reached**) and, once held, is the hold
   ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. Its tooltip names the
   folder the task works in there: the project's checkout as the machine last reported it (`useMachineProjects`), or
   the project's folder for a task that runs here; nothing while it isn't known. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
   prefix (`D182`): outlined for a task that will start there, tinted while held, with an amber dot while edits wait,
   greyed and struck through while the machine can't be reached, and as history once it is back
-  ([where a task ran](#where-a-task-ran)). Project settings › General has Runs on. All of it shows only once a machine
-  is connected and the project has a folder.
+  ([where a task ran](#where-a-task-ran)). Project settings › General has Runs on, grouped the same way. All of it
+  shows only once a machine is connected and the project has a folder. Each machine's state for the project comes
+  from its Projects view (`useProjectCheckouts`, the cache entry the machine's card uses), through `machineOptionOf`
+  in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and `runOnOptions` /
+  `runOnGroups` in `runOn.logic.ts`.
+- **Setting up from the menu.** Picking a machine under Needs setting up opens the machine card's Set up dialog
+  (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder
+  is set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the
+  app shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with
+  a toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
   now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
-- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, `Held by: devbox
-  (…)` once it has (and that it comes back by itself once finished, or when the user pulls it back), and `Ran on:
-  devbox` once it is back; only the user changes where a task runs.
+- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one (for a Backlog task, that
+  a session the user starts on it from the board hands it there first), `Held by: devbox (…)` once it has (and that it
+  comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back; only the
+  user changes where a task runs.
 
 A task-less scheduled automation's own machine pin is #184's, with Autopilot on the machine: a job today needs a held
 task.
@@ -911,7 +949,9 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   `releaseIfIdle` capability (an older runner's tasks wait for the user to pull them back), and is settled
   ([after a wake](#after-a-wake)): what is judged is the board's copy of each task.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
-  (`"wont_do"`), and that nothing on the board's side still works on: no busy agent link (`agentAtWorkOn`, which
+  (`"wont_do"`), or that has an archive, delete or move [waiting for it](#archiving-deleting-and-moving-a-held-task)
+  (released with `ifIdle=1` and no `handBack`, so nothing is cleaned up there), and that nothing on the board's side
+  still works on: no busy agent link (`agentAtWorkOn`, which
   includes a session on the machine, whose status travels), no board run queued or going, and no run
   [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
   correction may change the task.
@@ -934,6 +974,50 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
 - **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
   done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.
 
+### Archiving, deleting and moving a held task
+
+Archive, unarchive, delete and move to another project are the board's to do, and doing them under the machine would
+take the task out from under it, so on a held task none is refused: each **waits** for the machine to give the task
+back, and is then done (`services/heldIntents.ts`). Archiving a task's epic, moving it, or deleting it with its tasks
+waits the same way for each held task it takes along. The same goes for every way in: the panel and card, a bulk
+action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `services/heldEdits.ts`
+(`waitForHeldTasks`, board only) wraps `tasks.update`, `tasks.delete` and `tasks.archiveFinishedEpic`.
+
+- **Recording.** The call records an intent in `held_intents` (the held task it waits for, the task it is done to,
+  the action and its arguments, who asked and when; one `group_id` for rows recorded together), logs `intent_waiting`
+  on the target, and returns at once: an update returns the task's detail with what it asked still undone, and a
+  delete returns `{deleted, waiting}`. The rest of an update goes to the machine as any edit does, in the same write:
+  an update whose other fields are refused leaves nothing waiting. What would be refused once the task is back is
+  refused now: an epic with open tasks, a move into an epic of another project or an archived one. So is any of them
+  on a machine without the `releaseIfIdle` capability ("<machine> runs a version that can't give #N back by itself;
+  update it, or take #N back first"), since nothing would take the task back for it. Asking again for what already waits changes nothing; a new move replaces
+  the one waiting; unarchiving, or moving back to the task's own project, takes the waiting one back
+  (`intent_cancelled`).
+- **Carrying out.** Whenever a hold ends, whatever ended it, `heldIntents.applyDue` does what waited for tasks no
+  machine holds any more (after each read of a machine's log, a release, a pull-back, a machine's removal, and once
+  when the board starts), in the order asked, through the ordinary services (now unheld, so nothing waits again).
+  For an epic's action it waits until the last held task of its group is back. One that can't be done any more
+  (the epic got an open task meanwhile) logs `intent_failed` with the reason. The board takes the task back for it in
+  its [hand-back pass](#handing-a-finished-task-back), with `ifIdle`: while the machine is online that is within a
+  pass, once nothing works on the task there; while it is offline, after it is back. A **pull-back by hand**, by force
+  too, does it right after the release: deleting a task whose machine is offline offers **Take it back without
+  <machine> and delete now**, which deletes, then takes it back by force (with the usual warning that the machine's
+  unsent changes are lost).
+- **Not carried out.** A task moved to another board while held drops its intents with its hold
+  (`transfers.applyTransfer`). Like `task_holds`, `held_intents` isn't in a backup, and a restore clears it.
+- **Seeing and cancelling.** `TaskHold.intents` lists them on the held task; an epic waiting for held tasks of it
+  has `TaskSummary.waitingOnHeld` (the action, the held tasks, their machines), shown as the same badge on its card,
+  a line with **Cancel** under its panel's header, and "Waiting for #3 to come back from engine: archive" in
+  `get_task`. The card shows the number's warning dot and an
+  **Archiving**, **Moving** or **Deleting** badge where **Archived** goes; the hover and the panel's chip count them
+  with the edits waiting; the chip's popover lists each with **Cancel**
+  (`DELETE /api/tasks/:id/held-intents/:intentId`, or `?action=` on `/held-intents` for the toast's Cancel).
+  `get_task` says "Waiting for <machine>: archive".
+- **Moving to another board** is made on the other board, which can't reach this one's machine, so it can't wait:
+  the board publishes who holds what (`heldBy` in `machine.json`), and the other board's Move tasks dialog refuses
+  the move with "<machine> holds it there: take it back from <machine> on that board first". Archiving or deleting
+  a project with held tasks is still refused.
+
 ### Where a task ran
 
 A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
@@ -950,8 +1034,9 @@ the machine is removed; a backup leaves out only the machine's id, which means n
 the board ends the hold when it applies that entry, after everything before it. With `{"force": true}` the board
 doesn't wait: the hold ends at once, the queued edits stay as the task's state, and whatever the machine changed
 since it was last read is lost; the machine drops its copy when it is next reached. Removing a machine takes back
-its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, so another board
-won't [move it](backup.md#moving-tasks-between-machines).
+its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
+to take it back from.
 
 ### Projects on a machine
 
@@ -1013,7 +1098,7 @@ What a project needs on a machine beyond the machine's own tools ([Ready for](#r
 pnpm version, a Node version, a Rust toolchain. Engine had no pnpm, and the agent on #198 fell back to
 `npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent proposes once from the
 repository and the board then runs on every machine the project is set up on, with no agent
-([ADR 0020](../decisions/0020-project-checks-are-typed-and-accepted.md)).
+([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)).
 
 ```text
  board                                                          runner
@@ -1039,7 +1124,7 @@ repository and the board then runs on every machine the project is set up on, wi
 | `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
 | `accepted`             | False for the agent's drafts, which never run                                               |
 
-The checklist (`projects.checklist_json`, migration 064) holds up to 20 checks, whether it is on, when an agent last
+The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
 proposed checks and the **stack fingerprint** it read then. It is written only through the board's REST routes;
 `projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
 
@@ -1494,7 +1579,8 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
 
 What the user starts from the board on a held task runs on the machine too. Both are synchronous requests the dialog
 waits on, unlike jobs, and both need a capability a runner from before this lacks (`t3`, `sessions`): an older one is
-refused with "update it first". The machine answers only for a task it holds.
+refused with "update it first". The machine answers only for a task it holds, except the T3 launch options of a
+Backlog task about to be handed over ([handing over at launch](#choosing-the-machine)).
 
 #### T3 Code on the machine
 
@@ -1750,6 +1836,10 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 ## Decisions
 
+- **A task's code has one place, and a session on a Backlog task goes where the user picks by handing the task over**
+  ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). Sessions are classed by whether they write
+  code (`sessionWritesCode`, `customHandoffWritesCode`); moving a started task for one is #234, and running one that
+  doesn't elsewhere is #235.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.
@@ -1950,6 +2040,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `packages/contracts/src/runOn.ts`       | `RUN_HERE`, `resolveRunOn`, `runOnLocked`                             |
 | `apps/server/src/services/runOn.ts`     | `taskRunsOn`: where a task runs, read on the server                   |
 | `apps/server/src/integrations/machines/startOn.ts` | Handing a task to its machine when Start planned starts it  |
+| `apps/server/src/integrations/machines/launchOn.ts` | Handing a Backlog task to its machine when a session starts on it (ADR 0020) |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts` | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks |
 | `apps/web/src/components/settings/ProjectRunOnRow.tsx` | Project settings › Runs on                               |
 | `apps/server/src/test/boardAndRunner.ts` | A paired board and runner for tests, with a link that can be cut    |

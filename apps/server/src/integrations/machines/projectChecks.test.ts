@@ -8,7 +8,7 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "./operations.ts";
 
-// A project's checks on a machine, end to end (docs/features/remote-machines.md#a-projects-checklist, ADR 0020): the
+// A project's checks on a machine, end to end (docs/features/remote-machines.md#a-projects-checklist, ADR 0021): the
 // board sends the accepted ones as `project.checks`, the runner runs each program it finds on the login PATH with no
 // shell, and the board judges what came back.
 

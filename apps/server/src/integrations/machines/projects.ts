@@ -12,6 +12,7 @@ import {
   type CopiedProject,
   type MachineCloneProgress,
   type MachineCloneUrl,
+  type MachineProjectState,
   type MachineProjectView,
   type MachineProjectsView,
   type Project,
@@ -35,6 +36,11 @@ import type { RemoteWork } from "./remoteWork.ts";
 export interface MachineProjects {
   /** The board's projects with a repository, each with its checkout on the machine as last reported. */
   view(machineId: string): Promise<MachineProjectsView>;
+  /**
+   * The project's checkout there as the machine last reported it, read from memory: `unknown` while it can't say (a
+   * board's own runner, an older one, one not heard from since the board started). Doesn't look at the repository.
+   */
+  state(machineId: string, projectId: string): MachineProjectState;
   /** Clones of the project's repository the machine found under its user's home folder. */
   suggestions(machineId: string, projectId: string): Promise<string[]>;
   /** Whether a folder on the machine can be the project's checkout, changing nothing. */
@@ -62,7 +68,8 @@ export function createMachineProjects(deps: {
   log?: Logger;
 }): MachineProjects {
   const log = deps.log ?? console;
-  const clones = new Map<string, MachineCloneProgress & { abort: AbortController }>();
+  /** `finished`: set up on the machine, kept as running until the machine's report reads the folder ready. */
+  const clones = new Map<string, MachineCloneProgress & { abort: AbortController; finished?: boolean }>();
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "machines.changed" });
 
@@ -188,6 +195,14 @@ export function createMachineProjects(deps: {
   };
 
   return {
+    state(machineId, projectId) {
+      if (blockedReason(machineId)) return "unknown";
+      const report = deps.machines.checkouts(machineId);
+      if (!report) return "unknown";
+      // A project the machine never had is one not set up there, as in `view`.
+      return report.find((c) => c.projectId === projectId)?.state ?? "not-set-up";
+    },
+
     async view(machineId) {
       const blocked = blockedReason(machineId);
       const report = deps.machines.checkouts(machineId);
@@ -197,7 +212,11 @@ export function createMachineProjects(deps: {
         const found = await remoteOf(project);
         if (!found) continue;
         const checkout = reported.get(project.id);
-        const clone = clones.get(cloneKey(machineId, project.id));
+        let clone = clones.get(cloneKey(machineId, project.id));
+        if (clone?.finished && checkout?.state === "ready") {
+          clones.delete(cloneKey(machineId, project.id));
+          clone = undefined;
+        }
         projects.push({
           projectId: project.id,
           title: project.title,
@@ -246,7 +265,8 @@ export function createMachineProjects(deps: {
     clone(machineId, projectId, input) {
       assertCan(machineId);
       const key = cloneKey(machineId, projectId);
-      if (clones.get(key)?.state === "running") {
+      const current = clones.get(key);
+      if (current?.state === "running" && !current.finished) {
         throw new AppError("CONFLICT", "That project is being cloned there already");
       }
       const entry = {
@@ -256,14 +276,23 @@ export function createMachineProjects(deps: {
         error: null,
         abort: new AbortController(),
       };
-      const tracked: MachineCloneProgress & { abort: AbortController } = entry;
+      const tracked: MachineCloneProgress & { abort: AbortController; finished?: boolean } = entry;
       clones.set(key, tracked);
       changed();
       void (async () => {
         try {
           await startClone(machineId, await copiedOf(projectId), input, tracked);
-          clones.delete(key);
+          // The report first, then the entry: a view in between reads "cloning", never "not set up, no clone", which
+          // a choice waiting on the clone would take for a cancel.
           await deps.machines.refresh(machineId);
+          // A refresh that failed (it never throws) leaves the report from before: the entry stays, as finishing,
+          // until a later report reads the folder ready, so the view never reads "not set up, no clone" meanwhile.
+          if (deps.machines.checkouts(machineId)?.some((c) => c.projectId === projectId && c.state === "ready")) {
+            clones.delete(key);
+          } else {
+            tracked.finished = true;
+            tracked.progress = "Finishing…";
+          }
           deps.checks?.checkoutSet(machineId, projectId);
         } catch (error) {
           if (tracked.abort.signal.aborted) clones.delete(key);
@@ -338,7 +367,8 @@ export function createMachineProjects(deps: {
       const key = cloneKey(machineId, projectId);
       const entry = clones.get(key);
       if (!entry) return;
-      if (entry.state === "running") entry.abort.abort();
+      // A finished clone waits only for the machine's report: nothing left to stop.
+      if (entry.state === "running" && !entry.finished) entry.abort.abort();
       else clones.delete(key);
       changed();
     },

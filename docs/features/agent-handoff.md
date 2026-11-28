@@ -261,12 +261,23 @@ launch only. A task a machine holds shows that machine as a fixed chip, since it
 ([remote-machines.md](remote-machines.md#interactive-work)). No machine chip for an epic, a PR fix's branch, or a project.
 
 A line under the chips shows only for a warning or an error, never a hint, and the machine chip takes its colour
-(`launchElsewhere` in `components/task/runOn.logic.ts`):
+(`launchElsewhere` in `components/task/runOn.logic.ts`, [ADR 0020](../decisions/0020-code-location-and-session-location.md)):
 
-- **Error**: a task set to run on another machine can't start its work in a thread or session from here, which would run
-  on this machine. Send is off and the line says to pick **This machine** or plan it with Plan with me.
-- **Warning**: planning (Plan with me, a planning session) is allowed for such a task, since it doesn't start it; the
-  line says the thread or session runs on this machine and the task starts on the other one when Autopilot starts it.
+- **Warning, a Backlog task**: any thread or session hands the task to its machine first and runs there
+  ([hand-over at launch](remote-machines.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
+  The session runs on engine, and the task stays there until you pull it back." For this task the machine menu's header
+  reads "This session runs on" (whichever machine is picked), since the pick is where the session runs (`runOnMenuLabel`). A Planned or started task
+  keeps the header "Run on" and the two lines below, because for it the pick is where Autopilot starts the task.
+- **Error, a Planned task**: its work can't start in a thread or session from here, which would run on this machine;
+  Autopilot's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it
+  with Plan with me.
+- **Warning, a Planned task being planned**: Plan with me (a planning session) doesn't start it, so it runs on this
+  machine; the line says "This runs on this machine, not engine."
+- **Error, a T3 thread on a machine that can't start it** (a held task, or a Backlog task handed over at launch:
+  `sessionMachine`): the machine isn't connected, its T3 Code is read-only, not running or not connected, or the
+  project's checkout isn't a project in T3 Code there (`useHeldT3Entry`, `heldT3Entry`). The hand-off menu's entry reads
+  "New T3 Code thread on engine…", disabled with the same reason. A runner too old to say counts as able: the launch
+  then says.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
 **Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the
@@ -317,6 +328,11 @@ For a task a connected machine holds, the dialog, the launch and every message t
 T3 Code, through the machine ([remote machines](remote-machines.md#t3-code-on-the-machine)): the options are its T3's
 providers, models and branches, and the thread's link carries its T3's environment id and `ref.machine`. The board
 never reaches that T3 Code itself. Its token is set on the machine.
+
+For a Backlog task set to run on a machine, the dialog's options come from that machine's T3 Code before the task is
+handed over (`projectOptions`, by the project rather than a held task; a runner says it can with `launchHandOver`), and
+Send hands the task over, then starts the thread there ([remote machines](remote-machines.md#choosing-the-machine)).
+Changing the strip's machine loads the options again.
 
 ### Follow-up threads
 

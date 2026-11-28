@@ -152,6 +152,44 @@ export type CloneMachineProjectInput = z.infer<typeof CloneMachineProjectInput>;
 export const MachineFolderSuggestions = z.object({ suggestions: z.array(z.string()) });
 export type MachineFolderSuggestions = z.infer<typeof MachineFolderSuggestions>;
 
+// --- A machine as a choice of where a project's tasks run (docs/features/remote-machines.md#choosing-the-machine) ---
+
+/**
+ * `ready`: the project's folder is there. `not-set-up`: no folder was chosen there, or the chosen one is gone; Set up
+ * comes first. `unknown`: the machine can't say (an older runner, not heard from yet, a project with no repository);
+ * it can be chosen, and the hand-over finds out. `unavailable`: it can't take the project for another reason, in
+ * `reason`. `offline`: it can't be reached now.
+ */
+export const MachineOptionState = z.enum(["ready", "not-set-up", "unknown", "unavailable", "offline"]);
+export type MachineOptionState = z.infer<typeof MachineOptionState>;
+
+export interface MachineOption {
+  state: MachineOptionState;
+  /** The project's folder there, `~`-relative, when one was chosen. */
+  folder: string | null;
+  /** Why it can't be chosen as it is, in a sentence fragment; null when nothing needs saying. */
+  reason: string | null;
+}
+
+/** How a machine reads as a choice for a project, from its link and its checkout of the project (undefined: not known). */
+export function machineOptionOf(
+  offline: boolean,
+  checkout: Pick<MachineProjectView, "state" | "path"> | undefined,
+): MachineOption {
+  const folder = checkout?.path ?? null;
+  if (offline) return { state: "offline", folder, reason: "Can't be reached" };
+  switch (checkout?.state) {
+    case "ready":
+      return { state: "ready", folder, reason: null };
+    case "not-set-up":
+      return { state: "not-set-up", folder: null, reason: "Not set up" };
+    case "missing":
+      return { state: "not-set-up", folder, reason: `${folder ?? "Its folder"} isn't there any more` };
+    default:
+      return { state: "unknown", folder: null, reason: null };
+  }
+}
+
 // --- The project in the machine's own T3 Code (docs/features/remote-machines.md#its-project-in-t3-code) ---
 
 /**

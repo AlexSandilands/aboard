@@ -3,6 +3,8 @@ import {
   taskLabel,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
+  CONFLICT_REVIEWS_USED_UP,
+  REVIEW_ROUNDS_USED_UP,
   reviewsTaskPrs,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
@@ -111,10 +113,6 @@ interface ReviewData {
  * branch forces would cost an agent run with no end in sight. Retrying the run that says so allows one more.
  */
 export const CONFLICT_REVIEWS_PER_PR = 5;
-
-/** What a Review PRs run that stopped for the user leaves on its output, so a retry of it grants one more. */
-const ROUNDS_USED_UP = "roundsUsedUp";
-const CONFLICT_REVIEWS_USED_UP = "conflictReviewsUsedUp";
 
 /** Tries per PR head when GitHub fails in passing (its own error, the network), before asking the user. */
 export const REVIEW_ATTEMPTS = 3;
@@ -608,7 +606,7 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
           const key = unretiredKey(r.dedupeKey);
           return key === headKey || key.startsWith(`${headKey}:`);
         });
-        const granted = retried.filter((r) => r.output?.[ROUNDS_USED_UP] === true).length;
+        const granted = retried.filter((r) => r.output?.[REVIEW_ROUNDS_USED_UP] === true).length;
         const grantedConflict = retried.filter((r) => r.output?.[CONFLICT_REVIEWS_USED_UP] === true).length;
         const maxRounds = config.rounds + granted;
         const round = counted.length + 1;
@@ -708,7 +706,7 @@ async function actTaskPr(candidate: Candidate, ctx: ActionContext<ReviewPrsConfi
       return {
         status: "skipped",
         summary: `PR #${data.number} changed after Review PRs' last round (round ${data.round - 1}${last ? `, at ${shortSha(last.headOid)}` : ""}): ${move.reason}. Review and merge it yourself, or retry this run to allow one more round.`,
-        output: { [ROUNDS_USED_UP]: true, linkId: data.linkId },
+        output: { [REVIEW_ROUNDS_USED_UP]: true, linkId: data.linkId },
         needsAttention: true,
       };
     }

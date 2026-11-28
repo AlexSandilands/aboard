@@ -1,4 +1,4 @@
-# 0020 A project's checks on a machine are typed, accepted one by one, and judged by the board
+# 0021 A project's checks on a machine are typed, accepted one by one, and judged by the board
 
 Status: Accepted
 

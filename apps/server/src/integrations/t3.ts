@@ -20,6 +20,7 @@ import {
   type T3Access,
   type T3IntegrationStatus,
   type T3LaunchOptions,
+  type TaskSummary,
   type T3ModelCatalog,
   type T3ProjectCandidate,
   type T3ThreadRef,
@@ -485,6 +486,14 @@ export interface ResolvedThread {
   warning?: string;
 }
 
+/** A task a runner doesn't hold yet, as the board describes it for its launch options (`projectOptions`). */
+export interface ProjectOptionsFor {
+  task: Pick<TaskSummary, "labels" | "suggestedModel">;
+  choice?: ModelChoice | undefined;
+}
+
+type LaunchTarget = { taskId: string } | { projectId: string; task?: ProjectOptionsFor["task"] };
+
 export interface T3Integration {
   status(): T3IntegrationStatus;
   discover(): Promise<T3IntegrationStatus>;
@@ -504,8 +513,11 @@ export interface T3Integration {
    * the suggestion then follows instead of the task's own.
    */
   launchOptions(taskId: string, choice?: ModelChoice): Promise<T3LaunchOptions>;
-  /** The same for a thread about a whole project (Suggest epics), which has no suggested model. */
-  projectLaunchOptions(projectId: string): Promise<T3LaunchOptions>;
+  /**
+   * The same for a thread about a whole project (Suggest epics), which has no suggested model. On a runner, `as` is a
+   * task it doesn't hold yet (`projectOptions`, ADR 0020): what of it picks the model, and a hand-off's choice.
+   */
+  projectLaunchOptions(projectId: string, as?: ProjectOptionsFor): Promise<T3LaunchOptions>;
   /** T3's providers and models, for mapping model tiers to a T3 model in settings. */
   modelCatalog(): Promise<T3ModelCatalog>;
   /** Starts a T3 thread for a task with the prompt as its first message, then links it to the task. */
@@ -730,15 +742,17 @@ export function createT3Integration(deps: {
     return { shell, origin, environmentId, bearer };
   };
 
-  const launchContext = async (target: { taskId: string } | { projectId: string }) => {
+  const launchContext = async (target: LaunchTarget) => {
     const { shell, origin, environmentId, bearer } = await liveShell();
     const task = "taskId" in target ? deps.services().tasks.summary(target.taskId) : null;
+    // What picks the model: the task, or one a runner doesn't hold yet, which the board described.
+    const modelFrom = task ?? ("task" in target ? (target.task ?? null) : null);
     const project = deps.services().projects.get("projectId" in target ? target.projectId : task!.projectId);
     // A runner matches its board's projects in the order its Projects card shows (folder first), else as a board does.
     const t3Project = (await deps.findProject?.(project, shell.projects)) ?? resolveT3Project(project, shell);
     if (!t3Project)
       throw new AppError("VALIDATION", deps.missingProject?.(project) ?? `${project.title} isn't a project in T3 Code`);
-    return { task, shell, t3Project, origin, environmentId, bearer };
+    return { task, modelFrom, shell, t3Project, origin, environmentId, bearer };
   };
 
   const openRpc = (origin: string, bearer: string) =>
@@ -775,7 +789,7 @@ export function createT3Integration(deps: {
 
   /** Launch options, and whether T3 answered the ref listing (a failed one looks like a folder without git). */
   const loadLaunchOptions = async (
-    target: { taskId: string } | { projectId: string },
+    target: LaunchTarget,
     choice?: ModelChoice,
   ): Promise<{ options: T3LaunchOptions; refsListed: boolean; refsUnreachable: boolean }> => {
     const started = performance.now();
@@ -850,17 +864,17 @@ export function createT3Integration(deps: {
           refs,
           shell: ctx.shell,
           t3Project: ctx.t3Project,
-          model: ctx.task
+          model: ctx.modelFrom
             ? resolveOperationChoice(
                 "launch",
                 {
-                  task: { labels: ctx.task.labels, suggestedModel: ctx.task.suggestedModel },
+                  task: { labels: ctx.modelFrom.labels, suggestedModel: ctx.modelFrom.suggestedModel },
                   automation: choice ? [choice] : [],
                 },
                 deps.services().settings.get(),
               )
             : null,
-          reason: ctx.task?.suggestedModel?.reason ?? null,
+          reason: ctx.modelFrom?.suggestedModel?.reason ?? null,
         });
         return { options, refsListed: refs !== null, refsUnreachable };
       } catch (error) {
@@ -1195,7 +1209,8 @@ export function createT3Integration(deps: {
     liveProjects,
     createProject,
     launchOptions: async (taskId, choice) => (await loadLaunchOptions({ taskId }, choice)).options,
-    projectLaunchOptions: async (projectId) => (await loadLaunchOptions({ projectId })).options,
+    projectLaunchOptions: async (projectId, as) =>
+      (await loadLaunchOptions({ projectId, ...(as ? { task: as.task } : {}) }, as?.choice)).options,
     modelCatalog,
     // The public one is the card's launch dialog; launchTaskThread (MCP, Autopilot) starts threads internally.
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),

@@ -66,6 +66,18 @@ function keptText(value: unknown): string {
   const what = kept.length === 1 ? "1 worktree" : `${kept.length} worktrees`;
   return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
 }
+const INTENT_NOUN: Record<string, string> = { archive: "archive", delete: "delete", move_project: "move" };
+
+/** "archive this", "delete this", "move this to project Web": what an action waiting for a machine does. */
+function intentText(p: Record<string, unknown>, ctx: ActivityContext): string {
+  const action = str(p.action);
+  if (action === "move_project") {
+    const title = ctx.projectTitle(str(p.to) ?? "");
+    return title ? `move this to project ${title}` : "move this to another project";
+  }
+  return action === "delete" ? "delete this" : "archive this";
+}
+
 const num = (value: unknown): number | null => (typeof value === "number" ? value : null);
 /** Another task's number as an entry stored it: `42`, or `E7` for one a machine numbered. */
 const taskNum = storedTaskNumber;
@@ -319,6 +331,18 @@ export function describeEvent(event: TaskEvent, ctx: ActivityContext): ActivityL
       }
       return line("other", `took this back from ${machine}`);
     }
+    // An archive, delete or move waiting for the machine holding the task (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+    case "intent_waiting": {
+      const machine = str(p.machine) ?? "its machine";
+      const tasks = Array.isArray(p.tasks) ? p.tasks.filter((t): t is string => typeof t === "string") : [];
+      const once =
+        tasks.length > 0 ? `once ${machine} gives ${tasks.join(", ")} back` : `once ${machine} gives it back`;
+      return line("other", `asked to ${intentText(p, ctx)} ${once}`);
+    }
+    case "intent_cancelled":
+      return line("other", `cancelled the ${INTENT_NOUN[str(p.action) ?? ""] ?? "action"} waiting for its machine`);
+    case "intent_failed":
+      return line("other", `couldn't ${intentText(p, ctx)} once it was back`, str(p.reason));
     case "edit_refused": {
       const reason = str(p.reason);
       return line("other", `took back a change made here: the machine refused it${reason ? ` (${reason})` : ""}`);

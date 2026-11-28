@@ -5,6 +5,7 @@ import {
   proposeChecks,
   RUN_HERE,
   workspaceBasename,
+  type MachineProjectState,
   type Project,
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
@@ -92,15 +93,48 @@ const GENERAL_TITLE = "General";
  * A machine choice as it is stored (contracts runOn.ts): a connected machine's id, or null for this machine. Throws
  * VALIDATION for a machine the board doesn't have.
  */
-export function machineChoice(repos: Core["repos"], runOn: string | null): string | null {
+export function machineChoice(
+  repos: Core["repos"],
+  runOn: string | null,
+  setUp?: { project: Project; checkout: MachineCheckoutLookup },
+): string | null {
   if (runOn === null || runOn === RUN_HERE) return null;
-  if (!repos.machines.get(runOn)) throw new AppError("VALIDATION", `No connected machine has the id ${runOn}`);
+  const machine = repos.machines.get(runOn);
+  if (!machine) throw new AppError("VALIDATION", `No connected machine has the id ${runOn}`);
+  // Only a machine known to lack the project's folder is refused (ADR 0019): one that can't say yet is left to the
+  // hand-over, which asks it then.
+  const state = setUp ? setUp.checkout(runOn, setUp.project) : "unknown";
+  if (state === "not-set-up") {
+    throw new AppError("CONFLICT", `${setUp!.project.title} isn't set up on ${machine.name}: set it up first`, {
+      machineId: runOn,
+      projectId: setUp!.project.id,
+    });
+  }
+  if (state === "missing") {
+    throw new AppError(
+      "CONFLICT",
+      `${setUp!.project.title}'s folder on ${machine.name} isn't there any more: set it up again first`,
+      { machineId: runOn, projectId: setUp!.project.id },
+    );
+  }
   return runOn;
 }
 
+/**
+ * A project's checkout on a machine as the machine last reported it (ADR 0019); `unknown` when it can't say (not
+ * reached since the board started, an older runner, a board's own runner, a project with no repository).
+ */
+export type MachineCheckoutLookup = (machineId: string, project: Project) => MachineProjectState;
+
+const unknownCheckout: MachineCheckoutLookup = () => "unknown";
+
 export function createProjectsService(
   core: Core,
-  hooks: { onUnarchived?: (projectId: string) => void; onTasksDeleted?: (taskIds: readonly string[]) => void } = {},
+  hooks: {
+    onUnarchived?: (projectId: string) => void;
+    onTasksDeleted?: (taskIds: readonly string[]) => void;
+    checkout?: MachineCheckoutLookup;
+  } = {},
 ): ProjectsService {
   const { repos } = core;
 
@@ -252,6 +286,10 @@ export function createProjectsService(
       });
     },
 
+    machineChoice(projectId, runOn) {
+      return machineChoice(repos, runOn, { project: get(projectId), checkout: hooks.checkout ?? unknownCheckout });
+    },
+
     update(id, input) {
       return core.write((fx) => {
         const current = get(id);
@@ -266,7 +304,13 @@ export function createProjectsService(
         if (input.reviewSkill !== undefined) next.reviewSkill = input.reviewSkill;
         if (input.reviewModel !== undefined) next.reviewModel = overrideValue(input.reviewModel);
         if (input.planSkill !== undefined) next.planSkill = input.planSkill;
-        if (input.runOn !== undefined) next.runOn = machineChoice(repos, input.runOn);
+        // Re-saving the machine already chosen isn't refused: only a change is checked.
+        if (input.runOn !== undefined && input.runOn !== (current.runOn ?? null)) {
+          next.runOn = machineChoice(repos, input.runOn, {
+            project: current,
+            checkout: hooks.checkout ?? unknownCheckout,
+          });
+        }
         // Which projects a custom automation still needs a variable in shows on its row.
         if (input.variables !== undefined) {
           next.variables = input.variables;

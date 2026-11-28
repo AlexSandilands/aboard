@@ -155,16 +155,30 @@ Once a machine is connected, a task that hasn't started can be set to run on it:
 - **For a whole project**, Settings › Projects › General › **Runs on** sets where its tasks run unless a task picks
   another machine.
 
+The menu sorts the machines under **Ready** (the project's folder there is shown), **Needs setting up** and **Can't
+be reached**. Picking one under Needs setting up opens **Set up** for that machine first
+([Projects](#projects)): once the folder is chosen, or the clone finishes, the
+task (or project) is set to run there. Cancel leaves the choice as it was. A machine on an older version, which can't
+say, sits under Ready and can be picked as it is.
+
 The choice is shown only for a project with a folder, and only while the task is in Backlog or Planned. A task set to
 run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts on the
 machine whose prefix is E.
 
-**Autopilot starts it there.** When Start planned tasks starts the task, it hands it to the machine first, and the
-work happens there. A thread or a session from the hand-off window would run on this machine, so the window won't
-start the work of a task set to another machine: pick **This machine** in its strip to start it here instead. Planning
-it from the window (Plan with me) is fine, since that doesn't start the task. If the
-machine can't be reached, or the project isn't [set up](#projects) there, when Autopilot starts the task, the run
-fails with the reason and nothing starts here.
+**A Backlog task goes there with its first session.** Start a thread or a session on a Backlog task from the
+hand-off window (Plan with me, say) with a machine picked, and the board hands the task to that machine first, then
+starts the session there. The line under the strip says so before you send. The task then stays on that machine, in
+Backlog or Planned, until you pull it back, and its Autopilot starts it there. The window checks first that the
+machine can take it: connected, the project [set up](#projects) there, an SSH route for a terminal session, and its
+T3 Code connected for a T3 Code thread. If the session still can't start once the task is there, the board takes the
+task back and tells you why.
+
+**Autopilot starts a Planned task there.** When Start planned tasks starts the task, it hands it to the machine first,
+and the work happens there. A thread or a session from the hand-off window on a Planned task would run on this machine,
+so the window won't start its work: pick **This machine** in its strip to start it here instead. Planning it from the
+window (Plan with me) is fine, since that doesn't start the task, and runs on this machine. If the machine can't be
+reached, or the project isn't set up there, when Autopilot starts the task, the run fails with the reason and nothing
+starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
 machine stays there until it is finished, or until you pull it back.
@@ -221,9 +235,12 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes
   the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
   on <machine>** is off and says why.
-- **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
-  project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
-  it is still being worked on.
+- **Archiving, deleting and moving it to another project wait for the machine.** Do them as on any task: the card
+  stays where it is with an **Archiving**, **Deleting** or **Moving** badge, and the board takes the task back once
+  nothing works on it there, then does it. While the machine is offline they wait until it is back; a delete can
+  also take the task back without it, losing what its agent did since it was last reached. Cancel one from the
+  task's machine chip. **Moving it to another board** is the one thing to do by hand: take it back first, then move
+  it from the other board.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 

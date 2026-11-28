@@ -59,6 +59,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
+import { waitingAfterUpdate } from "~/components/task/runOn.logic";
 import { toastManager } from "~/components/ui/toast";
 import { applyMove, moveWasReverted, rollbackMove } from "./boardReducer";
 import { queryKeys, WHERE_MUTATION_KEY } from "./queries";
@@ -155,7 +156,64 @@ export const useRestoreAttention = (opts?: MutationOpts) =>
 export const useUpdateTask = (opts?: MutationOpts) =>
   useApiMutation(
     ({ id, ...input }: UpdateTaskInput & { id: string }) =>
-      api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }),
+      api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }).then((detail) => {
+        // A bulk action is silent and says it once, in its summary.
+        if (!opts?.silent) toastIfWaiting(input, detail);
+        return detail;
+      }),
+    opts,
+  );
+
+/**
+ * An archive or move of a task a machine holds waits for the machine to give it back
+ * (remote-machines.md#archiving-deleting-and-moving-a-held-task): says so, with Cancel, wherever it was asked from.
+ */
+function toastIfWaiting(input: UpdateTaskInput, detail: TaskDetail): void {
+  const waiting = waitingAfterUpdate(input, detail);
+  if (!waiting) return;
+  toastManager.add({
+    type: "info",
+    title: waiting.title,
+    description: waiting.description,
+    actionProps: {
+      children: "Cancel",
+      onClick: () =>
+        void api(`/api/tasks/${enc(detail.id)}/held-intents?action=${waiting.action}`, { method: "DELETE" }).catch(
+          (error: unknown) =>
+            toastManager.add({
+              type: "error",
+              title: "Couldn't cancel it",
+              description: error instanceof Error ? error.message : String(error),
+            }),
+        ),
+    },
+  });
+}
+
+/**
+ * Takes a task back from a machine that can't be reached, without waiting for it; what waited for it (a delete) is then
+ * done. Null once that deleted it.
+ */
+export const useTakeBackByForce = (opts?: MutationOpts) =>
+  useApiMutation(
+    (taskId: string) =>
+      api<TaskDetail | null>(`/api/tasks/${enc(taskId)}/pull-back`, { method: "POST", body: { force: true } }),
+    opts,
+  );
+
+/** Takes back what waits to be done to a task (of one action) for the machine that holds it. */
+export const useCancelWaiting = (opts?: MutationOpts) =>
+  useApiMutation(
+    ({ taskId, action }: { taskId: string; action: "archive" | "delete" | "move_project" }) =>
+      api<TaskDetail>(`/api/tasks/${enc(taskId)}/held-intents?action=${action}`, { method: "DELETE" }),
+    opts,
+  );
+
+/** Takes back an archive, delete or move waiting for the machine that holds the task. */
+export const useCancelHeldIntent = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (intentId: string) =>
+      api<TaskDetail>(`/api/tasks/${enc(taskId)}/held-intents/${enc(intentId)}`, { method: "DELETE" }),
     opts,
   );
 /** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
@@ -166,11 +224,18 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
     opts,
   );
 /** Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). */
-export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
-  useApiMutation(
+export const useSetRunOn = (taskId: string, opts?: MutationOpts) => {
+  const queryClient = useQueryClient();
+  return useApiMutation(
     (runOn: string | null) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body: { runOn } }),
     opts,
+    // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
+    () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
+    },
   );
+};
 /**
  * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached,
  * and loses what it changed since. The server refuses while a run for the task is going there; the caller shows why.

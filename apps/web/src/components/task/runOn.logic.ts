@@ -1,10 +1,17 @@
 import {
+  machineOptionOf,
   RUN_HERE,
   cliSessionsBlocked,
+  handsOverAtLaunch,
   resolveRunOn,
   runOnLocked,
+  taskLabel,
   taskNumberText,
+  type HeldIntent,
   type Machine,
+  type WaitingOnHeld,
+  type MachineOption,
+  type MachineProjectView,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -16,7 +23,7 @@ type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" |
   Partial<Pick<TaskSummary, "ranOn">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
-  Partial<Pick<Machine, "ssh" | "readiness">>;
+  Partial<Pick<Machine, "ssh" | "readiness" | "t3">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -27,8 +34,11 @@ export function machineOffline(machine: Pick<Machine, "connection">): boolean {
 export type Placement =
   /** It runs here: nothing to show. */
   | { state: "here" }
-  /** It hasn't started, and will start on this machine. */
-  | { state: "will"; machine: MachineLike }
+  /**
+   * It hasn't started, and will start on this machine. `atLaunch`: a Backlog task, which a session started on it now
+   * hands to the machine first (ADR 0020); a Planned one goes when Autopilot's Start planned starts it.
+   */
+  | { state: "will"; machine: MachineLike; atLaunch: boolean }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -36,6 +46,8 @@ export type Placement =
       machineName: string;
       machine: MachineLike | undefined;
       waiting: number;
+      /** Archive, delete or move asked here, done once the machine gives the task back. */
+      intents: readonly HeldIntent[];
       offline: boolean;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
@@ -54,6 +66,7 @@ export function placementOf(
       machineName: machine?.name ?? task.hold.machineName,
       machine,
       waiting: task.hold.waiting,
+      intents: task.hold.intents ?? [],
       offline: machine ? machineOffline(machine) : false,
     };
   }
@@ -69,7 +82,7 @@ export function placementOf(
   if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
   const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
   const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
-  return machine ? { state: "will", machine } : ran;
+  return machine ? { state: "will", machine, atLaunch: handsOverAtLaunch(task) } : ran;
 }
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
@@ -91,6 +104,9 @@ export function canChooseRunOn(
   return !runOnLocked(task);
 }
 
+/** Which part of the menu a machine sits in (docs/features/remote-machines.md#choosing-the-machine). */
+export type RunOnGroup = "ready" | "set-up" | "offline";
+
 export interface RunOnOption {
   /** What `PUT run-on` takes: null follows the project, `here`, or a machine's id. */
   value: string | null;
@@ -99,6 +115,11 @@ export interface RunOnOption {
   /** A machine that can't be worked with now; still shown, so the user sees why. */
   disabled: boolean;
   machine?: MachineLike;
+  /** The machine's state for the project; absent for the project default and this machine. */
+  state?: MachineOption;
+  group?: RunOnGroup;
+  /** Picking it opens Set up first: the project isn't set up there, so the board would refuse it as it is. */
+  needsSetUp: boolean;
 }
 
 const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
@@ -109,8 +130,39 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
   unpaired: "Needs pairing again",
 };
 
-/** The menu: the project's default, this machine, then each connected machine with how it is. */
-export function runOnOptions(project: RunOnProject | undefined, machines: readonly MachineLike[]): RunOnOption[] {
+/** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
+export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
+
+function machineDetail(machine: MachineLike, state: MachineOption): string {
+  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
+  const noSessions = cliSessionsBlocked(machine);
+  switch (state.state) {
+    case "ready":
+      if (!state.folder) break;
+      return noSessions ? `${state.folder} · no CLI sessions until it's fixed` : state.folder;
+    case "not-set-up":
+      return `${state.reason ?? "Not set up"} · Set up…`;
+    case "unavailable":
+      return state.reason ?? CONNECTION_DETAIL[machine.connection];
+    case "offline":
+      return CONNECTION_DETAIL[machine.connection];
+    case "unknown":
+      break;
+  }
+  return noSessions ? "Connected · no CLI sessions until it's fixed" : CONNECTION_DETAIL[machine.connection];
+}
+
+/**
+ * The menu: the project's default, this machine, then each machine with the project's state there. A machine it isn't
+ * set up on is picked through Set up; one that can't say (an older runner, not heard from yet) can be picked as it is.
+ */
+export function runOnOptions(
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+  /** A machine whose Projects view is still being read: shown as checking, and not picked until it is known. */
+  loading: (machineId: string) => boolean = () => false,
+): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
     {
@@ -118,24 +170,67 @@ export function runOnOptions(project: RunOnProject | undefined, machines: readon
       label: "Project default",
       detail: fallback ? fallback.name : "This machine",
       disabled: false,
+      needsSetUp: false,
     },
     {
       value: RUN_HERE,
       label: "This machine",
       detail: "Where the board runs",
       disabled: false,
+      needsSetUp: false,
     },
-    ...machines.map((machine) => ({
-      value: machine.id,
-      label: machine.name,
-      // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
-      detail: cliSessionsBlocked(machine)
-        ? "Connected · no CLI sessions until it's fixed"
-        : CONNECTION_DETAIL[machine.connection],
-      disabled: machineOffline(machine),
-      machine,
-    })),
+    ...machines.map((machine): RunOnOption => {
+      const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
+      if (state.state === "unknown" && loading(machine.id)) {
+        return {
+          value: machine.id,
+          label: machine.name,
+          detail: "Checking…",
+          disabled: true,
+          machine,
+          state,
+          group: "ready",
+          needsSetUp: false,
+        };
+      }
+      return {
+        value: machine.id,
+        label: machine.name,
+        detail: machineDetail(machine, state),
+        disabled: state.state === "offline" || state.state === "unavailable",
+        machine,
+        state,
+        group:
+          state.state === "offline" || state.state === "unavailable"
+            ? "offline"
+            : state.state === "not-set-up"
+              ? "set-up"
+              : "ready",
+        needsSetUp: state.state === "not-set-up",
+      };
+    }),
   ];
+}
+
+const GROUP_LABELS: Record<RunOnGroup, string> = {
+  ready: "Ready",
+  "set-up": "Needs setting up",
+  offline: "Can't be reached",
+};
+
+/**
+ * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up and
+ * Can't be reached, each in the board's order. Empty parts are left out.
+ */
+export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
+  const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
+    { label: null, options: options.filter((o) => !o.group) },
+  ];
+  for (const group of ["ready", "set-up", "offline"] as const) {
+    const inGroup = options.filter((o) => o.group === group);
+    if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });
+  }
+  return groups;
 }
 
 /**
@@ -158,6 +253,15 @@ export function machineNumberParts(
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
 }
 
+/**
+ * The machine menu's header, whichever machine is picked, this one included. For a Backlog task the pick is where the session runs (a launch hands the task over to it,
+ * ADR 0020); for a Planned one it is where Autopilot starts the task, so it keeps "Run on" until the move to another
+ * machine for sessions that write code lands (#234).
+ */
+export function runOnMenuLabel(task: RunOnTask): string {
+  return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
+}
+
 /** The chip before the task starts: "Run on engine", or "Run on this machine". */
 export function runOnLabel(placement: Placement): string {
   return placement.state === "will" ? `Run on ${placement.machine.name}` : "Run on this machine";
@@ -166,9 +270,88 @@ export function runOnLabel(placement: Placement): string {
 /** The chip once a machine holds the task. */
 export function heldLabel(placement: Extract<Placement, { state: "held" }>): string {
   if (placement.offline) return `${placement.machineName} · offline`;
-  return placement.waiting > 0
-    ? `On ${placement.machineName} · ${placement.waiting} waiting`
-    : `On ${placement.machineName}`;
+  const waiting = placement.waiting + placement.intents.length;
+  return waiting > 0 ? `On ${placement.machineName} · ${waiting} waiting` : `On ${placement.machineName}`;
+}
+
+/** What an action waiting for the machine is, as a verb: "archive", "move to another project", "delete". */
+const INTENT_TEXT: Record<HeldIntent["action"], string> = {
+  archive: "archive",
+  delete: "delete",
+  move_project: "move to another project",
+};
+
+/** "Archive", or "Archive its epic" when the epic's archive waits for this task. */
+export function intentText(intent: HeldIntent, taskId: string): string {
+  const text = INTENT_TEXT[intent.action] + (intent.targetId === taskId ? "" : " its epic");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * What an update asked of a held task (or an epic with held tasks) that waits for the machine instead of happening now:
+ * the archive or move the response doesn't show yet. Null when it happened, or wasn't asked.
+ */
+export function waitingAfterUpdate(
+  input: { archived?: boolean; projectId?: string },
+  detail: Pick<TaskSummary, "number" | "numberPrefix" | "kind" | "archivedAt" | "projectId" | "hold">,
+): { action: "archive" | "move_project"; title: string; description: string } | null {
+  const label = taskLabel(detail);
+  const who = detail.hold ? detail.hold.machineName : null;
+  const once = who ? `once ${who} gives it back` : "once its tasks are back from their machine";
+  if (input.archived === true && detail.archivedAt === null) {
+    return {
+      action: "archive",
+      title: `${label} is archived ${once}`,
+      description: "It stays on the board until then.",
+    };
+  }
+  if (input.projectId !== undefined && input.projectId !== detail.projectId) {
+    return {
+      action: "move_project",
+      title: `${label} moves ${once}`,
+      description: "It stays in this project until then.",
+    };
+  }
+  return null;
+}
+
+const INTENT_LABEL: Record<HeldIntent["action"], string> = {
+  delete: "Deleting",
+  archive: "Archiving",
+  move_project: "Moving",
+};
+
+/** "Archived once #3 is back from engine": an epic's action waiting for held tasks of it. */
+export function waitingOnHeldText(waiting: WaitingOnHeld): string {
+  const done = { archive: "Archived", delete: "Deleted", move_project: "Moves to another project" }[waiting.action];
+  const which = listText(waiting.tasks);
+  const from = waiting.machines.length > 0 ? ` from ${listText(waiting.machines)}` : "";
+  return `${done} once ${which} ${waiting.tasks.length === 1 ? "is" : "are"} back${from}`;
+}
+
+/**
+ * The card's badge while an action waits for the machine: "Archiving", "Moving" or "Deleting", with its hover text;
+ * null with none.
+ */
+export function intentBadge(
+  task: Pick<TaskSummary, "id" | "hold" | "waitingOnHeld">,
+): { label: string; title: string } | null {
+  const intents = task.hold?.intents ?? [];
+  // A delete outranks the rest: the task is going either way.
+  const intent = intents.find((i) => i.action === "delete") ?? intents[0];
+  if (!intent || !task.hold) {
+    // An epic, which no machine holds, waiting for tasks of it that one does.
+    const waiting = task.waitingOnHeld?.find((w) => w.action === "delete") ?? task.waitingOnHeld?.[0];
+    return waiting ? { label: INTENT_LABEL[waiting.action], title: waitingOnHeldText(waiting) } : null;
+  }
+  const once = `once ${task.hold.machineName} gives it back`;
+  const epic = intent.targetId === task.id ? "" : "With its epic: ";
+  const what = {
+    delete: { label: "Deleting", title: `${epic}deleted ${once}` },
+    archive: { label: "Archiving", title: `${epic}archived ${once}` },
+    move_project: { label: "Moving", title: `${epic}moves to another project ${once}` },
+  }[intent.action];
+  return { label: what.label, title: what.title.charAt(0).toUpperCase() + what.title.slice(1) };
 }
 
 /** The panel's line once the task is back from its machine. */
@@ -182,7 +365,9 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
     case "here":
       return null;
     case "will":
-      return `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
+      return placement.atLaunch
+        ? `Runs on ${placement.machine.name}: a session started on it from here hands it over first, and Autopilot starts it there.`
+        : `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
     case "ran":
       return `Ran on ${placement.machineName}. It's back on this board now.`;
     case "held": {
@@ -190,9 +375,16 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       const head = placement.offline
         ? `${name} holds this task but ${sinceText(placement.machine?.lastSeenAt ?? null, now)}. Its agent carries on there; what you change here waits for it.`
         : `${name} holds this task and orders its changes; what you change here goes through it.`;
-      if (placement.waiting === 0) return head;
-      const edits = placement.waiting === 1 ? "1 change made here is" : `${placement.waiting} changes made here are`;
-      return `${head} ${edits} waiting for it: shown already, applied once it can be reached.`;
+      const edits =
+        placement.waiting === 0
+          ? ""
+          : ` ${placement.waiting === 1 ? "1 change made here is" : `${placement.waiting} changes made here are`} waiting for it: shown already, applied once it can be reached.`;
+      const actions = [...new Set(placement.intents.map((i) => INTENT_TEXT[i.action]))];
+      const intents =
+        actions.length === 0
+          ? ""
+          : ` ${capitalized(listText(actions))} ${actions.length === 1 ? "is" : "are"} waiting for it: done once ${name} gives the task back.`;
+      return `${head}${edits}${intents}`;
     }
   }
 }
@@ -233,30 +425,107 @@ export interface LaunchStatus {
 }
 
 /**
- * What the hand-off windows say about a task that runs on another machine: `blocker` when a thread or session from
- * here would do its work on this machine (the window's Send is off), and the `status` line under the strip. Planning
- * doesn't start the task (it stays in Backlog or Planned), so a planning launch goes ahead for a task that will start on
- * a machine, with a warning that it runs here, not there. A task a machine already holds gets its threads and sessions
- * there, so they go ahead with nothing to say: the strip's machine chip names the machine.
+ * The machine a thread or session started on the task now runs on: the one that holds it, or the one a Backlog task is
+ * handed to at launch (ADR 0020). Null when it starts on this machine. Its T3 Code entry follows that machine's
+ * (useHeldT3Entry).
+ */
+export function sessionMachine(placement: Placement): { machineId: string; machineName: string } | null {
+  if (placement.state === "held") return { machineId: placement.machineId, machineName: placement.machineName };
+  if (placement.state === "will" && placement.atLaunch) {
+    return { machineId: placement.machine.id, machineName: placement.machine.name };
+  }
+  return null;
+}
+
+/**
+ * What the hand-off windows say about a task that runs on another machine (ADR 0020): `blocker` when the session can't
+ * start from here (the window's Send is off), and the `status` line under the strip.
+ *
+ * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there: said as a
+ *   warning, since the task stays there until it is pulled back.
+ * - A Planned task goes to its machine when Autopilot's Start planned starts it. Planning it doesn't start it, so a
+ *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
+ * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
+ *
+ * `kind` only words it ("thread" or "session"), `taskNumber` names the task in the hand-over ("#237"); whether that machine's T3 Code can start the thread is the T3 window's
+ * to say (useHeldT3Entry).
  */
 export function launchElsewhere(
   placement: Placement,
   planning: boolean,
+  kind: "t3" | "session" = "session",
+  taskNumber = "the task",
 ): { blocker: string | null; status: LaunchStatus | null } {
+  const refused = (headline: string, detail: string) => ({
+    blocker: `${headline} ${detail}`,
+    status: { level: "error" as const, headline, detail },
+  });
   if (placement.state !== "will") return { blocker: null, status: null };
   const name = placement.machine.name;
+  if (placement.atLaunch) {
+    return {
+      blocker: null,
+      status: {
+        level: "warning",
+        headline: `This hands ${taskNumber} to ${name} first.`,
+        detail: `The ${kind === "t3" ? "thread" : "session"} runs on ${name}, and the task stays there until you pull it back.`,
+      },
+    };
+  }
   if (planning) {
     return {
       blocker: null,
       status: {
         level: "warning",
-        headline: "This runs on this machine.",
-        detail: `${name} is where the task starts when Autopilot starts it.`,
+        headline: `This runs on this machine, not ${name}.`,
+        detail: `A Planned task goes to ${name} when Autopilot's Start planned starts it.`,
       },
     };
   }
-  const headline = `This task runs on ${name}.`;
-  const detail =
-    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.";
-  return { blocker: `${headline} ${detail}`, status: { level: "error", headline, detail } };
+  return refused(
+    `This task runs on ${name}.`,
+    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
+  );
 }
+
+/**
+ * What a Run on choice waiting for a clone does with the machine's latest view of the project: `save` once the folder
+ * is ready and the clone gone, `drop` once the clone failed or was cancelled, `wait` otherwise. `fresh` is whether the
+ * view was read after the clone started (or showed it running): until then a failed entry is one from an earlier try
+ * (the server keeps it until dismissed), and no entry is the view from before the clone.
+ */
+export function pendingCloneOutcome(
+  view: Pick<MachineProjectView, "state" | "clone"> | undefined,
+  fresh: boolean,
+): "save" | "drop" | "wait" {
+  if (!view || view.clone?.state === "running") return "wait";
+  if (view.state === "ready" && !view.clone) return "save";
+  if (!fresh) return "wait";
+  return "drop";
+}
+
+/** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */
+export interface RunOnPlace {
+  projectId: string;
+  target: { kind: "task"; taskId: string } | { kind: "project" };
+}
+
+/** Whether two choices are for the same task (or the same project's Runs on), whichever machine they pick. */
+export function samePlace(a: RunOnPlace, b: RunOnPlace): boolean {
+  if (a.projectId !== b.projectId || a.target.kind !== b.target.kind) return false;
+  return a.target.kind === "project" || (b.target.kind === "task" && a.target.taskId === b.target.taskId);
+}
+
+/**
+ * The choices still waiting for a clone once another choice is made for `place`: a later choice for the same task or
+ * project replaces the waiting one, whether it waits too (another Set up) or is saved at once (a Ready machine, This
+ * machine, Project default), so a clone finishing later never undoes it.
+ */
+export function withoutPlace<T extends RunOnPlace>(pending: readonly T[], place: RunOnPlace): T[] {
+  return pending.filter((p) => !samePlace(p, place));
+}
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** "a", "a and b", "a, b and c". */
+const listText = (items: readonly string[]) =>
+  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineMachineOperation } from "./machineJobs.ts";
 
-// Each project's checklist on a machine (docs/features/remote-machines.md#a-projects-checklist, ADR 0020): checks of
+// Each project's checklist on a machine (docs/features/remote-machines.md#a-projects-checklist, ADR 0021): checks of
 // what the project needs there beyond the machine's own tools (pnpm, a Node version). An agent reads the repository
 // once and proposes them as drafts; the user accepts each one; the board then runs the accepted ones on every machine
 // the project is set up on, with no agent and no shell, and shows what is missing with how to fix it.
