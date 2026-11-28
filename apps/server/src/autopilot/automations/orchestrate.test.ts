@@ -295,6 +295,18 @@ describe("Orchestrate skipping slots with nothing new", () => {
     expect(agentRuns).toHaveLength(3);
   });
 
+  it("says the next slot won't run while an agent at work keeps a task from going quiet", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    const work = s.links.add(task.id, { value: "t3code://threads/env/thread-1" }, "agent");
+    s.links.setSnapshot(work.id, { title: "T", status: "working", settled: false });
+    on({ everyMinutes: 90 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    // The next slot (15:00) is over an hour away; the session will still be at work then, so nothing will be new.
+    expect(orchestrateState(s, project.id, new Date()).hold).toBe("unchanged");
+  });
+
   it("looks again in the next slot after a run that failed", async () => {
     let fail = true;
     const { busyTask, pass, on, agentRuns } = setup({

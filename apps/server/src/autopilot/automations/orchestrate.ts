@@ -495,7 +495,8 @@ function holdAt(
   if (inQuietHours(engine.quietHours, slot.getHours() * 60 + slot.getMinutes())) return "quiet_hours";
   // The caps as they stand now; a slot after midnight starts a new day, so they don't hold it.
   if (slot.getDate() === now.getDate() && dailyCapHold(services, engine, now)) return "daily_cap";
-  const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, now), slot);
+  // As the check will find it at the slot: a session at work then is activity then.
+  const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, slot), slot);
   if (fingerprint.length === 0) return "idle";
   if (!orchestrateChanged(fingerprint, lastFingerprint(services, projectId, dryRun))) return "unchanged";
   return null;
