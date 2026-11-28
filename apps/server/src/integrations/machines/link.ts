@@ -1,5 +1,11 @@
-import type { MachineConnection, MachineDescriptor, MachineRoute, MachineRouteState } from "@repo/contracts";
-import { messageOf } from "../util.ts";
+import {
+  machineRouteLabel,
+  type MachineConnection,
+  type MachineDescriptor,
+  type MachineRoute,
+  type MachineRouteState,
+} from "@repo/contracts";
+import { logInfo, messageOf, type Logger } from "../util.ts";
 import type { OpenRoute, RouteHandle } from "./tunnel.ts";
 
 // One machine's connection (docs/features/remote-machines.md#routes): its routes tried in order, the first that
@@ -41,6 +47,9 @@ export interface LinkDeps {
   /** After each pass in which the machine answered, with the URL it answered at. */
   onReached?(probe: LinkProbe, url: string): void | Promise<void>;
   now?: () => number;
+  /** The machine's name, for the log lines on routes opened, failed and dropped. */
+  name?: string;
+  log?: Logger;
 }
 
 /** How often a working connection is checked, and a better route than the one in use is tried. */
@@ -58,7 +67,20 @@ const NEEDS_UPDATE = "It runs a version this board can't talk to until it is upd
 
 export function createMachineLink(deps: LinkDeps): MachineLink {
   const now = deps.now ?? Date.now;
+  const log = deps.log ?? console;
+  const name = deps.name ?? "a machine";
   const routes = deps.routes;
+  const routeName = (i: number) => {
+    const route = routes[i];
+    return route ? `route ${i + 1} (${machineRouteLabel(route)})` : `route ${i + 1}`;
+  };
+  /** Said on a change only: a route failing again for the same reason every retry isn't news. */
+  const said = routes.map((): string | null => null);
+  const say = (i: number, text: string) => {
+    if (said[i] === text) return;
+    said[i] = text;
+    logInfo(log, "machines", `${name}: ${routeName(i)} ${text}`);
+  };
   const failures = routes.map(() => 0);
   const retryAt = routes.map(() => 0);
   const errors = routes.map((): string | null => null);
@@ -106,6 +128,7 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
     const { index, handle } = active;
     active = null;
     handle.close();
+    say(index, `dropped: ${error}`);
     errors[index] = error;
     // Tried again at once: a route that just worked has most likely only blinked.
     failures[index] = 0;
@@ -126,9 +149,9 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
 
   /** A route that ends by itself (its ssh exited) is replaced at once, not at the next check. */
   async function watch(handle: RouteHandle): Promise<void> {
-    await handle.ended;
+    const why = await handle.ended;
     if (active?.handle !== handle || closed) return;
-    drop("The tunnel closed");
+    drop(why ? `The tunnel closed: ${why}` : "The tunnel closed");
     emit();
     void run(false);
   }
@@ -158,12 +181,16 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
           handle.close();
           return;
         }
-        active?.handle.close();
+        if (active) {
+          active.handle.close();
+          say(active.index, `set aside for ${routeName(i)}, which works again`);
+        }
         const opened = handle;
         active = { index: i, handle: opened, probe };
         failures[i] = 0;
         retryAt[i] = 0;
         errors[i] = null;
+        say(i, `opened${probe.state === "connected" ? "" : `, but it is ${probe.state}`}`);
         void watch(opened);
         connecting = null;
         break;
@@ -172,6 +199,7 @@ export function createMachineLink(deps: LinkDeps): MachineLink {
         failures[i] = (failures[i] ?? 0) + 1;
         retryAt[i] = now() + retryDelayMs(failures[i] ?? 1);
         errors[i] = messageOf(error);
+        say(i, `failed: ${errors[i]}`);
       }
       connecting = null;
     }

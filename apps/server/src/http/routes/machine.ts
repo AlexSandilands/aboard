@@ -32,6 +32,7 @@ import {
   PairMachineInput,
   UpdateMachineRequest,
   serverPlatformOf,
+  taskLabel,
   type ChangesResponse,
   type CopiedProject,
   type MachineAutopilotAck,
@@ -47,7 +48,14 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
 import { AppError } from "../../errors.ts";
+import { elapsed, logInfo } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
+
+/**
+ * A gap between the board's polls longer than this is said once, when it polls again: a board polls every few
+ * seconds while it is up, and backs off to half a minute while it can't read the log.
+ */
+export const BOARD_POLL_GAP_MS = 2 * 60_000;
 
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
@@ -153,15 +161,34 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   const { bridge, checkouts } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
+  /** Per paired board, when it last polled, so only its first poll after a gap is said. */
+  const lastPolls = new Map<string, number>();
 
   app.post(
     MACHINE_TASKS_PATH,
     handle(async (c) => {
       const request = await parseBody(c, HandOverRequest);
+      const label = taskLabel(request.identity);
       // The first task of a project brings its repository here, which can take a while.
       const known = copies.projectFor(request.project);
-      const project = known ?? copies.adoptProject(request.project, await checkouts.ensure(request.project));
+      let project = known;
+      if (!project) {
+        const startedAt = Date.now();
+        logInfo(console, "machines", `handed ${label}: getting ${request.project.title}'s checkout`);
+        const folder = await checkouts.ensure(request.project);
+        project = copies.adoptProject(request.project, folder);
+        logInfo(
+          console,
+          "machines",
+          `${request.project.title} is at ${folder ?? "no folder (it has no repository)"} (${elapsed(Date.now() - startedAt)})`,
+        );
+      }
       const position = copies.accept(request, project);
+      logInfo(
+        console,
+        "machines",
+        `holding ${label} of ${request.project.title} (${request.state.task.status}), in ${project.workspaceRoot ?? "no folder"}; log at ${position.head}`,
+      );
       // A project new here gets the board's Autopilot switches for it now.
       if (!known) services.runnerAutopilot.reapply();
       return c.json(position);
@@ -177,7 +204,18 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,
-    handle((c) => c.json(copies.release(idParam(c)))),
+    handle((c) => {
+      const id = idParam(c);
+      let label = id;
+      try {
+        label = taskLabel(services.tasks.summary(id));
+      } catch {
+        // Not here (given back already): its id says which.
+      }
+      const position = copies.release(id);
+      logInfo(console, "machines", `gave ${label} back to the board; log at ${position.head}`);
+      return c.json(position);
+    }),
   );
   // The board's poll: what it hasn't applied yet, and what this runner asks of it. Held open while there is neither.
   app.get(
@@ -186,6 +224,19 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       const query = parseQuery(c, ChangesQuery);
       if (query.prefix !== undefined) copies.setNumbering(query.prefix, query.counter ?? 0);
       bridge.touch();
+      const { tokenId, board } = machinePairingOf(c);
+      const polledAt = Date.now();
+      const lastPoll = lastPolls.get(tokenId);
+      if (lastPoll === undefined) {
+        logInfo(console, "machines", `${board.name} is reading the log (from entry ${query.after})`);
+      } else if (polledAt - lastPoll > BOARD_POLL_GAP_MS) {
+        logInfo(
+          console,
+          "machines",
+          `${board.name} is back after ${elapsed(polledAt - lastPoll)} (from entry ${query.after})`,
+        );
+      }
+      lastPolls.set(tokenId, polledAt);
       const read = (): ChangesResponse => ({
         ...copies.changes(query.after, query.epoch),
         requests: bridge.take(),
@@ -247,7 +298,11 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     if (cloning.has(project.id)) return;
     cloning.add(project.id);
     try {
-      if (!copies.projectFor(project)) copies.adoptProject(project, await checkouts.ensure(project));
+      if (!copies.projectFor(project)) {
+        const folder = await checkouts.ensure(project);
+        copies.adoptProject(project, folder);
+        logInfo(console, "machines", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
+      }
       services.runnerAutopilot.reapply();
     } catch (error) {
       console.warn(`[machines] couldn't clone ${project.title} for a pinned automation: ${String(error)}`);
@@ -258,7 +313,13 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.put(
     MACHINE_AUTOPILOT_PATH,
     handle(async (c) => {
-      const { revision, missing } = services.runnerAutopilot.apply(await parseBody(c, MachineAutopilotConfig));
+      const sent = await parseBody(c, MachineAutopilotConfig);
+      const { revision, missing } = services.runnerAutopilot.apply(sent);
+      logInfo(
+        console,
+        "autopilot",
+        `took the board's Autopilot settings (revision ${revision}${sent.paused ? ", paused" : ""}${missing.length > 0 ? `, cloning ${missing.length} pinned project${missing.length === 1 ? "" : "s"}` : ""})`,
+      );
       for (const project of missing) void adoptForAutopilot(project);
       return c.json({ revision } satisfies MachineAutopilotAck);
     }),
@@ -270,6 +331,11 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       const { settings, revision } = await parseBody(c, MachineSettingsInput);
       work.applySettings(settings);
       if (revision !== undefined) copies.setSettingsRevision(revision);
+      logInfo(
+        console,
+        "machines",
+        `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`,
+      );
       return noContent(c);
     }),
   );

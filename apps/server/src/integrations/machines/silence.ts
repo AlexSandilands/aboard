@@ -1,4 +1,4 @@
-import { messageOf, type Logger } from "../util.ts";
+import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 
 // How long the board keeps asking a machine that doesn't answer (docs/features/remote-machines.md#work-on-the-machine),
 // counted in the board's own awake time: what its waits and its failed requests took, never the clock. A board that
@@ -19,6 +19,8 @@ export interface Silence {
   failed(attempt: { startedAt: number; capMs: number; waitMs: number; comingUp: boolean }): boolean;
   /** The machine answered: its silence starts again from nothing. */
   answered(): void;
+  /** How much of the grace is left, in awake time, for a log line. */
+  leftMs(): number;
 }
 
 export function createSilence(opts: { graceMs: number; now: () => number; comingUpMaxMs?: number }): Silence {
@@ -37,6 +39,7 @@ export function createSilence(opts: { graceMs: number; now: () => number; coming
       silent = 0;
       waiting = 0;
     },
+    leftMs: () => Math.max(0, opts.graceMs - silent),
   };
 }
 
@@ -49,7 +52,9 @@ const RETRY_MAX_MS = 30_000;
 
 export interface CatchUpDeps {
   /** One round of the machine's log: the board's copy of its tasks catches up with what was done there. */
-  pump: (machineId: string) => Promise<{ more: boolean; error?: string | null }>;
+  pump: (
+    machineId: string,
+  ) => Promise<{ more: boolean; error?: string | null; applied?: number; appliedLogId?: number }>;
   /** Whether the machine's link is still making its first try of its routes; absent counts every failure as silence. */
   comingUp?: (machineId: string) => boolean;
   now: () => number;
@@ -66,16 +71,31 @@ export interface CatchUpDeps {
 export async function catchUp(deps: CatchUpDeps, machineId: string, what: string): Promise<boolean> {
   const silence = createSilence({ graceMs: CATCH_UP_MS, now: deps.now });
   let delay = RETRY_MIN_MS;
+  const began = deps.now();
+  let failures = 0;
   for (;;) {
     const startedAt = deps.now();
     try {
       let result = await deps.pump(machineId);
-      while (result.more && !result.error) result = await deps.pump(machineId);
+      const from = result.appliedLogId === undefined ? undefined : result.appliedLogId - (result.applied ?? 0);
+      let applied = result.applied ?? 0;
+      while (result.more && !result.error) {
+        result = await deps.pump(machineId);
+        applied += result.applied ?? 0;
+      }
+      const span = from === undefined ? "" : ` (entries ${from} → ${result.appliedLogId})`;
+      const tries = failures > 0 ? `, after ${failures} failed tr${failures === 1 ? "y" : "ies"}` : "";
+      logInfo(
+        deps.log,
+        "machines",
+        `read the log for ${what}: ${applied} entr${applied === 1 ? "y" : "ies"}${span} in ${elapsed(deps.now() - began)}${tries}`,
+      );
       if (!result.error) return true;
       // An entry the board can't read holds replay there until a fix: asking again won't get past it.
       deps.log.warn(`[machines] judging ${what} without the machine's latest changes: ${result.error}`);
       return false;
     } catch (error) {
+      failures++;
       const comingUp = deps.comingUp?.(machineId) ?? false;
       if (silence.failed({ startedAt, capMs: ROUND_CAP_MS, waitMs: delay, comingUp })) {
         deps.log.warn(`[machines] judging ${what} without the machine's latest changes: ${messageOf(error)}`);

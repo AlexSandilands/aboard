@@ -10,7 +10,7 @@ import { startOfDay } from "../../autopilot/limits.ts";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { logInfo, messageOf, type Logger } from "../util.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { MachinesIntegration } from "./index.ts";
 
@@ -93,6 +93,11 @@ export function createAutopilotSync(deps: {
       throw new Error(`${services().machines.get(machineId).name} didn't take Autopilot's settings (${res.status})`);
     const ack = MachineAutopilotAck.parse(await res.json());
     taken.set(machineId, { revision: ack.revision, paused: config.paused });
+    logInfo(
+      log,
+      "machines",
+      `sent ${services().machines.get(machineId).name} Autopilot's settings (revision ${config.revision}${config.paused ? ", paused" : ""}, ${config.projects.length} pinned project${config.projects.length === 1 ? "" : "s"})`,
+    );
     // The settings page shows whether it arrived.
     services().autopilot.touch();
   };
@@ -130,8 +135,11 @@ export function createAutopilotSync(deps: {
     observe(machineId, held) {
       if (!held) return;
       const had = taken.get(machineId);
-      if (held.revision === null) taken.delete(machineId);
-      else if (had?.revision !== held.revision || had.paused !== held.paused) {
+      if (held.revision === null) {
+        if (had)
+          logInfo(log, "machines", `${services().machines.get(machineId).name} says it has no Autopilot settings`);
+        taken.delete(machineId);
+      } else if (had?.revision !== held.revision || had.paused !== held.paused) {
         taken.set(machineId, { revision: held.revision, paused: held.paused });
       } else return;
       // The settings page says whether it arrived.
