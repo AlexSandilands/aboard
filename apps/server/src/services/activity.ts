@@ -24,6 +24,7 @@ const BOARD_RUN_NAMES: Record<string, string> = {
   review: "Board review",
   import: "Issue import",
   ask: "Settings questions",
+  checklist: "Project checklists",
 };
 
 /** The statuses a task waits in before Done, in column order. */

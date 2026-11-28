@@ -19,6 +19,7 @@ import { OperationId, OperationModels } from "./operations.ts";
 import { ModelProfiles } from "./modelProfiles.ts";
 import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./modelTiers.ts";
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
+import { ProjectChecklist } from "./projectChecks.ts";
 import { ProviderSettings } from "./providers.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews.ts";
 import { SavedViews } from "./savedViews.ts";
@@ -164,6 +165,11 @@ export const Project = z.object({
   variables: AutomationVariables,
   /** Where its tasks run unless a task says otherwise: a connected machine's id; null or `here` for this machine. */
   runOn: z.string().nullable().optional(),
+  /**
+   * What the project needs on a machine, checked there (projectChecks.ts); null until an agent proposed checks or the
+   * user added one. Written only through `PUT /api/projects/:id/checklist`.
+   */
+  checklist: ProjectChecklist.nullable().optional(),
   position: z.string(),
   collapsed: z.boolean(),
   archivedAt: IsoDate.nullable(),

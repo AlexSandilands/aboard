@@ -112,6 +112,27 @@ Logins that open a browser or ask for a password (`claude`, `codex login`, `gh a
 `sudo`, and `ssh-copy-id` stay yours: run them yourself, and the board checks again within a minute, or now with
 **Check now**. **Stop** ends a fix that is still running.
 
+### What each project needs there
+
+A project can need more than the machine's own tools: a pnpm or Node version, a Rust toolchain. Each project has a
+**checklist** of those, under Settings › Projects › **Checks on each machine**.
+
+- **The first time you set a project up on a machine**, an agent reads its repository once (`package.json`, lockfiles,
+  version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11: `pnpm --version` prints 11 or later".
+  They show dashed, marked **Proposed**, with the exact program, what it must print and the fix. **Nothing runs until
+  you accept it.** **Accept**, **Edit** or **Discard** each one, or **Add a check** of your own.
+- **The board runs the accepted checks** on every machine the project is set up on, every 10 minutes, whenever you
+  save, and on the machine card's **Check now**. A check only asks a tool on that machine's PATH for its version
+  (`pnpm --version`, `go version`) or a package manager for one setting (`npm config get prefix`), run without a shell: it never installs
+  anything (not even the pnpm a project pins) and never runs the project's code. Each check shows a badge per machine.
+- **On the machine's card**, each project's row says how its checks stand ("2 of 3 checks pass"), with every check
+  behind **Show checks**, and a check that fails joins **Needs you** with its fix to copy and the folder to run it in.
+- **Regenerate** has the agent read the repository again. When the project's lockfiles, version files or CI workflows
+  change in this machine's folder, the page says the checklist may be out of date; it never changes by itself. Regenerating keeps the checks
+  you accepted and replaces only the proposals.
+- The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
+  and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.
+
 ### Routes
 
 A route is a way to reach the machine: an SSH tunnel, or its own address (a Tailscale address or name, or an

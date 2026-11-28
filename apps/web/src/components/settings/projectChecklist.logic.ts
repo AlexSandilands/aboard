@@ -1,0 +1,169 @@
+import {
+  ProjectCheckFields,
+  type CheckExpect,
+  type MachineProjectChecks,
+  type MachineProjectView,
+  type ProjectCheck,
+  type ProjectCheckRow,
+  type ProjectChecklist,
+  type ProjectChecklistView,
+  type ReadinessRow,
+  type SetProjectChecklistInput,
+} from "@repo/contracts";
+
+// A project's checklist (docs/features/remote-machines.md#a-projects-checklist): the editor on the project's settings
+// page and what the machine card shows of it.
+
+/** A check as the edit form holds it: text fields, read back with readForm. */
+export interface CheckForm {
+  label: string;
+  program: string;
+  /** The arguments separated by spaces; none can hold a space. */
+  args: string;
+  exitCode: string;
+  minVersion: string;
+  stdoutMatches: string;
+  fix: string;
+}
+
+export const EMPTY_FORM: CheckForm = {
+  label: "",
+  program: "",
+  args: "--version",
+  exitCode: "0",
+  minVersion: "",
+  stdoutMatches: "",
+  fix: "",
+};
+
+export const formOf = (check: ProjectCheckFields): CheckForm => ({
+  label: check.label,
+  program: check.program,
+  args: check.args.join(" "),
+  exitCode: String(check.expect.exitCode),
+  minVersion: check.expect.minVersion ?? "",
+  stdoutMatches: check.expect.stdoutMatches ?? "",
+  fix: check.fix ?? "",
+});
+
+const FIELD_NAMES: Record<string, string> = {
+  label: "Name",
+  program: "Program",
+  args: "Arguments",
+  exitCode: "Exit code",
+  minVersion: "Lowest version",
+  stdoutMatches: "Output must match",
+  fix: "How to fix it",
+};
+
+/** The form as a check, or the first thing wrong with it in a sentence. */
+export function readForm(form: CheckForm): { fields: ProjectCheckFields } | { error: string } {
+  const exit = form.exitCode.trim() === "" ? 0 : Number(form.exitCode.trim());
+  const parsed = ProjectCheckFields.safeParse({
+    label: form.label,
+    program: form.program.trim(),
+    args: form.args.split(/\s+/).filter(Boolean),
+    expect: {
+      exitCode: exit,
+      minVersion: form.minVersion.trim() || null,
+      stdoutMatches: form.stdoutMatches.trim() || null,
+    },
+    fix: form.fix.trim() || null,
+  });
+  if (parsed.success) return { fields: parsed.data };
+  const issue = parsed.error.issues[0]!;
+  const key = issue.path.findLast((p): p is string => typeof p === "string") ?? "";
+  const name = FIELD_NAMES[key] ?? "The check";
+  const why =
+    issue.code === "too_small" ? "can't be empty" : issue.code === "invalid_type" ? "isn't a number" : issue.message;
+  return { error: `${name} ${why}.` };
+}
+
+/** What the run must show, in words: "exits 0 and prints 11 or later". */
+export function expectWords(expect: CheckExpect): string {
+  const parts = [`exits ${expect.exitCode}`];
+  if (expect.minVersion) parts.push(`prints ${expect.minVersion} or later`);
+  if (expect.stdoutMatches) parts.push(`prints a match for /${expect.stdoutMatches}/`);
+  return parts.join(" and ");
+}
+
+/** A change to the list before it is saved: drop, add or edit checks. */
+export type CheckChange = (checks: ProjectCheck[]) => Array<ProjectCheckFields & { id?: string; accepted: boolean }>;
+
+/** The whole list as the save route takes it, after `change` (which may drop, add or edit checks). */
+export function checklistInput(
+  checklist: ProjectChecklist | null,
+  change: CheckChange = (c) => c,
+  enabled = checklist?.enabled ?? true,
+): SetProjectChecklistInput {
+  return {
+    enabled,
+    checks: change(checklist?.checks ?? []).map((c) => ({
+      ...(c.id ? { id: c.id } : {}),
+      label: c.label,
+      program: c.program,
+      args: c.args,
+      expect: c.expect,
+      fix: c.fix,
+      accepted: c.accepted,
+    })),
+  };
+}
+
+/** Each machine's state of one check, for the chips on its row. */
+export function machineStates(
+  view: ProjectChecklistView,
+  checkId: string,
+): Array<{ machineId: string; name: string; row: ProjectCheckRow | null }> {
+  return view.machines.map((m) => ({
+    machineId: m.machineId,
+    name: m.name,
+    row: m.checks.rows.find((r) => r.id === checkId) ?? null,
+  }));
+}
+
+const bad = (row: ProjectCheckRow) => row.state === "missing" || row.state === "failing";
+
+/** A project's checks on a machine in a badge: how many pass, or why that isn't known. */
+export function checksBadge(checks: MachineProjectChecks): {
+  tone: "success" | "warning" | "outline" | "error";
+  label: string;
+} {
+  const total = checks.rows.length;
+  const failing = checks.rows.filter(bad).length;
+  const known = checks.rows.filter((r) => r.state !== "unknown").length;
+  if (checks.error && !checks.checkedAt) return { tone: "error", label: "Checks couldn't run" };
+  if (failing > 0) return { tone: "warning", label: `${total - failing} of ${total} checks pass` };
+  if (known === 0) return { tone: "outline", label: checks.running ? "Checking…" : "Checks not run yet" };
+  if (known < total) return { tone: "outline", label: `${known} of ${total} checked` };
+  return { tone: "success", label: total === 1 ? "1 check passes" : `${total} checks pass` };
+}
+
+const ROW_WORDS: Record<ProjectCheckRow["state"], string> = {
+  ok: "Passes",
+  missing: "Missing",
+  failing: "Failing",
+  unknown: "Not checked",
+};
+
+/**
+ * The checks of every project set up on the machine that need the user, as rows of the card's Needs you list: named
+ * with their project, each with its fix to run there.
+ */
+export function projectNeeds(projects: readonly MachineProjectView[]): ReadinessRow[] {
+  return projects.flatMap((project) =>
+    (project.checks?.rows ?? []).filter(bad).map((row): ReadinessRow => ({
+      id: `project:${project.projectId}:${row.id}`,
+      group: "cli",
+      name: row.label,
+      state: row.state,
+      words: `${ROW_WORDS[row.state]} · ${project.title}`,
+      detail: row.detail,
+      fix: row.fix ? { command: row.fix, where: "machine" } : null,
+      // Copy-only: the board has no fix of its own to run for a project's check.
+      fixId: null,
+    })),
+  );
+}
+
+export const rowWords = (row: ProjectCheckRow): string => ROW_WORDS[row.state];

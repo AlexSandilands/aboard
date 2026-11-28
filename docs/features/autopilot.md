@@ -2256,6 +2256,7 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Custom agents without a task (`customDetached`) | light | nothing                                 |
 | Issue import (`issueImport`)                 | light   | structured output, tool rules            |
 | Ask (`ask`)                                  | light   | structured output, no tools              |
+| Project checklists (`projectChecklist`)      | light   | structured output, untrusted lockdown    |
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
 

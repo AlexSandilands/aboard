@@ -60,6 +60,8 @@ import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
 import { createMachineFixes } from "./machines/fixes.ts";
 import { createMachineProjects } from "./machines/projects.ts";
+import { createProjectChecks } from "./machines/projectChecks.ts";
+import { createChecklistGenerator } from "./projectChecklist.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
@@ -77,7 +79,7 @@ import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./machines/logins.ts";
-import { createReadinessDetector, type ReadinessProbes } from "./machines/readiness.ts";
+import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./machines/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./machines/selfUpdate.ts";
 import { createRouteOpener, type TunnelDeps } from "./machines/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
@@ -527,10 +529,24 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     pump: (machineId) => machineSync.pump(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const projectChecks = createProjectChecks({
+    services: deps.services,
+    machines,
+    work: remoteWork,
+    generator: createChecklistGenerator({
+      services: deps.services,
+      bus: deps.bus,
+      ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
+      ...(overrides.log ? { log: overrides.log } : {}),
+    }),
+    bus: deps.bus,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineProjects = createMachineProjects({
     services: deps.services,
     machines,
     work: remoteWork,
+    checks: projectChecks,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -652,7 +668,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
       operations: overrides.runnerHost?.operations ?? [
-        ...machineOperations({ folders }),
+        ...machineOperations({
+          folders,
+          checks: {
+            loginPath: createLoginPath(),
+            platform: process.platform,
+            ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
+            ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
+          },
+        }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
@@ -710,6 +734,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runnerHost,
     remoteWork,
     machineProjects,
+    projectChecks,
     machineFixes,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
@@ -733,6 +758,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         machines.start();
         machineSync.start();
         autopilotSync.start();
+        projectChecks.start();
       }
       providers.seedFromDetection().catch((error: unknown) => {
         (overrides.log ?? console).warn(`[providers] couldn't add the providers detection found: ${messageOf(error)}`);
@@ -753,6 +779,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       machines.stop();
       machineSync.stop();
       autopilotSync.stop();
+      projectChecks.stop();
       runnerHost.updater.stop();
     },
     t3ThreadUsage: (threadId) => t3.threadUsage(threadId),

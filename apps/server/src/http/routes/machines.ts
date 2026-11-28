@@ -151,6 +151,14 @@ export function registerMachinesRoutes(app: Hono, { integrations, hostedRunner }
     "/api/machines/:id/readiness",
     handle(async (c) => c.json(await machines.checkReadiness(idParam(c)))),
   );
+  // Runs every project's checks on the machine now, for the card's Check now (they run every 10 minutes otherwise).
+  app.post(
+    "/api/machines/:id/project-checks",
+    handle((c) => {
+      integrations.projectChecks.runOn(idParam(c));
+      return noContent(c);
+    }),
+  );
   app.post(
     "/api/machines/:id/pair",
     handle(async (c) => c.json(await machines.repair(idParam(c), (await parseBody(c, RepairMachineInput)).code))),

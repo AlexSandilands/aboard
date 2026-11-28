@@ -1,5 +1,7 @@
 import {
   CreateProjectInput,
+  SetProjectChecklistInput,
+  type ProjectChecklistView,
   StartPlanningSessionInput,
   StartPlanningThreadInput,
   StartT3ThreadInput,
@@ -48,6 +50,38 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
     handle((c) => {
       services.projects.delete(idParam(c));
       return noContent(c);
+    }),
+  );
+  // The project's checklist on each machine (docs/features/remote-machines.md#a-projects-checklist). Only these
+  // routes write it: no MCP tool does, since what runs on a user's machines is theirs to choose.
+  app.get(
+    "/api/projects/:id/checklist",
+    handle((c) => c.json(integrations.projectChecks.view(idParam(c)) satisfies ProjectChecklistView)),
+  );
+  app.put(
+    "/api/projects/:id/checklist",
+    handle(async (c) => {
+      const id = idParam(c);
+      services.projects.setChecklist(id, await parseBody(c, SetProjectChecklistInput));
+      // An accepted or edited check is shown as it runs now, not in ten minutes.
+      integrations.projectChecks.runNow(id);
+      return c.json(integrations.projectChecks.view(id) satisfies ProjectChecklistView);
+    }),
+  );
+  app.post(
+    "/api/projects/:id/checklist/generate",
+    handle((c) => {
+      const id = idParam(c);
+      integrations.projectChecks.generate(id);
+      return c.json(integrations.projectChecks.view(id) satisfies ProjectChecklistView, 202);
+    }),
+  );
+  app.post(
+    "/api/projects/:id/checklist/run",
+    handle((c) => {
+      const id = idParam(c);
+      integrations.projectChecks.runNow(id);
+      return c.json(integrations.projectChecks.view(id) satisfies ProjectChecklistView);
     }),
   );
   // Images in the project's folder for the icon picker; none for a project with no folder or one that is gone.

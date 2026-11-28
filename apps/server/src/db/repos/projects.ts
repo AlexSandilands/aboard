@@ -5,6 +5,7 @@ import {
   overrideValue,
   parseModelChoice,
   type ProjectIcon,
+  readChecklist,
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { parseJson } from "../database.ts";
@@ -22,6 +23,7 @@ interface ProjectRow {
   plan_skill_json: string | null;
   variables_json: string;
   run_on: string | null;
+  checklist_json: string | null;
   position: string;
   collapsed: number;
   archived_at: string | null;
@@ -42,6 +44,8 @@ const toProject = (r: ProjectRow): Project => ({
   // A row that no longer parses (a cap lowered later) reads as no overrides rather than breaking the board.
   variables: AutomationVariables.catch([]).parse(parseJson(r.variables_json) ?? []),
   runOn: r.run_on,
+  // A check that no longer keeps the rules is left out rather than the whole list (readChecklist).
+  checklist: readChecklist(parseJson(r.checklist_json)),
   position: r.position,
   collapsed: r.collapsed !== 0,
   archivedAt: r.archived_at,
@@ -61,6 +65,7 @@ const toRow = (p: Project): ProjectRow => ({
   plan_skill_json: p.planSkill ? JSON.stringify(p.planSkill) : null,
   variables_json: JSON.stringify(p.variables),
   run_on: p.runOn ?? null,
+  checklist_json: p.checklist ? JSON.stringify(p.checklist) : null,
   position: p.position,
   collapsed: p.collapsed ? 1 : 0,
   archived_at: p.archivedAt,

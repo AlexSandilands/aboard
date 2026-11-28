@@ -69,6 +69,7 @@ export * from "./machineFixes.ts";
 export * from "./machineJobs.ts";
 export * from "./machineAutopilot.ts";
 export * from "./machineProjects.ts";
+export * from "./projectChecks.ts";
 export * from "./taskNumbers.ts";
 export * from "./runOn.ts";
 export * from "./workingCopies.ts";

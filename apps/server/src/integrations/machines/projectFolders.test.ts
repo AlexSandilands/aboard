@@ -178,6 +178,7 @@ describe("cloning a project", () => {
           output: code === 0 ? "" : "Cloning...\nfatal: Authentication failed",
           stdout: "",
           stdoutTruncated: false,
+          timedOut: false,
         });
       },
     };
