@@ -1,15 +1,56 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { pushGuardEnv } from "./pushGuard.ts";
+import {
+  armPushGuard,
+  checkPushGuard,
+  configGuardEnv,
+  folderGuardEnv,
+  GUARD_HOOK_NAME,
+  probeHooksWithGit,
+  type ProbeHooks,
+  type PushGuard,
+} from "./pushGuard.ts";
 import { canonicalPath, createWorktree, isInside, removeWorktree, type Worktree } from "./worktrees.ts";
 
 const RUN_ID = "abcdef12-3456-4789-8abc-def012345678";
+
+/** Whether this machine's git runs config-based hooks (`hook.<name>.command`, newer git), as the guard's probe asks. */
+const configHooksSupported = (() => {
+  const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-hooks-probe-`));
+  try {
+    git(dir, "init", "--quiet");
+    const listed = execFileSync("git", ["hook", "list", "pre-push"], {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: childEnvironment(configGuardEnv("/x/pre-push", "/x/hooks")),
+    });
+    return listed.split(/\r?\n/).includes(GUARD_HOOK_NAME);
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
 
 // Real git processes are slow on a loaded Windows machine.
 describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
@@ -91,35 +132,52 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toContain("autopilot/7-abcdef12");
   });
 
+  it("deletes a branch with nothing of its own, even one git's merge check would keep", async () => {
+    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged.
+    const wt = await make({ baseRef: "feature" });
+    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
+  it("deletes a branch whose commits are all pushed", async () => {
+    const wt = await make({ baseRef: "feature" });
+    writeFileSync(join(wt.path, "work.txt"), "done\n");
+    git(wt.path, "add", "work.txt");
+    git(wt.path, "commit", "--quiet", "-m", "work");
+    git(wt.path, "push", "--quiet", "origin", wt.branch);
+    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
+  it("keeps a worktree with commits of its own when asked for empty ones only", async () => {
+    const wt = await make();
+    writeFileSync(join(wt.path, "work.txt"), "done\n");
+    git(wt.path, "add", "work.txt");
+    git(wt.path, "commit", "--quiet", "-m", "work");
+    expect(await removeWorktree(defaultRunGit, wt.path, { onlyEmpty: true })).toBe("has commits");
+    expect(existsSync(wt.path)).toBe(true);
+    git(wt.path, "reset", "--quiet", "--hard", "HEAD~1");
+    expect(await removeWorktree(defaultRunGit, wt.path, { onlyEmpty: true })).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
   describe("the push guard", () => {
     it("passes core.hooksPath on as one quoted key=value", () => {
-      expect(pushGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks")).toEqual({
+      expect(folderGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks")).toEqual({
         GIT_CONFIG_PARAMETERS: "'core.hooksPath=C:/w/.git/worktrees/x/autopilot-hooks'",
       });
-      expect(pushGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
+      expect(folderGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
     });
 
-    /** git as the agent runs it: with the guard's hooks in its environment. */
-    const agentGit = (wt: Worktree, ...args: string[]) =>
-      execFileSync("git", args, {
-        cwd: wt.path,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        env: childEnvironment(pushGuardEnv(wt.hooksPath!)),
-      }).trim();
-    const push = (wt: Worktree, ...args: string[]) => {
-      try {
-        agentGit(wt, "push", "--quiet", "origin", ...args);
-        return "pushed";
-      } catch (error) {
-        return String((error as { stderr?: unknown }).stderr ?? error);
-      }
-    };
-    const commit = (wt: Worktree, file: string) => {
-      writeFileSync(join(wt.path, file), `${file}\n`);
-      agentGit(wt, "add", file);
-      agentGit(wt, "commit", "--quiet", "-m", file);
-    };
+    it("passes the config hook on switched on by name and for pre-push, with the folder guard as a backstop", () => {
+      const name = GUARD_HOOK_NAME;
+      expect(
+        configGuardEnv("C:/my repo/.git/x-guard/pre-push", "C:/my repo/.git/autopilot-hooks").GIT_CONFIG_PARAMETERS,
+      ).toBe(
+        `'core.hooksPath=C:/my repo/.git/autopilot-hooks' 'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
+      );
+    });
+
     const guarded = (repoPath = repo.checkout) =>
       createWorktree(defaultRunGit, {
         repo: repoPath,
@@ -129,56 +187,283 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         pushGuard: true,
       });
 
-    it("refuses force, delete and default-branch pushes, and allows the run's own branch", async () => {
-      const wt = await guarded();
-      commit(wt, "one.txt");
-      expect(push(wt, "-u", wt.branch)).toBe("pushed");
-      commit(wt, "two.txt");
-      expect(push(wt, wt.branch)).toBe("pushed");
-
-      expect(push(wt, "HEAD:main")).toContain("default branch (main)");
-      expect(push(wt, "HEAD:refs/heads/main")).toContain("default branch (main)");
-      expect(push(wt, ":feature")).toContain("it deletes refs/heads/feature");
-      expect(push(wt, "--delete", "feature")).toContain("it deletes");
-      agentGit(wt, "commit", "--quiet", "--amend", "-m", "rewritten");
-      expect(push(wt, "--force", wt.branch)).toContain("force-push");
-      expect(push(wt, `+HEAD:${wt.branch}`)).toContain("force-push");
-    });
-
-    it("changes no config: the repository's and the worktree's stay as they were", async () => {
-      const wt = await guarded();
-      for (const key of ["core.hooksPath", "extensions.worktreeConfig"]) {
-        expect(() => git(wt.path, "config", "--get", key)).toThrow("Command failed");
-        expect(() => git(repo.checkout, "config", "--get", key)).toThrow("Command failed");
-      }
-    });
-
-    it("guards a worktree of a bare repository, whose other worktrees keep working", async () => {
-      const bare = join(repo.root, "bare.git");
-      git(repo.root, "clone", "--quiet", "--bare", join(repo.root, "origin.git"), bare);
-      const mine = join(repo.root, "mine");
-      git(bare, "worktree", "add", "--quiet", mine, "feature");
-      const wt = await guarded(mine);
-      expect(git(mine, "status", "--short")).toBe("");
-      expect(push(wt, ":feature")).toContain("it deletes");
-    });
-
-    it("still runs the repository's own hooks, wherever its hooksPath points", async () => {
-      const hooks = join(repo.root, "my-hooks");
-      mkdirSync(hooks);
-      writeFileSync(join(hooks, "pre-commit"), '#!/bin/sh\necho ran > "$(git rev-parse --show-toplevel)/hook-ran"\n', {
-        mode: 0o755,
+    describe("picking how the agent's git runs it", () => {
+      let guard: PushGuard;
+      beforeEach(async () => {
+        guard = (await guarded()).pushGuard!;
       });
-      writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\necho 'repo hook says no' >&2\nexit 1\n", { mode: 0o755 });
-      // A `~` path, as a global setup would write it: git expands it, and so must the guard.
-      const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-      const tilde = relative(home, hooks).startsWith("..") ? hooks : `~/${relative(home, hooks).replace(/\\/g, "/")}`;
-      git(repo.checkout, "config", "core.hooksPath", tilde);
-      const wt = await guarded();
-      commit(wt, "one.txt");
-      expect(existsSync(join(wt.path, "hook-ran"))).toBe(true);
-      expect(push(wt, wt.branch)).toContain("repo hook says no");
+      const pick = async (probe: ProbeHooks) => (await armPushGuard(guard, probe)).mode;
+
+      it("uses the config guard only when git lists it for pre-push", async () => {
+        expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }))).toBe("config");
+        expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\r\n` }))).toBe("config");
+      });
+
+      it("falls back to the folder guard on anything else, never to none", async () => {
+        // An older git: no `git hook list`, or a list that leaves the config hook out.
+        expect(await pick(async () => ({ code: 129, stdout: "" }))).toBe("folder");
+        expect(await pick(async () => ({ code: 0, stdout: "hook from hookdir\n" }))).toBe("folder");
+        expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}-other\n` }))).toBe("folder");
+        // git couldn't be run, or the probe broke.
+        expect(await pick(async () => null)).toBe("folder");
+        expect(
+          await pick(async () => {
+            throw new Error("spawn failed");
+          }),
+        ).toBe("folder");
+      });
+
+      it("asks git with the environment the agent gets, in the worktree", async () => {
+        // The server's own git config and variables are the board's: the agent never sees them, so nor does the probe.
+        const token = brandEnv("TOKEN");
+        const saved = { params: process.env.GIT_CONFIG_PARAMETERS, token: process.env[token] };
+        process.env.GIT_CONFIG_PARAMETERS = "'core.hooksPath=/parent/hooks'";
+        process.env[token] = "secret";
+        const asked: Array<{ cwd: string; env: NodeJS.ProcessEnv }> = [];
+        try {
+          const armed = await armPushGuard(guard, async (cwd, env) => {
+            asked.push({ cwd, env });
+            return null;
+          });
+          expect(armed.env).toEqual(folderGuardEnv(guard.folder));
+        } finally {
+          for (const [key, value] of [
+            ["GIT_CONFIG_PARAMETERS", saved.params],
+            [token, saved.token],
+          ] as const) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+          }
+        }
+        expect(asked.map((a) => a.cwd)).toEqual([guard.worktree]);
+        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(
+          configGuardEnv(guard.hook, guard.folder).GIT_CONFIG_PARAMETERS,
+        );
+        expect(asked[0]!.env).not.toHaveProperty(token);
+      });
+
+      it("matches what this machine's git can do", async () => {
+        expect(await pick(probeHooksWithGit)).toBe(configHooksSupported ? "config" : "folder");
+      });
     });
+
+    it("puts back a guard that was written over, and says so", async () => {
+      const wt = await guarded();
+      const guard = wt.pushGuard!;
+      expect(checkPushGuard(guard)).toBe(false);
+      writeFileSync(join(guard.folder, "pre-push"), "#!/bin/sh\nexit 0\n");
+      expect(checkPushGuard(guard)).toBe(true);
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      expect(checkPushGuard(guard)).toBe(false);
+      rmSync(guard.hook);
+      const armed = await armPushGuard(guard, async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` }));
+      expect(armed).toMatchObject({ mode: "config", replaced: true });
+      expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
+    });
+
+    it("counts only the guard the mode relies on, and puts back both", async () => {
+      const guard = (await guarded()).pushGuard!;
+      // An installer writes over the folder's pre-push as a matter of course in config mode, while the config guard holds.
+      writeFileSync(join(guard.folder, "pre-push"), "#!/bin/sh\nexit 0\n");
+      expect(checkPushGuard(guard, "config")).toBe(false);
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      rmSync(guard.hook);
+      expect(checkPushGuard(guard, "folder")).toBe(false);
+      expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
+      rmSync(guard.hook);
+      expect(checkPushGuard(guard, "config")).toBe(true);
+    });
+
+    it("makes the folder again when it was deleted or swapped for a symlink, without writing through the link", async () => {
+      const wt = await guarded();
+      const guard = wt.pushGuard!;
+      rmSync(guard.folder, { recursive: true });
+      expect(checkPushGuard(guard)).toBe(true);
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      expect(readFileSync(join(guard.folder, "pre-commit"), "utf8")).toContain("pre-commit");
+
+      // `ln -s ../scripts/hooks`: the guard must not land in the project's own files.
+      const elsewhere = join(repo.root, "scripts-hooks");
+      mkdirSync(elsewhere);
+      writeFileSync(join(elsewhere, "pre-push"), "#!/bin/sh\nexit 0\n");
+      rmSync(guard.folder, { recursive: true });
+      symlinkSync(elsewhere, guard.folder, "junction");
+      expect(checkPushGuard(guard)).toBe(true);
+      expect(lstatSync(guard.folder).isSymbolicLink()).toBe(false);
+      expect(readFileSync(join(elsewhere, "pre-push"), "utf8")).toBe("#!/bin/sh\nexit 0\n");
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      expect(checkPushGuard(guard)).toBe(false);
+    });
+
+    for (const mode of ["folder", "config"] as const) {
+      describe.skipIf(mode === "config" && !configHooksSupported)(`as a ${mode} hook`, () => {
+        /** The guard's environment, as armPushGuard gives it in this mode. */
+        const envOf = (wt: Worktree) =>
+          mode === "config"
+            ? configGuardEnv(wt.pushGuard!.hook, wt.pushGuard!.folder)
+            : folderGuardEnv(wt.pushGuard!.folder);
+        /** git as the agent runs it: with the guard in its environment. */
+        const agentGit = (wt: Worktree, ...args: string[]) =>
+          execFileSync("git", args, {
+            cwd: wt.path,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            env: childEnvironment(envOf(wt)),
+          }).trim();
+        const push = (wt: Worktree, ...args: string[]) => {
+          try {
+            agentGit(wt, "push", "--quiet", "origin", ...args);
+            return "pushed";
+          } catch (error) {
+            return String((error as { stderr?: unknown }).stderr ?? error);
+          }
+        };
+        const commit = (wt: Worktree, file: string) => {
+          writeFileSync(join(wt.path, file), `${file}\n`);
+          agentGit(wt, "add", file);
+          agentGit(wt, "commit", "--quiet", "-m", file);
+        };
+        /** A hook installer such as lefthook or husky, run by the agent: it writes where git says hooks live. */
+        const installHooks = (wt: Worktree, log: string) => {
+          const hooks = resolve(wt.path, agentGit(wt, "rev-parse", "--git-path", "hooks"));
+          mkdirSync(hooks, { recursive: true });
+          for (const name of ["pre-commit", "pre-push"]) {
+            const path = join(hooks, name);
+            if (existsSync(path)) renameSync(path, `${path}.old`);
+            writeFileSync(path, `#!/bin/sh\necho ${name} >> ${JSON.stringify(log.replace(/\\/g, "/"))}\nexit 0\n`, {
+              mode: 0o755,
+            });
+          }
+          return hooks;
+        };
+
+        it("refuses force, delete and default-branch pushes, and allows the run's own branch", async () => {
+          const wt = await guarded();
+          commit(wt, "one.txt");
+          expect(push(wt, "-u", wt.branch)).toBe("pushed");
+          commit(wt, "two.txt");
+          expect(push(wt, wt.branch)).toBe("pushed");
+
+          expect(push(wt, "HEAD:main")).toContain("default branch (main)");
+          expect(push(wt, "HEAD:refs/heads/main")).toContain("default branch (main)");
+          expect(push(wt, ":feature")).toContain("it deletes refs/heads/feature");
+          expect(push(wt, "--delete", "feature")).toContain("it deletes");
+          agentGit(wt, "commit", "--quiet", "--amend", "-m", "rewritten");
+          expect(push(wt, "--force", wt.branch)).toContain("force-push");
+          expect(push(wt, `+HEAD:${wt.branch}`)).toContain("force-push");
+        });
+
+        it("changes no config: the repository's and the worktree's stay as they were", async () => {
+          const wt = await guarded();
+          for (const key of ["core.hooksPath", "extensions.worktreeConfig", `hook.${GUARD_HOOK_NAME}.command`]) {
+            expect(() => git(wt.path, "config", "--get", key)).toThrow("Command failed");
+            expect(() => git(repo.checkout, "config", "--get", key)).toThrow("Command failed");
+          }
+        });
+
+        it("guards a worktree of a bare repository, whose other worktrees keep working", async () => {
+          const bare = join(repo.root, "bare.git");
+          git(repo.root, "clone", "--quiet", "--bare", join(repo.root, "origin.git"), bare);
+          const mine = join(repo.root, "mine");
+          git(bare, "worktree", "add", "--quiet", mine, "feature");
+          const wt = await guarded(mine);
+          expect(git(mine, "status", "--short")).toBe("");
+          expect(push(wt, ":feature")).toContain("it deletes");
+        });
+
+        it("guards a repository whose path has a space and a quote in it", async () => {
+          const odd = join(repo.root, "my app's");
+          git(repo.root, "clone", "--quiet", join(repo.root, "origin.git"), odd);
+          const wt = await guarded(odd);
+          commit(wt, "one.txt");
+          expect(push(wt, "HEAD:main")).toContain("default branch (main)");
+          expect(push(wt, wt.branch)).toBe("pushed");
+        });
+
+        it("still runs the repository's own hooks once, wherever its hooksPath points", async () => {
+          const hooks = join(repo.root, "my-hooks");
+          mkdirSync(hooks);
+          const log = join(repo.root, "hooks.log").replace(/\\/g, "/");
+          writeFileSync(join(hooks, "pre-commit"), `#!/bin/sh\necho pre-commit >> "${log}"\n`, { mode: 0o755 });
+          writeFileSync(join(hooks, "pre-push"), `#!/bin/sh\necho pre-push >> "${log}"\nexit 0\n`, { mode: 0o755 });
+          // A `~` path, as a global setup would write it: git expands it, and so must the guard.
+          const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
+          const tilde = relative(home, hooks).startsWith("..")
+            ? hooks
+            : `~/${relative(home, hooks).replace(/\\/g, "/")}`;
+          git(repo.checkout, "config", "core.hooksPath", tilde);
+          const wt = await guarded();
+          commit(wt, "one.txt");
+          expect(push(wt, wt.branch)).toBe("pushed");
+          expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual(["pre-commit", "pre-push"]);
+          writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\necho 'repo hook says no' >&2\nexit 1\n", { mode: 0o755 });
+          expect(push(wt, wt.branch)).toContain("repo hook says no");
+        });
+
+        it.runIf(mode === "config")(
+          "can't be switched off or written over by the repository's config or a hook installer",
+          async () => {
+            const wt = await guarded();
+            git(repo.checkout, "config", `hook.${GUARD_HOOK_NAME}.enabled`, "false");
+            git(repo.checkout, "config", "hook.pre-push.enabled", "false");
+            git(repo.checkout, "config", `hook.${GUARD_HOOK_NAME}.event`, "");
+            const log = join(repo.root, "installed.log");
+            // It writes into the folder guard, the hooks folder git names; the config guard, outside it, holds.
+            expect(resolve(installHooks(wt, log))).toBe(resolve(wt.pushGuard!.folder));
+            commit(wt, "one.txt");
+            expect(push(wt, "HEAD:main")).toContain("default branch (main)");
+            expect(push(wt, wt.branch)).toBe("pushed");
+            // The installer's hooks run, once a push.
+            expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
+              "pre-commit",
+              "pre-push",
+              "pre-push",
+            ]);
+            // The folder's pre-push is put back for an older git, without counting as a replaced guard.
+            expect(checkPushGuard(wt.pushGuard!, "config")).toBe(false);
+            expect(readFileSync(join(wt.pushGuard!.folder, "pre-push"), "utf8")).toContain(
+              "Autopilot refused this push",
+            );
+          },
+        );
+
+        it.runIf(mode === "config")(
+          "still refuses through the folder guard when the agent's git ignores the config hook",
+          async () => {
+            const wt = await guarded();
+            // An older git first on the agent's shell PATH runs no `hook.*` command: stand in for it with a no-op one.
+            const noop = join(repo.root, "noop-pre-push");
+            writeFileSync(noop, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+            const env = childEnvironment(configGuardEnv(noop.replace(/\\/g, "/"), wt.pushGuard!.folder));
+            writeFileSync(join(wt.path, "one.txt"), "one\n");
+            git(wt.path, "add", "one.txt");
+            git(wt.path, "commit", "--quiet", "-m", "one");
+            let refused = "";
+            try {
+              execFileSync("git", ["push", "--quiet", "origin", "HEAD:main"], { cwd: wt.path, env, stdio: "pipe" });
+            } catch (error) {
+              refused = String((error as { stderr?: unknown }).stderr ?? error);
+            }
+            expect(refused).toContain("default branch (main)");
+          },
+        );
+
+        it.runIf(mode === "folder")(
+          "is put back after a hook installer writes over it; the installer's other hooks still run",
+          async () => {
+            const wt = await guarded();
+            const log = join(repo.root, "installed.log");
+            expect(resolve(installHooks(wt, log))).toBe(resolve(wt.pushGuard!.folder));
+            commit(wt, "one.txt");
+            // Written over, the folder guard lets anything through: checkPushGuard has to find it.
+            expect(checkPushGuard(wt.pushGuard!)).toBe(true);
+            expect(push(wt, "HEAD:main")).toContain("default branch (main)");
+            expect(push(wt, wt.branch)).toBe("pushed");
+            expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual(["pre-commit"]);
+          },
+        );
+      });
+    }
   });
 
   it("tells whether a folder is inside another", () => {

@@ -77,6 +77,16 @@ export interface CheckContext<C> {
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
   /** Set on a runner whose board is away, for the automation that stands in for it there (Placement.standby). */
   standby?: Standby;
+  /**
+   * Whether starting this task only hands it to a machine whose own Autopilot starts it (Placement.handsOver): such a
+   * start runs no agent here. Unset on a runner.
+   */
+  handsOver?: (taskId: string) => boolean;
+  /**
+   * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Autopilot
+   * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
+   */
+  ownsTask?: (taskId: string) => boolean;
 }
 
 /**
@@ -88,11 +98,19 @@ export interface Standby {
   signal: AbortSignal;
 }
 
-/** What a runner recorded about an agent action. */
+/** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
 export type RunPatch = Partial<
   Pick<
     AutopilotRun,
-    "runner" | "sessionId" | "threadUrl" | "worktreePath" | "costUsd" | "detail" | "exitCode" | "model"
+    | "runner"
+    | "sessionId"
+    | "threadUrl"
+    | "worktreePath"
+    | "costUsd"
+    | "detail"
+    | "exitCode"
+    | "model"
+    | "needsAttention"
   >
 >;
 
@@ -317,6 +335,20 @@ export interface RunnerRequest {
    * runner's standby Orchestrate passes the one aborted when the board is back.
    */
   signal?: AbortSignal;
+}
+
+/**
+ * The run's task went to the machine it is set to run on, which runs Autopilot itself and starts it there: nothing
+ * starts here (remote-machines.md#handing-over-at-start).
+ */
+export class HandedOverError extends Error {
+  constructor(
+    readonly machineId: string,
+    readonly machineName: string,
+  ) {
+    super(`Handed the task to ${machineName}`);
+    this.name = "HandedOverError";
+  }
 }
 
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */

@@ -1,4 +1,5 @@
 import {
+  AUTOPILOT_ACTIVE_STATUSES,
   ChangeLogFormatError,
   isRetried,
   unretiredKey,
@@ -75,7 +76,12 @@ export interface HoldsService {
    * manual or archived task) and CONFLICT for one already held. `remote` is the project's repository, read by the
    * caller.
    */
-  prepare(taskId: string, machineId: string, remote: { remote: string; remoteUrl: string } | null): HandOverRequest;
+  prepare(
+    taskId: string,
+    machineId: string,
+    remote: { remote: string; remoteUrl: string } | null,
+    opts?: { forRun?: string },
+  ): HandOverRequest;
   /**
    * Records that the machine took the task, at `head` of its log: what it logged about the task before that is from
    * an earlier hold. Throws CONFLICT when the task is no longer as `sent` (the state `prepare` read): the machine's
@@ -121,6 +127,8 @@ export function createHoldsService(
     resolve?: (match: ResolveMatch) => void;
     /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
     endMachineRuns?: (machineId: string, error: string) => void;
+    /** An automation's title, for saying which run stops a hand-over. */
+    automationTitle?: (key: string) => string;
     /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
     takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
   },
@@ -279,7 +287,7 @@ export function createHoldsService(
     get: (taskId) => holds.get(taskId),
     forMachine: (machineId) => holds.forMachine(machineId),
 
-    prepare(taskId, machineId, remote) {
+    prepare(taskId, machineId, remote, opts = {}) {
       const task = taskOf(taskId);
       const machine = machineOf(machineId);
       const label = taskLabel(task);
@@ -292,6 +300,19 @@ export function createHoldsService(
       if (hold) {
         const holder = repos.machines.get(hold.machineId)?.name ?? "a machine";
         throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
+      }
+      // A run going here would go on with the task held there, and its key no longer stops the machine's Autopilot
+      // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
+      const going = repos.autopilotRuns
+        .forTask(taskId, HANDOVER_RUNS)
+        .find(
+          (run) =>
+            !run.dryRun && !run.machine && run.id !== opts.forRun && AUTOPILOT_ACTIVE_STATUSES.includes(run.status),
+        );
+      if (going) {
+        const title = deps.automationTitle?.(going.automation) ?? "An Autopilot run";
+        const what = going.status === "queued" ? "is queued" : "is running";
+        throw new AppError("CONFLICT", `${title} ${what} for ${label}; hand it over once that finishes`);
       }
       const project = deps.projects.get(task.projectId);
       const state = readTaskState(repos, task);

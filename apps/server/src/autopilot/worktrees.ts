@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { RunGit } from "../integrations/backup.ts";
-import { installPushGuard } from "./pushGuard.ts";
+import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
 // Git worktrees for Autopilot's headless runs. Each run gets its own, under the board's data dir, so an agent never
 // works in the user's checkout and runs side by side never share one.
@@ -38,8 +38,8 @@ export interface Worktree {
   /** The branch on origin the work goes to: `branch` itself, or the existing branch asked for. */
   pushTo: string;
   defaultBranch: string | null;
-  /** The push guard's hooks folder, with `pushGuard`: the agent's git is pointed at it (pushGuardEnv). */
-  hooksPath: string | null;
+  /** The push guard, with `pushGuard`: armPushGuard points the agent's git at it at the start of each run. */
+  pushGuard: PushGuard | null;
 }
 
 /** Whether `child` is `parent` or inside it. */
@@ -146,10 +146,10 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
-  let hooksPath: string | null = null;
+  let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {
     try {
-      hooksPath = await installPushGuard(runGit, path, defaultBranch);
+      pushGuard = await installPushGuard(runGit, path, defaultBranch);
     } catch (error) {
       // An agent must not work where its pushes aren't guarded; nothing has happened in the worktree yet.
       await runGit(["worktree", "remove", "--force", path], checkout).catch(() => null);
@@ -157,16 +157,39 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, hooksPath };
+  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
 }
 
-export type RemoveOutcome = "removed" | "dirty" | "missing";
+export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";
 
 /**
- * Removes a run's worktree unless it has uncommitted changes. Its branch is deleted only when git sees it as
- * merged (`git branch -d`), so unpushed commits are never lost.
+ * Whether a run's branch has commits of its own: ones on no branch of `origin`. True when git can't tell (no such
+ * branch, no `origin`), so nothing is deleted on a guess.
  */
-export async function removeWorktree(runGit: RunGit, path: string): Promise<RemoveOutcome> {
+export async function hasOwnCommits(runGit: RunGit, repo: string, branch: string): Promise<boolean> {
+  const counted = await runGit(["rev-list", "--count", branch, "--not", "--remotes=origin"], repo);
+  return counted.code !== 0 || Number(counted.stdout.trim()) !== 0;
+}
+
+/**
+ * Deletes a run's branch. One with nothing of its own (an agent that stood down, or whose commits are all pushed) goes
+ * by force, since git's own merge check would keep it for ever; one with commits only pushed nowhere is deleted only
+ * when git sees it merged (`git branch -d`), so they are never lost.
+ */
+export async function deleteRunBranch(runGit: RunGit, repo: string, branch: string): Promise<void> {
+  const own = await hasOwnCommits(runGit, repo, branch);
+  await runGit(["branch", own ? "-d" : "-D", branch], repo);
+}
+
+/**
+ * Removes a run's worktree unless it has uncommitted changes, and its Autopilot branch with it (deleteRunBranch). With
+ * `onlyEmpty`, a worktree whose branch has commits of its own is kept too ("has commits").
+ */
+export async function removeWorktree(
+  runGit: RunGit,
+  path: string,
+  opts: { onlyEmpty?: boolean } = {},
+): Promise<RemoveOutcome> {
   if (!existsSync(path)) return "missing";
   const status = await runGit(["status", "--porcelain"], path);
   if (status.code !== 0) throw gitError(`Couldn't read ${path}`, status);
@@ -177,8 +200,9 @@ export async function removeWorktree(runGit: RunGit, path: string): Promise<Remo
   const list = await runGit(["worktree", "list", "--porcelain"], path);
   const main = /^worktree (.+)$/m.exec(list.stdout)?.[1]?.trim();
   if (list.code !== 0 || !main) throw gitError(`Couldn't find the checkout ${path} belongs to`, list);
+  if (opts.onlyEmpty && (!branch || (await hasOwnCommits(runGit, main, branch)))) return "has commits";
   const removed = await runGit(["worktree", "remove", path], main);
   if (removed.code !== 0) throw gitError(`Couldn't remove ${path}`, removed);
-  if (branch.startsWith(AUTOPILOT_BRANCH_PREFIX)) await runGit(["branch", "-d", branch], main);
+  if (branch.startsWith(AUTOPILOT_BRANCH_PREFIX)) await deleteRunBranch(runGit, main, branch);
   return "removed";
 }

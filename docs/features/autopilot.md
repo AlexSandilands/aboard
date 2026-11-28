@@ -2086,20 +2086,72 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
 #### The push guard
 
 Codex and Copilot can't be given Claude Code's deny rules, so git refuses the pushes itself. Every headless worktree
-(`createWorktree({ pushGuard: true })`, `autopilot/pushGuard.ts`) gets a hooks folder of its own inside its git dir
-(`<git dir>/autopilot-hooks`, removed with the worktree). The agent's process is pointed at it with
-`core.hooksPath` in `GIT_CONFIG_PARAMETERS` (how `git -c` passes config on, `pushGuardEnv`), so every git the agent
-runs uses it and no config file changes: not the repository's (turning on `extensions.worktreeConfig` would break
-a bare repository's worktrees), not the user's. `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0` would be the documented way,
-but a Codex shell was only seen keeping them in a read-only run, and a tool that drops variables with `KEY` in their name would break git outright; `GIT_CONFIG_PARAMETERS` has no such risk. Its `pre-push`
-refuses a delete, a push to `refs/heads/<default branch>`, and a push whose remote commit isn't an ancestor of the
-local one (a force-push; a remote commit the worktree hasn't fetched is refused too, as it can't be told apart). It
-then runs the repository's own `pre-push`; every other hook just runs the repository's own (where git would look:
-`git rev-parse --git-path hooks`, so a `~` in `core.hooksPath` is expanded), so its lint and commit-message checks
-still apply. Git run by the board itself, or by the user in that worktree, doesn't use the guard. The server's own
-`GIT_CONFIG_PARAMETERS` isn't chained in: an agent doesn't inherit it, so the guard's is the only one it sees. If the guard can't be installed the
-worktree is removed and the run fails. It is a guard rail, not a sandbox: `git push --no-verify` skips it. Codex has
-nothing that refuses `gh pr merge`; only the prompt says not to.
+(`createWorktree({ pushGuard: true })`, `autopilot/pushGuard.ts`) gets a `pre-push` that refuses a delete, a push to
+`refs/heads/<default branch>`, and a push whose remote commit isn't an ancestor of the local one (a force-push; a
+remote commit the worktree hasn't fetched is refused too, as it can't be told apart). It is a guard rail, not a
+sandbox: `git push --no-verify` skips it, and Codex has nothing that refuses `gh pr merge`; only the prompt says not
+to. For a repository that matters, turn on branch protection for its default branch on the git host as well (no
+force-push, no deletion, changes through pull requests), which nothing on the agent's machine can get around.
+
+**Where the guard lives.** `installPushGuard` writes two copies inside the worktree's git dir, so `git worktree
+remove` takes them along: `<git dir>/<brand>-guard/pre-push` for the config guard, and `<git dir>/autopilot-hooks/`
+for the folder guard (its `pre-push`, and for every other hook one that runs the repository's own). If they can't be
+written the worktree is removed and the run fails.
+
+**How the agent's git finds it.** Only through the agent's environment: entries in `GIT_CONFIG_PARAMETERS` (how
+`git -c` passes config on), so every git the agent starts uses the guard and no config file changes, not the
+repository's (turning on `extensions.worktreeConfig` would break a bare repository's worktrees), not the user's. Git
+run by the board itself, or by the user in that worktree, doesn't use it. The server's own `GIT_CONFIG_PARAMETERS`
+isn't chained in: an agent doesn't inherit it ([the agent's environment](#the-agents-environment)), so the guard's is
+the only one it sees. `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0` would be the documented way, but a Codex shell was only
+seen keeping them in a read-only run, and a tool that drops variables with `KEY` in their name would break git
+outright. At the start of each run, `armPushGuard` picks one of:
+
+| Mode | Environment (`GIT_CONFIG_PARAMETERS`) | Used when |
+| --- | --- | --- |
+| Config guard (`configGuardEnv`) | `core.hooksPath=<git dir>/autopilot-hooks` (the folder guard, as a backstop), `hook.<brand>guard.event=pre-push`, `hook.<brand>guard.command=<the guard, sh-quoted>`, `hook.<brand>guard.enabled=true`, `hook.pre-push.enabled=true` | `git hook list pre-push`, run in the worktree from the agent's PATH with the environment the agent gets (`childEnvironment`), lists `<brand>guard` |
+| Folder guard (`folderGuardEnv`) | `core.hooksPath=<git dir>/autopilot-hooks` | anything else: an older git without config-based hooks or `git hook list`, an error, a git that couldn't be run |
+
+The probe runs every run, not once per machine, since the agent's git can change; it can only ever choose between the
+two guards, never none.
+
+**Why the config guard is preferred.** A project's hook installer (lefthook, husky, pre-commit, simple-git-hooks, a
+setup script; often run by `pnpm install` or the like through a `prepare` script) writes into the folder
+`git rev-parse --git-path hooks` names. With the folder guard that is the guard's own folder, so an installer with a
+`pre-push` replaces the guard for the rest of the run. The config guard lives outside that folder, so the installer
+can't reach it: git runs it, then the hooks folder's `pre-push`, and it doesn't pass on to that itself. Command-line
+config is read last, so a repository's `hook.<brand>guard.enabled=false`, `hook.pre-push.enabled=false` or an empty
+`hook.<brand>guard.event` can't turn it off.
+
+**The backstop.** The probe runs the server's `git`, but Codex and Copilot run commands through the user's shell,
+which may find another git first: a macOS login shell puts `/usr/bin` (Apple's older git) ahead of Homebrew's, and
+version managers (mise, asdf, a nix shell) put their own first. A git without config-based hooks ignores every
+`hook.*` entry, so config mode sets `core.hooksPath` to the folder guard as well. Such a git runs the folder guard; a
+newer one runs both, and the folder's `pre-push` passes on to the repository's own, which so runs once. A hook
+installer the agent runs then writes into the folder guard, as in folder mode, while the config guard holds.
+
+**The folder guard.** Its `pre-push` runs the guard and then the repository's own `pre-push`; every other hook just
+runs the repository's own (where git would look: `git rev-parse --git-path hooks` before the guard, so a `~` in
+`core.hooksPath` is expanded), so its lint and commit-message checks still apply. An installer the agent runs writes
+its hooks into this folder, where they run in place of those shims. Its `pre-push`, if it has one, replaces the guard
+until the check below puts the guard back; from then on the guard passes on to the repository's own `pre-push`, not
+to the installer's.
+
+**Checking it.** `installPushGuard` records the sha256 of both `pre-push` files. `checkPushGuard` compares them at
+the start of the run (in `armPushGuard`) and again when the agent has finished, however it finished, and writes back
+any that changed, went missing or became a symlink (removed, never written through). A guard folder that was deleted,
+or swapped for a file or a symlink (a setup script may `rm -rf` the folder git names as the hooks folder, or link it to
+the project's own hooks), is made again, with the folder guard's other hooks. A check that can't put the guard back
+flags the run too, with a note that says so. Only the guard the run's mode relies on counts: in config mode an
+installer writing over the folder's `pre-push` is routine (the config guard holds), so it is put back without a flag.
+A replaced guard flags the run (`needsAttention`, raised by the runner through the
+run's patches; `finish` keeps a flag raised while the run went on, whatever the action returns) and notes on the task:
+"The project's hook installer replaced Autopilot's push guard during this run; restored. Check that the run didn't
+push to the default branch or force-push." The check comes after the fact: with the folder guard, pushes between the
+installer and the end of the run weren't guarded. One case goes unflagged: in config mode, an agent whose shell finds
+an older git and runs an installer with a `pre-push` loses the backstop until the end-of-run check puts it back. The Needs attention message is the run's own summary or error; the
+note says why it is flagged. There is no check when the board accepts a run's push or PR (there is no such point
+yet). T3 Code threads get no guard.
 
 #### The agent's environment
 
@@ -2121,7 +2173,12 @@ a runner service's variables and a refusing push guard exported and the setup fi
 **Cleanup** (`autopilot/cleanup.ts`) runs hourly with the pollers. It removes a finished headless run's worktree
 once the task has a merged PR, or `worktreeRetentionDays` after the run finished. It uses `git worktree remove`
 without `--force`, so a worktree with uncommitted changes is kept and logged once. The branch is deleted with
-`git branch -d`, which keeps a branch that has unmerged commits.
+`git branch -d`, which keeps a branch that has unmerged commits, or with `-D` when it has no commits of its own (none
+that aren't on a branch of origin: `hasOwnCommits`, `deleteRunBranch`), which `-d` would keep when the checkout is
+behind. A run that was skipped, or was a second start (another real run of its automation on the task began before it and
+was still going),
+loses a worktree with no changes and no commits on the next sweep; every other run keeps its worktree until then, so
+its session can still be resumed in it.
 
 ### Models
 
@@ -2447,7 +2504,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/runner.ts` | The T3, nudge and headless runners and the runner choice |
 | `apps/server/src/autopilot/runnerOptions.ts` | The runner options every agent automation shares |
 | `apps/server/src/autopilot/worktrees.ts`, `cleanup.ts` | Headless runs' worktrees and their removal |
-| `apps/server/src/autopilot/pushGuard.ts` | The worktree's pre-push hook and the hooks that pass on to the repository's |
+| `apps/server/src/autopilot/pushGuard.ts` | The worktree's push guard: the config and folder guards, the probe that picks one, the hash check |
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
 | `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, the driver interface |
 | `apps/server/src/integrations/headlessDrivers.ts` | The Codex and Copilot CLI drivers, capabilities and the fallback to Claude Code |

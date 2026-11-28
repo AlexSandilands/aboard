@@ -9,6 +9,7 @@ import {
   type CustomAutomation,
 } from "@repo/contracts";
 import type { BridgeChannel } from "../integrations/machines/bridgeChannel.ts";
+import { taskRunsOn } from "../services/runOn.ts";
 import type { Services } from "../services/types.ts";
 import { STANDBY_AWAY_SLOTS } from "./automations/orchestrate.ts";
 import type { Automation, Candidate, Standby } from "./types.ts";
@@ -39,6 +40,11 @@ export interface Placement {
   owns(candidate: Candidate, automation: Automation): boolean;
   /** On a runner while its board is away, for Orchestrate: it runs as the board's stand-in. Null otherwise. */
   standby?(automation: Automation): Standby | null;
+  /**
+   * Whether starting this task here only hands it to the machine it is set to run on, whose own Autopilot then
+   * starts it (remote-machines.md#handing-over-at-start). Such a start runs no agent here. A board's only.
+   */
+  handsOver?(taskId: string): boolean;
 }
 
 /** Orchestrate's shortest interval: the board is away for the standby no sooner than this many of them. */
@@ -75,6 +81,12 @@ export function boardPlacement(
       // Pinned to a machine the board no longer has, or one that doesn't run Autopilot (a runner from before it): it
       // runs here, rather than nowhere.
       return !pinned || !s.machines.list().some((m) => m.id === pinned) || runsAutopilot(pinned) === false;
+    },
+    handsOver(taskId) {
+      const s = services();
+      if (s.holds.get(taskId)) return false;
+      const { machineId } = taskRunsOn(s, taskId);
+      return machineId !== null && runsAutopilot(machineId) !== false;
     },
   };
 }

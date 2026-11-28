@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -12,6 +13,7 @@ import {
   type T3IntegrationStatus,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { childEnvironment } from "../integrations/childEnv.ts";
 import type { AgentJob } from "../integrations/headlessAgent.ts";
 import { t3Unavailable, type T3Integration, type TaskThreadInput, type ThreadWorkspace } from "../integrations/t3.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
@@ -20,6 +22,7 @@ import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
+import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createAutopilotRunner, headlessRun } from "./runner.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
@@ -55,6 +58,11 @@ const WORKSPACE: ThreadWorkspace = {
 };
 const FETCH_FAILED = "Workspace preparation failed during provision worktree: git fetch origin failed";
 
+/** The agent's git is pointed at the push guard: the folder guard, or the config hook where git runs those. */
+const GUARDED = new RegExp(
+  `^('core\\.hooksPath=.*autopilot-hooks'|'core\\.hooksPath=.*autopilot-hooks' 'hook\\.${GUARD_HOOK_NAME}\\.event=pre-push' 'hook\\.${GUARD_HOOK_NAME}\\.command=.*-guard/pre-push.*' 'hook\\.${GUARD_HOOK_NAME}\\.enabled=true' 'hook\\.pre-push\\.enabled=true')$`,
+);
+
 const result = (fields: Record<string, unknown>) => JSON.stringify({ type: "result", subtype: "success", ...fields });
 
 // Real git processes are slow on a loaded Windows machine.
@@ -82,6 +90,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       retryFailure?: Error;
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
+      /** What the push guard's probe hears from git; the machine's own git when unset. */
+      probeHooks?: ProbeHooks;
     } = {},
   ) {
     const h = createTestHarness();
@@ -149,6 +159,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         jobs.push(job);
         return opts.agent ? opts.agent(job) : result({ result: "Done", session_id: SESSION, total_cost_usd: 0.75 });
       },
+      ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -277,11 +288,138 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await start({ options: { runner: "headless" }, tools: ["mcp__jira-mcp__get_jira_issue"] });
     const env = jobs[0]!.env;
     expect(env?.MCP_CONNECTION_NONBLOCKING).toBe("false");
-    expect(env?.GIT_CONFIG_PARAMETERS).toMatch(/^'core.hooksPath=.*autopilot-hooks'$/);
+    expect(env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
     // Without one, it doesn't wait for every server the user has.
     const plain = setup();
     await plain.start({ options: { runner: "headless" } });
     expect(plain.jobs[0]!.env).not.toHaveProperty("MCP_CONNECTION_NONBLOCKING");
+  });
+
+  it("points the agent's git at the config hook only when git lists it, else at the folder guard", async () => {
+    const listed = setup({ probeHooks: async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }) });
+    await listed.start({ options: { runner: "headless" } });
+    const config = listed.jobs[0]!.env?.GIT_CONFIG_PARAMETERS;
+    expect(config).toContain(`'hook.${GUARD_HOOK_NAME}.command=`);
+    // With the folder guard as a backstop, for an older git the agent's shell may find first.
+    expect(config).toMatch(/^'core.hooksPath=.*autopilot-hooks' /);
+    // An older git, or one that couldn't be asked: the folder guard, never none.
+    for (const probeHooks of [async () => ({ code: 129, stdout: "" }), async () => null]) {
+      const older = setup({ probeHooks });
+      await older.start({ options: { runner: "headless" } });
+      expect(older.jobs[0]!.env?.GIT_CONFIG_PARAMETERS).toMatch(/^'core.hooksPath=.*autopilot-hooks'$/);
+      expect(older.patches).not.toContainEqual({ needsAttention: true });
+    }
+  });
+
+  it("puts back a folder guard the agent's hook installer wrote over, and flags the run", async () => {
+    let hooks = "";
+    const { h, task, start, patches } = setup({
+      probeHooks: async () => null,
+      agent: async (job) => {
+        // What lefthook or husky does: write where the agent's git says hooks live.
+        const env = childEnvironment(job.env);
+        hooks = resolvePath(
+          job.cwd,
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+        );
+        writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
+    expect(hooks).toMatch(/autopilot-hooks$/);
+    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+    expect(patches).toContainEqual({ needsAttention: true });
+    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
+  });
+
+  // Needs a folder its owner can't write to: not on Windows, and not as root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "flags the run with what went wrong when the guard can't be put back",
+    async () => {
+      let gitDir = "";
+      const { h, task, start, patches } = setup({
+        probeHooks: async () => null,
+        agent: async (job) => {
+          const env = childEnvironment(job.env);
+          const hooks = resolvePath(
+            job.cwd,
+            execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+          );
+          gitDir = resolvePath(hooks, "..");
+          rmSync(hooks, { recursive: true });
+          chmodSync(gitDir, 0o555);
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      try {
+        await start({ options: { runner: "headless" } });
+      } finally {
+        if (gitDir) chmodSync(gitDir, 0o755);
+      }
+      expect(patches).toContainEqual({ needsAttention: true });
+      const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+      expect(notes.map((e) => String(e.payload.text))).toContainEqual(
+        expect.stringMatching(
+          /^Autopilot's push guard was changed during this run and couldn't be put back \(.*EACCES/,
+        ),
+      );
+    },
+  );
+
+  it("in config mode, puts back the folder backstop an installer wrote over without flagging, but flags a changed config guard", async () => {
+    const listed = async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` });
+    let hooks = "";
+    const installer = setup({
+      probeHooks: listed,
+      agent: async (job) => {
+        // What lefthook or husky does: write where the agent's git says hooks live, the folder backstop.
+        const env = childEnvironment(job.env);
+        hooks = resolvePath(
+          job.cwd,
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+        );
+        writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await installer.start({ options: { runner: "headless" } });
+    expect(hooks).toMatch(/autopilot-hooks$/);
+    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+    expect(installer.patches).not.toContainEqual({ needsAttention: true });
+
+    const tampered = setup({
+      probeHooks: listed,
+      agent: async (job) => {
+        const command = /'hook\.[^.]+\.command='\\''(.*?)'\\'''/.exec(job.env?.GIT_CONFIG_PARAMETERS ?? "")?.[1];
+        writeFileSync(command!, "#!/bin/sh\nexit 0\n");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await tampered.start({ options: { runner: "headless" } });
+    expect(tampered.patches).toContainEqual({ needsAttention: true });
+  });
+
+  it("makes the folder guard again when the agent deletes it, and flags the run", async () => {
+    let hooks = "";
+    const { h, task, start, patches } = setup({
+      probeHooks: async () => null,
+      agent: async (job) => {
+        const env = childEnvironment(job.env);
+        hooks = resolvePath(
+          job.cwd,
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+        );
+        rmSync(hooks, { recursive: true });
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
+    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+    expect(patches).toContainEqual({ needsAttention: true });
+    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
   });
 
   it("keeps a read-only agent that reads untrusted text away from MCP servers and other files", async () => {
@@ -539,7 +677,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       ]);
       expect(job.args.join(" ")).toContain("--model gpt-5.5-codex");
       // Its git uses the worktree's push guard.
-      expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(/^'core.hooksPath=.*autopilot-hooks'$/);
+      expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
       expect(linkedWhileRunning).toEqual([CODEX_ID]);
       expect(out).toMatchObject({ runner: "headless", sessionId: CODEX_ID, result: "Pushed" });
       expect(out).not.toHaveProperty("costUsd");

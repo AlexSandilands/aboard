@@ -38,6 +38,8 @@ export const MachineCapability = z.enum([
    * machine's own Task sessions starts.
    */
   "taskSessions",
+  /** `POST /machine/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
+  "tasklessJobs",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

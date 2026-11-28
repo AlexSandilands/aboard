@@ -9,7 +9,10 @@ import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch
 // run's job again (remote-machines.md#after-a-restart).
 
 export const MACHINE_JOBS_PATH = "/machine/jobs";
-/** `GET`: a job's state. `DELETE`: the board has the outcome, so the machine may forget it. */
+/**
+ * `GET`: a job's state. `DELETE`: the board has the outcome, so the machine may forget it; a task-less job still
+ * running is cancelled, its processes killed.
+ */
 export const machineJobPath = (jobId: string): string => `${MACHINE_JOBS_PATH}/${encodeURIComponent(jobId)}`;
 /** `PUT`: the settings of the board the machine works by (which model reviews, how many rounds). */
 export const MACHINE_SETTINGS_PATH = "/machine/settings";
@@ -33,6 +36,58 @@ export const MachineJobRequest = z.object({
 });
 export type MachineJobRequest = z.infer<typeof MachineJobRequest>;
 
+/**
+ * Where a task-less job runs on the machine: its user's home folder, or its checkout of one of the board's projects
+ * (named by the board's id for it). A machine with no checkout of that project refuses the job.
+ */
+export const MachineOperationTarget = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("machine") }),
+  z.object({ scope: z.literal("project"), projectId: z.string().min(1) }),
+]);
+export type MachineOperationTarget = z.infer<typeof MachineOperationTarget>;
+
+/** The `kind` of a task-less job: one of the operations the machine knows, by its id. */
+export const MACHINE_OPERATION_KIND = "operation";
+/** The longest a task-less job may run, whatever its operation asks. */
+export const MAX_OPERATION_TIMEOUT_MS = 60 * 60_000;
+
+/**
+ * `POST /machine/jobs` for work that belongs to no task (docs/features/remote-machines.md#jobs-without-a-task): a
+ * project's clone, a prerequisite's fix, a project's checks. The board names an operation the machine has
+ * registered and its arguments, never a command line; the machine checks both before anything runs. Sent only to a
+ * machine with `tasklessJobs`.
+ */
+export const MachineOperationRequest = z.object({
+  id: z.string().min(1),
+  kind: z.literal(MACHINE_OPERATION_KIND),
+  target: MachineOperationTarget,
+  operation: z
+    .string()
+    .regex(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/)
+    .max(100),
+  args: z.record(z.string(), z.unknown()).default({}),
+  /** When the machine stops it, killing everything it started. */
+  timeoutMs: z.number().int().positive().max(MAX_OPERATION_TIMEOUT_MS),
+});
+export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
+
+/**
+ * What both sides know of an operation: its id, where it may run, the arguments it takes and how long it may run.
+ * The board checks the arguments before it sends them and the machine again before it runs them; the machine pairs
+ * each one with what it does (`integrations/machines/operations.ts`).
+ */
+export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
+  id: string;
+  scopes: ReadonlyArray<MachineOperationTarget["scope"]>;
+  args: Args;
+  /** How long it may run unless the board asks for less; at most MAX_OPERATION_TIMEOUT_MS. */
+  timeoutMs: number;
+}
+
+export const defineMachineOperation = <Args extends z.ZodType>(
+  spec: MachineOperationSpec<Args>,
+): MachineOperationSpec<Args> => spec;
+
 /** Why a job failed. `name` and the fields after it carry the errors a board's automations branch on. */
 export const MachineJobError = z.object({
   message: z.string(),
@@ -44,8 +99,11 @@ export type MachineJobError = z.infer<typeof MachineJobError>;
 
 export const MachineJobState = z.object({
   id: z.string(),
-  /** `unknown`: the machine has no such job (it restarted since, or never got it). */
-  state: z.enum(["running", "done", "failed", "unknown"]),
+  /**
+   * `unknown`: the machine has no such job (it restarted since, or never got it). `cancelled`: the board cancelled it
+   * (only a task-less job can be).
+   */
+  state: z.enum(["running", "done", "failed", "cancelled", "unknown"]),
   /** What the job recorded as it went (a run's session, worktree, model), after the `after` asked for. */
   updates: z.array(z.object({ seq: z.number().int().positive(), patch: z.record(z.string(), z.unknown()) })),
   result: z.unknown().optional(),

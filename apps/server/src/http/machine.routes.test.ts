@@ -53,6 +53,7 @@ describe("machine descriptor", () => {
         "t3Connect",
         "launchTokens",
         "taskSessions",
+        "tasklessJobs",
       ],
       paired: false,
     });

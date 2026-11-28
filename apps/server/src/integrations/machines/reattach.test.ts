@@ -199,6 +199,17 @@ describe("a job the machine no longer has in memory", () => {
     expect(runOf(run.id)).toMatchObject({ status: "succeeded", costUsd: 0.4, detail: "Model: haiku" });
   });
 
+  it("keeps the flag the machine's runner raised while the run went on (a replaced push guard)", async () => {
+    const { runner, task, going, adopted, restart, runOf } = await setup();
+    const run = going();
+    adopted(run);
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    runner.services.autopilot.update(run.id, { needsAttention: true });
+    runner.services.autopilot.settle(run.id, "succeeded", { runner: "headless" });
+    await restart().done;
+    expect(runOf(run.id)).toMatchObject({ status: "succeeded", needsAttention: true });
+  });
+
   it("is cut short when the machine's own restart failed it", async () => {
     const { runner, going, adopted, restart, runOf } = await setup();
     const run = going();

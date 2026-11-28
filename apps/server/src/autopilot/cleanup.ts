@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
+import type { AutopilotRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 import { removeWorktree } from "./worktrees.ts";
 
@@ -18,6 +19,9 @@ export interface WorktreeCleanup {
 /**
  * Removes the worktrees of finished headless runs once the task's PR has merged, or once the run is older than the
  * engine's retention. A worktree with uncommitted changes is kept and logged once; removing it is the user's call.
+ * A run that did nothing there (skipped, or a second run of its automation on the task while another was going)
+ * loses a worktree with no changes and no commits at once, with its branch: nobody will carry on from it. Any other
+ * run's keeps it until then, so its session can still be resumed in it.
  */
 export function createWorktreeCleanup(deps: {
   services: () => Services;
@@ -42,6 +46,30 @@ export function createWorktreeCleanup(deps: {
     }
   };
 
+  /**
+   * Whether this run was a second start: another real run of the same automation on the task began before it (by id
+   * on a tie, so exactly one of a pair counts) and was still going when it began. The first one did the work.
+   */
+  const overlapped = (s: Services, run: AutopilotRun): boolean => {
+    if (!run.taskId || !run.startedAt) return false;
+    const from = Date.parse(run.startedAt);
+    try {
+      return s.autopilot
+        .runsForTask(run.taskId, 50)
+        .some(
+          (o) =>
+            o.id !== run.id &&
+            !o.dryRun &&
+            o.automation === run.automation &&
+            o.startedAt !== null &&
+            (Date.parse(o.startedAt) < from || (Date.parse(o.startedAt) === from && o.id < run.id)) &&
+            (o.finishedAt === null || Date.parse(o.finishedAt) >= from),
+        );
+    } catch {
+      return false;
+    }
+  };
+
   const pass = async () => {
     const s = deps.services();
     const retentionMs = s.autopilot.engine().worktreeRetentionDays * DAY_MS;
@@ -49,9 +77,10 @@ export function createWorktreeCleanup(deps: {
       const path = run.worktreePath!;
       if (!existsSync(path)) continue;
       const old = now() - Date.parse(run.finishedAt!) >= retentionMs;
-      if (!old && !merged(s, run.taskId)) continue;
+      const due = old || merged(s, run.taskId);
+      if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
-        const outcome = await removeWorktree(runGit, path);
+        const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due });
         if (outcome === "dirty" && !reported.has(path)) {
           reported.add(path);
           log.warn(`[autopilot] kept the worktree ${path}: it has uncommitted changes`);

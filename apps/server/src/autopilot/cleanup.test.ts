@@ -36,19 +36,43 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
       },
     });
     /** A finished headless run on a new task, with its worktree. */
-    const finishedRun = async (title: string, opts: { runner?: string; pr?: boolean } = {}) => {
+    const finishedRun = async (
+      title: string,
+      opts: {
+        runner?: string;
+        pr?: boolean;
+        status?: "succeeded" | "skipped";
+        /** Another run of the same automation on the task, going while this one does: begun before it, or after. */
+        alongside?: "before" | "after";
+      } = {},
+    ) => {
       const task = s.tasks.create({
         projectId: project.id,
         title,
         plan,
         ...(opts.pr ? { links: [{ value: `https://github.com/acme/app/pull/${title.length}` }] } : {}),
       });
+      const other = async () => {
+        const run = s.autopilot.record({
+          automation: "test",
+          candidate: { dedupeKey: `${title}:other`, summary: "other", taskId: task.id },
+          dryRun: false,
+        })!;
+        s.autopilot.start(run.id);
+        // Apart from this one's start by the clock, so which began first is plain.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      };
+      if (opts.alongside === "before") await other();
       const run = s.autopilot.record({
         automation: "test",
         candidate: { dedupeKey: title, summary: title, taskId: task.id },
         dryRun: false,
       })!;
       s.autopilot.start(run.id);
+      if (opts.alongside === "after") {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await other();
+      }
       const wt = await createWorktree(defaultRunGit, {
         repo: repo.checkout,
         root: repo.worktrees,
@@ -56,11 +80,30 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
         runId: run.id,
       });
       s.autopilot.update(run.id, { runner: opts.runner ?? "headless", worktreePath: wt.path });
-      s.autopilot.finish(run.id, {});
+      s.autopilot.finish(run.id, opts.status ? { status: opts.status } : {});
       return { task, path: wt.path };
     };
     return { s, cleanup, warnings, finishedRun, advance: (ms: number) => (clock += ms) };
   }
+
+  it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
+    const { cleanup, finishedRun } = await setup();
+    const lone = await finishedRun("lone");
+    const duplicate = await finishedRun("duplicate", { alongside: "before" });
+    // The first of the two did the work: its worktree stays for its session.
+    const first = await finishedRun("first", { alongside: "after" });
+    const skipped = await finishedRun("skipped", { status: "skipped" });
+    const dirty = await finishedRun("dirty", { status: "skipped" });
+    writeFileSync(join(dirty.path, "wip.txt"), "unsaved\n");
+
+    await cleanup.sweep();
+    expect(existsSync(lone.path)).toBe(true);
+    expect(existsSync(duplicate.path)).toBe(false);
+    expect(existsSync(first.path)).toBe(true);
+    expect(existsSync(skipped.path)).toBe(false);
+    // Uncommitted work is never removed, whatever the run.
+    expect(existsSync(dirty.path)).toBe(true);
+  });
 
   it("keeps recent worktrees, then removes clean ones after the retention and keeps dirty ones", async () => {
     const { cleanup, warnings, finishedRun, advance } = await setup();

@@ -25,9 +25,9 @@ describe("a runner's jobs", () => {
     const jobs = createMachineJobs();
     let started = 0;
     const job = held();
-    const handler: JobHandler = (r, update) => {
+    const handler: JobHandler = (r, update, signal) => {
       started += 1;
-      return job.handler(r, update);
+      return job.handler(r, update, signal);
     };
     expect(jobs.start(request("a"), handler)).toMatchObject({ id: "a", state: "running", updates: [] });
     // The answer was lost and the board asked again.
@@ -109,5 +109,25 @@ describe("a runner's jobs", () => {
     expect(moved).toMatchObject({ message: "The branch moved on", head: "abc1234", moved: true });
     expect(reviveJobError(jobError("plain"))).toMatchObject({ message: "plain" });
     expect(reviveJobError(undefined).message).toBe("The machine's job failed");
+  });
+
+  it("cancels only a cancellable job, which ends as cancelled when its handler stops", async () => {
+    const jobs = createMachineJobs();
+    const task = held();
+    jobs.start(request("task"), task.handler);
+    expect(jobs.cancel("task")).toBe(false);
+
+    const handler: JobHandler = (_r, _update, signal) =>
+      new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("killed"))));
+    jobs.start(request("op", "operation"), handler, { cancellable: true });
+    await Promise.resolve();
+    expect(jobs.cancel("op")).toBe(true);
+    expect(await jobs.read("op", 0, 1_000)).toMatchObject({
+      state: "cancelled",
+      error: { name: "JobCancelledError" },
+    });
+    // Already ended: nothing more to cancel.
+    expect(jobs.cancel("op")).toBe(false);
+    expect(jobs.inFlight()).toBe(1);
   });
 });

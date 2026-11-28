@@ -41,7 +41,8 @@ import { createMachinesIntegration } from "./machines/index.ts";
 import { ALWAYS_SETTLED, createHeldFreshness } from "./machines/freshness.ts";
 import { createMachineSync } from "./machines/sync.ts";
 import { createAutopilotSync } from "./machines/autopilotSync.ts";
-import { handOverAtStart } from "./machines/startOn.ts";
+import { createStuckStarts } from "./machines/stuckStarts.ts";
+import { handOverFirst } from "./machines/startOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
@@ -49,6 +50,7 @@ import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
 import { asRunnerRequest, createRunnerWork } from "./machines/runnerWork.ts";
+import { MACHINE_OPERATIONS, type MachineOperation } from "./machines/operations.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
@@ -136,6 +138,10 @@ export interface IntegrationOverrides {
     logins?: Partial<LoginProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
+    /** The operations task-less jobs may name, instead of MACHINE_OPERATIONS. */
+    operations?: readonly MachineOperation[];
+    /** The folder machine-wide operations run in, instead of the user's home. */
+    home?: () => string;
   };
   /** The connected machine a task not held yet would run on (`taskRunsOn` unless set), for its dependents' hand-over. */
   machineFor?: (taskId: string) => string | null;
@@ -354,10 +360,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         },
       }
     : {
-        start: async (request, update) => {
-          await handOverAtStart(deps.services(), machineSync, request);
-          return remoteWork.runner(localRunner).start(request, update);
-        },
+        start: (request, update) =>
+          handOverFirst(
+            {
+              services: deps.services,
+              sync: machineSync,
+              runsAutopilot: (machineId) => machines.can(machineId, "autopilot"),
+            },
+            remoteWork.runner(localRunner),
+          ).start(request, update),
       };
   // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
   const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
@@ -436,6 +447,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
   let restartRunner: (() => void) | null = null;
+  const stuckStarts = createStuckStarts({
+    services: deps.services,
+    runsAutopilot: (machineId) => machines.can(machineId, "autopilot"),
+    ...(overrides.now ? { now: overrides.now } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineSync = createMachineSync({
     services: deps.services,
     machines,
@@ -448,6 +465,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // go with a flagged task, so the machine can start them while the board is off.
     freshness: heldFreshness,
     machineFor: overrides.machineFor ?? ((taskId) => taskRunsOn(deps.services(), taskId).machineId),
+    // A start handed to a machine that never gets going there is the user's to hear of.
+    afterRead: (machineId, result) => stuckStarts.read(machineId, result),
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -481,6 +500,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
+      operations: overrides.runnerHost?.operations ?? MACHINE_OPERATIONS,
+      ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bridge,
