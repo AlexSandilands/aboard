@@ -10,6 +10,7 @@ import {
   placementTitle,
   ranLabel,
   runOnOptions,
+  withFolder,
   type Placement,
 } from "./runOn.logic";
 
@@ -123,6 +124,18 @@ describe("the chip's words", () => {
     expect(placementTitle(held(1))).toContain("1 change made here is waiting for it");
     expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
     expect(placementTitle({ state: "here" })).toBeNull();
+  });
+
+  it("names the folder the task works in where it runs, once it is known", () => {
+    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+      "Held there. Its folder there: ~/Projects/aboard.",
+    );
+    expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
+    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    // Back from its machine, it runs here again: the folder is this board's.
+    expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
+      "Runs here. Folder: /home/me/aboard.",
+    );
   });
 });
 

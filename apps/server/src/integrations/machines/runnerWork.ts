@@ -227,8 +227,10 @@ export function createRunnerWork(deps: {
     const s = deps.services();
     const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
     const task = s.tasks.summary(job.taskId);
+    // It works in this machine's checkout, not the board's folder the board's run named when it started there.
+    const checkoutPath = s.projects.get(task.projectId).workspaceRoot;
     // The board's run, kept here so this machine counts it, finds its session and cleans up its worktree.
-    const adopted = s.autopilot.adopt({ ...sent.run, taskId: task.id }, task.projectId);
+    const adopted = s.autopilot.adopt({ ...sent.run, taskId: task.id, checkoutPath }, task.projectId);
     const record = (patch: RunPatch) => {
       try {
         s.autopilot.update(adopted.id, patch);
@@ -239,6 +241,8 @@ export function createRunnerWork(deps: {
       update(patch);
     };
     let sessionId: string | null = null;
+    // The board's copy of the run says the same.
+    update({ checkoutPath });
     const ended = () => {
       if (sessionId) deps.runEnded?.(sessionId);
     };
@@ -282,6 +286,7 @@ export function createRunnerWork(deps: {
       sessionId: row.sessionId,
       threadUrl: row.threadUrl,
       worktreePath: row.worktreePath,
+      checkoutPath: row.checkoutPath ?? null,
       costUsd: row.costUsd,
       detail: row.detail,
       exitCode: row.exitCode,

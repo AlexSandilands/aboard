@@ -106,6 +106,7 @@ export type RunPatch = Partial<
     | "sessionId"
     | "threadUrl"
     | "worktreePath"
+    | "checkoutPath"
     | "costUsd"
     | "detail"
     | "exitCode"

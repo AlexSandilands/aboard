@@ -192,6 +192,17 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
   }
 }
 
+/**
+ * The chip's tooltip with the folder the task works in where it runs: the project's checkout on the machine, or its
+ * folder here. Left as it is when the folder isn't known (a machine that hasn't said, a project not set up there).
+ */
+export function withFolder(title: string, placement: Placement, folder: string | null): string {
+  if (!folder) return title;
+  // Back from a machine ("ran"), the task runs here again: its folder is this board's.
+  const there = placement.state === "will" || placement.state === "held";
+  return `${title} ${there ? "Its folder there" : "Folder"}: ${folder}.`;
+}
+
 /** "hasn't answered since 14:02", or "can't be reached" when it never has. */
 export function sinceText(lastSeenAt: string | null, now = Date.now()): string {
   if (!lastSeenAt) return "can't be reached";

@@ -4,6 +4,7 @@ import {
   folderName,
   harnessAvailable,
   isAutopilotSession,
+  machineLabelText,
   sessionName,
   sessionStatusPresentation,
   sessionTitle,
@@ -31,6 +32,10 @@ describe("sessions", () => {
     expect(folderName("C:\\Code\\aboard\\")).toBe("aboard");
     expect(folderName("/home/me/x")).toBe("x");
     expect(folderName("/")).toBe("/");
+    expect(machineLabelText("Engine")).toBe("on Engine");
+    expect(machineLabelText("Engine", null)).toBe("on Engine");
+    expect(machineLabelText("Engine", "/home/engine/work/shop/")).toBe("on Engine · shop");
+    expect(machineLabelText("Engine", "C:\\Code\\aboard")).toBe("on Engine · aboard");
     expect(sessionTitle(link())).toBe("Claude Code session in aboard");
     expect(sessionTitle(link({ harness: "copilot-cli" }, "Autopilot run"))).toBe("Autopilot run");
   });
