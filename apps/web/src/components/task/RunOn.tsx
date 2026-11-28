@@ -98,21 +98,24 @@ function OptionIcon({ option, selected }: { option: RunOnOption; selected: boole
  * The menu's items: the project default and this machine, then the machines under Ready, Needs setting up and Can't
  * be reached, the current one ticked. A machine under Needs setting up opens Set up (`onPick` gets the whole option).
  */
-function RunOnItems({
+export function RunOnItems({
   options,
   value,
   onPick,
+  label = "Run on",
 }: {
   options: RunOnOption[];
   value: string | null;
   onPick: (option: RunOnOption) => void;
+  /** The first part's heading: "Run on" for a task, "Runs on" for a project. */
+  label?: string;
 }) {
   return (
     <>
       {runOnGroups(options).map((group, i) => (
         <MenuGroup key={group.label ?? "run-on"}>
           {i > 0 ? <MenuSeparator /> : null}
-          <MenuGroupLabel>{group.label ?? "Run on"}</MenuGroupLabel>
+          <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel>
           {group.options.map((option) => (
             <MenuItem
               key={option.value ?? "default"}

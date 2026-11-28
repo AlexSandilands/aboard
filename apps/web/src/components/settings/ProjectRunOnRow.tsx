@@ -1,17 +1,10 @@
 import { RUN_HERE, type Machine, type Project } from "@repo/contracts";
-import {
-  Select,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
+import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { SelectButton } from "~/components/ui/select";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
-import { machineUsable, runOnGroups, runOnOptions } from "~/components/task/runOn.logic";
+import { RunOnItems } from "~/components/task/RunOn";
+import { machineUsable, runOnOptions, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
-import { cn } from "~/lib/utils";
 import { useMachines, useProjectCheckouts } from "~/state/machines";
 import { useUpdateProject } from "~/state/mutations";
 
@@ -44,7 +37,14 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
   });
   // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
   if (!machines.some(machineUsable) || !project.workspaceRoot) return null;
-  const items = options.map((o) => ({ value: o.value ?? HERE, label: o.label }));
+  const onPick = (option: RunOnOption) => {
+    const next = option.value ?? HERE;
+    // Picked again, the current machine still cancels a choice waiting for a clone here.
+    if (next === value) return setUp.chose();
+    if (setUp.pick(option)) return;
+    setUp.chose();
+    choose(next);
+  };
   return (
     <SettingsRow
       id="project.general.run-on"
@@ -52,50 +52,14 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
       description="Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are."
       control={
         <>
-          <Select
-            items={items}
-            value={value}
-            onValueChange={(next) => {
-              if (next === null || next === value) return;
-              const option = options.find((o) => o.value === next);
-              if (option && setUp.pick(option)) return;
-              setUp.chose();
-              choose(next);
-            }}
-          >
-            <SelectTrigger size="sm" className={SETTINGS_TEXT_WIDTH} aria-label="Runs on">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup className="max-w-80">
-              {runOnGroups(options).map((group) => (
-                <SelectGroup key={group.label ?? "here"}>
-                  {group.label ? <SelectGroupLabel>{group.label}</SelectGroupLabel> : null}
-                  {group.options.map((option) => (
-                    <SelectItem
-                      key={option.value ?? HERE}
-                      value={option.value ?? HERE}
-                      disabled={option.disabled && option.value !== value}
-                    >
-                      <span className="flex min-w-0 flex-col py-0.5">
-                        <span>{option.label}</span>
-                        {option.machine ? (
-                          <span
-                            className={cn(
-                              "text-xs break-all",
-                              option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                              option.state?.state === "ready" && option.state.folder && "font-mono text-[11px]",
-                            )}
-                          >
-                            {option.detail}
-                          </span>
-                        ) : null}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectPopup>
-          </Select>
+          <Menu>
+            <MenuTrigger render={<SelectButton size="sm" className={SETTINGS_TEXT_WIDTH} aria-label="Runs on" />}>
+              {options.find((o) => o.value === value)?.label ?? "This machine"}
+            </MenuTrigger>
+            <MenuPopup align="end" className="max-w-80 min-w-64">
+              <RunOnItems options={options} value={value} onPick={onPick} label="Runs on" />
+            </MenuPopup>
+          </Menu>
           {setUp.dialog}
         </>
       }
