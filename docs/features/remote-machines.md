@@ -737,6 +737,14 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn}` (`tasks.setRunOn`, which logs `run_on`) and
   `PATCH /api/projects/:id {runOn}`. Only the user sets it: no MCP tool does. An epic, a manual or archived task has
   none, and an unknown machine is refused.
+- **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
+  ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
+  up first", or "<project>'s folder on <machine> isn't there any more: set it up again first" for one that went
+  `missing`. `machineChoice` in `services/projects.ts` reads it through `ServiceDeps.machineCheckout`
+  (`machineProjects.state`, from the machine's last status in memory). A machine that can't say (`unknown`: a board's
+  own runner, one without `checkouts`, one not heard from since the board started) is allowed, and so is any machine
+  for a project with no repository, which needs no folder; the hand-over finds out. Re-saving the choice a task or
+  project already has isn't checked, and a machine that can't be reached keeps the rule it has.
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
   one that started here stays here, and one held stays held until it is pulled back.
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
@@ -768,12 +776,21 @@ machine), then this machine. A machine the board no longer has counts as no choi
   (the task stays in Backlog or Planned). Once a machine holds the task, its threads and sessions start there
   ([interactive work](#interactive-work)).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
-  devbox", a menu of the project's default, this machine and each machine with how it is) and, once held, is the hold
+  devbox", a menu of the project's default and this machine, then the machines under **Ready** with the project's
+  folder there, **Needs setting up** ("Not set up · Set up…") and **Can't be reached**) and, once held, is the hold
   ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
   prefix (`D182`): outlined for a task that will start there, tinted while held, with an amber dot while edits wait,
-  greyed and struck through while the machine can't be reached. Project settings › General has Runs on. All of it
-  shows only once a machine is connected and the project has a folder.
+  greyed and struck through while the machine can't be reached. Project settings › General has Runs on, grouped the
+  same way. All of it shows only once a machine is connected and the project has a folder. Each machine's state for
+  the project comes from its Projects view (`useProjectCheckouts`, the cache entry the machine's card uses), through
+  `machineOptionOf` in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and
+  `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
+- **Setting up from the menu.** Picking a machine under Needs setting up opens the machine card's Set up dialog
+  (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder
+  is set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the
+  app shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with
+  a toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
   now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
 - **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, and `Held by: devbox

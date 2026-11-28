@@ -143,6 +143,11 @@ export interface ProjectsService {
   create(input: CreateProjectInput): Project;
   update(id: string, input: UpdateProjectInput): Project;
   /**
+   * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
+   * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
+   */
+  machineChoice(projectId: string, runOn: string | null): string | null;
+  /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).
    */

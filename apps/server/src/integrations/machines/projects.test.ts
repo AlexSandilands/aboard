@@ -320,3 +320,60 @@ describe("a project's folder on a machine", () => {
     expect(runner.services.workingCopies.boardProjectId(outer.id)).toBeNull();
   });
 });
+
+// Run on checks the machine first (docs/features/remote-machines.md#choosing-the-machine): a machine known not to
+// have the project's folder can't be chosen until it is set up there; one that can't say can.
+describe("choosing a machine for a project's tasks", () => {
+  const remoteOf = (root: string) =>
+    root === "/work/app" ? { remote: "github.com/acme/app", remoteUrl: "git@github.com:acme/app.git" } : null;
+  const choose = () => setup({ board: { readRemote: remoteOf } });
+
+  it("refuses a machine the project isn't set up on, for a task and for the project, until it is", async () => {
+    const { board, machine, project, task, projects } = await choose();
+    const s = board.services;
+    expect(() => s.tasks.setRunOn(task.id, machine.id, "user")).toThrow("App isn't set up on engine: set it up first");
+    expect(() => s.projects.update(project.id, { runOn: machine.id })).toThrow(
+      "App isn't set up on engine: set it up first",
+    );
+    expect(s.tasks.summary(task.id).runOn).toBeNull();
+
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(s.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
+    expect(s.projects.update(project.id, { runOn: machine.id }).runOn).toBe(machine.id);
+  });
+
+  it("refuses a machine whose chosen folder is gone, but not a re-save of the choice already made", async () => {
+    const { board, machine, project, task, projects } = await choose();
+    const s = board.services;
+    const gone = repo(join(home, "Projects", "gone-again"), "https://github.com/acme/app.git");
+    await projects.set(machine.id, project.id, "~/Projects/gone-again");
+    s.tasks.setRunOn(task.id, machine.id, "user");
+    s.projects.update(project.id, { runOn: machine.id });
+    rmSync(gone, { recursive: true, force: true });
+    await board.integrations.machines.refresh(machine.id);
+
+    const other = s.tasks.create({ projectId: project.id, title: "Another" });
+    expect(() => s.tasks.setRunOn(other.id, machine.id, "user")).toThrow(
+      "App's folder on engine isn't there any more: set it up again first",
+    );
+    // What was chosen stays chosen; the hand-over says what's wrong when it comes to it.
+    expect(s.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
+    expect(s.projects.update(project.id, { runOn: machine.id, title: "App" }).runOn).toBe(machine.id);
+  });
+
+  it("allows a machine that can't say, and any machine for a project with no repository", async () => {
+    const { board, machine, task, net } = await choose();
+    const s = board.services;
+    const notes = s.projects.list().find((p) => p.title === "Notes")!;
+    const note = s.tasks.create({ projectId: notes.id, title: "Write it" });
+    expect(s.tasks.setRunOn(note.id, machine.id, "user").runOn).toBe(machine.id);
+
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const body = (await res.json()) as { capabilities: string[] };
+      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "checkouts") });
+    };
+    await board.integrations.machines.check(machine.id);
+    expect(s.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
+  });
+});

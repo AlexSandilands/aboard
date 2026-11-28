@@ -13,19 +13,21 @@ import {
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachines } from "~/state/machines";
+import { useCheckMachine, useMachines, useProjectCheckouts } from "~/state/machines";
 import { usePullBack, useSetRunOn } from "~/state/mutations";
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
   heldLabel,
+  machineUsable,
   placementOf,
   placementTitle,
   runOnLabel,
+  runOnGroups,
   runOnOptions,
   sinceText,
   stripShowsMachine,
@@ -33,6 +35,7 @@ import {
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
+import { useRunOnSetUp } from "./RunOnSetUp";
 
 // Where a task runs (docs/features/remote-machines.md#choosing-the-machine): the chip in the task panel's header,
 // the control in the hand-off window, the card's number and the callout for a machine that can't be reached.
@@ -69,7 +72,10 @@ function OptionIcon({ option, selected }: { option: RunOnOption; selected: boole
   return <Icon className="size-4 text-muted-foreground" />;
 }
 
-/** The menu's items: one per place the task can run, the current one ticked. */
+/**
+ * The menu's items: the project default and this machine, then the machines under Ready, Needs setting up and Can't
+ * be reached, the current one ticked. A machine under Needs setting up opens Set up (`onPick` gets the whole option).
+ */
 function RunOnItems({
   options,
   value,
@@ -77,35 +83,74 @@ function RunOnItems({
 }: {
   options: RunOnOption[];
   value: string | null;
-  onPick: (value: string | null) => void;
+  onPick: (option: RunOnOption) => void;
 }) {
   return (
-    <MenuGroup>
-      <MenuGroupLabel>Run on</MenuGroupLabel>
-      {options.map((option) => (
-        <MenuItem
-          key={option.value ?? "default"}
-          disabled={option.disabled && option.value !== value}
-          onClick={() => onPick(option.value)}
-          className="items-start"
-        >
-          <OptionIcon option={option} selected={option.value === value} />
-          <span className="flex min-w-0 flex-col">
-            <span className="flex items-center gap-1.5">
-              {option.label}
-              {option.machine ? (
+    <>
+      {runOnGroups(options).map((group, i) => (
+        <MenuGroup key={group.label ?? "run-on"}>
+          {i > 0 ? <MenuSeparator /> : null}
+          <MenuGroupLabel>{group.label ?? "Run on"}</MenuGroupLabel>
+          {group.options.map((option) => (
+            <MenuItem
+              key={option.value ?? "default"}
+              disabled={option.disabled && option.value !== value}
+              onClick={() => onPick(option)}
+              className="items-start"
+            >
+              <OptionIcon option={option} selected={option.value === value} />
+              <span className="flex min-w-0 flex-col">
+                <span className="flex items-center gap-1.5">
+                  {option.label}
+                  {option.machine ? (
+                    <span
+                      aria-hidden
+                      className={cn("size-1.5 rounded-full", option.disabled ? "bg-muted-foreground/50" : "bg-success")}
+                    />
+                  ) : null}
+                </span>
                 <span
-                  aria-hidden
-                  className={cn("size-1.5 rounded-full", option.disabled ? "bg-muted-foreground/50" : "bg-success")}
-                />
-              ) : null}
-            </span>
-            <span className="text-xs text-muted-foreground">{option.detail}</span>
-          </span>
-        </MenuItem>
+                  className={cn(
+                    "text-xs break-all",
+                    option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
+                    option.state?.state === "ready" && option.state.folder && "font-mono text-[11px]",
+                  )}
+                >
+                  {option.detail}
+                </span>
+              </span>
+            </MenuItem>
+          ))}
+        </MenuGroup>
       ))}
-    </MenuGroup>
+    </>
   );
+}
+
+/** The menu's options for the task's project, with each machine's checkout of it, and Set up for one without. */
+function useTaskRunOnMenu(
+  task: RunOnTask,
+  project: Pick<Project, "workspaceRoot" | "runOn"> | undefined,
+  machines: Machine[],
+) {
+  const setRunOn = useSetRunOn(task.id);
+  const checkoutOf = useProjectCheckouts(
+    task.projectId,
+    machines.filter(machineUsable).map((m) => m.id),
+  );
+  const options = runOnOptions(project, machines, checkoutOf);
+  const value = task.runOn ?? null;
+  const current = options.find((o) => o.value === value)?.label ?? "Project default";
+  const setUp = useRunOnSetUp({
+    projectId: task.projectId,
+    target: { kind: "task", taskId: task.id, label: taskLabel(task) },
+    current,
+    apply: (machineId) => setRunOn.mutate(machineId),
+  });
+  const onPick = (option: RunOnOption) => {
+    if (!setUp.pick(option)) setRunOn.mutate(option.value);
+  };
+  return { options, value, onPick, dialog: setUp.dialog, pending: setRunOn.isPending };
 }
 
 /**
@@ -115,34 +160,33 @@ function RunOnItems({
  */
 export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const setRunOn = useSetRunOn(task.id);
+  const menu = useTaskRunOnMenu(task, project, machines);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} />;
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Where it runs"
-            title={placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there."}
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
-          />
-        }
-      >
-        {setRunOn.isPending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
-        {runOnLabel(placement)}
-        <ChevronDownIcon aria-hidden className="opacity-60" />
-      </MenuTrigger>
-      <MenuPopup align="start" className="min-w-64">
-        <RunOnItems
-          options={runOnOptions(project, machines)}
-          value={task.runOn ?? null}
-          onPick={(value) => setRunOn.mutate(value)}
-        />
-      </MenuPopup>
-    </Menu>
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Where it runs"
+              title={placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there."}
+              className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
+            />
+          }
+        >
+          {menu.pending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
+          {runOnLabel(placement)}
+          <ChevronDownIcon aria-hidden className="opacity-60" />
+        </MenuTrigger>
+        <MenuPopup align="start" className="max-w-80 min-w-64">
+          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
+        </MenuPopup>
+      </Menu>
+      {menu.dialog}
+    </>
   );
 }
 
@@ -328,7 +372,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
  */
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const setRunOn = useSetRunOn(task.id);
+  const menu = useTaskRunOnMenu(task, project, machines);
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -351,20 +395,19 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
   if (!stripShowsMachine(placement, choosable)) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
-    <Menu>
-      <MenuTrigger render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}>
-        {setRunOn.isPending ? <Spinner size="xs" /> : <Icon />}
-        {placement.state === "will" ? placement.machine.name : "This machine"}
-        <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
-      </MenuTrigger>
-      <MenuPopup align="start" className="min-w-64">
-        <RunOnItems
-          options={runOnOptions(project, machines)}
-          value={task.runOn ?? null}
-          onPick={(value) => setRunOn.mutate(value)}
-        />
-      </MenuPopup>
-    </Menu>
+    <>
+      <Menu>
+        <MenuTrigger render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}>
+          {menu.pending ? <Spinner size="xs" /> : <Icon />}
+          {placement.state === "will" ? placement.machine.name : "This machine"}
+          <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
+        </MenuTrigger>
+        <MenuPopup align="start" className="max-w-80 min-w-64">
+          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
+        </MenuPopup>
+      </Menu>
+      {menu.dialog}
+    </>
   );
 }
 

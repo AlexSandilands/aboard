@@ -8,7 +8,9 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  runOnGroups,
   runOnOptions,
+  type CheckoutOf,
   type Placement,
 } from "./runOn.logic";
 
@@ -114,6 +116,49 @@ describe("choosing the machine", () => {
       { value: "engine", detail: "Connected", disabled: false },
       { value: "studio", detail: "Can't be reached", disabled: true },
     ]);
+  });
+});
+
+describe("runOnOptions with each machine's checkout", () => {
+  const box = machine("box");
+  const nas = machine("nas", "unreachable");
+  const all = [engine, machine("studio"), box, nas];
+  const checkouts: CheckoutOf = (id) =>
+    ({
+      engine: { state: "ready", path: "~/code/app" },
+      studio: { state: "not-set-up", path: null },
+      nas: { state: "ready", path: "~/src/app" },
+    })[id] as ReturnType<CheckoutOf>;
+
+  it("shows the folder where the project is set up, and Set up where it isn't", () => {
+    expect(runOnOptions(project, all, checkouts).slice(2)).toMatchObject([
+      { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
+      { value: "studio", detail: "Not set up · Set up…", group: "set-up", needsSetUp: true, disabled: false },
+      // An older runner, or one not heard from yet, can't say: it can be chosen as it is.
+      { value: "box", detail: "Connected", group: "ready", needsSetUp: false, state: { state: "unknown" } },
+      { value: "nas", detail: "Can't be reached", group: "offline", needsSetUp: false, disabled: true },
+    ]);
+  });
+
+  it("asks for Set up again when the chosen folder is gone", () => {
+    const [, , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
+    expect(option).toMatchObject({
+      detail: "~/old/app isn't there any more · Set up…",
+      group: "set-up",
+      needsSetUp: true,
+      state: { state: "not-set-up", folder: "~/old/app" },
+    });
+  });
+
+  it("groups the machines under Ready, Needs setting up and Can't be reached, leaving out empty groups", () => {
+    const groups = runOnGroups(runOnOptions(project, all, checkouts));
+    expect(groups.map((g) => [g.label, g.options.map((o) => o.value)])).toEqual([
+      [null, [null, "here"]],
+      ["Ready", ["engine", "box"]],
+      ["Needs setting up", ["studio"]],
+      ["Can't be reached", ["nas"]],
+    ]);
+    expect(runOnGroups(runOnOptions(project, [engine], checkouts)).map((g) => g.label)).toEqual([null, "Ready"]);
   });
 });
 

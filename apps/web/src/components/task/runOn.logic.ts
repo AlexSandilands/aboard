@@ -1,9 +1,12 @@
 import {
+  machineOptionOf,
   RUN_HERE,
   resolveRunOn,
   runOnLocked,
   taskNumberText,
   type Machine,
+  type MachineOption,
+  type MachineProjectView,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -78,6 +81,9 @@ export function canChooseRunOn(
   return !runOnLocked(task);
 }
 
+/** Which part of the menu a machine sits in (docs/features/remote-machines.md#choosing-the-machine). */
+export type RunOnGroup = "ready" | "set-up" | "offline";
+
 export interface RunOnOption {
   /** What `PUT run-on` takes: null follows the project, `here`, or a machine's id. */
   value: string | null;
@@ -86,6 +92,11 @@ export interface RunOnOption {
   /** A machine that can't be worked with now; still shown, so the user sees why. */
   disabled: boolean;
   machine?: MachineLike;
+  /** The machine's state for the project; absent for the project default and this machine. */
+  state?: MachineOption;
+  group?: RunOnGroup;
+  /** Picking it opens Set up first: the project isn't set up there, so the board would refuse it as it is. */
+  needsSetUp: boolean;
 }
 
 const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
@@ -96,8 +107,32 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
   unpaired: "Needs pairing again",
 };
 
-/** The menu: the project's default, this machine, then each connected machine with how it is. */
-export function runOnOptions(project: RunOnProject | undefined, machines: readonly MachineLike[]): RunOnOption[] {
+/** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
+export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
+
+function machineDetail(machine: MachineLike, state: MachineOption): string {
+  switch (state.state) {
+    case "ready":
+      return state.folder ?? CONNECTION_DETAIL[machine.connection];
+    case "not-set-up":
+      return `${state.reason ?? "Not set up"} · Set up…`;
+    case "unavailable":
+      return state.reason ?? CONNECTION_DETAIL[machine.connection];
+    case "offline":
+    case "unknown":
+      return CONNECTION_DETAIL[machine.connection];
+  }
+}
+
+/**
+ * The menu: the project's default, this machine, then each machine with the project's state there. A machine it isn't
+ * set up on is picked through Set up; one that can't say (an older runner, not heard from yet) can be picked as it is.
+ */
+export function runOnOptions(
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
     {
@@ -105,21 +140,55 @@ export function runOnOptions(project: RunOnProject | undefined, machines: readon
       label: "Project default",
       detail: fallback ? fallback.name : "This machine",
       disabled: false,
+      needsSetUp: false,
     },
     {
       value: RUN_HERE,
       label: "This machine",
       detail: "Where the board runs",
       disabled: false,
+      needsSetUp: false,
     },
-    ...machines.map((machine) => ({
-      value: machine.id,
-      label: machine.name,
-      detail: CONNECTION_DETAIL[machine.connection],
-      disabled: machineOffline(machine),
-      machine,
-    })),
+    ...machines.map((machine): RunOnOption => {
+      const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
+      return {
+        value: machine.id,
+        label: machine.name,
+        detail: machineDetail(machine, state),
+        disabled: state.state === "offline" || state.state === "unavailable",
+        machine,
+        state,
+        group:
+          state.state === "offline" || state.state === "unavailable"
+            ? "offline"
+            : state.state === "not-set-up"
+              ? "set-up"
+              : "ready",
+        needsSetUp: state.state === "not-set-up",
+      };
+    }),
   ];
+}
+
+const GROUP_LABELS: Record<RunOnGroup, string> = {
+  ready: "Ready",
+  "set-up": "Needs setting up",
+  offline: "Can't be reached",
+};
+
+/**
+ * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up and
+ * Can't be reached, each in the board's order. Empty parts are left out.
+ */
+export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
+  const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
+    { label: null, options: options.filter((o) => !o.group) },
+  ];
+  for (const group of ["ready", "set-up", "offline"] as const) {
+    const inGroup = options.filter((o) => o.group === group);
+    if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });
+  }
+  return groups;
 }
 
 /**

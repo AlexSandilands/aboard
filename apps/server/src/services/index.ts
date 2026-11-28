@@ -7,6 +7,7 @@ import {
   effectiveVariables,
   epicArmKey,
   type MachineCapability,
+  type MachineProjectState,
   type NotifyInput,
   type T3IntegrationStatus,
 } from "@repo/contracts";
@@ -102,6 +103,11 @@ export interface ServiceDeps {
   machineRunsAutopilot?: (machineId: string) => boolean | null;
   /** Whether a connected machine said it can do `capability` (null until it has said). */
   machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
+  /**
+   * A project's checkout on a connected machine as it last reported it (ADR 0019), `unknown` when the machine can't
+   * say. A choice of Run on is refused only for a machine known not to have it.
+   */
+  machineCheckout?: (machineId: string, projectId: string) => MachineProjectState;
   /** Called when an edit to a held task is queued for its machine, so it is sent at once. */
   onHeldEdit?: (machineId: string) => void;
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
@@ -123,7 +129,14 @@ export function createServices(deps: ServiceDeps): Services {
   });
   // Recurring rules are built after the projects they belong to; an unarchived project starts them from now.
   let restartRecurring: ((projectIds: readonly string[]) => void) | null = null;
+  const readRemote = deps.readRemote ?? (() => null);
   const projects = createProjectsService(core, {
+    // A project with no repository needs no folder on a machine, so no machine is known to lack it.
+    checkout: (machineId, project) => {
+      const state = deps.machineCheckout?.(machineId, project.id) ?? "unknown";
+      if (state === "ready" || state === "unknown") return state;
+      return project.workspaceRoot && readRemote(project.workspaceRoot) ? state : "unknown";
+    },
     onUnarchived: (id) => restartRecurring?.([id]),
     onTasksDeleted: (ids) => ids.forEach((id) => attachments.removeFilesOf(id)),
   });
@@ -145,7 +158,7 @@ export function createServices(deps: ServiceDeps): Services {
   const workingCopies = createWorkingCopiesService(core, {
     projects,
     services: () => all!,
-    readRemote: deps.readRemote ?? (() => null),
+    readRemote,
     logs: role === "runner",
     usageOf: (taskId) => usage.copyOf(taskId),
   });

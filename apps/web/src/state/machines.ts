@@ -10,11 +10,12 @@ import {
   type Machine,
   type MachineCheckoutCheck,
   type MachineFolderSuggestions,
+  type MachineProjectView,
   type MachineProjectsView,
   type MachinesResponse,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
@@ -111,11 +112,32 @@ export function useConnectMachineT3() {
  * `machines.changed` (a check, a set-up, a clone's progress) refetches it.
  */
 export function useMachineProjects(machineId: string | null) {
-  return useQuery({
-    queryKey: [...queryKeys.machines, machineId, "projects"],
-    queryFn: ({ signal }) => api<MachineProjectsView>(`/api/machines/${enc(machineId!)}/projects`, { signal }),
-    enabled: machineId !== null,
+  return useQuery({ ...machineProjectsQuery(machineId ?? ""), enabled: machineId !== null });
+}
+
+const machineProjectsQuery = (machineId: string) => ({
+  queryKey: [...queryKeys.machines, machineId, "projects"],
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<MachineProjectsView>(`/api/machines/${enc(machineId)}/projects`, { signal }),
+});
+
+/**
+ * The project's checkout on each of the machines, as useMachineProjects reads it (one cache entry per machine, shared
+ * with the machine's card): undefined for a machine still loading, or one that can't say.
+ */
+export function useProjectCheckouts(
+  projectId: string | undefined,
+  machineIds: readonly string[],
+): (machineId: string) => MachineProjectView | undefined {
+  const results = useQueries({
+    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: projectId !== undefined })),
   });
+  const byMachine = new Map<string, MachineProjectView | undefined>();
+  machineIds.forEach((id, i) => {
+    const view = results[i]?.data;
+    byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
+  });
+  return (machineId) => byMachine.get(machineId);
 }
 
 /** Clones of the project found on the machine. Apart from the machines key: the machine walks its home folder for it. */

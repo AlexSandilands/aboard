@@ -9,6 +9,7 @@ import {
   type CopiedProject,
   type MachineCloneProgress,
   type MachineCloneUrl,
+  type MachineProjectState,
   type MachineProjectView,
   type MachineProjectsView,
   type Project,
@@ -31,6 +32,11 @@ import type { RemoteWork } from "./remoteWork.ts";
 export interface MachineProjects {
   /** The board's projects with a repository, each with its checkout on the machine as last reported. */
   view(machineId: string): Promise<MachineProjectsView>;
+  /**
+   * The project's checkout there as the machine last reported it, read from memory: `unknown` while it can't say (a
+   * board's own runner, an older one, one not heard from since the board started). Doesn't look at the repository.
+   */
+  state(machineId: string, projectId: string): MachineProjectState;
   /** Clones of the project's repository the machine found under its user's home folder. */
   suggestions(machineId: string, projectId: string): Promise<string[]>;
   /** Whether a folder on the machine can be the project's checkout, changing nothing. */
@@ -178,6 +184,14 @@ export function createMachineProjects(deps: {
   };
 
   return {
+    state(machineId, projectId) {
+      if (blockedReason(machineId)) return "unknown";
+      const report = deps.machines.checkouts(machineId);
+      if (!report) return "unknown";
+      // A project the machine never had is one not set up there, as in `view`.
+      return report.find((c) => c.projectId === projectId)?.state ?? "not-set-up";
+    },
+
     async view(machineId) {
       const blocked = blockedReason(machineId);
       const report = deps.machines.checkouts(machineId);
