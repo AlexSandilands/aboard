@@ -154,12 +154,15 @@ describe("a project's folder on a machine", () => {
     ]);
     board.events.length = 0;
     projects.clone(machine.id, project.id, { path: "~/fresh/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]).toMatchObject({
-        state: "ready",
-        path: "~/fresh/app",
-        clone: null,
-      }),
+    // A real git clone, which on Windows CI can take well past waitFor's default second.
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]).toMatchObject({
+          state: "ready",
+          path: "~/fresh/app",
+          clone: null,
+        }),
+      { timeout: 15_000, interval: 100 },
     );
     expect(board.events.some((e) => e.type === "machines.changed")).toBe(true);
   });
