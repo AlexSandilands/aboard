@@ -1201,7 +1201,7 @@ export function createAutopilotService(
         deferred: null,
         needsAttention: false,
         dismissedAt: null,
-        output: null,
+        output: candidate.output ?? null,
         model: null,
         createdAt: at,
         startedAt: null,
