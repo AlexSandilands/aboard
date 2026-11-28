@@ -198,10 +198,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
-    ...(isRunner
+    ...(isRunner ? { always: true, machine: thisMachine } : {}),
+    // A board's own runner keeps its own clones and offers no Add (remote-machines.md#its-project-in-t3-code).
+    ...(isRunner && !deps.config.hostedBy
       ? {
-          always: true,
-          machine: thisMachine,
           // Built with the runner host below; only called once a launch is under way.
           findProject: (project: Project, projects: readonly T3ShellProject[]) =>
             runnerHost.t3Projects.findForLaunch(project, projects),
@@ -585,7 +585,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3Status: () => runnerHost.interactive.t3Status(),
       runGit: overrides.autopilotGit ?? defaultRunGit,
       home: folders.home,
-      machineName: () => deps.services().settings.get().machineName,
     }),
     interactive: createRunnerInteractive({
       services: deps.services,

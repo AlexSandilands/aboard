@@ -132,7 +132,6 @@ describe("createRunnerT3Projects", () => {
           ? { code: 0, stdout: "https://github.com/acme/app.git\n", stderr: "" }
           : { code: 1, stdout: "", stderr: "" },
       home: "/home/u",
-      machineName: () => "engine",
     });
     return { service, setT3Project, createProject, current: () => own };
   };
@@ -190,6 +189,13 @@ describe("createRunnerT3Projects", () => {
     expect(createProject).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a launch in the checkout's own folder once T3 Code has it, over a stored match to another clone", async () => {
+    const { service, setT3Project } = setup({ stored: "main" });
+    const own = t3("own", "/home/u/code/app");
+    expect(await service.findForLaunch(local("main"), [t3("main", "/home/u/src/app"), own])).toEqual(own);
+    expect(setT3Project).toHaveBeenCalledWith("local-app", "own");
+  });
+
   it("finds another clone for a launch, and names where to add one when there is none", async () => {
     const { service, setT3Project } = setup({ projects: [t3("main", "/home/u/src/app")] });
     expect(await service.findForLaunch(local(null), [t3("main", "/home/u/src/app")])).toEqual(
@@ -197,7 +203,7 @@ describe("createRunnerT3Projects", () => {
     );
     expect(setT3Project).toHaveBeenCalledWith("local-app", "main");
     expect(service.missingSentence(local(null))).toBe(
-      "App isn't a project in T3 Code here yet; add it under Settings › Machines › engine › Projects",
+      "App isn't a project in T3 Code here yet; add it under Settings › Machines, in this machine's Projects",
     );
     expect(service.missingSentence(local("gone"))).toMatch(/was removed; add it again/);
   });

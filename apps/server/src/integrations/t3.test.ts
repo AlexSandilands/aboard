@@ -756,6 +756,12 @@ describe("T3 thread launch", () => {
       expect(found).toHaveBeenCalledOnce();
     });
 
+    it("asks the runner first, and falls back to the stored id and folder for a project it doesn't match", async () => {
+      const { t3, found } = launchWith(acme);
+      expect((await t3.launchOptions("task-1")).t3ProjectId).toBe("t3-p1");
+      expect(found).toHaveBeenCalledOnce();
+    });
+
     it("says where to add one, and that a stored one was removed", async () => {
       await expect(launchWith(elsewhere).t3.launchOptions("task-1")).rejects.toThrow(
         "Acme isn't a project in T3 Code here yet; add it",

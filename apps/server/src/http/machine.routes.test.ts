@@ -190,6 +190,18 @@ describe("the machine's own T3 Code over the machine API", () => {
   });
 });
 
+describe("a project's T3 Code project on a runner a board hosts", () => {
+  it("is refused, as the rest of its projects' routes are: it keeps its own clones", async () => {
+    const { remote, pair, bearer } = runner({ hostedBy: randomUUID() });
+    const { token } = await pair();
+    const project = { id: "p1", title: "App", remote: "github.com/acme/app", remoteUrl: null };
+    const read = await remote("/machine/projects/p1/t3?remote=github.com%2Facme%2Fapp", { headers: bearer(token) });
+    const add = await remote("/machine/projects/p1/t3", { method: "POST", headers: bearer(token), json: { project } });
+    expect([read.status, add.status]).toEqual([409, 409]);
+    expect(await add.text()).toContain("part of a board's own install");
+  });
+});
+
 describe("the guard on a runner", () => {
   it("requires a paired token on every machine route but the descriptor and pairing, loopback included", async () => {
     const { h, remote, pair, bearer } = runner();

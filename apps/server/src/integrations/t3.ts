@@ -559,8 +559,9 @@ export function createT3Integration(deps: {
    */
   machine?: () => { id: string; name: string };
   /**
-   * Another way to find a project's T3 project when neither its stored id nor its folder names one: a runner's, which
-   * matches another clone of the same repository there and stores it (integrations/machines/t3Projects.ts).
+   * A runner's own way to find a project's T3 project, asked first: by folder, then the stored one, then another clone
+   * of the same repository, storing what it finds (integrations/machines/t3Projects.ts). Null leaves it to the stored
+   * id and folder, as on a board.
    */
   findProject?: (project: Project, projects: readonly T3ShellProject[]) => Promise<T3ShellProject | null>;
   /** The sentence for a project T3 Code has no project for; "<title> isn't a project in T3 Code" otherwise. */
@@ -733,7 +734,8 @@ export function createT3Integration(deps: {
     const { shell, origin, environmentId, bearer } = await liveShell();
     const task = "taskId" in target ? deps.services().tasks.summary(target.taskId) : null;
     const project = deps.services().projects.get("projectId" in target ? target.projectId : task!.projectId);
-    const t3Project = resolveT3Project(project, shell) ?? (await deps.findProject?.(project, shell.projects)) ?? null;
+    // A runner matches its board's projects in the order its Projects card shows (folder first), else as a board does.
+    const t3Project = (await deps.findProject?.(project, shell.projects)) ?? resolveT3Project(project, shell);
     if (!t3Project)
       throw new AppError("VALIDATION", deps.missingProject?.(project) ?? `${project.title} isn't a project in T3 Code`);
     return { task, shell, t3Project, origin, environmentId, bearer };

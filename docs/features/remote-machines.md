@@ -1343,10 +1343,12 @@ own runner refuses them like the rest of `/machine/projects`. On the board they 
 `GET`/`POST /api/machines/:id/projects/:projectId/t3` (`machineProjects.t3`, `addToT3`), and `t3` never throws: an
 older runner or a failed call reads as `unavailable` with the reason.
 
-**A launch** on the runner uses the stored id, else the folder, else asks the same matcher by repository
-(`createT3Integration`'s `findProject`). With none it is refused with where to add it ("App isn't a project in T3 Code
-here yet; add it under Settings › Machines › engine › Projects", or "was removed; add it again" for a stored one),
-which the board shows as "On engine: …".
+**A launch** on the runner asks the same matcher first, in the same order (`createT3Integration`'s `findProject`), so
+a thread goes where the card says even before anyone opens it; a project of the runner's own falls back to the
+stored id and folder, as on a board. With none it is refused with where to add it ("App isn't a project in T3 Code
+here yet; add it under Settings › Machines, in this machine's Projects", or "was removed; add it again" for a stored
+one), which the board shows as "On engine: …". The sentence names no machine: the board may call it something else. A
+board's own runner has neither, and says what any board does.
 
 **On the board**, each set-up checkout on the machine's card and on the project's settings has a line under its folder
 (`CheckoutT3Line`): "In T3 Code on engine." (with the project and folder when matched by repository), "Not in T3 Code

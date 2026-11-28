@@ -68,7 +68,10 @@ export interface RunnerT3Projects {
   state(project: Pick<CopiedProject, "id" | "remote">, machineName: string): Promise<MachineProjectT3>;
   /** Adds the checkout to T3 Code here unless it has a project for it already. Throws a sentence when it can't. */
   add(project: CopiedProject, machineName: string): Promise<MachineProjectT3>;
-  /** For a launch on a runner's copy that neither its stored id nor its folder found: another clone's T3 project. */
+  /**
+   * For a launch: the T3 project of one of the board's projects here, in the card's order (folder, stored, repository),
+   * stored as it is found. Null for a project of the runner's own, which the stored id or folder decides as anywhere.
+   */
   findForLaunch(project: Project, projects: readonly T3ShellProject[]): Promise<T3ShellProject | null>;
   /** Why a launch found no T3 project for one of the runner's copies, saying where to add it. */
   missingSentence(project: Project): string;
@@ -101,7 +104,6 @@ export function createRunnerT3Projects(deps: {
   runGit: RunGit;
   /** The home folder, so a folder reads as `~/…`. */
   home: string;
-  machineName: () => string;
 }): RunnerT3Projects {
   const remoteOf = (folder: string) => originOf(folder, deps.runGit);
 
@@ -190,7 +192,8 @@ export function createRunnerT3Projects(deps: {
     },
 
     missingSentence(project) {
-      const where = `Settings › Machines › ${deps.machineName()} › Projects`;
+      // The board may call this machine by another name, and prefixes it ("On engine: …"), so the sentence names none.
+      const where = "Settings › Machines, in this machine's Projects";
       return project.t3ProjectId
         ? `${project.title}'s project in T3 Code here was removed; add it again under ${where}`
         : `${project.title} isn't a project in T3 Code here yet; add it under ${where}`;

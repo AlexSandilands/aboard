@@ -437,10 +437,11 @@ function Composer({
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // A planning thread doesn't start the task, so it may run here whatever machine the task will start on.
   const placed = subject.placement ? launchElsewhere(subject.placement, planWithMe) : { blocker: null, status: null };
-  // A held task's thread starts in its machine's T3 Code, which must have the project's checkout there.
+  // A held task's thread starts in its machine's T3 Code, which must have the project's checkout there. When loading
+  // the options already failed with the machine's own refusal (and its Retry), that says it: the strip doesn't repeat it.
   const heldEntry = useHeldT3Entry(subject.runOnTask ?? { hold: null, projectId: "" });
   const elsewhere =
-    heldEntry && !heldEntry.enabled && heldEntry.reason
+    heldEntry && !heldEntry.enabled && heldEntry.reason && !failure
       ? {
           blocker: `${heldEntry.reason}.`,
           status: {
