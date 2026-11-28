@@ -69,7 +69,7 @@ export function fixMenu(
 ): FixMenuView | null {
   if (!row.fixId || !machine.fixes) return null;
   const last = fixFor(row, fixes);
-  const offer = fixOffer(machine, row, last?.mode === "command" && last.state === "failed");
+  const offer = fixOffer(machine, row, last?.commandFailed ?? false);
   const fix: FixMenuItem = {
     choice: "command",
     label: "Fix",
@@ -87,7 +87,7 @@ export function fixMenu(
   const items = [fix, agent];
   if (row.fix) items.push({ choice: "copy", label: "Copy command", hint: row.fix.command, disabled: false });
   // After a failed Fix the agent comes first: running the same command again would likely fail the same way.
-  const failedFix = last?.mode === "command" && last.state === "failed";
+  const failedFix = last?.commandFailed ?? false;
   const primary =
     (failedFix && !agent.disabled ? agent : null) ??
     items.find((item) => !item.disabled && item.choice !== "copy") ??

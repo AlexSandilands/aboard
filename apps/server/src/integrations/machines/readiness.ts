@@ -26,10 +26,21 @@ const CACHE_MS = 60_000;
 const SUDO_CACHE_MS = 30 * 60_000;
 const SUDO_TIMEOUT_MS = 5_000;
 
-/** Whether sudo runs without a password: `-n` never prompts, and stdin is closed so nothing could be typed. */
-export const SUDO_CHECK_SCRIPT =
-  "if command -v sudo >/dev/null 2>&1; then if sudo -n true </dev/null >/dev/null 2>&1; then echo sudo=passwordless; " +
-  "else echo sudo=asks; fi; else echo sudo=none; fi";
+/**
+ * Whether this user can become root without a password: sudo for anything (`-n true`) or for some commands (`-n -l`
+ * lists them without one only when an entry is NOPASSWD), doas with `nopass`, or a group whose socket is root
+ * (docker, lxd, incus). `-n` never prompts, and stdin is closed so nothing could be typed. `none`: neither sudo nor doas
+ * is there.
+ */
+export const SUDO_CHECK_SCRIPT = [
+  "r=asks; found=",
+  "if command -v sudo >/dev/null 2>&1; then found=1; " +
+    "if sudo -n true </dev/null >/dev/null 2>&1 || sudo -n -l </dev/null >/dev/null 2>&1; then r=passwordless; fi; fi",
+  "if command -v doas >/dev/null 2>&1; then found=1; if doas -n true </dev/null >/dev/null 2>&1; then r=passwordless; fi; fi",
+  "for g in $(id -Gn 2>/dev/null); do case $g in docker|lxd|incus-admin) r=passwordless;; esac; done",
+  'if test -z "$found" && test $r = asks; then r=none; fi',
+  "echo sudo=$r",
+].join("; ");
 
 export function parseSudoCheck(stdout: string): MachineSudo | null {
   const match = /^sudo=(passwordless|asks|none)$/m.exec(stdout);

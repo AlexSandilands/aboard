@@ -109,7 +109,7 @@ describe("what the card offers to fix", () => {
     expect(fixOffer(passwordless, row(passwordless, "tmux"))).toEqual({
       command: null,
       agent: false,
-      agentOff: "sudo works on engine without a password, so an agent there could run anything as root",
+      agentOff: "engine can become root without a password, so an agent there could run anything as root",
     });
     const unknown = engine({ fixes: { sudo: null } });
     expect(fixOffer(unknown, row(unknown, "tmux")).agent).toBe(false);

@@ -593,18 +593,26 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
   of the output, secrets taken out.
 - **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
-  every way of writing those five commands (`Bash(sudo *)`, `Bash(* sudo *)`, …), no MCP servers
+  the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
+  `Bash(*"sudo *)`, …), no MCP servers
   (`--strict-mcp-config`, so not the board's either), only the user's own settings, at most 30 turns and $1, and the
   same no-prompt environment. Its prompt names the item, the usual command (and that it needs sudo), what the failed
   Fix printed if there was one, the rules (no root, install under the home folder, put a folder on `PATH` in
   `~/.profile`) and the check that means done. The check runs again when it ends. It runs on Claude Code's default
   model, so it adds nothing to `OperationId`.
-- **sudo is the hard control.** The deny rules match commands as written, so they are a guard rail. What keeps an
-  agent from becoming root is that it runs only where sudo asks for a password, and nothing can give one. The runner's
-  readiness check runs `sudo -n true </dev/null` through the login shell (`SUDO_CHECK_SCRIPT`): `passwordless`,
-  `asks` or `none`, sent as `sudo` in `/machine/status` and shown as `Machine.fixes.sudo`. It is believed for 30
-  minutes, since a `sudo -n` that wants a password is logged as a failed attempt; `fix-with-agent` asks again just
-  before it starts and refuses `passwordless`, and an answer it couldn't get.
+- **What keeps the agent from becoming root.** The deny rules match commands as written, so they are a guard rail.
+  - **On Linux** the agent starts under `setpriv --no-new-privs` (util-linux): no setuid helper (sudo, su, doas,
+    pkexec) can raise its privileges, whatever sudoers or doas.conf say. Without `setpriv` it doesn't start.
+  - **Everywhere** it runs only where becoming root asks for a password, with nothing that could give one. The
+    runner's readiness check (`SUDO_CHECK_SCRIPT`, through the login shell, stdin closed) says `passwordless` for
+    `sudo -n true`, for `sudo -n -l` (which lists without a password only when some entry is NOPASSWD, as in
+    `NOPASSWD: /usr/bin/apt`), for `doas -n true`, and for membership of the docker, lxd or incus-admin groups, whose
+    sockets are root; `asks` otherwise, or `none` with neither sudo nor doas there. It is sent as `sudo` in
+    `/machine/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
+    password is logged as a failed attempt. `fix-with-agent` asks again just before it starts and refuses
+    `passwordless`, and an answer it couldn't get.
+  - Not covered: polkit rules that let this user act as root without authenticating (run0, systemctl) are rare on a
+    machine nobody is logged in to, and aren't probed.
 - **What is offered** is `fixOffer(machine, row, fixFailed)`: Fix where the plan is one the board may run; Fix with
   agent only where Fix can't do the item (it needs sudo, the package manager isn't known, or that Fix failed), never
   on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
@@ -619,7 +627,9 @@ Some of those commands the board can have the machine run (**Fix**), and some an
 - **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
   `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
   check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
-  forgets one that ended. They are kept in memory, the last of each fix. When one ends the board reads the machine's
+  forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
+  printed) until a Fix of that item works, so the agent stays offered, and told it, after an agent's try fails too
+  (`commandFailed` on each entry). When one ends the board reads the machine's
   status again, so the card's row shows the check's new answer at once.
 - **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
   offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.

@@ -489,8 +489,9 @@ export function fixOffer(machine: FixMachine, row: ReadinessRow, fixFailed = fal
   const off = (agentOff: string): FixOffer => ({ command, agent: false, agentOff });
   if (!loginOk(machine, "claude")) return off(`Claude Code isn't logged in on ${machine.name}`);
   if (machine.fixes.sudo === "passwordless") {
-    return off(`sudo works on ${machine.name} without a password, so an agent there could run anything as root`);
+    return off(`${machine.name} can become root without a password, so an agent there could run anything as root`);
   }
-  if (machine.fixes.sudo === null) return off(`${machine.name} couldn't tell whether sudo asks for a password`);
+  if (machine.fixes.sudo === null)
+    return off(`${machine.name} couldn't tell whether becoming root asks for a password`);
   return { command, agent: true, agentOff: null };
 }

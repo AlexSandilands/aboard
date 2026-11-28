@@ -31,6 +31,8 @@ export interface FixDeps {
   platform?: NodeJS.Platform;
   /** Claude Code's executable; found on the runner's PATH, as its login check finds it, unless given. */
   claude?: () => string | null;
+  /** util-linux's `setpriv`, which starts the agent with no_new_privs on Linux; found on the runner's PATH unless given. */
+  setpriv?: () => string | null;
 }
 
 /** How long a fix waits for the OS the readiness check found, which it needs to pick the command. */
@@ -109,12 +111,22 @@ export function fixCommandOperation(deps: FixDeps): MachineOperation<typeof FIX_
 }
 
 /**
- * Claude Code's deny rules for a fix: every way of writing a command that becomes root that the rules can see.
- * They match the command as written, so they are a guard rail; the hard control is that the agent runs only where
- * sudo asks for a password, with nothing that could give one.
+ * Claude Code's deny rules for a fix: the ways of writing a command that becomes root that the rules can see (bare, by
+ * path, after another command, quoted for `sh -c`). They match the command as written, so they are a guard rail: what
+ * stops the agent becoming root is no_new_privs on Linux, and on every system that it runs only where becoming root
+ * asks for a password, with nothing that could give one.
  */
 export function privilegeDenyRules(): string[] {
-  return PRIVILEGE_COMMANDS.flatMap((cmd) => [`Bash(${cmd})`, `Bash(${cmd} *)`, `Bash(* ${cmd})`, `Bash(* ${cmd} *)`]);
+  return PRIVILEGE_COMMANDS.flatMap((cmd) => [
+    `Bash(${cmd})`,
+    `Bash(${cmd} *)`,
+    `Bash(* ${cmd})`,
+    `Bash(* ${cmd} *)`,
+    `Bash(*/${cmd})`,
+    `Bash(*/${cmd} *)`,
+    `Bash(*"${cmd} *)`,
+    `Bash(*'${cmd} *)`,
+  ]);
 }
 
 /** The built-in tools the agent of a fix may use without asking: the shell and the files. No MCP server at all. */
@@ -194,11 +206,21 @@ export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FI
       if (sudo === "passwordless") {
         throw new AppError(
           "CONFLICT",
-          `sudo works on ${machineName} without a password, so an agent there could run anything as root. Fix it yourself.`,
+          `${machineName} can become root without a password, so an agent there could run anything as root. Fix it yourself.`,
         );
       }
       if (sudo === null) {
-        throw new AppError("CONFLICT", `Couldn't tell whether sudo asks for a password on ${machineName}`);
+        throw new AppError("CONFLICT", `Couldn't tell whether becoming root asks for a password on ${machineName}`);
+      }
+      // On Linux the agent starts with no_new_privs, so no setuid helper (sudo, su, doas, pkexec) can raise it to root
+      // whatever sudoers says. Without setpriv that can't be promised, so it doesn't start.
+      const linux = (deps.platform ?? process.platform) === "linux";
+      const setpriv = linux ? (deps.setpriv ?? (() => resolveExecutable("setpriv")))() : null;
+      if (linux && !setpriv) {
+        throw new AppError(
+          "CONFLICT",
+          `Fix with agent needs setpriv (util-linux) on ${machineName}, to keep the agent from becoming root`,
+        );
       }
       const logins = await deps.logins.loginsWithin(READINESS_WAIT_MS);
       if (logins.find((l) => l.name === "claude")?.state !== "ok") {
@@ -208,7 +230,10 @@ export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FI
       if (!claude) throw new AppError("CONFLICT", `Claude Code isn't installed on ${machineName}`);
       const plan = fixPlan(fix, await machineOs(deps));
       ctx.update({ progress: "Claude Code is working on it" });
-      const ran = await ctx.exec(claude, fixAgentArgs(), {
+      const [exe, args] = setpriv
+        ? [setpriv, ["--no-new-privs", "--", claude, ...fixAgentArgs()]]
+        : [claude, fixAgentArgs()];
+      const ran = await ctx.exec(exe, args, {
         stdin: fixAgentPrompt({
           fix,
           machineName,

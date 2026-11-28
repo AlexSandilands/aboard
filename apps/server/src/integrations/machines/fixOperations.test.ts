@@ -33,7 +33,12 @@ const script = (dir: string, name: string, lines: string[]) => {
 
 function deps(
   dir: string,
-  over: { sudo?: MachineSudo | null; claude?: MachineLogin["state"]; pm?: "apt" | "brew" } = {},
+  over: {
+    sudo?: MachineSudo | null;
+    claude?: MachineLogin["state"];
+    pm?: "apt" | "brew";
+    setpriv?: boolean;
+  } = {},
 ): FixDeps & { forgotten: string[] } {
   const forgotten: string[] = [];
   // The login shell: each line it is asked to run goes to a log; the fix's check passes.
@@ -63,6 +68,15 @@ function deps(
         `cat > '${join(dir, "claude.prompt")}'`,
         `echo '{"type":"result","subtype":"success","is_error":false,"result":"Built tmux into ~/.local/bin.","session_id":"s1"}'`,
       ]),
+    // setpriv: records what it was asked to set, then runs the program after `--`, as the real one does.
+    setpriv: () =>
+      over.setpriv === false
+        ? null
+        : script(dir, "setpriv", [
+            `printf '%s\n' "$@" > '${join(dir, "setpriv.args")}'`,
+            'while [ "$1" != "--" ]; do shift; done; shift',
+            'exec "$@"',
+          ]),
   };
 }
 
@@ -133,6 +147,18 @@ describe.skipIf(process.platform === "win32")("the runner's fix operations", () 
     expect(prompt).toContain("sh -lc 'command -v tmux'");
     expect(prompt).toContain("E: permission denied");
     expect(d.forgotten).toEqual(["readiness", "logins"]);
+    // Started with no_new_privs, so no setuid helper can make it root whatever sudoers says.
+    expect(readFileSync(join(dir, "setpriv.args"), "utf8").split("\n").slice(0, 2)).toEqual(["--no-new-privs", "--"]);
+  });
+
+  it("won't start the agent on Linux without setpriv to start it with no_new_privs", async () => {
+    const dir = tempDir();
+    await expect(
+      fixWithAgentOperation(deps(dir, { setpriv: false })).run(
+        ctx({ fix: "install-tmux" as const, machineName: "engine" }, dir),
+      ),
+    ).rejects.toThrow("Fix with agent needs setpriv (util-linux) on engine");
+    expect(existsSync(join(dir, "claude.args"))).toBe(false);
   });
 });
 
@@ -141,7 +167,16 @@ describe("what the agent of a fix is given", () => {
     const rules = privilegeDenyRules();
     for (const cmd of ["sudo", "su", "doas", "pkexec", "run0"]) {
       expect(rules).toEqual(
-        expect.arrayContaining([`Bash(${cmd})`, `Bash(${cmd} *)`, `Bash(* ${cmd})`, `Bash(* ${cmd} *)`]),
+        expect.arrayContaining([
+          `Bash(${cmd})`,
+          `Bash(${cmd} *)`,
+          `Bash(* ${cmd})`,
+          `Bash(* ${cmd} *)`,
+          // By path (/usr/bin/sudo …) and quoted for a shell (bash -c "sudo …").
+          `Bash(*/${cmd} *)`,
+          `Bash(*"${cmd} *)`,
+          `Bash(*'${cmd} *)`,
+        ]),
       );
     }
     const args = fixAgentArgs();

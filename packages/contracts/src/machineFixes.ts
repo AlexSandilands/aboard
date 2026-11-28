@@ -187,6 +187,11 @@ export const MachineFixProgress = z.object({
   error: z.string().nullable(),
   /** The fix's check, run on the machine when it ended; null when not run. */
   verified: z.boolean().nullable(),
+  /**
+   * The last Fix (the command) of this item failed, and none has worked since, so Fix with agent is offered for it,
+   * whatever the agent did after.
+   */
+  commandFailed: z.boolean().default(false),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
 });

@@ -49,6 +49,7 @@ const progress = (over: Partial<MachineFixProgress>): MachineFixProgress => ({
   output: null,
   error: null,
   verified: null,
+  commandFailed: false,
   startedAt: "2026-11-29T10:00:00Z",
   endedAt: null,
   ...over,
@@ -79,15 +80,23 @@ describe("a check's Fix menu", () => {
     expect(view?.primary).toMatchObject({ choice: "copy", label: "Copy command" });
     expect(view?.items[1]).toMatchObject({
       disabled: true,
-      hint: "sudo works on engine without a password, so an agent there could run anything as root",
+      hint: "engine can become root without a password, so an agent there could run anything as root",
     });
   });
 
   it("leads with the agent once Fix has failed", () => {
     const m = engine();
-    const view = fixMenu(m, rowOf(m, "cli:codex"), [progress({ state: "failed", error: "It exited 243" })]);
+    const view = fixMenu(m, rowOf(m, "cli:codex"), [
+      progress({ state: "failed", error: "It exited 243", commandFailed: true }),
+    ]);
     expect(view?.primary).toMatchObject({ choice: "agent" });
     expect(view?.items[0]?.disabled).toBe(false);
+  });
+
+  it("still offers the agent after it failed too, since the Fix before it did", () => {
+    const m = engine();
+    const view = fixMenu(m, rowOf(m, "cli:codex"), [progress({ mode: "agent", state: "failed", commandFailed: true })]);
+    expect(view?.primary).toMatchObject({ choice: "agent" });
   });
 
   it("is left out where the machine can't fix anything, or the row is a login in a browser", () => {

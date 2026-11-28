@@ -49,6 +49,12 @@ export function createMachineFixes(deps: {
   /** By machine, then fix: one entry per fix, the last asked. */
   const fixes = new Map<string, Map<MachineFixId, Entry>>();
   const demos = new Map<string, MachineFixProgress[]>();
+  /**
+   * What each item's last failed Fix printed, by machine and fix, until a Fix of it works: an agent that fails after
+   * it doesn't take back the offer of another try, nor what the agent is told.
+   */
+  const commandFailures = new Map<string, string>();
+  const failureKey = (machineId: string, fix: MachineFixId) => `${machineId}\0${fix}`;
   const changed = () => deps.bus.publish({ type: "machines.changed" });
   const of = (machineId: string) => {
     let entries = fixes.get(machineId);
@@ -68,15 +74,15 @@ export function createMachineFixes(deps: {
       .groups.flatMap((g) => g.missing)
       .find((r) => r.fixId === input.fix);
     if (!row) throw new AppError("CONFLICT", `${machine.name} doesn't need that fixed`);
-    const last = fixes.get(machineId)?.get(input.fix);
-    const offer = fixOffer(machine, row, last?.mode === "command" && last.state === "failed");
+    const failed = commandFailures.get(failureKey(machineId, input.fix));
+    const offer = fixOffer(machine, row, failed !== undefined);
     if (input.mode === "command" && !offer.command) {
       throw new AppError("CONFLICT", `The board can't run ${fixTitle(input.fix)} on ${machine.name}; run it yourself`);
     }
     if (input.mode === "agent" && !offer.agent) {
       throw new AppError("CONFLICT", offer.agentOff ?? `Fix with agent isn't offered for that on ${machine.name}`);
     }
-    return { machine, failedOutput: last?.mode === "command" && last.state === "failed" ? last.output : null };
+    return { machine, failedOutput: failed || null };
   };
 
   const run = async (machineId: string, machineName: string, entry: Entry, failedOutput: string | null) => {
@@ -109,7 +115,7 @@ export function createMachineFixes(deps: {
       const demo = demos.get(machineId);
       if (demo) return demo;
       return [...(fixes.get(machineId)?.values() ?? [])]
-        .map(strip)
+        .map((entry) => ({ ...strip(entry), commandFailed: commandFailures.has(failureKey(machineId, entry.fix)) }))
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     },
 
@@ -126,6 +132,7 @@ export function createMachineFixes(deps: {
         output: null,
         error: null,
         verified: null,
+        commandFailed: false,
         startedAt: now(),
         endedAt: null,
         abort: new AbortController(),
@@ -144,6 +151,11 @@ export function createMachineFixes(deps: {
           }
         }
         entry.endedAt = now();
+        if (entry.mode === "command" && entry.state === "failed") {
+          commandFailures.set(failureKey(machineId, entry.fix), entry.output ?? entry.error ?? "");
+        } else if (entry.mode === "command" && entry.state === "done") {
+          commandFailures.delete(failureKey(machineId, entry.fix));
+        }
         if (entry.state === "failed") log.warn(`[machines] fix ${entry.fix} on ${machine.name} failed: ${entry.error}`);
         // The machine forgot its checks as the fix ended: the card shows their new answer, not the old one.
         await deps.machines.refresh(machineId).catch(() => {});

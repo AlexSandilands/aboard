@@ -1,10 +1,17 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MachineFixesResponse, type MachineFixProgress } from "@repo/contracts";
+import {
+  FIX_COMMAND_OPERATION,
+  FIX_WITH_AGENT_OPERATION,
+  MachineFixesResponse,
+  type MachineFixProgress,
+  type MachineFixResult,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import { defineOperation } from "./operations.ts";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -112,5 +119,103 @@ describe.skipIf(process.platform === "win32")("fixing a machine's prerequisites 
     const res = await start({ fix: "install-tmux", mode: "agent" });
     expect(res.status).toBe(409);
     expect(await res.text()).toContain("Claude Code isn't logged in on engine");
+  });
+});
+
+/**
+ * A machine whose fix operations are stand-ins: Fix of codex fails with npm's EACCES (or waits to be stopped), and
+ * Fix with agent records what the board sent it. Claude Code is logged in there and sudo asks for a password.
+ */
+async function withStandIns(command: "fails" | "waits") {
+  const agentArgs: unknown[] = [];
+  const pair = await createBoardAndRunner({
+    runner: {
+      runnerHost: {
+        logins: {
+          find: (cmd) => (cmd === "claude" ? "/fake/claude" : null),
+          run: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
+        },
+        readiness: {
+          run: (script) =>
+            Promise.resolve({
+              code: 0,
+              stdout: script.includes("sudo -n") ? "sudo=asks\n" : "cli.codex=no\nos.id=ubuntu\npm=apt-get\nchecked\n",
+              stderr: "",
+            }),
+        },
+        operations: [
+          defineOperation({
+            spec: FIX_COMMAND_OPERATION,
+            run: ({ signal }) =>
+              command === "waits"
+                ? new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped"))))
+                : Promise.resolve({
+                    ok: false,
+                    exitCode: 243,
+                    output: "npm error code EACCES",
+                    verified: false,
+                  } satisfies MachineFixResult),
+          }),
+          defineOperation({
+            spec: FIX_WITH_AGENT_OPERATION,
+            run: ({ args }) => {
+              agentArgs.push(args);
+              return Promise.resolve({ ok: false, exitCode: 0, output: "Needs root.", verified: false });
+            },
+          }),
+        ],
+      },
+    },
+  });
+  cleanups.push(pair.stop);
+  const { board, machine } = pair;
+  const fixes = async (): Promise<MachineFixProgress[]> =>
+    MachineFixesResponse.parse(await (await board.request(`/api/machines/${machine.id}/fixes`)).json()).fixes;
+  const start = (body: unknown) =>
+    board.request(`/api/machines/${machine.id}/fixes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  return { ...pair, agentArgs, fixes, start };
+}
+
+describe("following a fix on the board", () => {
+  it("stops a fix still running, cancelling its job on the machine", async () => {
+    const { machine, board, start, fixes, net } = await withStandIns("waits");
+    expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("running"), { timeout: 10_000 });
+    await vi.waitFor(() => expect(net.sent.some((r) => r.path === "/machine/jobs" && r.method === "POST")).toBe(true));
+    const res = await board.request(`/api/machines/${machine.id}/fixes/install-codex`, { method: "DELETE" });
+    expect(res.status).toBe(204);
+    await vi.waitFor(async () => expect(await fixes()).toEqual([]), { timeout: 15_000 });
+    expect(net.sent.some((r) => r.method === "DELETE" && r.path.startsWith("/machine/jobs/operation-"))).toBe(true);
+  });
+
+  it("offers the agent once Fix has failed, tells it what Fix printed, and keeps offering it after the agent fails", async () => {
+    const { start, fixes, agentArgs } = await withStandIns("fails");
+    // npm needs no sudo, so Fix is what is offered first, and the agent isn't.
+    expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(409);
+
+    expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("failed"), { timeout: 10_000 });
+    expect((await fixes())[0]).toMatchObject({ commandFailed: true, error: "It exited 243" });
+
+    expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(202);
+    await vi.waitFor(() => expect(agentArgs).toHaveLength(1), { timeout: 10_000 });
+    expect(agentArgs[0]).toMatchObject({
+      fix: "install-codex",
+      machineName: "engine",
+      failedOutput: "npm error code EACCES",
+    });
+    await vi.waitFor(async () => expect((await fixes())[0]).toMatchObject({ mode: "agent", state: "failed" }), {
+      timeout: 10_000,
+    });
+
+    // The agent failing doesn't take back the offer, nor what the next try is told.
+    expect((await fixes())[0]?.commandFailed).toBe(true);
+    expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(202);
+    await vi.waitFor(() => expect(agentArgs).toHaveLength(2), { timeout: 10_000 });
+    expect(agentArgs[1]).toMatchObject({ failedOutput: "npm error code EACCES" });
   });
 });

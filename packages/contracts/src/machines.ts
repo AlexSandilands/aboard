@@ -247,8 +247,9 @@ export const MachineReadinessItem = z.object({
 export type MachineReadinessItem = z.infer<typeof MachineReadinessItem>;
 
 /**
- * What `sudo -n true` says for the user the runner runs as: `passwordless` (it ran, so an agent there could run
- * anything as root), `asks` (it wants a password), `none` (no sudo there).
+ * Whether the user the runner runs as can become root without a password: `passwordless` (sudo for some or all
+ * commands, doas `nopass`, or the docker, lxd or incus group, so an agent there could run anything as root), `asks`
+ * (sudo or doas wants a password), `none` (neither is there).
  */
 export const MachineSudo = z.enum(["passwordless", "asks", "none"]);
 export type MachineSudo = z.infer<typeof MachineSudo>;

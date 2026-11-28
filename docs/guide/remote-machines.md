@@ -103,8 +103,9 @@ does or why it can't:
   logged in there. If it fails, its output shows under the check.
 - **Fix with agent** has Claude Code on the machine try what Fix can't, without `sudo` (installing into your home
   folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the
-  machine and `sudo` asks for a password there: where `sudo` works without one, an agent could run anything as root,
-  so the board doesn't offer it.
+  machine and becoming root there asks for a password: where `sudo` or `doas` works without one (for any command), or
+  your user is in the `docker` group, an agent could run anything as root, so the board doesn't offer it. On Linux
+  it also needs `setpriv` (part of util-linux), which starts the agent so that `sudo` can't work for it at all.
 - **Copy command** copies the command for you to run on the machine.
 
 Logins that open a browser or ask for a password (`claude`, `codex login`, `gh auth login`), anything that needs
