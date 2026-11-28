@@ -1,0 +1,237 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defineMachineOperation } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import { defineOperation, type MachineOperation } from "./operations.ts";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+const ECHO = defineMachineOperation({
+  id: "test.echo",
+  scopes: ["machine"],
+  args: z.object({ text: z.string() }),
+  timeoutMs: 30_000,
+});
+const WHERE = defineMachineOperation({
+  id: "test.where",
+  scopes: ["project"],
+  args: z.object({}),
+  timeoutMs: 30_000,
+});
+const HANG = defineMachineOperation({
+  id: "test.hang",
+  scopes: ["machine"],
+  args: z.object({ pidFile: z.string() }),
+  timeoutMs: 60_000,
+});
+/** Known to the board, not to the machine's version. */
+const NEWER = defineMachineOperation({ id: "test.newer", scopes: ["machine"], args: z.object({}), timeoutMs: 1_000 });
+
+const OPERATIONS: MachineOperation[] = [
+  defineOperation({
+    spec: ECHO,
+    run: async ({ args, cwd, exec }) => {
+      const got = await exec(process.execPath, [
+        "-e",
+        "console.log(process.argv[1]); console.error(process.cwd())",
+        args.text,
+      ]);
+      return { cwd, ...got };
+    },
+  }),
+  defineOperation({ spec: WHERE, run: ({ cwd }) => Promise.resolve({ cwd }) }),
+  defineOperation({
+    spec: HANG,
+    run: async ({ args, exec, update }) => {
+      update({ started: true });
+      // A child of its own too: the whole tree must go.
+      await exec(process.execPath, [
+        "-e",
+        `const { spawn } = require("node:child_process");
+         const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+         require("node:fs").writeFileSync(process.argv[1], String(child.pid));
+         setInterval(() => {}, 1000);`,
+        args.pidFile,
+      ]);
+      return { finished: true };
+    },
+  }),
+];
+
+async function setup() {
+  const home = mkdtempSync(join(tmpdir(), "taskless-"));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  const pair = await createBoardAndRunner({
+    remotes: { "/work/app": "git@github.com:acme/app.git" },
+    runner: {
+      runnerHost: {
+        operations: OPERATIONS,
+        home: () => home,
+        // A clone that leaves an empty folder: enough for the machine to take the project as its own.
+        clone: (_url, dir) => {
+          mkdirSync(dir, { recursive: true });
+          return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+        },
+      },
+    },
+  });
+  cleanups.push(pair.stop);
+  const work = pair.board.integrations.remoteWork;
+  return { ...pair, home, work };
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("a job on a machine without a task", () => {
+  it(
+    "runs a machine-wide operation in the machine user's home, with secrets taken out of its output",
+    async () => {
+      const { work, machine, home, net } = await setup();
+      const token = `ghp_${"a".repeat(36)}`;
+      const out = (await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: `hello ${token}` })) as {
+        cwd: string;
+        exitCode: number;
+        stdout: string;
+        output: string;
+      };
+      expect(out.cwd).toBe(home);
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout).toMatch(/^hello /);
+      expect(out.stdout).not.toContain(token);
+      expect(out.output).toContain(home);
+      // The board read it to its end and told the machine it may forget it.
+      expect(net.sent.some((r) => r.method === "DELETE" && r.path.startsWith("/machine/jobs/operation-"))).toBe(true);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it("runs a project's operation in the machine's checkout of it, and refuses a project it hasn't got", async () => {
+    const { board, runner, work, machine } = await setup();
+    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const other = board.services.projects.create({ title: "Other" });
+    const task = board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship it",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    });
+    // The hand-over is what gives the machine its copy of the project.
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    const there = runner.services.workingCopies.projectFor({
+      id: project.id,
+      title: "",
+      remote: null,
+      remoteUrl: null,
+    });
+    expect(there?.workspaceRoot).toBeTruthy();
+
+    await expect(work.taskless(machine.id, { scope: "project", projectId: project.id }, WHERE, {})).resolves.toEqual({
+      cwd: there!.workspaceRoot,
+    });
+    await expect(work.taskless(machine.id, { scope: "project", projectId: other.id }, WHERE, {})).rejects.toMatchObject(
+      { code: "CONFLICT", message: expect.stringContaining("isn't set up on engine") },
+    );
+  });
+
+  it(
+    "stops one that runs past its timeout, killing everything it started",
+    async () => {
+      const { work, machine, home } = await setup();
+      const pidFile = join(home, "pid");
+      await expect(
+        work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { timeoutMs: 1_500 }),
+      ).rejects.toThrow("It was stopped after 1.5 s");
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "cancels one the board no longer wants, killing everything it started",
+    async () => {
+      const { work, machine, home } = await setup();
+      const pidFile = join(home, "pid");
+      const cancel = new AbortController();
+      const running = work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { signal: cancel.signal });
+      running.catch(() => {});
+      await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8")).toBeTruthy(), {
+        timeout: 20_000,
+      });
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      cancel.abort();
+      await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "cancels one whose cancel goes out before the machine has it, so the first DELETE stops nothing",
+    async () => {
+      const { work, machine, home, runner, net } = await setup();
+      const pidFile = join(home, "pid");
+      const cancel = new AbortController();
+      const running = work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { signal: cancel.signal });
+      running.catch(() => {});
+      // Before the POST has reached the machine.
+      cancel.abort();
+      await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
+      expect(net.sent.filter((r) => r.method === "DELETE").length).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(runner.integrations.runnerHost.jobs.inFlight()).toBe(0), { timeout: 15_000 });
+      // The cancel may have stopped it before it started anything; what it did start is gone.
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null;
+      await vi.waitFor(() => expect(pid === null || !alive(pid)).toBe(true), { timeout: 10_000 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it("refuses an operation the machine's version doesn't know, and arguments the operation can't take", async () => {
+    const { work, machine, net } = await setup();
+    await expect(work.taskless(machine.id, { scope: "machine" }, NEWER, {})).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: `engine's version doesn't know the operation "test.newer"; update it`,
+    });
+    net.sent.length = 0;
+    await expect(
+      work.taskless(machine.id, { scope: "machine" }, ECHO, { text: 3 } as unknown as { text: string }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(work.taskless(machine.id, { scope: "project", projectId: "p" }, ECHO, { text: "x" })).rejects.toThrow(
+      /doesn't run in a project/,
+    );
+    // Neither was sent.
+    expect(net.sent.filter((r) => r.path === "/machine/jobs")).toEqual([]);
+  });
+
+  it("refuses a machine whose version can't run them, before sending anything", async () => {
+    const { work, machine, net, link } = await setup();
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const descriptor = (await res.json()) as { capabilities: string[] };
+      return Response.json({
+        ...descriptor,
+        capabilities: descriptor.capabilities.filter((c) => c !== "tasklessJobs"),
+      });
+    };
+    await link(true);
+    net.sent.length = 0;
+    await expect(work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "x" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "engine runs a version that can't run jobs without a task; update it first",
+    });
+    expect(net.sent.filter((r) => r.path === "/machine/jobs")).toEqual([]);
+  });
+});
