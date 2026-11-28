@@ -1688,12 +1688,21 @@ const machine: Scenario = (s, opts) => {
   git(repo, "commit", "--quiet", "-m", "first");
   git(repo, "remote", "add", "origin", origin);
   git(repo, "push", "--quiet", "-u", "origin", "main");
-  // The sandbox's runner gets its clone of the project, as a hand-over would make it.
+  // The sandbox's runner user already has a clone of the project in their home, which Set up finds and the user
+  // chooses (ADR 0019); beside it another repository and a worktree of the clone, which Set up refuses.
   if (opts.runnerDataDir) {
-    const clone = join(opts.runnerDataDir, "repos", "github.com-example-machine-demo");
-    mkdirSync(dirname(clone), { recursive: true });
-    git(dirname(clone), "clone", "--quiet", origin, clone);
+    const projects = join(dirname(opts.runnerDataDir), "user", "Projects");
+    const clone = join(projects, "machine-demo");
+    mkdirSync(projects, { recursive: true });
+    git(projects, "clone", "--quiet", origin, clone);
     git(clone, "remote", "set-head", "origin", "main");
+    git(clone, "remote", "set-url", "origin", MACHINE_SEED_REMOTE);
+    git(clone, "config", `url.${origin}.insteadOf`, MACHINE_SEED_REMOTE);
+    git(clone, "worktree", "add", "--quiet", "-b", "experiment", join(projects, "machine-demo-experiment"));
+    const other = join(projects, "notes");
+    mkdirSync(other, { recursive: true });
+    git(other, "init", "--quiet", "--initial-branch=main");
+    git(other, "remote", "add", "origin", "https://github.com/example/notes.git");
   }
   // What the board hands over is the repository's name on a host; its own fetches of it just find nothing new.
   git(repo, "remote", "set-url", "origin", MACHINE_SEED_REMOTE);

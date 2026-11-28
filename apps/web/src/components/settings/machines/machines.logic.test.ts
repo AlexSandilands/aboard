@@ -2,6 +2,9 @@ import type { Machine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   asSentence,
+  checkoutLine,
+  cloneUrlNote,
+  defaultCloneFolder,
   directRouteFrom,
   machineSummary,
   moveRoute,
@@ -289,5 +292,39 @@ describe("each project's push on a machine", () => {
     expect(pushName(push())).toBe("git push · aboard (https)");
     expect(pushName(push({ transport: "other" }))).toBe("git push · aboard");
     expect(pushName(push({ transport: null }))).toBe("git push · aboard");
+  });
+});
+
+describe("a project's folder on a machine", () => {
+  const view = { state: "ready" as const, path: "~/Projects/app", clone: null };
+  it("shows the folder, or what stands in the way, with the one thing to do", () => {
+    expect(checkoutLine(view, "engine")).toEqual({ text: "~/Projects/app", action: "Use another folder…" });
+    expect(checkoutLine({ ...view, state: "not-set-up", path: null }, "engine")).toEqual({
+      text: "Tasks can't run on engine until you choose its folder.",
+      action: "Set up…",
+    });
+    expect(checkoutLine({ ...view, state: "missing" }, "engine")).toEqual({
+      text: "~/Projects/app isn't there any more. Choose it again.",
+      action: "Set up again…",
+    });
+    expect(checkoutLine({ ...view, state: "unknown" }, "engine")).toEqual({ text: null, action: null });
+  });
+
+  it("shows a clone's progress instead, with nothing to start meanwhile", () => {
+    const clone = { state: "running" as const, path: "~/app", progress: "Receiving objects:  42%", error: null };
+    expect(checkoutLine({ ...view, state: "not-set-up", clone }, "engine")).toEqual({
+      text: "Receiving objects:  42%",
+      action: null,
+    });
+  });
+
+  it("offers a clone into a folder named after the repository", () => {
+    expect(defaultCloneFolder("github.com/acme/app")).toBe("~/app");
+  });
+
+  it("says when pushes over a URL's transport already work, or fail, on the machine", () => {
+    expect(cloneUrlNote({ transport: "ssh", pushes: true }, "engine")).toBe("pushes work from engine");
+    expect(cloneUrlNote({ transport: "https", pushes: false }, "engine")).toBe("pushes fail from engine");
+    expect(cloneUrlNote({ transport: "https", pushes: null }, "engine")).toBeNull();
   });
 });

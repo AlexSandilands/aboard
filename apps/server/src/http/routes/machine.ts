@@ -25,7 +25,13 @@ import {
   MACHINE_SESSIONS_PATH,
   MAX_ATTACHMENT_BYTES,
   MACHINE_AUTOPILOT_PATH,
+  MACHINE_PROJECTS_PATH,
   MachineAutopilotConfig,
+  MachineProjectsQuery,
+  SetMachineCheckoutRequest,
+  type MachineCheckout,
+  type MachineProjectsResponse,
+  type Project,
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
@@ -41,10 +47,12 @@ import {
   type MachineStatusInput,
   type PairMachineResult,
 } from "@repo/contracts";
+import { existsSync } from "node:fs";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/machines/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
@@ -74,6 +82,7 @@ const CAPABILITIES: MachineCapability[] = [
  */
 export function registerMachineRoutes(app: Hono, { services, integrations, config, instanceId }: AppContext): void {
   const role = config.role ?? "board";
+  const hosted = Boolean(config.hostedBy);
   const descriptor = (): MachineDescriptor => ({
     id: BRAND.id,
     instanceId,
@@ -81,7 +90,8 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     version: BRAND.version,
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
-    capabilities: role === "runner" ? CAPABILITIES : [],
+    // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
+    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts"]) : [],
     paired: services.machineAuth.paired(),
     updatesWithApp: Boolean(config.hostedBy),
   });
@@ -122,7 +132,15 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
-  const { logins, updater } = integrations.runnerHost;
+  const { logins, updater, folders } = integrations.runnerHost;
+  /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
+  const checkouts = (): MachineCheckout[] =>
+    services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
+      projectId: boardId,
+      title,
+      path: checkout ? shortenHome(checkout, folders.home) : null,
+      state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
+    }));
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     MACHINE_STATUS_PATH,
@@ -138,6 +156,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
         t3: integrations.runnerHost.interactive.t3Status(),
         // Never waits: each project's dry-run push is checked in the background.
         pushes: logins.pushes(),
+        ...(hosted ? {} : { checkouts: checkouts() }),
       } satisfies MachineStatusInput),
     ),
   );
@@ -150,17 +169,52 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
 
   // Held tasks (docs/features/remote-machines.md#held-tasks): the board hands a task over, reads what changed, sends
   // its own edits and takes the task back.
-  const { bridge, checkouts } = integrations.runnerHost;
+  const { bridge, checkouts: clones } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
+
+  /**
+   * The runner's project for one the board hands a task of, as the user set it up here (ADR 0019). A project with no
+   * repository needs no folder. A hosted runner still clones on its own, the first time.
+   */
+  const projectForHandOver = async (request: HandOverRequest): Promise<{ project: Project; known: boolean }> => {
+    const known = copies.projectFor(request.project);
+    const machine = request.machineName || services.settings.get().machineName;
+    if (hosted)
+      return {
+        project: known ?? copies.adoptProject(request.project, await clones.ensure(request.project)),
+        known: !!known,
+      };
+    if (!request.checkouts) {
+      throw new AppError(
+        "CONFLICT",
+        `The board is older than ${machine}'s runner, which needs each project's folder chosen first; update the board`,
+      );
+    }
+    if (!request.project.remote) {
+      return { project: known ?? copies.adoptProject(request.project, null), known: !!known };
+    }
+    const checkout = copies.checkoutOf(request.project);
+    if (!known || checkout === null) {
+      throw new AppError(
+        "CONFLICT",
+        `${request.project.title} isn't set up on ${machine}: choose its folder there under Settings › Machines › ${machine} › Projects`,
+      );
+    }
+    if (!existsSync(checkout)) {
+      throw new AppError(
+        "CONFLICT",
+        `${request.project.title}'s folder on ${machine}, ${shortenHome(checkout, folders.home)}, isn't there any more: set it up again under Settings › Machines › ${machine} › Projects`,
+      );
+    }
+    return { project: known, known: true };
+  };
 
   app.post(
     MACHINE_TASKS_PATH,
     handle(async (c) => {
       const request = await parseBody(c, HandOverRequest);
-      // The first task of a project brings its repository here, which can take a while.
-      const known = copies.projectFor(request.project);
-      const project = known ?? copies.adoptProject(request.project, await checkouts.ensure(request.project));
+      const { project, known } = await projectForHandOver(request);
       const position = copies.accept(request, project);
       // A project new here gets the board's Autopilot switches for it now.
       if (!known) services.runnerAutopilot.reapply();
@@ -240,6 +294,46 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       return noContent(c);
     }),
   );
+  // Each project's folder here (remote-machines.md#projects-on-a-machine, ADR 0019): what the board shows and sets.
+  const refuseHosted = () => {
+    if (hosted) {
+      throw new AppError(
+        "CONFLICT",
+        "This machine is part of a board's own install, which keeps its own clones of projects",
+      );
+    }
+  };
+  app.get(
+    MACHINE_PROJECTS_PATH,
+    handle(async (c) => {
+      refuseHosted();
+      const { remote } = parseQuery(c, MachineProjectsQuery);
+      return c.json({
+        projects: checkouts(),
+        suggestions: remote ? await suggestCheckouts(remote, folders) : [],
+      } satisfies MachineProjectsResponse);
+    }),
+  );
+  app.put(
+    `${MACHINE_PROJECTS_PATH}/:id`,
+    handle(async (c) => {
+      refuseHosted();
+      const { project, path, dryRun, machineName } = await parseBody(c, SetMachineCheckoutRequest);
+      const named = machineName || services.settings.get().machineName;
+      if (project.id !== idParam(c))
+        throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
+      if (!project.remote)
+        throw new AppError("VALIDATION", `${project.title} has no repository, so it needs no folder`);
+      const { check, folder } = await checkCheckout(path, project.remote, { ...folders, machineName: () => named });
+      if (dryRun) return c.json(check);
+      if (!check.ok || folder === null) throw new AppError("VALIDATION", check.error ?? "That folder can't be used");
+      copies.setCheckout(project, folder, named);
+      // A project new here, or newly the board's, gets the board's Autopilot switches for it now.
+      services.runnerAutopilot.reapply();
+      return c.json(check);
+    }),
+  );
+
   // The board's Autopilot, which this machine runs over the tasks it holds (remote-machines.md#autopilot-on-the-machine).
   const cloning = new Set<string>();
   /** Clones a project a pinned automation runs in, in the background, then gives it its switches. */
@@ -247,7 +341,11 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     if (cloning.has(project.id)) return;
     cloning.add(project.id);
     try {
-      if (!copies.projectFor(project)) copies.adoptProject(project, await checkouts.ensure(project));
+      // A normal runner has the project once the user sets it up here; until then its automations wait for that.
+      if (!copies.projectFor(project)) {
+        if (!hosted) return;
+        copies.adoptProject(project, await clones.ensure(project));
+      }
       services.runnerAutopilot.reapply();
     } catch (error) {
       console.warn(`[machines] couldn't clone ${project.title} for a pinned automation: ${String(error)}`);

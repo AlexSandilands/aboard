@@ -21,6 +21,7 @@ import {
   type Machine,
   type MachineCapability,
   type MachineInstall,
+  type MachineCheckout,
   type MachineInstallStepKey,
   type MachineRoute,
   type MachinesResponse,
@@ -91,6 +92,15 @@ export interface MachinesIntegration {
    * since the board started), so a caller can leave the machine itself to refuse.
    */
   can(id: string, capability: MachineCapability): boolean | null;
+  /**
+   * Each project's checkout as the machine reported it with its last status (ADR 0019): kept in memory only, so it is
+   * in no backup. Null when not known: not reached since the board started, or a runner without `checkouts`.
+   */
+  checkouts(id: string): MachineCheckout[] | null;
+  /** Whether the machine said it is part of a board's own install, which keeps cloning projects by itself. */
+  updatesWithApp(id: string): boolean;
+  /** Reads the machine's status again now, so what it reports follows a change just made there. Never throws. */
+  refresh(id: string): Promise<void>;
   /**
    * Whether the machine's link is still making its first try of its routes (a board just booted, a machine just
    * added), so a request fails only because the board hasn't got that far yet. False once every route has been tried,
@@ -627,6 +637,17 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
     // A machine with no link yet gets one with its first request.
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
+
+    checkouts: (id) => live.get(id)?.status?.checkouts ?? null,
+
+    updatesWithApp: (id) => live.get(id)?.updatesWithApp ?? false,
+
+    async refresh(id) {
+      await live
+        .get(id)
+        ?.link.check()
+        .catch(() => {});
+    },
 
     request,
 

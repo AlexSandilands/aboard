@@ -19,7 +19,7 @@ import {
   ServerIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -40,6 +40,8 @@ import {
 import { BlurInput } from "../BlurInput";
 import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
+import { MachineProjectsPart } from "./MachineProjectsPart";
+import { Callout, Hint, Part, ToneBadge } from "./parts";
 import {
   LOGIN_WORDS,
   asSentence,
@@ -55,36 +57,6 @@ import {
   versionLine,
   type BadgeTone,
 } from "./machines.logic";
-
-const CALLOUT_TONES = {
-  error: "bg-destructive/8 dark:bg-destructive/16",
-  warning: "bg-warning/8 dark:bg-warning/16",
-} as const;
-
-function Callout({ tone, children }: { tone: keyof typeof CALLOUT_TONES; children: ReactNode }) {
-  return (
-    <div className={cn("flex flex-col gap-2 rounded-lg px-3 py-2.5 text-sm", CALLOUT_TONES[tone])}>{children}</div>
-  );
-}
-
-/** One titled part of an open machine. */
-function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 border-t border-border/50 px-3 py-3 first:border-t-0 sm:px-4">
-      <div className="flex min-h-6 items-center justify-between gap-2">
-        <h3 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const Hint = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>;
-
-function ToneBadge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <Badge variant={tone}>{children}</Badge>;
-}
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
@@ -585,6 +557,7 @@ function MachineRow({
             </div>
           )}
           <VersionPart machine={machine} />
+          <MachineProjectsPart machine={machine} />
           <LoginsPart machine={machine} />
           <div ref={t3Ref} className="scroll-mt-4">
             <T3Part machine={machine} />

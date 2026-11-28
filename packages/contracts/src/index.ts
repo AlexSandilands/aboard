@@ -66,6 +66,7 @@ export * from "./modelPricing.ts";
 export * from "./machines.ts";
 export * from "./machineJobs.ts";
 export * from "./machineAutopilot.ts";
+export * from "./machineProjects.ts";
 export * from "./taskNumbers.ts";
 export * from "./runOn.ts";
 export * from "./workingCopies.ts";

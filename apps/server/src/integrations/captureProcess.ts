@@ -25,6 +25,8 @@ export interface CaptureRequest {
   tail: number;
   /** Ends the program and everything it started, as a timeout does (without counting as one). */
   signal?: AbortSignal;
+  /** Each piece of stdout or stderr as it comes, for progress (a clone's percentage). */
+  onOutput?: (text: string) => void;
 }
 
 export interface Captured {
@@ -64,6 +66,7 @@ export function captureProcess(request: CaptureRequest): Promise<Captured> {
       return (chunk: Buffer) => {
         const text = decoder.write(chunk);
         output = (output + text).slice(-BUFFER_MAX);
+        if (text) request.onOutput?.(text);
         if (stream === "stderr") {
           stderr = (stderr + text).slice(-BUFFER_MAX);
         } else if (stdout.length + text.length > STDOUT_MAX) {
