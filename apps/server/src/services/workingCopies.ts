@@ -30,6 +30,7 @@ import {
   writeTaskState,
 } from "./taskState.ts";
 import type { ResolveMatch } from "./notifications.ts";
+import type { RequestTaskSessionInput } from "./taskSessions.ts";
 import type { ProjectsService, Services } from "./types.ts";
 
 // A runner's side of held tasks (docs/features/remote-machines.md#held-tasks): the working copies it holds for its
@@ -261,7 +262,7 @@ export function createWorkingCopiesService(
 
   /** The service call an edit names, with its arguments as the board made it. */
   const dispatch = (request: HeldEditRequest): void => {
-    const { tasks, plans, links, attention, reviews, autopilot } = deps.services();
+    const { tasks, plans, links, attention, reviews, autopilot, taskSessions } = deps.services();
     // The arguments were this version's own on the board; an edit this runner can't make sense of throws and is
     // refused like any other.
     const call = (fn: (...args: never[]) => unknown): void => void fn(...(request.args as never[]));
@@ -312,6 +313,16 @@ export function createWorkingCopiesService(
         return call(autopilot.retry.bind(autopilot));
       case "autopilot.dismiss":
         return call(autopilot.dismiss.bind(autopilot));
+      case "taskSessions.request": {
+        // The board named its own project; here the task is in this machine's copy of it.
+        const [input] = request.args as [RequestTaskSessionInput];
+        const projectId = repos.tasks.getAny(request.taskId)!.projectId;
+        const boardId = copies.project(projectId)?.boardId;
+        if (boardId && boardId !== input.projectId) {
+          throw new AppError("CONFLICT", "The task is in another project on this machine");
+        }
+        return void taskSessions.request({ ...input, taskId: request.taskId, projectId });
+      }
     }
   };
 

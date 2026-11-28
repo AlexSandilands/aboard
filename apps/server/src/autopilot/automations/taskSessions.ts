@@ -103,23 +103,25 @@ const ASK_AGAIN = "ask for a new session with start_task_session if the task is 
 /**
  * Why a run of Task sessions can't be retried, or null. A skipped run did nothing (the task moved on, or got an
  * agent). A failed one is retried by running its request again, which only works while the request is open (not
- * dropped, from the last TASK_SESSION_RETRY_MS) and could run: its task not held by a machine whose Autopilot looks
- * after it, and Orchestrate on in its project. Refused otherwise, so a retry never reports success for nothing.
+ * dropped or passed to a machine, from the last TASK_SESSION_RETRY_MS) and Orchestrate is on in its project. Refused
+ * otherwise, so a retry never reports success for nothing. On a task a machine whose Autopilot looks after it holds,
+ * the retry goes to that machine (services/heldEdits.ts), which judges it by its own copy of the request.
  */
 export function retryRefusal(run: AutopilotRun, services: Services | undefined): string | null {
   if (run.status === "skipped") return `That session was skipped, so there is nothing to retry: ${ASK_AGAIN}`;
   // Without the board's services (a test catalogue) only the run itself can be judged.
   if (!services) return null;
+  if (run.taskId && services.taskSessions.heldElsewhere(run.taskId)) return null;
   const id = requestIdOf(run.dedupeKey);
   const request = id ? services.taskSessions.get(id) : null;
   if (!request || request.droppedAt !== null) {
     return `Its request was dropped${request?.droppedReason ? ` (${request.droppedReason})` : ""}: ${ASK_AGAIN}`;
   }
+  // The machine ran it, and has the task no longer: the board never runs a request it passed on.
+  if (request.passedTo !== null) return `Its request went to the machine that held the task then: ${ASK_AGAIN}`;
   if (Date.now() - Date.parse(request.createdAt) > TASK_SESSION_RETRY_MS) {
     return `Its request is more than a day old, so its note may no longer fit: ${ASK_AGAIN}`;
   }
-  const machine = services.taskSessions.heldElsewhere(request.taskId);
-  if (machine) return `The task is now held by ${machine}, whose own Autopilot looks after it`;
   const self = services.autopilot.automations().find((a) => a.key === AUTOPILOT_TASK_SESSIONS);
   if (self && !services.autopilot.resolve(self, request.projectId).enabled) {
     return "Orchestrate is off in the task's project, so no session would start";

@@ -413,6 +413,9 @@ export function createHoldsService(
           finishEdit(edit);
           // A retry is the run's key, which no entry carries back: the run is put as it was.
           if (edit.op === "autopilot.retry") unretire(String(edit.args[0]));
+          // A session the machine wouldn't start: the board's copy of the request goes, so it doesn't hold the
+          // one-per-hour rule here for a session that never came.
+          if (edit.op === "taskSessions.request" && edit.ids[0]) repos.taskSessionRequests.delete(edit.ids[0]);
           fx.log(edit.taskId, BOARD_ACTOR, "edit_refused", { edit: edit.op, reason: result.error ?? "" });
           return;
         }

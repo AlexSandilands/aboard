@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   agentAtWorkOn,
   AUTOPILOT_ACTIVE_STATUSES,
@@ -6,6 +5,7 @@ import {
   AUTOPILOT_TASK_SESSIONS,
   taskLabel,
   type AutopilotRun,
+  type MachineCapability,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -74,6 +74,17 @@ export interface RequestTaskSessionInput {
   /** The project the asking run is bound to: a task in any other is refused. */
   projectId: string;
   requestedByRunId?: string | null;
+  /**
+   * When the board asked, on a machine replaying the board's request: its 2h wait counts from then, and the request
+   * keeps the board's time.
+   */
+  requestedAt?: string;
+}
+
+/** The connected machine holding a task whose own Autopilot looks after it. */
+export interface TaskHolder {
+  id: string;
+  name: string;
 }
 
 /**
@@ -82,7 +93,11 @@ export interface RequestTaskSessionInput {
  * and caps.
  */
 export interface TaskSessionsService {
-  /** Records a request, or throws CONFLICT with the reason the session can't start. */
+  /**
+   * Records a request, or throws CONFLICT with the reason the session can't start. On a task a machine holds whose
+   * own Autopilot looks after it, the request is passed to that machine (`passedTo`; services/heldEdits.ts queues the
+   * call for it), which replays it under the same id and runs it; one whose version can't is refused here.
+   */
   request(input: RequestTaskSessionInput): TaskSessionRequest;
   get(id: string): TaskSessionRequest | null;
   /** Requests made in the last TASK_SESSION_RETRY_MS that weren't dropped, oldest first. */
@@ -96,8 +111,8 @@ export interface TaskSessionsService {
   drop(id: string, reason: string): boolean;
   /**
    * The name of the connected machine holding the task whose own Autopilot looks after it, or null. The board doesn't
-   * run its automations on such a task (autopilot/placement.ts), and the machine has no Task sessions, so a request
-   * there would never run.
+   * run its automations on such a task (autopilot/placement.ts): the machine's Task sessions runs what was passed to
+   * it, and a request the board took up itself would never run.
    */
   heldElsewhere(taskId: string): string | null;
 }
@@ -109,10 +124,30 @@ export function createTaskSessionsService(
     projects: ProjectsService;
     runsForTask: (taskId: string) => AutopilotRun[];
     /** The connected machine holding the task whose own Autopilot looks after it (boardPlacement's rule), or null. */
-    heldElsewhere: (taskId: string) => string | null;
+    holder: (taskId: string) => TaskHolder | null;
+    /** Whether a machine said it can do `capability`; null while unknown (it hasn't answered yet). */
+    machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   },
 ): TaskSessionsService {
   const { repos } = core;
+  const dropRequest = (id: string, reason: string): boolean => {
+    const dropped = core.write((fx) => {
+      const done = repos.taskSessionRequests.drop(id, core.now().toISOString(), reason);
+      if (done) fx.autopilot();
+      return done;
+    });
+    const request = dropped ? repos.taskSessionRequests.get(id) : null;
+    if (request && repos.tasks.get(request.taskId)) {
+      deps
+        .tasks()
+        .addNote(
+          request.taskId,
+          `Autopilot dropped Orchestrate's request for a new session: ${reason}.`,
+          AUTOPILOT_ACTOR,
+        );
+    }
+    return dropped;
+  };
   return {
     request(input) {
       const tasks = deps.tasks();
@@ -126,19 +161,27 @@ export function createTaskSessionsService(
       if (note.length > TASK_SESSION_NOTE_MAX) {
         throw new AppError("VALIDATION", `Keep the note under ${TASK_SESSION_NOTE_MAX} characters`);
       }
-      const project = deps.projects.get(task.projectId);
-      const refusal = sessionRefusal(task, project, deps.runsForTask(task.id), now);
-      if (refusal) throw new AppError("CONFLICT", `Not started: ${refusal}.`);
-      const machine = deps.heldElsewhere(task.id);
-      if (machine) {
+      const askedAt = input.requestedAt ?? new Date(now).toISOString();
+      // Replayed on a machine that was away for longer than the request may wait: nothing runs it, and the next
+      // Orchestrate run is told so.
+      const expired = now - Date.parse(askedAt) > TASK_SESSION_REQUEST_TTL_MS;
+      if (!expired) {
+        const project = deps.projects.get(task.projectId);
+        const refusal = sessionRefusal(task, project, deps.runsForTask(task.id), now);
+        if (refusal) throw new AppError("CONFLICT", `Not started: ${refusal}.`);
+      }
+      const holder = deps.holder(task.id);
+      // A machine that answered without the capability runs a version from before it: it would refuse the edit.
+      if (holder && deps.machineCan?.(holder.id, "taskSessions") === false) {
         throw new AppError(
           "CONFLICT",
-          `Not started: ${taskLabel(task)} is held by ${machine}, whose own Autopilot looks after it. Message its ` +
-            "thread, or request_attention if nothing is working on it.",
+          `Not started: ${taskLabel(task)} is held by ${holder.name}, whose version can't start the sessions ` +
+            "Orchestrate asks for (the user can update it). Message the task's thread, or request_attention if " +
+            "nothing is working on it.",
         );
       }
       const since = new Date(now - TASK_SESSION_COOLDOWN_MS).toISOString();
-      const recent = repos.taskSessionRequests.forTaskSince(task.id, since)[0];
+      const recent = expired ? undefined : repos.taskSessionRequests.forTaskSince(task.id, since)[0];
       if (recent) {
         const at = recent.createdAt.slice(11, 16);
         throw new AppError(
@@ -148,21 +191,30 @@ export function createTaskSessionsService(
         );
       }
       const request = {
-        id: randomUUID(),
+        // Through core.newId, so a machine replaying the request names it the same: one task_sessions:<id> key.
+        id: core.newId(),
         taskId: task.id,
         projectId: task.projectId,
         note,
         actor: input.actor,
         requestedByRunId: input.requestedByRunId ?? null,
-        createdAt: new Date(now).toISOString(),
+        createdAt: askedAt,
+        passedTo: holder?.id ?? null,
       };
       core.write((fx) => {
         repos.taskSessionRequests.insert(request);
         // A pass picks it up.
-        fx.autopilot();
+        if (!holder) fx.autopilot();
       });
-      // Through the task service, so a held task's note goes to its machine.
+      // Through the task service, so a held task's note goes to its machine (with the request, when it is passed on:
+      // the machine adds it as it replays the request, and its log replaces the one shown here).
       tasks.addNote(task.id, `Orchestrate asked for a new agent session on this task:\n\n${note}`, input.actor);
+      if (expired) {
+        dropRequest(
+          request.id,
+          `it reached this machine more than ${TASK_SESSION_REQUEST_TTL_MS / 3_600_000} hours after Orchestrate asked`,
+        );
+      }
       return repos.taskSessionRequests.get(request.id)!;
     },
     get: (id) => repos.taskSessionRequests.get(id),
@@ -174,25 +226,8 @@ export function createTaskSessionsService(
         return taken;
       });
     },
-    drop(id, reason) {
-      const dropped = core.write((fx) => {
-        const done = repos.taskSessionRequests.drop(id, core.now().toISOString(), reason);
-        if (done) fx.autopilot();
-        return done;
-      });
-      const request = dropped ? repos.taskSessionRequests.get(id) : null;
-      if (request && repos.tasks.get(request.taskId)) {
-        deps
-          .tasks()
-          .addNote(
-            request.taskId,
-            `Autopilot dropped Orchestrate's request for a new session: ${reason}.`,
-            AUTOPILOT_ACTOR,
-          );
-      }
-      return dropped;
-    },
-    heldElsewhere: (taskId) => deps.heldElsewhere(taskId),
+    drop: (id, reason) => dropRequest(id, reason),
+    heldElsewhere: (taskId) => deps.holder(taskId)?.name ?? null,
   };
 }
 

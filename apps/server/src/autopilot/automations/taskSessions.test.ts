@@ -247,7 +247,8 @@ describe("Task sessions", () => {
     off.s.autopilot.setScope("board", null, AUTOPILOT_ORCHESTRATE, { mode: "off" });
     expect(() => off.s.autopilot.retry(off.runs()[0]!.id, "orchestrator")).toThrow(/Orchestrate is off/);
 
-    // A machine whose own Autopilot looks after the task has taken it since.
+    // A machine whose own Autopilot looks after the task has taken it since: not refused here, but passed to the
+    // machine, which judges it by its own copy of the request.
     const held = failing();
     await held.pass();
     const machine = held.s.machines.add({
@@ -261,7 +262,8 @@ describe("Task sessions", () => {
       heldAt: new Date().toISOString(),
       afterLogId: 0,
     });
-    expect(() => held.s.autopilot.retry(held.runs()[0]!.id, "orchestrator")).toThrow(/now held by engine/);
+    held.s.autopilot.retry(held.runs()[0]!.id, "orchestrator");
+    expect(held.s.holds.pendingEdits(machine.id)).toMatchObject([{ op: "autopilot.retry" }]);
   });
 
   it("drops a retried request with a note when Orchestrate goes off in its project before it runs", async () => {
@@ -356,7 +358,7 @@ describe("start_task_session's refusals", () => {
     s.links.add(busy.id, { value: "t3code://threads/env/thread-1" }, "agent");
     expect(refused(() => ask(busy.id))).toMatch(/already has a T3 thread working on it/);
 
-    // A task a connected machine holds is that machine's Autopilot's: the board would never run the session.
+    // A task a connected machine holds is that machine's Autopilot's: the request is passed to it, not refused.
     const held = s.tasks.create({ projectId: project.id, title: "Held", plan });
     s.tasks.move(held.id, { status: "in_progress" }, "agent");
     const machine = s.machines.add({
@@ -370,7 +372,8 @@ describe("start_task_session's refusals", () => {
       heldAt: new Date().toISOString(),
       afterLogId: 0,
     });
-    expect(refused(() => ask(held.id))).toMatch(/is held by engine, whose own Autopilot looks after it/);
+    expect(ask(held.id)).toMatchObject({ passedTo: machine.id });
+    expect(s.holds.pendingEdits(machine.id)).toMatchObject([{ op: "taskSessions.request" }]);
 
     expect(refused(() => ask())).toBeNull();
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);

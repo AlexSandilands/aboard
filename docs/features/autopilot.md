@@ -1166,14 +1166,26 @@ and can be retried.
   `retry_autopilot_run(…, "start_planned")`), Backlog or Done, a blocked task, a project with neither a folder nor a T3
   project, a task with a T3 thread or agent session at work (`agentAtWorkOn` in contracts: a busy thread that isn't a
   follow-up, one linked in the last two minutes, or a busy session), one with an Autopilot run queued or running, one
-  outside the run's project, one a connected machine holds whose own Autopilot looks after it (the board runs no
-  automation on it, `boardPlacement`, and the machine has no Task sessions; `heldElsewhere`), and one a session was
-  asked for on in the last hour (`TASK_SESSION_COOLDOWN_MS`). The
+  outside the run's project, one held by a connected machine whose own Autopilot looks after it but whose version
+  can't start these sessions (it answered without the `taskSessions` capability), and one a session was asked for on
+  in the last hour (`TASK_SESSION_COOLDOWN_MS`). The
   rules are `sessionRefusal`, which the run checks again. Otherwise it stores a row in `task_session_requests`
   (migration 058: task, project, note, actor, the asking run, created at, the run that took it up, and why it was
   dropped), adds a note to the task ("Orchestrate asked for a new agent session …", through the task service so a held
-  task's machine gets it) and publishes `autopilot.changed`, which starts a pass. Requests are history: backups leave
-  them out, and a deleted task takes its own.
+  task's machine gets it) and publishes `autopilot.changed`, which starts a pass. Request ids come from `core.newId`.
+  Requests are history: backups leave them out, and a deleted task takes its own.
+- **On a machine** (#222). A request on a task a connected machine holds whose own Autopilot looks after it
+  (`holder`, boardPlacement's rule: a machine that hasn't said counts as yes) is passed to that machine as a held edit
+  (`taskSessions.request`, [remote machines](remote-machines.md#edits-from-the-board)), and the machine's own Task
+  sessions runs it ([Autopilot on the machine](remote-machines.md#autopilot-on-the-machine)); the board never does.
+  The board keeps its row closed (`passed_to`, migration 059: the check skips it, the hour's rule counts it) and the
+  tool's result says it is queued for that machine. The edit carries the board's id and time (`requestedAt`), so the
+  machine's row and run have the same `task_sessions:<id>` key, its two hours count from when Orchestrate asked, and
+  its project is the machine's copy of the task's. A request that reaches the machine more than two hours late (it was
+  away) is kept dropped with a note; one the machine refuses (the task moved on there) is taken back on the board, with
+  `edit_refused`, and its row deleted so it doesn't hold the hour. The note on the task is added once: the board's
+  copy is the edit's, and the machine's log replaces it. A machine that doesn't run Autopilot keeps the board's way:
+  the board's Task sessions runs the request and sends the job to the machine, as for any run of a held task.
 - **Check.** Each request from the last day not dropped and without a run of its key (`task_sessions:<requestId>`)
   is a candidate. A waiting request is dropped (`dropped_at`, `dropped_reason`) when its task is gone, when a machine whose
   Autopilot looks after it has since taken it, when Orchestrate is off in its project, or after two hours without room
@@ -1199,9 +1211,10 @@ and can be retried.
   skipped run (the task moved on, or got an agent) did nothing, so it isn't retryable (`canRetryRun` in contracts, so
   the Retry buttons and `retry_autopilot_run`'s default pick pass it over; `retryRefusal` gives the service's reason): a
   new session is asked for again, under the once-an-hour rule. A failed run's retry is refused too, with the reason,
-  when its request couldn't run again: dropped, more than a day old (`TASK_SESSION_RETRY_MS`), its task now held by a
-  machine whose Autopilot looks after it, or Orchestrate off in its project (`retryRefusal` gets the board's services
-  for this, as its third argument). A retried request that can no longer run by the next pass (Orchestrate switched
+  when its request couldn't run again: dropped, passed to a machine that no longer holds the task, more than a day old
+  (`TASK_SESSION_RETRY_MS`), or Orchestrate off in its project (`retryRefusal` gets the board's services for this, as
+  its third argument). On a task a machine whose Autopilot looks after it holds, the board doesn't judge: the retry is
+  an `autopilot.retry` edit, and the machine decides by its own copy of the request. A retried request that can no longer run by the next pass (Orchestrate switched
   off in its project, or a machine took the task) is dropped with a note on the task, like a waiting one.
 
 **Start planned tasks** (`start_planned`, #94; `automations/startPlanned.ts`). Needs an agent, so it counts against

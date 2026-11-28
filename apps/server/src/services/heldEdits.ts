@@ -19,10 +19,10 @@ interface Route {
   /** The task the call changes, from its arguments; null when it names none this database has. */
   taskOf(args: unknown[]): string | null;
   /**
-   * What the machine is sent: the arguments as it should run them, and the tasks they point at. Null when the call
-   * changed only what the board keeps to itself (the place in a lane, the epic).
+   * What the machine is sent: the arguments as it should run them (`result` is what the call returned here), and the
+   * tasks they point at. Null when the call changed only what the board keeps to itself (the place in a lane, the epic).
    */
-  outbound?(args: unknown[]): { args: unknown[]; references?: string[] } | null;
+  outbound?(args: unknown[], result: unknown): { args: unknown[]; references?: string[] } | null;
 }
 
 /** Activity entries about what only the board decides: they stay when the machine's entries replace an edit's. */
@@ -56,17 +56,29 @@ export function routeHeldEdits(
   const resolved = (refs: unknown): string[] =>
     Array.isArray(refs) ? refs.map((ref) => services.tasks.resolveId(String(ref))) : [];
 
+  /** The task, when a machine that runs Autopilot for it holds it (unknown counting as yes, as boardPlacement). */
+  const heldByAutopilot = (taskId: string | null | undefined): string | null => {
+    const hold = taskId ? repos.holds.get(taskId) : null;
+    return hold && deps.runsAutopilot?.(hold.machineId) !== false ? hold.taskId : null;
+  };
+
   /**
    * The task of a run on a task a machine holds: the machine's engine owns that task's work, and has the run too (its
    * own, or the board's from before the hand-over, which came with the task), so a retry or dismiss is made there.
    */
-  const ofHeldRun = (args: unknown[]): string | null => {
-    const taskId = repos.autopilotRuns.get(String(args[0]))?.taskId ?? null;
-    const hold = taskId ? repos.holds.get(taskId) : null;
-    return hold && deps.runsAutopilot?.(hold.machineId) !== false ? taskId : null;
+  const ofHeldRun = (args: unknown[]): string | null =>
+    heldByAutopilot(repos.autopilotRuns.get(String(args[0]))?.taskId);
+
+  /**
+   * The task of a session Orchestrate asked for, when a machine whose own Autopilot looks after it holds it: that
+   * machine's Task sessions runs it. Otherwise the board's runs it, sending the job to the machine as for any run.
+   */
+  const ofHeldSessionRequest = (args: unknown[]): string | null => {
+    const taskId = (args[0] as { taskId?: unknown } | undefined)?.taskId;
+    return typeof taskId === "string" ? heldByAutopilot(taskId) : null;
   };
 
-  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "autopilot";
+  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "autopilot" | "taskSessions";
   const routes: { [K in Wrapped]: Record<string, Route> } = {
     tasks: {
       update: {
@@ -135,6 +147,18 @@ export function routeHeldEdits(
       retry: { op: "autopilot.retry", taskOf: ofHeldRun },
       dismiss: { op: "autopilot.dismiss", taskOf: ofHeldRun },
     },
+    // The request travels with the board's time, so the machine counts its wait from when Orchestrate asked; its id
+    // with it (core.newId), so the machine's run has the key the board's would have had.
+    taskSessions: {
+      request: {
+        op: "taskSessions.request",
+        taskOf: ofHeldSessionRequest,
+        outbound([input, ...rest], result) {
+          const { createdAt } = result as { createdAt: string };
+          return { args: [{ ...(input as Record<string, unknown>), requestedAt: createdAt }, ...rest] };
+        },
+      },
+    },
   };
 
   const holderName = (machineId: string): string => repos.machines.get(machineId)?.name ?? "a machine";
@@ -190,7 +214,7 @@ export function routeHeldEdits(
         // A trailing argument left out would travel as null and read as given.
         const given = [...args];
         while (given.length > 0 && given.at(-1) === undefined) given.pop();
-        const out = route.outbound ? route.outbound(given) : { args: given };
+        const out = route.outbound ? route.outbound(given, made.result) : { args: given };
         // The call may have released the task itself (it can't today); then there is no one to send it to.
         if (out && repos.holds.get(taskId)) {
           const references: TaskReference[] = repos.tasks.getMany([...new Set(out.references ?? [])]).map(referenceOf);

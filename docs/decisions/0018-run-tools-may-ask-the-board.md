@@ -31,3 +31,19 @@ that reaches every project.
   decides on, never acting on a git host or starting work itself.
 - The `orchestrate` operation now needs the `runTools` capability too, which Claude Code has; it already needed the
   untrusted lockdown and tool rules, which only Claude Code has.
+
+## Amendment: a request on a task a machine holds (#222)
+
+A task a connected machine holds is that machine's Autopilot's ([0016](0016-held-tasks-single-writer.md),
+[0017](0017-board-hosts-a-runner.md)), so the board's Task sessions can't run a request on it, and refusing the tool
+left exactly the tasks running while the board is off without a way to unstick them. The request stays a request:
+
+- **It travels as a held edit** (`taskSessions.request`), as every other change to a held task does, when the machine
+  runs Autopilot and can read it (`taskSessions` capability; a machine not heard from yet gets it queued). The machine
+  checks the same rules as it stands there and runs Task sessions over its held tasks, under its own limits. A machine
+  that doesn't run Autopilot keeps the board's way: the board's Task sessions sends it the job.
+- **One request, one key, one server.** The board gives the id and the time; the machine keeps both, so its run has
+  the board's dedupe key and the two hours count from when Orchestrate asked. The board keeps its own row closed for
+  the once-an-hour rule and never runs it, and forgets it when the machine refuses the edit.
+
+Orchestrate itself still runs only on the board; running it on a machine while the board is away is #240.
