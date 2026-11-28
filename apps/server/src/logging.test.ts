@@ -29,7 +29,7 @@ describe("the log stamp", () => {
     expect(lines).toEqual([
       ["2026-11-29T08:15:30.123Z [aboard] listening"],
       ["2026-11-29T08:15:30.123Z [git] poll failed: %s", "nope"],
-      ["2026-11-29T08:15:30.123Z", expect.any(Error)],
+      [expect.stringMatching(/^2026-11-29T08:15:30\.123Z Error: boom\n\s+at /)],
       ["2026-11-29T08:15:30.123Z"],
     ]);
   });
@@ -91,6 +91,7 @@ describe("scrubbing", () => {
     "PAIRCODE1234",
     "eyJhbGciOiJIUzI1NiJ9.payload",
     "sk-ant-0123456789abcdefghij",
+    "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
   ];
 
   it("masks credentials in URLs, bearer tokens and pairing links", () => {
@@ -111,10 +112,11 @@ describe("scrubbing", () => {
   it("keeps secrets out of logInfo and the stamped console", () => {
     const { lines, target } = fakeConsole();
     undo = installLogStamp(target, () => NOW);
-    const leaky = `https://u:${SECRETS[1]}@host Bearer ${SECRETS[3]} t3code://app/pair#token=${SECRETS[2]} ${SECRETS[0]} ${SECRETS[4]}`;
+    const leaky = `https://u:${SECRETS[1]}@host Bearer ${SECRETS[3]} t3code://app/pair#token=${SECRETS[2]} ${SECRETS[0]} ${SECRETS[4]} ${SECRETS[5]}`;
     logInfo(target, "machines", leaky);
     target.warn(leaky);
-    const out = lines.flat().join("\n");
+    target.error("[api] unhandled error", new Error(`git clone failed: ${leaky}`));
+    const out = lines.flat().map(String).join("\n");
     expect(out).toContain("[machines]");
     for (const secret of SECRETS) expect(out).not.toContain(secret);
   });

@@ -185,12 +185,14 @@ commands print as they did. A hosted runner's server is started inside `withLogP
 `AsyncLocalStorage` scope that its timers, pollers and requests inherit. A call the board routes into the runner's
 store runs in the board's scope, so it isn't marked.
 
-Nothing secret is logged. Every string a stamped line carries goes through `scrub`, as does `logInfo(log, tag, msg)`
+Secrets are kept out of the log as far as patterns can. Every string or error a stamped line carries goes through `scrub`, as does `logInfo(log, tag, msg)`
 (`integrations/util.ts`), which modules use for their info lines: credentials in a URL (`https://***@host`), a token
-in a link (`#token=***`, a T3 pairing link), bearer tokens and GitHub or API keys are masked. Prompt text is never
+in a link (`#token=***`, a T3 pairing link), bearer tokens, JWTs and GitHub or API keys are masked. An object passed to the console is printed as it is, so log
+strings, not request or config objects. Prompt text is never
 passed to a log. `info` is optional on a module's `Logger`, so a fake that only warns still fits.
 
-The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written only when its counts change: an idle
+The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written only when the number of PRs it polls
+(M) changes: an idle
 runner polling the same PR every 20 seconds used to fill its journal with it.
 
 ### Identity
