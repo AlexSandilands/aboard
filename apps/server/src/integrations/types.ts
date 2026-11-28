@@ -63,6 +63,7 @@ import type { RemoteWork } from "./machines/remoteWork.ts";
 import type { RunnerWork } from "./machines/runnerWork.ts";
 import type { AutopilotSync } from "./machines/autopilotSync.ts";
 import type { RunnerInteractive } from "./machines/runnerInteractive.ts";
+import type { RunnerRelease } from "./machines/runnerRelease.ts";
 import type { HeldFreshness } from "./machines/freshness.ts";
 import type { MachineSync } from "./machines/sync.ts";
 import type { SelfUpdater } from "./machines/selfUpdate.ts";
@@ -93,6 +94,8 @@ export interface RunnerHost {
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */
   interactive: RunnerInteractive;
+  /** Gives a held task back to the board, refusing while it is busy here and cleaning up its worktrees when asked. */
+  release: RunnerRelease;
 }
 
 export interface Integrations {

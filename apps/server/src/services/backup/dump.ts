@@ -18,6 +18,8 @@ const EXCLUDED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   // Rewritten on every read of a session, even when nothing was added.
   session_usage: ["updated_at"],
   session_usage_cursor: ["updated_at"],
+  // A machine's id means nothing on another board; the name and letter it ran under travel as history.
+  tasks: ["ran_on_machine_id"],
 };
 
 /** Per-task rows, each in a stable order that also reads naturally (plan order, round order). */

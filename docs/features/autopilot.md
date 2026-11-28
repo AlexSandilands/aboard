@@ -217,7 +217,7 @@ hide work it only previewed.
 
 `autopilot_runs` holds one row per run: `queued → running → succeeded | failed | skipped`. The runner fills in
 `runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. Starting a run records `checkout_path`
-(`AutopilotRun.checkoutPath`, migration 062): its project's folder as it is then, found through its task when the run
+(`AutopilotRun.checkoutPath`, migration 063): its project's folder as it is then, found through its task when the run
 names no project, null with none. On a runner that folder is the checkout the user chose there
 ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so a machine's run says which checkout it used.
 A board run sent to the machine holding its task (`remoteWork`) starts with the board's folder, so the board replaces

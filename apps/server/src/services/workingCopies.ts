@@ -12,6 +12,8 @@ import {
   type HandOverRequest,
   type HeldEditRequest,
   type HeldEditResult,
+  type HandBackReason,
+  type KeptWorktree,
   type LogPosition,
   type Project,
   type TaskReference,
@@ -78,8 +80,11 @@ export interface WorkingCopiesService {
   setCheckout(project: CopiedProject, folder: string, machineName?: string): Project;
   /** Takes a task from the board: its working copy, with the tasks it points at as references. Sending it again refreshes it. */
   accept(request: HandOverRequest, project: Project): LogPosition;
-  /** Gives a task back: its last state goes in the log and the copy is dropped. Releasing one not held does nothing. */
-  release(taskId: string): LogPosition;
+  /**
+   * Gives a task back: its last state goes in the log and the copy is dropped. Releasing one not held does nothing.
+   * `handBack` is the board's reason for taking a finished task back by itself, with the worktrees kept.
+   */
+  release(taskId: string, handBack?: { reason: HandBackReason; kept: KeptWorktree[] }): LogPosition;
   /**
    * What the board hasn't applied: the entries after `after`. `epoch` is the log the board's position belongs to;
    * when it isn't this runner's (its database was replaced), the answer starts from the beginning. Entries the board
@@ -563,7 +568,7 @@ export function createWorkingCopiesService(
       });
     },
 
-    release(taskId) {
+    release(taskId, handBack) {
       core.write((fx) => {
         const copy = copies.get(taskId);
         const task = repos.tasks.getAny(taskId);
@@ -573,6 +578,7 @@ export function createWorkingCopiesService(
           state: stateOf(task),
           events: events.map(copiedEvent),
           usage: deps.usageOf(taskId),
+          ...(handBack ? { handBack } : {}),
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
         copies.upsert({ ...copy, role: "reference", loggedState: null });

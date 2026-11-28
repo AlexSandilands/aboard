@@ -90,6 +90,35 @@ describe("a runner's logins", () => {
     await detector.logins();
     expect(ran).toHaveLength(count);
   });
+
+  it("logs only the logins whose state changed since the last check", async () => {
+    let now = 0;
+    const lines: string[] = [];
+    const answers: Record<string, ProbeResult> = { "claude auth status": ok, "gh auth status": ok };
+    const detector = createLoginDetector(
+      {
+        env: {},
+        find: (command) => (["claude", "gh"].includes(command) ? `/usr/bin/${command}` : null),
+        run: (exe, args) => {
+          const line = `${exe.replace("/usr/bin/", "")} ${args.join(" ")}`;
+          const key = Object.keys(answers).find((k) => line.startsWith(k));
+          return Promise.resolve(key ? answers[key]! : failed);
+        },
+      },
+      { now: () => now, log: { warn: () => {}, info: (line: string) => lines.push(line) } },
+    );
+    await detector.logins();
+    expect(lines).toEqual([
+      "[logins] claude unchecked → ok, codex unchecked → missing, gh unchecked → ok, git unchecked → missing",
+    ]);
+    now += 120_000;
+    await detector.logins();
+    expect(lines).toHaveLength(1);
+    answers["gh auth status"] = failed;
+    now += 120_000;
+    await detector.logins();
+    expect(lines.at(-1)).toBe("[logins] gh ok → logged-out");
+  });
 });
 
 describe("pushing from each project's checkout", () => {

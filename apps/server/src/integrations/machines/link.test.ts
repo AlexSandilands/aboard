@@ -27,12 +27,14 @@ function world(routes: MachineRoute[] = [ssh, tailnet]) {
   const closed: string[] = [];
   const end = new Map<string, () => void>();
   const states: LinkState[] = [];
+  const lines: string[] = [];
+  let sshError = "ssh engine: Connection refused";
   let answer: LinkProbe = connected;
   const link = createMachineLink({
     routes,
     open: (route) => {
       opened.push(route.kind);
-      if (route.kind === "ssh" && !up.has("ssh")) return Promise.reject(new Error("ssh engine: Connection refused"));
+      if (route.kind === "ssh" && !up.has("ssh")) return Promise.reject(new Error(sshError));
       const handle: RouteHandle = {
         url: `http://${route.kind}.test`,
         close: () => closed.push(route.kind),
@@ -45,6 +47,8 @@ function world(routes: MachineRoute[] = [ssh, tailnet]) {
       return up.has(kind) ? Promise.resolve(answer) : Promise.reject(new Error(`Nothing answers at ${url}`));
     },
     onChange: (state) => states.push(state),
+    name: "engine",
+    log: { warn: () => {}, info: (line: string) => lines.push(line) },
   });
   return {
     link,
@@ -52,6 +56,10 @@ function world(routes: MachineRoute[] = [ssh, tailnet]) {
     opened,
     closed,
     states,
+    lines,
+    failWith: (error: string) => {
+      sshError = error;
+    },
     endTunnel: () => end.get("ssh")?.(),
     answerWith: (probe: LinkProbe) => {
       answer = probe;
@@ -185,6 +193,45 @@ describe("a machine's link", () => {
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 3);
     // Connecting, then connected; the checks after that change nothing.
     expect(w.states.map((s) => s.connection)).toEqual(["connecting", "connected"]);
+    w.link.close();
+  });
+});
+
+describe("a machine's link in the log", () => {
+  it("says a route failing once per reason, and again when it opens", async () => {
+    const w = world();
+    w.up.delete("ssh");
+    await vi.advanceTimersByTimeAsync(0);
+    // Tried again on every check, failing the same way each time.
+    await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 4);
+    expect(w.opened.filter((k) => k === "ssh").length).toBeGreaterThan(2);
+    expect(w.lines).toEqual([
+      "[machines] engine: route 1 (ssh engine) failed: ssh engine: Connection refused",
+      "[machines] engine: route 2 (http://100.101.102.103:4318) opened",
+    ]);
+
+    w.failWith("ssh engine: Network is unreachable");
+    await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 4);
+    expect(w.lines.slice(2)).toEqual([
+      "[machines] engine: route 1 (ssh engine) failed: ssh engine: Network is unreachable",
+    ]);
+
+    w.up.add("ssh");
+    await vi.advanceTimersByTimeAsync(retryDelayMs(10) + LINK_CHECK_INTERVAL_MS);
+    expect(w.lines.slice(3)).toEqual([
+      "[machines] engine: route 2 (http://100.101.102.103:4318) set aside for route 1 (ssh engine), which works again",
+      "[machines] engine: route 1 (ssh engine) opened",
+    ]);
+    w.link.close();
+  });
+
+  it("says why a tunnel in use ended", async () => {
+    const w = world([ssh]);
+    await vi.advanceTimersByTimeAsync(0);
+    w.up.delete("ssh");
+    w.endTunnel();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.lines).toContain("[machines] engine: route 1 (ssh engine) dropped: The tunnel closed");
     w.link.close();
   });
 });

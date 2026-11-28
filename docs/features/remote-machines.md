@@ -195,6 +195,29 @@ The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written on
 (M) changes: an idle
 runner polling the same PR every 20 seconds used to fill its journal with it.
 
+#### What each side records
+
+Each step of machine work is one `info` line, on both sides, so a run on a machine can be followed from the two logs
+alone. A line is written when something changes (a route goes up or down, a job starts or ends, a login changes),
+never for a repeat of the same state: the board's 8-second long polls and a route failing again for the same reason
+write nothing. Tasks are named by `taskLabel`, jobs and runs by their kind, id and task, never by their prompt; a
+span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
+
+| Side   | Tag            | Lines                                                                                                                                                                                                                                                                                                       |
+| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Board  | `[machines]`   | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                           |
+| Board  | `[machines]`   | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                             |
+| Board  | `[machines]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
+| Board  | `[machines]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
+| Board  | `[machines]`   | The board's settings, Autopilot's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Autopilot's settings                                                                                                                                        |
+| Both   | `[autopilot]`  | Each Autopilot run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
+| Runner | `[machines]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/machine.ts`)                                                                                                                                       |
+| Runner | `[machines]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
+| Runner | `[machines]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Autopilot's taken, and projects cloned for a pinned automation                                                                                                                  |
+| Runner | `[update]`     | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                  |
+| Runner | `[t3]`         | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                 |
+| Runner | `[logins]`     | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                  |
+
 ### Identity
 
 A machine is its `instanceId`: the random id in `<data dir>/instance-id` that every data dir gets on first start
@@ -592,7 +615,8 @@ poller read of them: each side polls for itself, except a session that ran on th
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
 archiving and deleting. A held task can't be archived (by itself, with its epic, or by Autopilot's Auto-archive),
 deleted, moved to another project or made an epic, and its project can't be archived or deleted, until it is taken
-back; its epic and its place in the lane change on the
+back (a finished one comes back by itself: [handing a finished task back](#handing-a-finished-task-back)); its epic
+and its place in the lane change on the
 board without the machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
@@ -614,7 +638,7 @@ entry is **the task's whole state after the change**, plus the activity entries 
 | ---------- | ---------------------------------------------- | ---------------------------------------------------------- |
 | `state`    | A held task changed                            | The state, the new activity, and what its sessions and runs there have used |
 | `created`  | A task was made on the runner                  | Its identity, project and references too; it is held at once |
-| `released` | The board took the task back                   | The last state; the runner drops its copy with this entry  |
+| `released` | The board took the task back                   | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
 | `run`      | A run of the machine's own Autopilot was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
 | `notice`   | A notification was raised on the runner (format 2) | Its kind, task, title, body and dedupe key          |
 
@@ -738,7 +762,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
   `PATCH /api/projects/:id {runOn}`. Only the user sets it: no MCP tool does. An epic, a manual or archived task has
   none, and an unknown machine is refused.
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
-  one that started here stays here, and one held stays held until it is pulled back.
+  one that started here stays here, and one held stays held until it is finished or pulled back.
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:
@@ -774,12 +798,14 @@ machine), then this machine. A machine the board no longer has counts as no choi
   the project's folder for a task that runs here; nothing while it isn't known. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
   prefix (`D182`): outlined for a task that will start there, tinted while held, with an amber dot while edits wait,
-  greyed and struck through while the machine can't be reached. Project settings › General has Runs on. All of it
-  shows only once a machine is connected and the project has a folder.
+  greyed and struck through while the machine can't be reached, and as history once it is back
+  ([where a task ran](#where-a-task-ran)). Project settings › General has Runs on. All of it shows only once a machine
+  is connected and the project has a folder.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
   now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
-- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, and `Held by: devbox
-  (…)` once it has, and that only the user changes it.
+- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, `Held by: devbox
+  (…)` once it has (and that it comes back by itself once finished, or when the user pulls it back), and `Ran on:
+  devbox` once it is back; only the user changes where a task runs.
 
 A task-less scheduled automation's own machine pin is #184's, with Autopilot on the machine: a job today needs a held
 task.
@@ -791,6 +817,49 @@ refused (CONFLICT, naming the automation) while a run for the task is queued or 
 machine to stop; runs push their own branch. Otherwise it takes the task back as below (with `force` for a machine that
 can't be reached, which the panel offers only then), sets the task to `here`, and fetches `origin` in the board's
 checkout so the branch the machine pushed is here. A fetch that fails is logged, not fatal.
+
+### Handing a finished task back
+
+A finished task the machine holds comes back by itself, so it doesn't sit held for ever after its PR merged
+(`machineSync.handBackFinished`). Nothing about it shows but one activity line; there is no prompt, toast or confirm.
+
+- **When.** After each read of the machine's log that left nothing more to read, the read loop runs a pass for that
+  machine: outside `pump` (a release reads the log itself, so a pass inside it would re-enter), not awaited, and one
+  at a time per machine (a call during one does nothing). It runs only for a machine that is connected, has the
+  `releaseIfIdle` capability (an older runner's tasks wait for the user to pull them back), and is settled
+  ([after a wake](#after-a-wake)): what is judged is the board's copy of each task.
+- **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
+  (`"wont_do"`), and that nothing on the board's side still works on: no busy agent link (`agentAtWorkOn`, which
+  includes a session on the machine, whose status travels), no board run queued or going, and no run
+  [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
+  correction may change the task.
+- **How.** The release as [below](#taking-a-task-back), with `DELETE /machine/tasks/:id?ifIdle=1&handBack=<reason>`
+  (and `mergedHeads=<sha,…>`, the head commits of the task's merged PRs as the board polled them). The runner (`integrations/machines/runnerRelease.ts`)
+  refuses (CONFLICT) while a job for the task is going there (`jobs.runningFor`), an Autopilot run of its own or the
+  board's is queued or going, or an agent is at work on it, and also while its own copy isn't finished: the board's
+  copy may be behind (reopened there). A refusal is no failure: the task stays held and the board asks again after
+  `HAND_BACK_RETRY_MS` (2 minutes). Other failures are logged. Once the hold has ended the board fetches `origin`, as
+  Pull back does, but leaves where the task runs alone: a reopened task starts where it, or its project, is set to.
+- **Cleaning up on the machine.** Before it releases, the runner reads the task's worktrees while it still has the
+  task's rows (a release may drop them): its runs' `worktreePath` and the folders of its agent sessions whose process
+  is gone (an open session, idle at its prompt, keeps its folder, and so does one whose status hasn't been read yet), only those inside its worktrees folder, never a
+  project's checkout. Each goes through `removeWorktree` with the Autopilot and session branch prefixes: one with
+  uncommitted changes is kept (`dirty`), and one whose branch has commits on no branch of `origin` too (`unpushed`),
+  so a Won't do task's unpushed work is never lost, unless its tip is one of `mergedHeads` or behind one: a squash
+  merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged, so
+  such a worktree's branch is deleted by force (`mergedBranch`), which git's own merge check would refuse. Then it checks
+  again that nothing started meanwhile, and logs `released` with `handBack {reason, kept}`.
+- **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
+  done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.
+
+### Where a task ran
+
+A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
+written at each hand-over (`holds.confirm`) and for a task made on the machine, and never cleared by a release. The
+card's number keeps the machine's letter as history once nothing holds it (the web's `ran` placement: the letter in a
+softer violet, no pill), unless it is about to start on a machine, and the panel's chip reads "Ran on devbox" as plain
+text while the task can't be pointed elsewhere. The name and prefix are copied, so the history reads the same after
+the machine is removed; a backup leaves out only the machine's id, which means nothing on another board.
 
 ### Taking a task back
 
@@ -1617,7 +1686,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/holds.ts`     | A board's holds: preparing a hand-over, applying log entries, settling edits |
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
-| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
+| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
+| `apps/server/src/integrations/machines/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
 | `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
 | `apps/server/src/integrations/machines/checkouts.ts` | A board's own runner's clones of the board's projects      |

@@ -18,7 +18,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { isT3TokenRefusal, type T3Integration } from "../t3.ts";
-import { messageOf } from "../util.ts";
+import { logInfo, messageOf } from "../util.ts";
 
 // Interactive work a board starts on a task this runner holds (docs/features/remote-machines.md#interactive-work):
 // threads in this machine's own T3 Code, and the folder and link of a CLI session the board then opens over SSH.
@@ -71,7 +71,7 @@ interface AwaitingTerminal {
 }
 
 /** The branch prefix of a session's worktree, as on a board (integrations/sessionLaunch.ts). */
-const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
+export const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 /** What `/machine/status` says of a T3 Code, from its integration's status and what the stored token allows. */
 export function machineT3Status(status: T3IntegrationStatus, tokenSet: boolean, access: T3Access): MachineT3Status {
@@ -179,8 +179,20 @@ export function createRunnerInteractive(deps: {
           `${name} runs tasks inside ${BRAND.name} there, which shares its T3 Code connection: connect T3 Code in ${BRAND.name}'s Settings on ${name}.`,
         );
       }
-      const result = await deps.t3.connect(value);
-      return { t3: t3Status(), warning: result.warning ?? null };
+      let result: Awaited<ReturnType<typeof deps.t3.connect>>;
+      try {
+        result = await deps.t3.connect(value);
+      } catch (error) {
+        logInfo(console, "t3", `the board's request to connect T3 Code failed: ${messageOf(error)}`);
+        throw error;
+      }
+      const status = t3Status();
+      logInfo(
+        console,
+        "t3",
+        `connected T3 Code at the board's request: ${status.state}${result.warning ? ` (${result.warning})` : ""}`,
+      );
+      return { t3: status, warning: result.warning ?? null };
     },
 
     async session(raw) {

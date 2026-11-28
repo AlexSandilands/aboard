@@ -50,7 +50,9 @@ export const RUNNER_INSTRUCTIONS =
   "machine until the board takes it back; made while the board can't be reached, it gets the machine's prefix in " +
   'its number ("#E7"), which it keeps. Epics, Autopilot, starting or messaging threads and merging are the ' +
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
-  "machine, so the board opens it here.";
+  "machine, so the board opens it here. A task that is finished (Done, Won't do or archived) goes back to the board " +
+  "by itself once nothing works on it here, and this machine then removes its worktrees that hold nothing unpushed: " +
+  "push your work before you finish a task.";
 
 /**
  * Appended to a board's instructions while it also runs tasks for another board (hostedRunner.ts): agents working for

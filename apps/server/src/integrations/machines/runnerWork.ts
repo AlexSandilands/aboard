@@ -18,7 +18,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
@@ -189,8 +189,28 @@ export function createRunnerWork(deps: {
         throw new Error(redact(messageOf(error)), { cause: error });
       }
     };
-    return deps.jobs.start(request, handler, { timeoutMs, cancellable: true });
+    return deps.jobs.start(request, logged(`operation ${spec.id} (job ${request.id})`, handler), {
+      timeoutMs,
+      cancellable: true,
+    });
   };
+
+  /** A job's handler that says when the board's job came and how it ended, by its kind, id and task only. */
+  const logged =
+    <R extends MachineJobRequest | MachineOperationRequest>(label: string, handler: JobHandler<R>): JobHandler<R> =>
+    async (job, update, signal) => {
+      const startedAt = Date.now();
+      logInfo(log, "machines", `${label}: started for the board`);
+      try {
+        const result = await handler(job, update, signal);
+        logInfo(log, "machines", `${label}: done after ${elapsed(Date.now() - startedAt)}`);
+        return result;
+      } catch (error) {
+        const how = signal.aborted ? "cancelled" : `failed: ${messageOf(error).slice(0, 200)}`;
+        logInfo(log, "machines", `${label}: ${how} after ${elapsed(Date.now() - startedAt)}`);
+        throw error;
+      }
+    };
 
   /** The folder a held task's commands run in: this machine's checkout of its project. */
   const checkoutOf = (taskId: string): string => {
@@ -304,16 +324,16 @@ export function createRunnerWork(deps: {
         throw new AppError("VALIDATION", `This machine's version can't do "${request.kind}"; update it`);
       }
       const s = deps.services();
+      let label = "That task";
+      try {
+        label = taskLabel(s.tasks.summary(request.taskId));
+      } catch {
+        // Not a task this machine has at all.
+      }
       if (s.workingCopies.role(request.taskId) !== "held") {
-        let label = "That task";
-        try {
-          label = taskLabel(s.tasks.summary(request.taskId));
-        } catch {
-          // Not a task this machine has at all.
-        }
         throw new AppError("CONFLICT", `${label} isn't held by this machine, so nothing runs for it here`);
       }
-      return deps.jobs.start(request, handler);
+      return deps.jobs.start(request, logged(`${request.kind} job ${request.id} for ${label}`, handler));
     },
 
     async read(id, after, wait) {

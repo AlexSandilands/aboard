@@ -69,6 +69,15 @@ export interface TaskRecord {
   deletedAt: string | null;
   /** Where it runs: a connected machine's id or `here`; null follows its project (contracts runOn.ts). */
   runOn: string | null;
+  /** The last machine that held it, kept once it is back (remote-machines.md#where-a-task-ran); null if none did. */
+  ranOn: RanOnRecord | null;
+}
+
+/** A machine a task ran on. `machineId` is null once the machine is unknown here (a restore on another board). */
+export interface RanOnRecord {
+  machineId: string | null;
+  name: string;
+  prefix: string;
 }
 
 interface TaskRow {
@@ -109,6 +118,9 @@ interface TaskRow {
   moved_to_json: string | null;
   deleted_at: string | null;
   run_on: string | null;
+  ran_on_machine_id: string | null;
+  ran_on_machine_name: string | null;
+  ran_on_machine_prefix: string | null;
 }
 
 const toRecord = (r: TaskRow): TaskRecord => ({
@@ -149,6 +161,10 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   movedTo: parseMovedTo(r.moved_to_json),
   deletedAt: r.deleted_at,
   runOn: r.run_on,
+  ranOn:
+    r.ran_on_machine_name !== null
+      ? { machineId: r.ran_on_machine_id, name: r.ran_on_machine_name, prefix: r.ran_on_machine_prefix ?? "" }
+      : null,
 });
 
 const toRow = (t: TaskRecord): TaskRow => ({
@@ -189,6 +205,9 @@ const toRow = (t: TaskRecord): TaskRow => ({
   moved_to_json: t.movedTo ? JSON.stringify(t.movedTo) : null,
   deleted_at: t.deletedAt,
   run_on: t.runOn,
+  ran_on_machine_id: t.ranOn?.machineId ?? null,
+  ran_on_machine_name: t.ranOn?.name ?? null,
+  ran_on_machine_prefix: t.ranOn?.prefix ?? null,
 });
 
 export interface TaskFilter {
