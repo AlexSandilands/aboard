@@ -986,6 +986,21 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(launches[0]!.prompt).toContain("never merge a pull request");
     });
 
+    it("starts T3 from origin's copy of every base for a run on a machine (fromOrigin)", async () => {
+      const { launches, start } = setup({ t3: T3_UP });
+      // No base named: the default branch, from origin.
+      await start({ options: { runner: "t3" }, workspace: { fromOrigin: true } });
+      expect(launches[0]).toMatchObject({ startFromOrigin: true });
+      expect(launches[0]).not.toHaveProperty("baseRef");
+      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature", fromOrigin: true } });
+      expect(launches[1]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
+      // On a board, a base the automation named is taken as it is here, and none is T3's own choice.
+      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature" } });
+      expect(launches[2]).not.toHaveProperty("startFromOrigin");
+      await start({ options: { runner: "t3" } });
+      expect(launches[3]).not.toHaveProperty("startFromOrigin");
+    });
+
     it("Auto runs headless when T3 isn't connected; T3 only fails; Headless only skips T3", async () => {
       const auto = setup({ t3: T3_DOWN });
       expect((await auto.start({ options: { runner: "auto" } })).runner).toBe("headless");

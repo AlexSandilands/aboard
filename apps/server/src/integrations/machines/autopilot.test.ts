@@ -1,5 +1,6 @@
-import { AUTOPILOT_START_PLANNED } from "@repo/contracts";
+import { AUTOPILOT_START_PLANNED, prWaitsForAgent } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { workingAgents } from "../../autopilot/automations/startPlanned.ts";
 import { createAutopilotEngine } from "../../autopilot/engine.ts";
 import { boardPlacement, runnerPlacement } from "../../autopilot/placement.ts";
 import type { Runner, RunnerRequest } from "../../autopilot/types.ts";
@@ -128,7 +129,7 @@ describe("Autopilot on a machine", () => {
 
     await runnerPass();
     expect(onRunner.map((r) => r.run.taskId)).toEqual([first.id]);
-    // A runner's runs go headless and from origin, whatever the automation's runner says.
+    // A runner's runs start from origin, and go headless unless its T3 Code can take them (runnerWork.test.ts).
     expect(asRunnerRequest(onRunner[0]!)).toMatchObject({
       options: { runner: "headless" },
       workspace: { fromOrigin: true },
@@ -738,6 +739,44 @@ describe("Starting a task set to run on a machine", () => {
       await sync();
     }
     expect(board.services.tasks.summary(next.id).attentionRequest).toBeNull();
+  });
+
+  it("sees on the machine that a T3 thread it started is still at work: Start planned's slot and Review PRs' wait", async () => {
+    const { runner, machine, board, first } = await setup();
+    await board.integrations.machineSync.handOver(first.id, machine.id, "user");
+    // The machine's Start planned started it in its own T3 Code; the run ended once the thread was up.
+    const threadUrl = runner.services.links.add(
+      first.id,
+      {
+        t3Thread: { environmentId: "env-1", threadId: "thread-1", machine: { id: runner.instanceId, name: "engine" } },
+      },
+      "autopilot",
+    ).url;
+    const recorded = runner.services.autopilot.record({
+      automation: AUTOPILOT_START_PLANNED,
+      candidate: { dedupeKey: `start:${first.id}:machine`, summary: "start", taskId: first.id },
+      dryRun: false,
+    })!;
+    runner.services.autopilot.start(recorded.id);
+    runner.services.autopilot.update(recorded.id, { runner: "t3", threadUrl });
+    runner.services.autopilot.finish(recorded.id, {});
+    runner.services.tasks.move(first.id, { status: "in_progress" }, "claude");
+    const now = () => Date.now() + 1_000;
+    const at = () => runner.services.tasks.summary(first.id);
+    const runs = () => runner.services.autopilot.runsForTask(first.id);
+    // Its own poll of its T3 Code reads the thread at work, after the run ended.
+    const link = at().links.find((l) => l.kind === "t3_thread")!;
+    runner.services.links.setSnapshot(link.id, { title: "T", status: "working" });
+    // The machine's own run, not a board's: it takes this machine's room.
+    expect(runs()[0]).toMatchObject({ runner: "t3", machine: null });
+    expect(workingAgents(runner.services, new Date(now()))).toBe(1);
+    const review = { task: at(), autoReview: false, runs: runs(), headSince: now() - 10 * 60_000, now: now() };
+    expect(prWaitsForAgent(review)).toBe(true);
+
+    // Once the thread is idle, the slot frees and Review PRs goes ahead.
+    runner.services.links.setSnapshot(link.id, { title: "T", status: "idle" });
+    expect(workingAgents(runner.services, new Date(now()))).toBe(0);
+    expect(prWaitsForAgent({ ...review, task: at() })).toBe(false);
   });
 
   it("doesn't flag a task the machine's quiet hours hold back", async () => {

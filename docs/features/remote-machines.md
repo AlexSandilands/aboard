@@ -1236,13 +1236,18 @@ errors of a restart start with "The board restarted", so they don't count toward
 
 **Runs.** The board's runner is wrapped (`remoteWork.runner`): a request whose task is held goes to its machine,
 anything else (a task the board holds, a run with no task, a nudge into a T3 thread) runs here. On the machine
-`runnerWork` hands it to the same `createAutopilotRunner`, so the worktree is under the runner's data dir
-(`<data dir>/worktrees`), with the push guard and, for a run that has them, run tools minted and served by the
-runner itself. Three things differ from a run on a board:
+`runnerWork` hands it to the machine's runner (`createMachineRunner`, which its own Autopilot's runs go through too)
+and on to the same `createAutopilotRunner`, so the worktree is under the runner's data dir (`<data dir>/worktrees`),
+with the push guard and, for a run that has them, run tools minted and served by the runner itself. Three things
+differ from a run on a board:
 
-- It is always headless. An automation set to T3 Code still runs, and its detail says "Ran headless on devbox".
+- It runs in the machine's own T3 Code only when it can ([below](#t3-code-threads-from-autopilot)), else headless:
+  an automation set to T3 Code still runs, and its detail says why ("Ran headless on devbox: its T3 Code isn't
+  connected."). A machine from before this (no `t3Runs` capability) is sent every job headless, and the board's note
+  says to update it.
 - It starts from origin's copy of its base, after a fetch: the default branch, the epic's integration branch
-  (`prBase`) or the base the automation named, by the rules a board uses. Nothing names `origin/main`.
+  (`prBase`) or the base the automation named, by the rules a board uses, and a T3 thread's worktree the same way
+  (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
 - The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) on top of the CLI's own
   servers, since a machine set up only as a runner has no registration for it.
 
@@ -1386,8 +1391,8 @@ the machine, where its engine then picks the work up again. A retry the machine 
 the board's run its key back. A retry of a pinned automation's task-less run (the machine's own, or one from before the pin it has as
 history) goes in the config (`retried`, for a week) and the runner retires the same run.
 
-**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, headless and from
-origin (`asRunnerRequest`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
+**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, from origin and in
+its T3 Code or headless (`createMachineRunner`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
 and the board keeps it under the same id with `machine_id` and `machine_name` set (`autopilot.keepFromMachine`). A run
 the board sent as a job isn't logged: the board has it. Such runs show "on devbox" in the run history and the task's
 Autopilot section. The board's limits, `recover` and worktree cleanup leave them out, and the board counts each
@@ -1442,6 +1447,55 @@ button name such machines.
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
+
+#### T3 Code threads from Autopilot
+
+An automation set to T3 Code or Auto starts its run on the machine as a thread in the machine's own T3 Code, which
+shows in the user's T3 app like any thread there, when all of these hold, checked in this order (`createT3Blocker` in
+`runnerWork.ts`):
+
+- the machine's T3 Code is `connected` ([its states](#connecting-it-from-the-board)), looked at again first when it
+  isn't, since the cached status can be a minute stale and is empty just after a restart;
+- it has the task's project, found as a launch finds it (`T3Integration.projectFor`: by folder, the stored one, then
+  another clone, [its project in T3 Code](#its-project-in-t3-code));
+- an agent in the thread can reach this runner's MCP server, which its prompt needs to read the task: a thread gets
+  only the servers the user's CLI config there names, unlike a headless run, which is given the runner's own. So some
+  CLI found on the machine must have an entry pointing at the runner (`agentMcpBlocker`, from the providers' check,
+  cached a minute). Which CLI T3 Code will run isn't known before the launch, so any one counts. One pointing at a
+  board on the same machine doesn't. A board's own runner skips this: its board passes such calls on to it
+  ([a board that is also a runner](#a-board-that-is-also-a-runner)).
+
+Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
+
+| Detail                                                                                              | When                                  |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Ran headless on engine: its T3 Code isn't connected.                                                | No token                              |
+| Ran headless on engine: T3 Code isn't running there.                                                | Not found, or not answering           |
+| Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
+| Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
+
+A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
+may not run T3 Code there at all and the work still gets done. A run that can only be headless (read-only, with tools
+or structured output) stays headless without asking. The thread is linked with `ref.machine` like any the machine
+starts, polled there, and its snapshot reaches the board with the task's state. So the machine's Start planned keeps
+its slot taken while the thread works (`workingAgents`: its own runs have no `machine`), Review PRs waits on it
+(`prWaitsForAgent`), and the board counts it against the machine's limits (`machineAgentHold`).
+
+**Nudges.** Fix PRs on the machine nudges the task's thread (`implementingThread`) through the machine's own T3 Code
+whenever that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3
+Code reports, as a board's own runner's threads are). It is nudged as a board nudges one, whatever T3 Code's state or
+the project mapping: a T3 Code that is briefly down (restarting) is waited for, up to ten minutes, and one that refuses
+fails the run. It never starts a second agent on the PR's branch beside a thread that may pick up again, and a stale
+thread isn't nudged at all (Fix PRs' `liveThread` needs a snapshot seen lately). Only a thread in another T3 Code (the
+board's, from before the hand-over) can never be messaged from there, so the fix starts afresh from the PR's branch,
+which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail says "Started
+afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or `headless`, not
+`nudge`.
+
+An agent in such a thread uses whatever MCP servers the user's CLI config on the machine names, like a thread the user
+starts there: the runner's own MCP endpoint is passed only to its headless runs, hence the check above.
 
 #### Orchestrate while the board is away
 
@@ -1926,7 +1980,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
-| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings |
+| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |

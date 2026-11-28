@@ -56,6 +56,7 @@ describe("machine descriptor", () => {
         "tasklessJobs",
         "releaseIfIdle",
         "launchHandOver",
+        "t3Runs",
         "checkouts",
         "t3Projects",
       ],

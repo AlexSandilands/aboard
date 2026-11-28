@@ -504,6 +504,11 @@ export interface T3Integration {
   /** T3 Code's projects as its live shell has them now. Throws a sentence when T3 can't be asked. */
   liveProjects(): Promise<T3ShellProject[]>;
   /**
+   * The T3 project a launch for one of this server's projects would start its thread in, found as a launch finds it;
+   * null when T3 Code has none. Throws when T3 can't be asked.
+   */
+  projectFor(projectId: string): Promise<T3ShellProject | null>;
+  /**
    * Makes a project in T3 Code for a folder (`projects.mutate` with `project.create`, which the operate scope allows),
    * and answers it as T3 has it.
    */
@@ -742,14 +747,17 @@ export function createT3Integration(deps: {
     return { shell, origin, environmentId, bearer };
   };
 
+  /** A project's T3 project: a runner matches its board's projects in its Projects card's order, else as a board does. */
+  const findT3Project = async (project: Project, shell: ShellSnapshot) =>
+    (await deps.findProject?.(project, shell.projects)) ?? resolveT3Project(project, shell);
+
   const launchContext = async (target: LaunchTarget) => {
     const { shell, origin, environmentId, bearer } = await liveShell();
     const task = "taskId" in target ? deps.services().tasks.summary(target.taskId) : null;
     // What picks the model: the task, or one a runner doesn't hold yet, which the board described.
     const modelFrom = task ?? ("task" in target ? (target.task ?? null) : null);
     const project = deps.services().projects.get("projectId" in target ? target.projectId : task!.projectId);
-    // A runner matches its board's projects in the order its Projects card shows (folder first), else as a board does.
-    const t3Project = (await deps.findProject?.(project, shell.projects)) ?? resolveT3Project(project, shell);
+    const t3Project = await findT3Project(project, shell);
     if (!t3Project)
       throw new AppError("VALIDATION", deps.missingProject?.(project) ?? `${project.title} isn't a project in T3 Code`);
     return { task, modelFrom, shell, t3Project, origin, environmentId, bearer };
@@ -1147,6 +1155,12 @@ export function createT3Integration(deps: {
   const liveProjects = async (): Promise<T3ShellProject[]> =>
     (await liveShell()).shell.projects.map(({ id, title, workspaceRoot }) => ({ id, title, workspaceRoot }));
 
+  const projectFor = async (projectId: string): Promise<T3ShellProject | null> => {
+    const { shell } = await liveShell();
+    const found = await findT3Project(deps.services().projects.get(projectId), shell);
+    return found ? { id: found.id, title: found.title, workspaceRoot: found.workspaceRoot } : null;
+  };
+
   const createProject = async (input: { title: string; workspaceRoot: string }): Promise<T3ShellProject> => {
     const { origin, bearer } = await liveShell();
     const projectId = randomUUID();
@@ -1207,6 +1221,7 @@ export function createT3Integration(deps: {
     threadUsage,
     listProjects,
     liveProjects,
+    projectFor,
     createProject,
     launchOptions: async (taskId, choice) => (await loadLaunchOptions({ taskId }, choice)).options,
     projectLaunchOptions: async (projectId, as) =>
