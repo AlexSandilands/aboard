@@ -1,0 +1,247 @@
+import {
+  BRAND,
+  FIX_AGENT_BUDGET_USD,
+  FIX_AGENT_MAX_TURNS,
+  FIX_COMMAND_OPERATION,
+  FIX_WITH_AGENT_OPERATION,
+  fixPlan,
+  fixTitle,
+  fixVerifyCommand,
+  PRIVILEGE_COMMANDS,
+  type MachineFixId,
+  type MachineFixResult,
+} from "@repo/contracts";
+import { AppError } from "../../errors.ts";
+import { readClaudeResult, resolveExecutable } from "../claudeCli.ts";
+import { remoteSh } from "../remoteTerminal.ts";
+import { shQuote } from "../terminal.ts";
+import { EXTRA_PATH } from "./checkScript.ts";
+import type { LoginDetector } from "./logins.ts";
+import { defineOperation, type MachineOperation, type OperationContext } from "./operations.ts";
+import type { ReadinessDetector } from "./readiness.ts";
+
+// Fixing what this machine is missing, for its board (docs/features/remote-machines.md#fixing-from-the-board). The
+// board names a fix by its id; what runs is looked up here, with this machine's own OS, and only a command that
+// needs no sudo, password or browser is run. Fix with agent has Claude Code try what that can't do, without sudo,
+// and is refused outright where sudo works without a password. Both have the runner check again when they end.
+
+export interface FixDeps {
+  readiness: Pick<ReadinessDetector, "within" | "forget" | "sudoNow" | "shell">;
+  logins: Pick<LoginDetector, "loginsWithin" | "forget">;
+  platform?: NodeJS.Platform;
+  /** Claude Code's executable; found on the runner's PATH, as its login check finds it, unless given. */
+  claude?: () => string | null;
+}
+
+/** How long a fix waits for the OS the readiness check found, which it needs to pick the command. */
+const READINESS_WAIT_MS = 15_000;
+
+/**
+ * Nothing in a fix may stop to ask: git and apt don't prompt, sudo's helper fails at once. stdin is closed as well,
+ * so a program that asks anyway reads nothing.
+ */
+export const NO_PROMPT_ENV: Record<string, string> = {
+  GIT_TERMINAL_PROMPT: "0",
+  DEBIAN_FRONTEND: "noninteractive",
+  SUDO_ASKPASS: "/bin/false",
+  HOMEBREW_NO_AUTO_UPDATE: "1",
+  npm_config_yes: "true",
+};
+
+/** A line for the shell a session gets: the PATH folders installers use first, then `script`. */
+const loginScript = (script: string) => `PATH=${EXTRA_PATH}:$PATH; export PATH; ${script}`;
+
+/** Runs `script` in the user's login shell, the way the card's own check does, so it finds what a session would. */
+function inLoginShell(ctx: OperationContext<unknown>, shell: string, script: string) {
+  return ctx.exec(shell, ["-c", remoteSh(loginScript(script))], { env: NO_PROMPT_ENV });
+}
+
+/** Whether the fix's check passes now; null when it couldn't be run. */
+async function verify(ctx: OperationContext<unknown>, shell: string, fix: MachineFixId): Promise<boolean | null> {
+  const result = await inLoginShell(ctx, shell, fixVerifyCommand(fix)).catch(() => null);
+  if (!result || result.exitCode === null) return null;
+  return result.exitCode === 0;
+}
+
+const OUTPUT_KEEP = 4_000;
+const tail = (text: string) => (text.length > OUTPUT_KEEP ? `…${text.slice(-OUTPUT_KEEP)}` : text);
+
+async function machineOs(deps: FixDeps) {
+  const found = await deps.readiness.within(READINESS_WAIT_MS);
+  return found?.os ?? null;
+}
+
+/** `fix-command`: a fix's allow-listed command, as this machine's own OS has it, then the check again. */
+export function fixCommandOperation(deps: FixDeps): MachineOperation<typeof FIX_COMMAND_OPERATION.args> {
+  return defineOperation({
+    spec: FIX_COMMAND_OPERATION,
+    async run(ctx) {
+      const { fix } = ctx.args;
+      if ((deps.platform ?? process.platform) === "win32") {
+        throw new AppError("CONFLICT", "Fix doesn't run commands on Windows; run it yourself");
+      }
+      const plan = fixPlan(fix, await machineOs(deps));
+      if (plan.kind !== "run") {
+        const why =
+          plan.reason === "sudo"
+            ? "it needs sudo"
+            : plan.reason === "windows"
+              ? "this machine runs Windows"
+              : "this machine's package manager isn't known";
+        throw new AppError(
+          "CONFLICT",
+          `${fixTitle(fix)} isn't one the board can run here: ${why}.${plan.command ? ` Run \`${plan.command}\` yourself.` : ""}`,
+        );
+      }
+      ctx.update({ progress: `Running ${plan.command}` });
+      const ran = await inLoginShell(ctx, deps.readiness.shell, plan.argv.map(shQuote).join(" "));
+      deps.readiness.forget();
+      deps.logins.forget();
+      const verified = await verify(ctx, deps.readiness.shell, fix);
+      return {
+        ok: ran.exitCode === 0,
+        exitCode: ran.exitCode,
+        output: tail(ran.output.trim()),
+        verified,
+      } satisfies MachineFixResult;
+    },
+  });
+}
+
+/**
+ * Claude Code's deny rules for a fix: every way of writing a command that becomes root that the rules can see.
+ * They match the command as written, so they are a guard rail; the hard control is that the agent runs only where
+ * sudo asks for a password, with nothing that could give one.
+ */
+export function privilegeDenyRules(): string[] {
+  return PRIVILEGE_COMMANDS.flatMap((cmd) => [`Bash(${cmd})`, `Bash(${cmd} *)`, `Bash(* ${cmd})`, `Bash(* ${cmd} *)`]);
+}
+
+/** The built-in tools the agent of a fix may use without asking: the shell and the files. No MCP server at all. */
+export const FIX_AGENT_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch"];
+
+/** `claude -p` arguments for a fix's agent. The prompt goes over stdin. */
+export function fixAgentArgs(): string[] {
+  return [
+    "-p",
+    "--output-format",
+    "json",
+    // acceptEdits with an allow list: in -p nothing else is asked, so anything not allowed is refused.
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    ...FIX_AGENT_TOOLS,
+    "--disallowedTools",
+    ...privilegeDenyRules(),
+    // None of the user's MCP servers (the board's included) and only their own settings: it fixes one thing here.
+    "--strict-mcp-config",
+    "--setting-sources",
+    "user",
+    "--max-turns",
+    String(FIX_AGENT_MAX_TURNS),
+    "--max-budget-usd",
+    String(FIX_AGENT_BUDGET_USD),
+  ];
+}
+
+/** What the agent of a fix is told: the item, how it is usually fixed, what it may not do and how to check it. */
+export function fixAgentPrompt(input: {
+  fix: MachineFixId;
+  machineName: string;
+  command: string | null;
+  needsSudo: boolean;
+  failedOutput?: string | undefined;
+}): string {
+  const verifyCommand = fixVerifyCommand(input.fix);
+  const usual = input.command
+    ? `The usual fix is \`${input.command}\`${input.needsSudo ? ", which needs sudo, so it isn't an option here" : ""}.`
+    : "This machine's package manager isn't known.";
+  return [
+    `You are fixing one missing prerequisite on ${input.machineName}, a machine the ${BRAND.name} board runs coding agents on. ` +
+      `Nobody is watching: no one can answer a question or type a password.`,
+    "",
+    `The item: ${fixTitle(input.fix)}. ${usual}`,
+    ...(input.failedOutput ? ["", "Running the usual fix failed with:", "```", input.failedOutput, "```"] : []),
+    "",
+    "Rules:",
+    `- Never run ${PRIVILEGE_COMMANDS.join(", ")} or anything else that becomes root, and don't try to get a password. ` +
+      "Install into the user's home folder instead (~/.local, ~/.npm-global, a user-level package manager).",
+    "- Don't touch system files, other users' files, credentials or SSH keys.",
+    "- Change as little as you can. If you put a folder on the PATH, do it in ~/.profile, so a login shell finds it.",
+    `- ~/.local/bin, ~/bin and ~/.npm-global/bin are on the PATH the board checks.`,
+    "- If it can't be done without root, stop and say so in one sentence: the user will run the usual fix themselves.",
+    "",
+    `Done means this exits 0 in a new login shell: \`sh -lc '${verifyCommand}'\`. Check it before you finish.`,
+    "End with one or two sentences on what you did.",
+  ].join("\n");
+}
+
+/**
+ * `fix-with-agent`: Claude Code, logged in here, tries a fix the board can't run (or one whose command failed)
+ * without sudo, within a small budget; then the check runs again. Refused where sudo works without a password, or
+ * where nobody can tell whether it does.
+ */
+export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FIX_WITH_AGENT_OPERATION.args> {
+  return defineOperation({
+    spec: FIX_WITH_AGENT_OPERATION,
+    async run(ctx) {
+      const { fix, machineName } = ctx.args;
+      if ((deps.platform ?? process.platform) === "win32") {
+        throw new AppError("CONFLICT", "Fix with agent doesn't run on Windows");
+      }
+      // Asked now, not from the card's last check: the hard control on what the agent could do.
+      const sudo = await deps.readiness.sudoNow();
+      if (sudo === "passwordless") {
+        throw new AppError(
+          "CONFLICT",
+          `sudo works on ${machineName} without a password, so an agent there could run anything as root. Fix it yourself.`,
+        );
+      }
+      if (sudo === null) {
+        throw new AppError("CONFLICT", `Couldn't tell whether sudo asks for a password on ${machineName}`);
+      }
+      const logins = await deps.logins.loginsWithin(READINESS_WAIT_MS);
+      if (logins.find((l) => l.name === "claude")?.state !== "ok") {
+        throw new AppError("CONFLICT", `Claude Code isn't logged in on ${machineName}`);
+      }
+      const claude = (deps.claude ?? (() => resolveExecutable("claude")))();
+      if (!claude) throw new AppError("CONFLICT", `Claude Code isn't installed on ${machineName}`);
+      const plan = fixPlan(fix, await machineOs(deps));
+      ctx.update({ progress: "Claude Code is working on it" });
+      const ran = await ctx.exec(claude, fixAgentArgs(), {
+        stdin: fixAgentPrompt({
+          fix,
+          machineName,
+          command: plan.command,
+          needsSudo: plan.kind === "yours" && plan.reason === "sudo",
+          failedOutput: ctx.args.failedOutput,
+        }),
+        env: NO_PROMPT_ENV,
+      });
+      deps.readiness.forget();
+      deps.logins.forget();
+      const verified = await verify(ctx, deps.readiness.shell, fix);
+      let said: string | null = null;
+      let failed = ran.exitCode !== 0;
+      try {
+        const out = readClaudeResult(ran.stdout);
+        said = out.result;
+        failed ||= out.isError;
+      } catch {
+        failed = true;
+      }
+      return {
+        ok: !failed && verified !== false,
+        exitCode: ran.exitCode,
+        output: tail((said ?? ran.output).trim()),
+        verified,
+      } satisfies MachineFixResult;
+    },
+  });
+}
+
+/** Both fix operations. */
+export const fixOperations = (deps: FixDeps): MachineOperation[] => [
+  fixCommandOperation(deps),
+  fixWithAgentOperation(deps),
+];

@@ -1,15 +1,21 @@
 import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
 import type { RunnerChoice } from "./autopilot.ts";
+import {
+  fixPlan,
+  installFix,
+  installFixId,
+  SETUP_GIT_COMMAND,
+  type InstallTool,
+  type MachineFixId,
+} from "./machineFixes.ts";
 import type {
   Machine,
   MachineCheckState,
   MachineFix,
   MachineLogin,
-  MachineOs,
   MachinePush,
   MachineReadinessGroup,
   MachineReadinessItem,
-  PackageManager,
 } from "./machines.ts";
 import { MACHINE_PUSH_CHECKING } from "./machines.ts";
 import type { ModelChoice } from "./modelProfiles.ts";
@@ -23,52 +29,12 @@ import type { AppSettings } from "./schemas.ts";
 // CLI sessions) built from what the machine reported and the board's own ssh check. The hand-off menu and the launch
 // options read the CLI sessions group to stop offering a session that would fail.
 
-// ── Fix commands ─────────────────────────────────────────────────────────
-
-/** What a fix command can install: a package, or a CLI harness. */
-export type InstallTool = "tmux" | "gh" | "git" | AgentHarness;
-
-/** Each tool's package name, where a package manager calls it something else. */
-const PACKAGE_NAMES: Record<"tmux" | "gh" | "git", Partial<Record<PackageManager, string>>> = {
-  tmux: {},
-  gh: { pacman: "github-cli", apk: "github-cli" },
-  git: {},
-};
-
-const INSTALLS: Record<PackageManager, (pkg: string) => string> = {
-  pacman: (pkg) => `sudo pacman -S ${pkg}`,
-  apt: (pkg) => `sudo apt install ${pkg}`,
-  dnf: (pkg) => `sudo dnf install ${pkg}`,
-  zypper: (pkg) => `sudo zypper install ${pkg}`,
-  apk: (pkg) => `sudo apk add ${pkg}`,
-  brew: (pkg) => `brew install ${pkg}`,
-};
-
-/** Each CLI's own install, the same wherever npm is: no package manager carries all three. */
-const CLI_INSTALLS: Record<AgentHarness, string> = {
-  "claude-code": "npm install -g @anthropic-ai/claude-code",
-  codex: "npm install -g @openai/codex",
-  "copilot-cli": "npm install -g @github/copilot",
-};
-
-/**
- * The command that installs `tool` on a machine with `os`, or null when its package manager isn't known. Nothing here
- * runs it: the user does, on the machine.
- */
-export function installFix(tool: InstallTool, os: MachineOs | null): MachineFix | null {
-  if (AgentHarness.safeParse(tool).success) return { command: CLI_INSTALLS[tool as AgentHarness], where: "machine" };
-  const pm = os?.packageManager;
-  if (!pm) return null;
-  const name = tool as "tmux" | "gh" | "git";
-  return { command: INSTALLS[pm](PACKAGE_NAMES[name][pm] ?? name), where: "machine" };
-}
-
 /** What a login's own fix is: the command that logs it in on the machine. */
 const LOGIN_COMMANDS: Partial<Record<MachineLogin["name"], string>> = {
   claude: "claude",
   codex: "codex login",
   gh: "gh auth login",
-  git: "gh auth setup-git",
+  git: SETUP_GIT_COMMAND,
 };
 
 const LOGIN_TOOLS: Record<MachineLogin["name"], InstallTool> = {
@@ -159,6 +125,11 @@ export interface ReadinessRow {
   words: string;
   detail: string | null;
   fix: MachineFix | null;
+  /**
+   * The fix the board can name for it (docs/features/remote-machines.md#fixing-from-the-board), whether or not it may
+   * run it there (fixOffer says); null for one only the user can do (a login in a browser, ssh-copy-id).
+   */
+  fixId: MachineFixId | null;
 }
 
 /**
@@ -236,6 +207,13 @@ function headlessRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>)
         : login.state === "logged-out" && LOGIN_COMMANDS[login.name]
           ? { command: LOGIN_COMMANDS[login.name]!, where: "machine" as const }
           : null;
+    // Only git's login is a command the board can run; the others open a browser.
+    const fixId =
+      login.state === "missing"
+        ? installFixId(LOGIN_TOOLS[login.name])
+        : login.state === "logged-out" && login.name === "git"
+          ? ("gh-setup-git" as const)
+          : null;
     return {
       id: `login:${login.name}`,
       group: "headless",
@@ -244,6 +222,7 @@ function headlessRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>)
       words,
       detail: login.detail,
       fix,
+      fixId,
     };
   });
   for (const push of machine.pushes ?? []) {
@@ -256,6 +235,7 @@ function headlessRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>)
       words: push.state === "unknown" && push.detail === MACHINE_PUSH_CHECKING ? "Checking" : words,
       detail: push.detail,
       fix: push.state === "failing" && push.command ? { command: push.command, where: "machine" } : null,
+      fixId: push.state === "failing" && push.command === SETUP_GIT_COMMAND ? "gh-setup-git" : null,
     });
   }
   return rows;
@@ -273,7 +253,7 @@ function headlessState(rows: readonly ReadinessRow[], inUse: ReadonlySet<Provide
 }
 
 function t3Row(machine: ReadinessMachine): ReadinessRow {
-  const base = { id: "t3", group: "t3" as const, name: "T3 Code", fix: null };
+  const base = { id: "t3", group: "t3" as const, name: "T3 Code", fix: null, fixId: null };
   const t3 = machine.t3;
   if (!t3) {
     return {
@@ -311,6 +291,7 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
     id: "ssh",
     group: "cli",
     name: ssh?.target ? `ssh ${ssh.target}` : "ssh",
+    fixId: null,
     ...(!ssh
       ? { state: "unknown" as const, words: "Not checked yet", detail: null, fix: null }
       : ssh.state === "ok"
@@ -332,7 +313,7 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
             }),
   };
   const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
-  const fromRunner = (id: string, name: string): ReadinessRow => {
+  const fromRunner = (id: string, name: string, tool: InstallTool): ReadinessRow => {
     const item: MachineReadinessItem | undefined = items.get(id);
     if (!item) {
       return {
@@ -343,6 +324,7 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
         words: "Couldn't check",
         detail: machine.readiness === null && machine.connection === "connected" ? olderRunner(machine) : null,
         fix: null,
+        fixId: null,
       };
     }
     const words =
@@ -353,12 +335,21 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
           : item.state === "failing"
             ? "Not usable"
             : "Couldn't check";
-    return { id, group: "cli", name, state: item.state, words, detail: item.detail, fix: item.fix };
+    return {
+      id,
+      group: "cli",
+      name,
+      state: item.state,
+      words,
+      detail: item.detail,
+      fix: item.fix,
+      fixId: item.state === "missing" ? installFixId(tool) : null,
+    };
   };
   return [
     sshRow,
-    fromRunner("tmux", "tmux"),
-    ...AgentHarness.options.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli)),
+    fromRunner("tmux", "tmux", "tmux"),
+    ...AgentHarness.options.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli, h)),
   ];
 }
 
@@ -461,4 +452,45 @@ export function cliSessionAvailability(
   const known =
     machine.ssh?.state === "ok" && freshSsh(machine, now) && items.get("tmux")?.state === "ok" && cli?.state === "ok";
   return known ? { state: "available", reason: null } : unknown;
+}
+
+// ── Fixing from the board ────────────────────────────────────────────────
+
+/** What the card offers on a row that needs the user (docs/features/remote-machines.md#fixing-from-the-board). */
+export interface FixOffer {
+  /** Fix: the allow-listed command the board can have the machine run; null when it can't. */
+  command: string | null;
+  /** Fix with agent: Claude Code on the machine tries it without sudo. */
+  agent: boolean;
+  /** Why Fix with agent isn't offered where it would help; null when it is, or isn't needed. */
+  agentOff: string | null;
+}
+
+const NO_OFFER: FixOffer = { command: null, agent: false, agentOff: null };
+
+type FixMachine = Pick<Machine, "name" | "connection" | "logins" | "os" | "fixes">;
+
+const loginOk = (machine: FixMachine, name: MachineLogin["name"]) =>
+  machine.logins?.find((l) => l.name === name)?.state === "ok";
+
+/**
+ * What the board offers to fix `row` with. Fix where the command is allow-listed for the machine's OS (no sudo, no
+ * browser); Fix with agent only where Fix can't do it (it would need sudo, the package manager isn't known, or Fix
+ * failed: `fixFailed`), with Claude Code logged in there and sudo known to ask for a password, or not be there at all.
+ */
+export function fixOffer(machine: FixMachine, row: ReadinessRow, fixFailed = false): FixOffer {
+  if (!row.fixId || !machine.fixes || machine.connection !== "connected" || !bad(row)) return NO_OFFER;
+  // gh's own login opens a browser: until it is in, setting git up on it does nothing.
+  if (row.fixId === "gh-setup-git" && !loginOk(machine, "gh")) return NO_OFFER;
+  const plan = fixPlan(row.fixId, machine.os);
+  const command = plan.kind === "run" ? plan.command : null;
+  const wanted = plan.kind === "run" ? fixFailed : plan.reason !== "windows";
+  if (!wanted) return { command, agent: false, agentOff: null };
+  const off = (agentOff: string): FixOffer => ({ command, agent: false, agentOff });
+  if (!loginOk(machine, "claude")) return off(`Claude Code isn't logged in on ${machine.name}`);
+  if (machine.fixes.sudo === "passwordless") {
+    return off(`sudo works on ${machine.name} without a password, so an agent there could run anything as root`);
+  }
+  if (machine.fixes.sudo === null) return off(`${machine.name} couldn't tell whether sudo asks for a password`);
+  return { command, agent: true, agentOff: null };
 }

@@ -285,6 +285,8 @@ export interface LoginDetector {
    * login then stands for the machine.
    */
   pushes(): MachinePush[] | null;
+  /** Drops the logins and push checks found, so the next read checks again: after a fix ran. */
+  forget(): void;
 }
 
 export interface LoginDetectorOptions {
@@ -392,6 +394,11 @@ export function createLoginDetector(
         // What was last known stays shown while it is checked again.
         return hit ? { ...hit.push, title: target.title } : stillChecking(target);
       });
+    },
+    forget() {
+      cached = null;
+      // A check still running finishes into its slot; the next read starts a new one for any other.
+      pushResults.clear();
     },
     loginsWithin(maxWaitMs) {
       let timer: NodeJS.Timeout | undefined;

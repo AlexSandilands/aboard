@@ -1,0 +1,163 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MachineLogin, MachineSudo } from "@repo/contracts";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  fixAgentArgs,
+  fixAgentPrompt,
+  fixCommandOperation,
+  fixWithAgentOperation,
+  privilegeDenyRules,
+  type FixDeps,
+} from "./fixOperations.ts";
+import { operationExec } from "./operations.ts";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
+
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "fix-ops-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+const script = (dir: string, name: string, lines: string[]) => {
+  const path = join(dir, name);
+  writeFileSync(path, ["#!/bin/sh", ...lines].join("\n"));
+  chmodSync(path, 0o755);
+  return path;
+};
+
+function deps(
+  dir: string,
+  over: { sudo?: MachineSudo | null; claude?: MachineLogin["state"]; pm?: "apt" | "brew" } = {},
+): FixDeps & { forgotten: string[] } {
+  const forgotten: string[] = [];
+  // The login shell: each line it is asked to run goes to a log; the fix's check passes.
+  const shell = script(dir, "shell.sh", [`printf '%s\\n' "$2" >> '${join(dir, "shell.log")}'`, "exit 0"]);
+  return {
+    forgotten,
+    platform: "linux",
+    readiness: {
+      shell,
+      within: () =>
+        Promise.resolve({
+          os: { id: "ubuntu", name: "Ubuntu", packageManager: over.pm ?? "apt" },
+          items: [],
+          sudo: "asks",
+        }),
+      forget: () => void forgotten.push("readiness"),
+      sudoNow: () => Promise.resolve(over.sudo === undefined ? "asks" : over.sudo),
+    },
+    logins: {
+      loginsWithin: () => Promise.resolve([{ name: "claude", state: over.claude ?? "ok", detail: null }]),
+      forget: () => void forgotten.push("logins"),
+    },
+    // Claude Code: records its arguments and prompt, and answers as `claude -p --output-format json` does.
+    claude: () =>
+      script(dir, "claude", [
+        `printf '%s\\n' "$@" > '${join(dir, "claude.args")}'`,
+        `cat > '${join(dir, "claude.prompt")}'`,
+        `echo '{"type":"result","subtype":"success","is_error":false,"result":"Built tmux into ~/.local/bin.","session_id":"s1"}'`,
+      ]),
+  };
+}
+
+const ctx = <Args>(args: Args, cwd: string) => {
+  const signal = new AbortController().signal;
+  return { args, cwd, signal, update: () => {}, exec: operationExec(cwd, signal, Date.now() + 30_000) };
+};
+
+describe.skipIf(process.platform === "win32")("the runner's fix operations", () => {
+  it("refuses a fix whose command needs sudo on this machine, running nothing", async () => {
+    const dir = tempDir();
+    const op = fixCommandOperation(deps(dir, { pm: "apt" }));
+    await expect(op.run(ctx({ fix: "install-tmux" as const }, dir))).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("it needs sudo. Run `sudo apt install tmux` yourself."),
+    });
+    expect(existsSync(join(dir, "shell.log"))).toBe(false);
+  });
+
+  it("runs a fix's own command in the login shell, forgets its checks and checks again", async () => {
+    const dir = tempDir();
+    const d = deps(dir, { pm: "brew" });
+    const result = await fixCommandOperation(d).run(ctx({ fix: "install-tmux" as const }, dir));
+    expect(result).toMatchObject({ ok: true, exitCode: 0, verified: true });
+    const ran = readFileSync(join(dir, "shell.log"), "utf8").trim().split("\n");
+    expect(ran[0]).toMatch(/^sh -lc .*brew.*install.*tmux/);
+    expect(ran[1]).toContain("command -v tmux");
+    expect(d.forgotten).toEqual(["readiness", "logins"]);
+  });
+
+  it("won't start the agent where sudo works without a password, or nobody can tell", async () => {
+    const dir = tempDir();
+    for (const sudo of ["passwordless", null] as const) {
+      await expect(
+        fixWithAgentOperation(deps(dir, { sudo })).run(
+          ctx({ fix: "install-tmux" as const, machineName: "engine" }, dir),
+        ),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(existsSync(join(dir, "claude.args"))).toBe(false);
+  });
+
+  it("won't start the agent without Claude Code logged in", async () => {
+    const dir = tempDir();
+    await expect(
+      fixWithAgentOperation(deps(dir, { claude: "logged-out" })).run(
+        ctx({ fix: "install-tmux" as const, machineName: "engine" }, dir),
+      ),
+    ).rejects.toThrow("Claude Code isn't logged in on engine");
+  });
+
+  it("runs Claude Code with the deny rules, no MCP servers, a budget, and the item and its check in the prompt", async () => {
+    const dir = tempDir();
+    const d = deps(dir);
+    const result = await fixWithAgentOperation(d).run(
+      ctx({ fix: "install-tmux" as const, machineName: "engine", failedOutput: "E: permission denied" }, dir),
+    );
+    expect(result).toMatchObject({ ok: true, verified: true, output: "Built tmux into ~/.local/bin." });
+    const args = readFileSync(join(dir, "claude.args"), "utf8").trim().split("\n");
+    for (const rule of ["Bash(sudo *)", "Bash(* sudo *)", "Bash(su *)", "Bash(doas *)", "Bash(pkexec *)"]) {
+      expect(args).toContain(rule);
+    }
+    expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--max-turns", "--max-budget-usd"]));
+    expect(args.indexOf("--disallowedTools")).toBeGreaterThan(-1);
+    const prompt = readFileSync(join(dir, "claude.prompt"), "utf8");
+    expect(prompt).toContain("Install tmux");
+    expect(prompt).toContain("`sudo apt install tmux`, which needs sudo");
+    expect(prompt).toContain("sh -lc 'command -v tmux'");
+    expect(prompt).toContain("E: permission denied");
+    expect(d.forgotten).toEqual(["readiness", "logins"]);
+  });
+});
+
+describe("what the agent of a fix is given", () => {
+  it("denies each command that becomes root however it is written", () => {
+    const rules = privilegeDenyRules();
+    for (const cmd of ["sudo", "su", "doas", "pkexec", "run0"]) {
+      expect(rules).toEqual(
+        expect.arrayContaining([`Bash(${cmd})`, `Bash(${cmd} *)`, `Bash(* ${cmd})`, `Bash(* ${cmd} *)`]),
+      );
+    }
+    const args = fixAgentArgs();
+    // Deny rules come after the allowed tools, none of the board's own MCP tools are allowed.
+    expect(args.slice(args.indexOf("--disallowedTools") + 1)).toEqual(expect.arrayContaining(rules));
+    expect(args.some((a) => a.startsWith("mcp__"))).toBe(false);
+  });
+
+  it("is told the usual fix isn't an option only when it needs sudo", () => {
+    const prompt = fixAgentPrompt({
+      fix: "install-codex",
+      machineName: "engine",
+      command: "npm install -g @openai/codex",
+      needsSudo: false,
+    });
+    expect(prompt).toContain("The usual fix is `npm install -g @openai/codex`.");
+    expect(prompt).toContain("sh -lc 'command -v codex'");
+  });
+});

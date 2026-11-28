@@ -60,7 +60,10 @@ export interface MachineOperation<Args extends z.ZodType = z.ZodType> {
 export const defineOperation = <Args extends z.ZodType>(operation: MachineOperation<Args>): MachineOperation<Args> =>
   operation;
 
-/** The operations this version does, given what they need of the runner (#203's fixes and #228's checks join them). */
+/**
+ * The operations this version does, given what they need of the runner, but for the fixes (`fixOperations`, which
+ * build on these types) that `createIntegrations` adds. #228's checks join them.
+ */
 export function machineOperations(deps: { folders: FolderRules }): readonly MachineOperation[] {
   return [cloneProjectOperation(deps.folders)];
 }
