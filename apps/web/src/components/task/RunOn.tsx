@@ -28,6 +28,7 @@ import {
   runOnLabel,
   runOnOptions,
   sinceText,
+  stripShowsMachine,
   machineNumberParts,
   type Placement,
   type RunOnOption,
@@ -317,7 +318,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
   const machines = useMachines().data?.machines ?? NO_MACHINES;
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
   if (!task) return false;
-  return placementOf(task, project, machines).state === "held" || canChooseRunOn(task, project, machines);
+  return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines));
 }
 
 /**
@@ -347,7 +348,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
       </span>
     );
   }
-  if (!choosable) return null;
+  if (!stripShowsMachine(placement, choosable)) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
     <Menu>

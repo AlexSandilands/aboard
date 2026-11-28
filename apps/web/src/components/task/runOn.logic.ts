@@ -183,6 +183,11 @@ export function sinceText(lastSeenAt: string | null, now = Date.now()): string {
   return `hasn't answered since ${when}`;
 }
 
+/** Whether the hand-off strip shows a machine chip: a choice while the task can still be pointed elsewhere, or the machine that holds it. */
+export function stripShowsMachine(placement: Placement, choosable: boolean): boolean {
+  return placement.state === "held" || choosable;
+}
+
 /** The line under the hand-off strip's chips: only for a warning or an error, never a hint. */
 export interface LaunchStatus {
   level: "warning" | "error";
@@ -209,7 +214,7 @@ export function launchElsewhere(
       blocker: null,
       status: {
         level: "warning",
-        headline: "This session runs on this machine.",
+        headline: "This runs on this machine.",
         detail: `${name} is where the task starts when Autopilot starts it.`,
       },
     };

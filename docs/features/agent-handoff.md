@@ -266,7 +266,7 @@ A line under the chips shows only for a warning or an error, never a hint, and t
 - **Error**: a task set to run on another machine can't start its work in a thread or session from here, which would run
   on this machine. Send is off and the line says to pick **This machine** or plan it with Plan with me.
 - **Warning**: planning (Plan with me, a planning session) is allowed for such a task, since it doesn't start it; the
-  line says this session runs on this machine and the task starts on the other one when Autopilot starts it.
+  line says the thread or session runs on this machine and the task starts on the other one when Autopilot starts it.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
 **Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the

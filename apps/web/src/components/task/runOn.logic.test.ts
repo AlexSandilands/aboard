@@ -4,6 +4,7 @@ import {
   canChooseRunOn,
   heldLabel,
   launchElsewhere,
+  stripShowsMachine,
   machineNumberParts,
   placementOf,
   placementTitle,
@@ -157,7 +158,7 @@ describe("launchElsewhere", () => {
     expect(blocker).toBeNull();
     expect(status).toEqual({
       level: "warning",
-      headline: "This session runs on this machine.",
+      headline: "This runs on this machine.",
       detail: "engine is where the task starts when Autopilot starts it.",
     });
   });
@@ -177,5 +178,21 @@ describe("launchElsewhere", () => {
   it("says nothing for a task that runs here", () => {
     expect(launchElsewhere({ state: "here" }, false)).toEqual({ blocker: null, status: null });
     expect(launchElsewhere({ state: "here" }, true)).toEqual({ blocker: null, status: null });
+  });
+});
+
+describe("stripShowsMachine", () => {
+  it("shows the machine while the task can be pointed elsewhere, or once a machine holds it", () => {
+    expect(stripShowsMachine({ state: "here" }, true)).toBe(true);
+    expect(stripShowsMachine({ state: "here" }, false)).toBe(false);
+    const held = {
+      state: "held",
+      machineId: "e",
+      machineName: "engine",
+      machine: undefined,
+      waiting: 0,
+      offline: false,
+    } as const;
+    expect(stripShowsMachine(held, false)).toBe(true);
   });
 });
