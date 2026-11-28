@@ -381,7 +381,8 @@ export function createRemoteWork(deps: {
       logInfo(
         log,
         "machines",
-        `${label} on ${machine.name}: lost after ${elapsed(now() - startedAt)}: ${messageOf(error)}`,
+        // Lost only when the machine went silent: a refusal is the machine's own answer.
+        `${label} on ${machine.name}: ${error instanceof MachineUnreachableError ? "lost" : "refused or failed"} after ${elapsed(now() - startedAt)}: ${messageOf(error)}`,
       );
       throw error;
     }

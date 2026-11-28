@@ -73,17 +73,23 @@ export async function catchUp(deps: CatchUpDeps, machineId: string, what: string
   let delay = RETRY_MIN_MS;
   const began = deps.now();
   let failures = 0;
+  /** Entries applied by every round, a failed try's earlier rounds too, and the position the first one began after. */
+  let applied = 0;
+  let after: number | undefined;
   for (;;) {
     const startedAt = deps.now();
     try {
       let result = await deps.pump(machineId);
-      const from = result.appliedLogId === undefined ? undefined : result.appliedLogId - (result.applied ?? 0);
-      let applied = result.applied ?? 0;
+      const count = (r: typeof result) => {
+        applied += r.applied ?? 0;
+        if (after === undefined && r.appliedLogId !== undefined) after = r.appliedLogId - (r.applied ?? 0);
+      };
+      count(result);
       while (result.more && !result.error) {
         result = await deps.pump(machineId);
-        applied += result.applied ?? 0;
+        count(result);
       }
-      const span = from === undefined ? "" : ` (entries ${from} → ${result.appliedLogId})`;
+      const span = after === undefined ? "" : ` (after entry ${after}, now at ${result.appliedLogId})`;
       const tries = failures > 0 ? `, after ${failures} failed tr${failures === 1 ? "y" : "ies"}` : "";
       logInfo(
         deps.log,

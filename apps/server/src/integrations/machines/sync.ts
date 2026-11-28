@@ -477,13 +477,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       services().holds.forceRelease(taskId, actor);
       const told = await deps.machines
         .request(machine.id, machineTaskPath(taskId), { method: "DELETE" })
-        .then((res) => res.ok)
-        .catch(() => false);
-      logInfo(
-        log,
-        "machines",
-        `took ${taskLabel(task)} back from ${machine.name} by force (${told ? "it gave its copy up" : "not reached; it drops its copy when it is"})`,
-      );
+        .then((res) => (res.ok ? "it gave its copy up" : `it answered ${res.status}`))
+        .catch(() => "not reached; it drops its copy when it is");
+      logInfo(log, "machines", `took ${taskLabel(task)} back from ${machine.name} by force (${told})`);
       return services().tasks.detail(taskId);
     }
     try {

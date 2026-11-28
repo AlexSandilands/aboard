@@ -272,6 +272,26 @@ describe("the log lines of a hand-over", () => {
     expect(lines.runner).toEqual([]);
   });
 
+  it("says once that a machine's log can't be read, and once that it can again", async () => {
+    const { board, net, lines } = await logged();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stops.push(() => vi.useRealTimers());
+    net.up = false;
+    board.integrations.machineSync.start();
+    stops.push(() => board.integrations.machineSync.stop());
+    // Rounds fail and back off: 2s, 4s, 8s, 16s, 30s.
+    await vi.advanceTimersByTimeAsync(70_000);
+    net.up = true;
+    await vi.advanceTimersByTimeAsync(40_000);
+    board.integrations.machineSync.stop();
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    const down = lines.board.filter((line) => line.includes("can't read engine's log"));
+    const back = lines.board.filter((line) => line.includes("reading engine's log again"));
+    expect(down).toEqual([expect.stringMatching(/^\[machines\] can't read engine's log, retrying with backoff: /)]);
+    expect(back).toEqual([expect.stringMatching(/ again after \S+ \(\d+ failed rounds\)$/)]);
+  });
+
   it("says when the board polls again after a gap, once", async () => {
     const { sync, lines } = await logged();
     await sync();
