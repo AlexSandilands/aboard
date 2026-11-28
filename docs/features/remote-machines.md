@@ -870,7 +870,8 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
   the one waiting; unarchiving, or moving back to the task's own project, takes the waiting one back
   (`intent_cancelled`).
 - **Carrying out.** Whenever a hold ends, whatever ended it, `heldIntents.applyDue` does what waited for tasks no
-  machine holds any more, in the order asked, through the ordinary services (now unheld, so nothing waits again).
+  machine holds any more (after each read of a machine's log, a release, a pull-back, a machine's removal, and once
+  when the board starts), in the order asked, through the ordinary services (now unheld, so nothing waits again).
   For an epic's action it waits until the last held task of its group is back. One that can't be done any more
   (the epic got an open task meanwhile) logs `intent_failed` with the reason. The board takes the task back for it in
   its [hand-back pass](#handing-a-finished-task-back), with `ifIdle`: while the machine is online that is within a

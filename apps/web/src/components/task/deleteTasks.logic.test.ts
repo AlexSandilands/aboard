@@ -60,6 +60,9 @@ describe("deleting a task a machine holds", () => {
     expect(deleteConfirmText([held], 30, true).description).toMatch(
       /^engine holds "Task 7" and can't be reached now\. It's deleted once engine gives it back/,
     );
+    expect(deleteConfirmText([held], 30, true, true).description).toMatch(
+      /^engine holds "Task 7" and can't be reached now\. It's taken back as this board last saw it, then goes to the trash/,
+    );
     expect(deleteConfirmText([held, task(8)], 30).description).toContain(
       "The one a machine holds goes once the machine gives it back.",
     );

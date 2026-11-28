@@ -157,7 +157,8 @@ export const useUpdateTask = (opts?: MutationOpts) =>
   useApiMutation(
     ({ id, ...input }: UpdateTaskInput & { id: string }) =>
       api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }).then((detail) => {
-        toastIfWaiting(input, detail);
+        // A bulk action is silent and says it once, in its summary.
+        if (!opts?.silent) toastIfWaiting(input, detail);
         return detail;
       }),
     opts,

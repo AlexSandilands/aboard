@@ -395,6 +395,21 @@ export function eventText(event: TaskEvent): string {
     case "autopilot_run":
       what = autopilotRunEventText(p);
       break;
+    // An archive, delete or move waiting for the machine holding the task.
+    case "intent_waiting":
+    case "intent_cancelled":
+    case "intent_failed": {
+      const action = { archive: "archive", delete: "delete", move_project: "move to another project" }[
+        str("action") ?? ""
+      ];
+      what =
+        event.type === "intent_waiting"
+          ? `asked to ${action ?? "act on this"} once ${str("machine") ?? "its machine"} gives it back`
+          : event.type === "intent_cancelled"
+            ? `cancelled the ${action ?? "action"} waiting for its machine`
+            : `couldn't ${action ?? "act on this"} once it was back${str("reason") ? `: ${str("reason")}` : ""}`;
+      break;
+    }
     default: {
       const json = Object.keys(p).length ? ` ${JSON.stringify(p)}` : "";
       what = `${event.type.replace(/_/g, " ")}${json.length > 160 ? `${json.slice(0, 157)}...` : json}`;

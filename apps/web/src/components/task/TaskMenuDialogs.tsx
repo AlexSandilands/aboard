@@ -66,9 +66,9 @@ function DeleteTasksDialog({
   }
   const { mutate: restore } = useRestoreTasks();
   const { mutate: deleteTasks } = useDeleteTasks();
-  const { mutateAsync: takeBack } = useTakeBackByForce();
+  const { mutate: takeBack } = useTakeBackByForce();
   const { mutate: cancelWaiting } = useCancelWaiting();
-  const text = deleteConfirmText(tasks, retentionDays, holderOffline);
+  const text = deleteConfirmText(tasks, retentionDays, holderOffline, force);
   const label = epicTasksLabel(tasks, epicTasks);
 
   return (
@@ -95,8 +95,9 @@ function DeleteTasksDialog({
               if (deleted.length > 0) deletedToast(deleted);
               if (waiting.length === 0) return;
               // Taken back without the machine, the delete waiting for it is done there and then.
+              // A failure toasts from the hook; the delete then stays waiting, cancellable from the task.
               if (forced) {
-                void takeBack(picked[0]!.id).then(() => deletedToast(waiting));
+                takeBack(picked[0]!.id, { onSuccess: () => deletedToast(waiting) });
                 return;
               }
               const one = picked.length === 1 ? picked[0]! : null;

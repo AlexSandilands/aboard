@@ -4,7 +4,8 @@ import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
 import { useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
-import { bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
+import { waitingAfterUpdate } from "~/components/task/runOn.logic";
+import { archiveSummary, bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
 
 /** Runs `fn` on every task at once and counts how many the server took. */
 async function runAll<T>(tasks: readonly T[], fn: (task: T) => Promise<unknown>) {
@@ -75,11 +76,21 @@ export function useBulkActions() {
   };
 
   const archive = async (tasks: readonly TaskSummary[], archived: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
-    toast(
-      bulkSummary((n) => `${archived ? "Archived" : "Unarchived"} ${n}`, { ok, failed }),
-      { ok, failed },
-    );
+    if (!archived) {
+      const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
+      toast(
+        bulkSummary((n) => `Unarchived ${n}`, { ok, failed }),
+        { ok, failed },
+      );
+      return;
+    }
+    // A task a machine holds is archived once the machine gives it back: counted apart, not as archived.
+    let waiting = 0;
+    const { ok, failed } = await runAll(tasks, async (t) => {
+      if (waitingAfterUpdate({ archived }, await updateTask({ id: t.id, archived }))) waiting += 1;
+    });
+    const counts = { ok: ok - waiting, waiting, failed };
+    toast(archiveSummary(counts), { ok, failed });
   };
 
   const setLabel = async (tasks: readonly TaskSummary[], label: string, mode: "add" | "remove") => {

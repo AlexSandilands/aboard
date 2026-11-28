@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { DeleteTasksResult, TaskDetail } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
@@ -130,6 +130,24 @@ describe("an action on a task a machine holds", () => {
     expect(board.services.holds.forMachine(machine.id)).toEqual([]);
   });
 
+  it("is done at once when the machine is removed", async () => {
+    const { board, machine, task, gone } = await setup();
+    board.services.tasks.delete([task.id], {}, "user");
+    await board.integrations.machines.remove(machine.id);
+    expect(gone()).toBe(true);
+  });
+
+  it("is done by the board's own read once the machine gives the task back by itself", async () => {
+    const { board, runner, task } = await setup();
+    board.services.tasks.update(task.id, { archived: true }, "user");
+    // Given back from the machine's side: the board's pass never asked for it.
+    runner.services.workingCopies.release(task.id);
+    board.integrations.machineSync.start();
+    await vi.waitFor(() => expect(board.services.tasks.summary(task.id).archivedAt).not.toBeNull(), {
+      timeout: 10_000,
+    });
+  });
+
   it("is done after a pull-back by hand too", async () => {
     const { board, task } = await setup();
     board.services.tasks.update(task.id, { archived: true }, "user");
@@ -225,6 +243,8 @@ describe("through the API", () => {
     const result = await client.callTool({ name: "update_task", arguments: { task: task.id, archived: true } });
     expect(result.isError).toBeFalsy();
     expect(text(result)).toContain("Waiting for engine: archive.");
+    const read = await client.callTool({ name: "get_task", arguments: { task: task.id } });
+    expect(text(read)).toContain("asked to archive once engine gives it back");
   });
 });
 

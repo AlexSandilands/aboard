@@ -378,14 +378,10 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
           // After the read, not inside it: a hand-back's release reads the log itself. Not awaited, so the loop
           // goes on reading while it does; a pass already going for the machine makes this one do nothing.
           if (!result.more) {
-            // A task the machine gave back in what was read: what waited for it is due.
-            if (result.applied > 0) {
-              try {
-                services().heldIntents.applyDue();
-              } catch (error) {
-                log.warn(`[machines] couldn't carry out what waited for a task given back: ${messageOf(error)}`);
-              }
-            }
+            // A hold the read ended (the machine gave a task back, or lost it with its database): what waited for it
+            // is due. After every read, not only one that applied entries: the hold may have ended in an earlier
+            // chunk, or with none applied. Cheap when nothing waits.
+            settleDue();
             void handBackFinished(machineId);
           }
         } catch (error) {
@@ -534,6 +530,15 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       return true;
     } catch {
       return false;
+    }
+  };
+
+  /** Carries out what waited for tasks no longer held. Never throws: the rows stay for the next read. */
+  const settleDue = (): void => {
+    try {
+      services().heldIntents.applyDue();
+    } catch (error) {
+      log.warn(`[machines] couldn't carry out what waited for a task given back: ${messageOf(error)}`);
     }
   };
 
@@ -773,6 +778,8 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     start() {
       if (started) return;
       started = true;
+      // A board stopped between a release and carrying out what waited for it does that now.
+      settleDue();
       startLoops();
     },
 
