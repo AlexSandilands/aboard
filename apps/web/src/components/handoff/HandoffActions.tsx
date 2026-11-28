@@ -27,6 +27,8 @@ import { HarnessIcon, T3Icon, useHandoffClis } from "~/components/sessions/Sessi
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
 import { canStartProjectT3Thread } from "./handoff.logic";
+import { t3InMenus } from "./machineT3.logic";
+import { useHeldT3Entry } from "./useHeldT3Entry";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
 import { cn } from "~/lib/utils";
 import { useBoard, useFollowupEpicBranch, useSettings } from "~/state/queries";
@@ -183,6 +185,29 @@ export function PlanTasksMenuItems({ project, canStartT3 }: { project: Project; 
   );
 }
 
+/**
+ * "New T3 Code thread on <machine>…" for a task a machine holds: off, with why, until that machine's T3 Code has the
+ * project's checkout there (remote-machines.md#its-project-in-t3-code).
+ */
+function HeldT3Item({ task }: { task: TaskSummary }) {
+  const entry = useHeldT3Entry(task);
+  const name = task.hold?.machineName ?? "the machine";
+  return (
+    <>
+      {entry?.enabled ? <PrefetchT3LaunchOptions taskId={task.id} /> : null}
+      <MenuItem disabled={!entry?.enabled} onClick={() => useDialogs.getState().openT3Launch(task.id)}>
+        <T3Icon className="size-4.5 self-start sm:size-4" />
+        <span className="flex min-w-0 flex-col">
+          <span>New T3 Code thread on {name}…</span>
+          {entry?.reason ? (
+            <span className="max-w-72 text-xs whitespace-normal text-muted-foreground">{entry.reason}.</span>
+          ) : null}
+        </span>
+      </MenuItem>
+    </>
+  );
+}
+
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
   copyToClipboard(taskReferenceLine({ task, boardUrl: window.location.origin }), `${BRAND.id} link`);
@@ -204,6 +229,8 @@ export function HandoffMenu({
 }) {
   const suggested = defaultHandoffMode(task);
   const modelSettings = useSettings().data;
+  // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
+  const t3Menus = t3InMenus(modelSettings);
   const sessionClis = useHandoffClis();
   const epicBranch = useFollowupEpicBranch(task);
   return (
@@ -227,13 +254,17 @@ export function HandoffMenu({
         <TooltipPopup>Hand off to an agent</TooltipPopup>
       </Tooltip>
       <MenuPopup align={variant === "card" ? "start" : "end"} {...cardHandlers}>
-        {canStartT3 ? <PrefetchT3LaunchOptions taskId={task.id} /> : null}
         {sessionClis.length ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
-        {canStartT3 ? (
-          <MenuItem onClick={() => useDialogs.getState().openT3Launch(task.id)}>
-            <T3Icon className="size-4.5 sm:size-4" />
-            New T3 Code thread…
-          </MenuItem>
+        {task.hold && t3Menus ? (
+          <HeldT3Item task={task} />
+        ) : canStartT3 ? (
+          <>
+            <PrefetchT3LaunchOptions taskId={task.id} />
+            <MenuItem onClick={() => useDialogs.getState().openT3Launch(task.id)}>
+              <T3Icon className="size-4.5 sm:size-4" />
+              New T3 Code thread…
+            </MenuItem>
+          </>
         ) : null}
         {sessionClis.map((harness) => (
           <MenuItem key={harness} onClick={() => useDialogs.getState().openSessionLaunch(task.id, harness)}>
@@ -242,7 +273,7 @@ export function HandoffMenu({
           </MenuItem>
         ))}
         <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
-        {canStartT3 || sessionClis.length ? <MenuSeparator /> : null}
+        {canStartT3 || (task.hold && t3Menus) || sessionClis.length ? <MenuSeparator /> : null}
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>

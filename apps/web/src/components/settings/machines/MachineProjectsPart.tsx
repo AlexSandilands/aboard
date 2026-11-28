@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useDismissMachineClone, useMachineProjects } from "~/state/machines";
 import { CHECKOUT_BADGES, asSentence, checkoutLine } from "./machines.logic";
+import { CheckoutT3Line } from "./CheckoutT3Line";
 import { Callout, Hint, Part } from "./parts";
 import { SetUpCheckoutDialog } from "./SetUpCheckoutDialog";
 
@@ -54,6 +55,7 @@ export function CheckoutRow({
               {clone?.state === "running" ? `${clone.path}: ${line.text}` : line.text}
             </p>
           ) : null}
+          <CheckoutT3Line machine={machine} view={view} />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {clone?.state === "running" ? (

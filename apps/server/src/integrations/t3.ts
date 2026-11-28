@@ -103,6 +103,11 @@ const ShellProject = z.object({
   defaultModelSelection: z.unknown().optional(),
 });
 
+export type T3ShellProject = Pick<z.infer<typeof ShellProject>, "id" | "title" | "workspaceRoot">;
+
+/** Subset of T3's `projects.mutate` result: the project as it now is. */
+const WireMutatedProject = z.object({ id: z.string().min(1), title: z.string(), workspaceRoot: z.string() }).loose();
+
 export const ShellSnapshot = z.object({
   threads: z.array(ShellThread),
   archivedThreads: z.array(ShellThread).optional(),
@@ -487,6 +492,13 @@ export interface T3Integration {
   pollLive(): Promise<void>;
   listProjects(): Promise<T3ProjectCandidate[]>;
   importProjects(ids: string[]): Promise<Project[]>;
+  /** T3 Code's projects as its live shell has them now. Throws a sentence when T3 can't be asked. */
+  liveProjects(): Promise<T3ShellProject[]>;
+  /**
+   * Makes a project in T3 Code for a folder (`projects.mutate` with `project.create`, which the operate scope allows),
+   * and answers it as T3 has it.
+   */
+  createProject(input: { title: string; workspaceRoot: string }): Promise<T3ShellProject>;
   /**
    * Models, refs and defaults for the "Start in T3 Code" dialog of a task. `choice` is a custom hand-off's model, which
    * the suggestion then follows instead of the task's own.
@@ -546,6 +558,14 @@ export function createT3Integration(deps: {
    * is in this machine's T3 Code and reaches it through this machine.
    */
   machine?: () => { id: string; name: string };
+  /**
+   * A runner's own way to find a project's T3 project, asked first: by folder, then the stored one, then another clone
+   * of the same repository, storing what it finds (integrations/machines/t3Projects.ts). Null leaves it to the stored
+   * id and folder, as on a board.
+   */
+  findProject?: (project: Project, projects: readonly T3ShellProject[]) => Promise<T3ShellProject | null>;
+  /** The sentence for a project T3 Code has no project for; "<title> isn't a project in T3 Code" otherwise. */
+  missingProject?: (project: Project) => string;
 }): T3Integration {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const log = deps.log ?? console;
@@ -690,13 +710,12 @@ export function createT3Integration(deps: {
    * The task's T3 project and the live shell, or a clear reason why a thread can't be started. A launch is for a task,
    * which the thread is then linked to, or for a project as a whole. Failures to reach T3 are tagged (isT3Unavailable).
    */
-  const launchContext = async (target: { taskId: string } | { projectId: string }) => {
+  /** T3 Code's live shell and where it is, for an action that needs it now; a clear reason when it can't be had. */
+  const liveShell = async () => {
     await ensureDetected();
     if (!discovery.detected) throw t3Unavailable("T3 Code is not running");
     const bearer = token();
     if (!bearer) throw new AppError("VALIDATION", "No T3 Code token configured");
-    const task = "taskId" in target ? deps.services().tasks.summary(target.taskId) : null;
-    const project = deps.services().projects.get("projectId" in target ? target.projectId : task!.projectId);
     let { shell, unreachable } = await fetchLive();
     if (!shell && unreachable) {
       // The T3 found earlier may have restarted on another port since: look again before giving up.
@@ -708,8 +727,17 @@ export function createT3Integration(deps: {
       const reason = discovery.detected ? (live.error ?? "T3 Code is unavailable") : "T3 Code is not running";
       throw discovery.detected && !unreachable ? new AppError("VALIDATION", reason) : t3Unavailable(reason);
     }
-    const t3Project = resolveT3Project(project, shell);
-    if (!t3Project) throw new AppError("VALIDATION", `${project.title} isn't a project in T3 Code`);
+    return { shell, origin, environmentId, bearer };
+  };
+
+  const launchContext = async (target: { taskId: string } | { projectId: string }) => {
+    const { shell, origin, environmentId, bearer } = await liveShell();
+    const task = "taskId" in target ? deps.services().tasks.summary(target.taskId) : null;
+    const project = deps.services().projects.get("projectId" in target ? target.projectId : task!.projectId);
+    // A runner matches its board's projects in the order its Projects card shows (folder first), else as a board does.
+    const t3Project = (await deps.findProject?.(project, shell.projects)) ?? resolveT3Project(project, shell);
+    if (!t3Project)
+      throw new AppError("VALIDATION", deps.missingProject?.(project) ?? `${project.title} isn't a project in T3 Code`);
     return { task, shell, t3Project, origin, environmentId, bearer };
   };
 
@@ -1101,6 +1129,29 @@ export function createT3Integration(deps: {
     return { ref };
   };
 
+  /** The live shell's projects, or why T3 Code can't be asked, as a sentence. */
+  const liveProjects = async (): Promise<T3ShellProject[]> =>
+    (await liveShell()).shell.projects.map(({ id, title, workspaceRoot }) => ({ id, title, workspaceRoot }));
+
+  const createProject = async (input: { title: string; workspaceRoot: string }): Promise<T3ShellProject> => {
+    const { origin, bearer } = await liveShell();
+    const projectId = randomUUID();
+    const raw = await withRpc(origin, bearer, (rpc) =>
+      rpc.request("projects.mutate", {
+        type: "project.create",
+        commandId: randomUUID(),
+        projectId,
+        title: input.title,
+        workspaceRoot: input.workspaceRoot,
+      }),
+    );
+    // Older T3 servers answer nothing useful; the id is the one asked for either way.
+    const made = WireMutatedProject.safeParse(raw);
+    return made.success
+      ? { id: made.data.id, title: made.data.title, workspaceRoot: made.data.workspaceRoot }
+      : { id: projectId, title: input.title, workspaceRoot: input.workspaceRoot };
+  };
+
   const listProjects = async (): Promise<T3ProjectCandidate[]> => {
     await ensureDiscovered();
     let source: T3SqliteProject[] | null = null;
@@ -1141,6 +1192,8 @@ export function createT3Integration(deps: {
     pollLive,
     threadUsage,
     listProjects,
+    liveProjects,
+    createProject,
     launchOptions: async (taskId, choice) => (await loadLaunchOptions({ taskId }, choice)).options,
     projectLaunchOptions: async (projectId) => (await loadLaunchOptions({ projectId })).options,
     modelCatalog,
