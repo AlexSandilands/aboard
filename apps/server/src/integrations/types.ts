@@ -59,10 +59,13 @@ import type { Checkouts } from "./machines/checkouts.ts";
 import type { MachineJobs } from "./machines/jobs.ts";
 import type { LoginDetector } from "./machines/logins.ts";
 import type { MachineProjects } from "./machines/projects.ts";
+import type { ReadinessDetector } from "./machines/readiness.ts";
+import type { RunnerT3Projects } from "./machines/t3Projects.ts";
 import type { RemoteWork } from "./machines/remoteWork.ts";
 import type { RunnerWork } from "./machines/runnerWork.ts";
 import type { AutopilotSync } from "./machines/autopilotSync.ts";
 import type { RunnerInteractive } from "./machines/runnerInteractive.ts";
+import type { RunnerRelease } from "./machines/runnerRelease.ts";
 import type { HeldFreshness } from "./machines/freshness.ts";
 import type { MachineSync } from "./machines/sync.ts";
 import type { SelfUpdater } from "./machines/selfUpdate.ts";
@@ -74,6 +77,8 @@ import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 /** A runner's own state, for the machine API (docs/features/remote-machines.md#status-and-logins). */
 export interface RunnerHost {
   logins: LoginDetector;
+  /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
+  readiness: ReadinessDetector;
   updater: SelfUpdater;
   /** How this runner asks its board something: carried back on the board's own polls. */
   bridge: BridgeChannel;
@@ -93,6 +98,10 @@ export interface RunnerHost {
   onRestart(restart: () => void): void;
   /** Threads in this machine's T3 Code and the folders of CLI sessions, for tasks it holds. */
   interactive: RunnerInteractive;
+  /** Each project's checkout as a project in this machine's T3 Code: matched, or added when the user asks. */
+  t3Projects: RunnerT3Projects;
+  /** Gives a held task back to the board, refusing while it is busy here and cleaning up its worktrees when asked. */
+  release: RunnerRelease;
 }
 
 export interface Integrations {

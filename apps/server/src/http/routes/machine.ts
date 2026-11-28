@@ -10,6 +10,7 @@ import {
   MACHINE_REPLIES_PATH,
   MACHINE_REFERENCES_PATH,
   ReferencesUpdate,
+  ReleaseQuery,
   MACHINE_TASKS_PATH,
   MACHINE_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
@@ -28,6 +29,9 @@ import {
   MACHINE_PROJECTS_PATH,
   MachineAutopilotConfig,
   MachineProjectsQuery,
+  MachineProjectT3Query,
+  AddMachineProjectT3Request,
+  type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
   type MachineProjectsResponse,
@@ -38,6 +42,7 @@ import {
   PairMachineInput,
   UpdateMachineRequest,
   serverPlatformOf,
+  taskLabel,
   type ChangesResponse,
   type CopiedProject,
   type MachineAutopilotAck,
@@ -55,7 +60,14 @@ import type { AppContext } from "../../app.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/machines/projectFolders.ts";
 import { machinePairingOf, peerAddress } from "../guard.ts";
 import { AppError } from "../../errors.ts";
+import { elapsed, logInfo } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
+
+/**
+ * A gap between the board's polls longer than this is said once, when it polls again: a board polls every few
+ * seconds while it is up, and backs off to half a minute while it can't read the log.
+ */
+export const BOARD_POLL_GAP_MS = 2 * 60_000;
 
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
@@ -73,6 +85,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchTokens",
   "taskSessions",
   "tasklessJobs",
+  "releaseIfIdle",
 ];
 
 /**
@@ -91,7 +104,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
     // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
-    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts"]) : [],
+    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
     paired: services.machineAuth.paired(),
     updatesWithApp: Boolean(config.hostedBy),
   });
@@ -132,7 +145,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
-  const { logins, updater, folders } = integrations.runnerHost;
+  const { logins, readiness, updater, folders } = integrations.runnerHost;
   /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
   const checkouts = (): MachineCheckout[] =>
     services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
@@ -144,21 +157,27 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     MACHINE_STATUS_PATH,
-    handle(async (c) =>
-      c.json({
+    handle(async (c) => {
+      // Well inside the board's request timeout, both at once: a slow check answers with what was last known.
+      const [found, ready] = await Promise.all([
+        logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        readiness.within(STATUS_LOGINS_WAIT_MS),
+      ]);
+      return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
         runsInFlight: integrations.runnerHost.workInFlight(),
-        // Well inside the board's request timeout: a slow check answers with what was last known.
-        logins: await logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),
         t3: integrations.runnerHost.interactive.t3Status(),
         // Never waits: each project's dry-run push is checked in the background.
         pushes: logins.pushes(),
+        os: ready?.os ?? null,
+        readiness: ready?.items ?? null,
         ...(hosted ? {} : { checkouts: checkouts() }),
-      } satisfies MachineStatusInput),
-    ),
+      } satisfies MachineStatusInput);
+    }),
   );
   // The board asking this runner to move to its version. A runner never updates by itself. The request and its
   // answer keep their shape across protocol versions (UpdateMachineRequest): a board on another one still sends it.
@@ -172,6 +191,8 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   const { bridge, checkouts: clones } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
+  /** Per paired board, when it last polled, so only its first poll after a gap is said. */
+  const lastPolls = new Map<string, number>();
 
   /**
    * The runner's project for one the board hands a task of, as the user set it up here (ADR 0019). A project with no
@@ -214,8 +235,22 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     MACHINE_TASKS_PATH,
     handle(async (c) => {
       const request = await parseBody(c, HandOverRequest);
+      const label = taskLabel(request.identity);
+      const startedAt = Date.now();
       const { project, known } = await projectForHandOver(request);
+      if (!known) {
+        logInfo(
+          console,
+          "machines",
+          `handed ${label}: ${request.project.title} is new here, at ${project.workspaceRoot ?? "no folder (it has no repository)"} (${elapsed(Date.now() - startedAt)})`,
+        );
+      }
       const position = copies.accept(request, project);
+      logInfo(
+        console,
+        "machines",
+        `holding ${label} of ${request.project.title} (${request.state.task.status}), in ${project.workspaceRoot ?? "no folder"}; log at ${position.head}`,
+      );
       // A project new here gets the board's Autopilot switches for it now.
       if (!known) services.runnerAutopilot.reapply();
       return c.json(position);
@@ -231,7 +266,18 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,
-    handle((c) => c.json(copies.release(idParam(c)))),
+    handle(async (c) => {
+      const id = idParam(c);
+      let label = id;
+      try {
+        label = taskLabel(services.tasks.summary(id));
+      } catch {
+        // Not here (given back already): its id says which.
+      }
+      const position = await integrations.runnerHost.release.release(id, parseQuery(c, ReleaseQuery));
+      logInfo(console, "machines", `gave ${label} back to the board; log at ${position.head}`);
+      return c.json(position);
+    }),
   );
   // The board's poll: what it hasn't applied yet, and what this runner asks of it. Held open while there is neither.
   app.get(
@@ -240,6 +286,19 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       const query = parseQuery(c, ChangesQuery);
       if (query.prefix !== undefined) copies.setNumbering(query.prefix, query.counter ?? 0);
       bridge.touch();
+      const { tokenId, board } = machinePairingOf(c);
+      const polledAt = Date.now();
+      const lastPoll = lastPolls.get(tokenId);
+      if (lastPoll === undefined) {
+        logInfo(console, "machines", `${board.name} is reading the log (from entry ${query.after})`);
+      } else if (polledAt - lastPoll > BOARD_POLL_GAP_MS) {
+        logInfo(
+          console,
+          "machines",
+          `${board.name} is back after ${elapsed(polledAt - lastPoll)} (from entry ${query.after})`,
+        );
+      }
+      lastPolls.set(tokenId, polledAt);
       const read = (): ChangesResponse => ({
         ...copies.changes(query.after, query.epoch),
         requests: bridge.take(),
@@ -334,6 +393,31 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
+  // The checkout as a project in this machine's T3 Code (remote-machines.md#its-project-in-t3-code): its state, and
+  // adding it when the user asks.
+  const { t3Projects } = integrations.runnerHost;
+  const namedAs = (machineName: string | undefined) => machineName || services.settings.get().machineName;
+  app.get(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { remote, machineName } = parseQuery(c, MachineProjectT3Query);
+      return c.json(
+        (await t3Projects.state({ id: idParam(c), remote }, namedAs(machineName))) satisfies MachineProjectT3,
+      );
+    }),
+  );
+  app.post(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { project, machineName } = await parseBody(c, AddMachineProjectT3Request);
+      if (project.id !== idParam(c))
+        throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
+      return c.json((await t3Projects.add(project, namedAs(machineName))) satisfies MachineProjectT3);
+    }),
+  );
+
   // The board's Autopilot, which this machine runs over the tasks it holds (remote-machines.md#autopilot-on-the-machine).
   const cloning = new Set<string>();
   /** Clones a project a pinned automation runs in, in the background, then gives it its switches. */
@@ -344,7 +428,9 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       // A normal runner has the project once the user sets it up here; until then its automations wait for that.
       if (!copies.projectFor(project)) {
         if (!hosted) return;
-        copies.adoptProject(project, await clones.ensure(project));
+        const folder = await clones.ensure(project);
+        copies.adoptProject(project, folder);
+        logInfo(console, "machines", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
       }
       services.runnerAutopilot.reapply();
     } catch (error) {
@@ -356,7 +442,13 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.put(
     MACHINE_AUTOPILOT_PATH,
     handle(async (c) => {
-      const { revision, missing } = services.runnerAutopilot.apply(await parseBody(c, MachineAutopilotConfig));
+      const sent = await parseBody(c, MachineAutopilotConfig);
+      const { revision, missing } = services.runnerAutopilot.apply(sent);
+      logInfo(
+        console,
+        "autopilot",
+        `took the board's Autopilot settings (revision ${revision}${sent.paused ? ", paused" : ""}${missing.length > 0 ? `, cloning ${missing.length} pinned project${missing.length === 1 ? "" : "s"}` : ""})`,
+      );
       for (const project of missing) void adoptForAutopilot(project);
       return c.json({ revision } satisfies MachineAutopilotAck);
     }),
@@ -365,9 +457,15 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.put(
     MACHINE_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision } = await parseBody(c, MachineSettingsInput);
+      const { settings, revision, configuredProviders } = await parseBody(c, MachineSettingsInput);
       work.applySettings(settings);
+      readiness.setConfiguredProviders(configuredProviders);
       if (revision !== undefined) copies.setSettingsRevision(revision);
+      logInfo(
+        console,
+        "machines",
+        `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`,
+      );
       return noContent(c);
     }),
   );

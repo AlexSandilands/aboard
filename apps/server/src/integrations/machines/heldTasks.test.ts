@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 
@@ -271,5 +271,90 @@ describe("a held task and backups", () => {
     expect(h.services.tasks.summary(own.id).title).toBe("The board's #1");
     // And the other way round: the board's #1 is still on the board, so restoring it is refused.
     expect(() => h.services.backup.restoreTask(dump, 1, { actor: "user" })).toThrow(/still on the board/);
+  });
+});
+
+describe("the log lines of a hand-over", () => {
+  /** Both sides' info lines: the board's through its logger, the runner's through the console it shares here. */
+  async function logged() {
+    const board: string[] = [];
+    const runner: string[] = [];
+    const spy = vi.spyOn(console, "info").mockImplementation((line: string) => void runner.push(line));
+    stops.push(() => spy.mockRestore());
+    const pair = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git" },
+      board: { log: { warn: () => {}, info: (line: string) => board.push(line) } },
+    });
+    return { ...pair, lines: { board, runner } };
+  }
+
+  it("says on both sides who has the task, from hand-over to take-back", async () => {
+    const { board, machine, task, lines } = await logged();
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    await board.integrations.machineSync.release(task.id, {}, "user");
+
+    const label = `#${task.number}`;
+    expect(lines.board).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(new RegExp(`^\\[machines\\] handed ${label} to engine \\(its log at \\d+\\)$`)),
+        `[machines] took ${label} back from engine`,
+      ]),
+    );
+    expect(lines.runner).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          new RegExp(`^\\[machines\\] holding ${label} of App \\(planned\\), in .*github\\.com-acme-app; log at \\d+$`),
+        ),
+        expect.stringMatching(new RegExp(`^\\[machines\\] gave ${label} back to the board; log at \\d+$`)),
+      ]),
+    );
+  });
+
+  it("says nothing on either side while the board polls a machine with nothing new", async () => {
+    const { board, machine, task, sync, lines } = await logged();
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    await sync();
+    expect(lines.runner).toContainEqual(expect.stringMatching(/^\[machines\] .+ is reading the log \(from entry 0\)$/));
+    lines.board.length = 0;
+    lines.runner.length = 0;
+
+    for (let i = 0; i < 10; i++) await sync();
+    expect(lines.board).toEqual([]);
+    expect(lines.runner).toEqual([]);
+  });
+
+  it("says once that a machine's log can't be read, and once that it can again", async () => {
+    const { board, net, lines } = await logged();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    stops.push(() => vi.useRealTimers());
+    net.up = false;
+    board.integrations.machineSync.start();
+    stops.push(() => board.integrations.machineSync.stop());
+    // Rounds fail and back off: 2s, 4s, 8s, 16s, 30s.
+    await vi.advanceTimersByTimeAsync(70_000);
+    net.up = true;
+    await vi.advanceTimersByTimeAsync(40_000);
+    board.integrations.machineSync.stop();
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    const down = lines.board.filter((line) => line.includes("can't read engine's log"));
+    const back = lines.board.filter((line) => line.includes("reading engine's log again"));
+    expect(down).toEqual([expect.stringMatching(/^\[machines\] can't read engine's log, retrying with backoff: /)]);
+    expect(back).toEqual([expect.stringMatching(/ again after \S+ \(\d+ failed rounds\)$/)]);
+  });
+
+  it("says when the board polls again after a gap, once", async () => {
+    const { sync, lines } = await logged();
+    await sync();
+    const away = Date.now() + 4 * 3_600_000 + 3 * 60_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(away);
+    try {
+      await sync();
+      await sync();
+    } finally {
+      clock.mockRestore();
+    }
+    const back = lines.runner.filter((line) => line.includes(" is back after "));
+    expect(back).toEqual([expect.stringMatching(/ is back after 4h 3m \(from entry \d+\)$/)]);
   });
 });

@@ -76,20 +76,27 @@ here. If the folder is later moved or deleted, the row says **Folder missing**; 
 > already holds keeps working in the old clone until you pull it back, and so does a scheduled automation pinned to
 > the machine until its project is set up there.
 
-### Logins
+### Ready for
 
-Agents on the other machine use **that machine's** logins, not this one's. The board checks four and shows what is
-missing, with the command to run there:
+A machine's card has a **Ready for** part: a tile for each kind of work the board starts there, ticked when it can run
+and saying what's missing when it can't, then a list of just what needs you, each with the command that fixes it and a
+button to copy it. **Show all checks** lists everything that was checked.
 
-- `claude` and `codex`, the agent CLIs
-- `gh`, for pull requests
-- `git push`, which needs a credential helper (`gh auth setup-git`) or an SSH key on GitHub
+- **Headless runs** (Autopilot and automations) need the machine's own logins, not this one's: `claude` and `codex`,
+  `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each project with a
+  dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there (`gh auth setup-git`)
+  even when an SSH key works.
+- **T3 Code threads** need T3 Code running on the machine and connected to it (see below).
+- **CLI sessions** need this board to log in over SSH without a password prompt, `tmux`, and each CLI you use there.
+  A missing one comes with the command for that machine's system, such as `sudo pacman -S tmux`, `sudo apt install
+  tmux` or `brew install tmux`, and `ssh-copy-id` (run on this machine) for a login that asks for a password.
 
-Once the machine has a project, `git push` is checked for each project, with a dry run to the URL its checkout
-pushes to: an `https` remote needs a credential helper there even when an SSH key works. A failing row says why and
-what to run, with a button to copy the command. The board never changes the machine's credentials itself.
+Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
+menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
+opens with what it can do so far.
 
-Log in on the machine yourself; the board checks again within a minute.
+Fix things on the machine yourself; the board never changes its credentials or installs anything. It checks again
+within a minute, or now with **Check now**.
 
 ### Routes
 
@@ -146,7 +153,7 @@ machine can't be reached, or the project isn't [set up](#projects) there, when A
 fails with the reason and nothing starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
-machine stays there until you pull it back.
+machine stays there until it is finished, or until you pull it back.
 
 ## Tasks a machine holds
 
@@ -186,21 +193,43 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   terminal** for a session there, Autopilot's included. Your terminal connects with `ssh` and the session runs in
   `tmux` on the machine, so it keeps going when you close the terminal; opening it again picks it up where it is. This
   needs an SSH route to the machine (or Tailscale, where `ssh <its tailnet name>` works for you), key login without
-  a password prompt, and `tmux` and the CLI installed there. The board tells you which one is missing, and offers a
-  T3 Code thread on the machine instead (or, when its T3 Code isn't connected yet, takes you to connect it). Pasted
-  images can't go with such a session yet.
+  a password prompt, and `tmux` and the CLI installed there. The hand-off menu shows a session that can't open there
+  greyed, with what's missing and a link to the machine's card; if something is found missing only on launch, the
+  board says which one, and offers a T3 Code thread on the machine instead (or, when its T3 Code isn't connected yet,
+  takes you to connect it). Pasted images can't go with such a session yet.
 - **T3 Code threads** for the task start in the machine's own T3 Code, and open in your T3 Code app when that
   machine is connected to it. Run T3 Code on the machine, then connect it from **Settings → Integrations →
   Machines**: open the machine, and under **T3 Code on the machine** paste a pairing link made in T3 Code there under
   Settings → Connections (allow "Operate tasks", or threads can't be started). A machine that runs the board app
-  itself uses that app's T3 Code connection: connect it there.
+  itself uses that app's T3 Code connection: connect it there. Threads go in the project T3 Code there has for the
+  project's folder, so they sit with the threads you start yourself. Under each set-up folder in **Projects on
+  <machine>**, a line says whether T3 Code there has it: **In T3 Code on <machine>** (it finds the folder itself, or
+  another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes
+  the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
+  on <machine>** is off and says why.
 - **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
-  project, and moving it to another board.
+  project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
+  it is still being worked on.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 
 **When the machine can't be reached**, the chip reads **devbox · offline**, the card's letter is greyed and struck
 through, and the panel says since when, with **Try now**. The agent on the machine carries on meanwhile.
+
+### When the task is finished
+
+A task the machine holds comes back to the board **by itself** once it is Done (its PR merged, or it was closed) or
+Won't do, and nothing is working on it there any more: no Autopilot run, no job and no busy session. There is
+nothing to click. If the machine can't be reached at that moment, the task comes back once it can.
+
+- **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 in a softer colour,
+  with no pill. The panel says **Ran on devbox**.
+- **The activity says so in one line**: "devbox handed this back: done".
+- **The machine tidies up after it.** It removes the task's worktrees and branches that have nothing to lose (a
+  session still open there keeps its folder). A
+  worktree with uncommitted changes, or with commits that aren't on GitHub, is kept, and the activity line names it:
+  "Kept 1 worktree there with work not pushed: …". Push your work before you finish a task on a machine.
+- **Reopening it** follows the usual rules: it starts where the task, or its project, is set to run.
 
 ### Pulling a task back
 

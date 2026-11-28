@@ -48,6 +48,7 @@ interface RunRow {
   updated_at: string;
   machine_id: string | null;
   machine_name: string | null;
+  checkout_path: string | null;
 }
 
 const toRun = (r: RunRow): AutopilotRun => ({
@@ -77,6 +78,7 @@ const toRun = (r: RunRow): AutopilotRun => ({
   finishedAt: r.finished_at,
   updatedAt: r.updated_at,
   machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
+  checkoutPath: r.checkout_path,
 });
 
 const toRow = (r: AutopilotRun) => ({
@@ -107,6 +109,7 @@ const toRow = (r: AutopilotRun) => ({
   updated_at: r.updatedAt,
   machine_id: r.machine?.id ?? null,
   machine_name: r.machine?.name ?? null,
+  checkout_path: r.checkoutPath ?? null,
 });
 
 /** What a hand delete weighs about a run before it goes (see the service's `deleteRuns`). */

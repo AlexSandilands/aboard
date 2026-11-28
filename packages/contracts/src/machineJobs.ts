@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
 import { ModelChoice } from "./modelProfiles.ts";
+import { ProviderId } from "./providers.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch.ts";
 
 // Work a board has a connected machine do for a task it holds (docs/features/remote-machines.md#work-on-the-machine):
@@ -131,6 +132,15 @@ export const MachineSettingsInput = z.object({
    * machine that lost them (its database replaced) is sent them again. Absent from an older board.
    */
   revision: z.string().optional(),
+  /**
+   * The providers something would run on the machine (configuredProviders), which its readiness checks look at; a
+   * provider this machine doesn't know is dropped. Absent from an older board: the machine then checks every provider
+   * added and on.
+   */
+  configuredProviders: z
+    .array(z.unknown())
+    .optional()
+    .transform((list) => list?.flatMap((id) => ProviderId.safeParse(id).data ?? [])),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 

@@ -312,5 +312,6 @@ export function blankTask(
     movedTo: null,
     deletedAt: null,
     runOn: null,
+    ranOn: null,
   };
 }

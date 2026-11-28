@@ -5,6 +5,9 @@ import {
   MachineCheckoutCheck,
   MachineProjectsResponse,
   machineProjectPath,
+  machineProjectT3Path,
+  MachineProjectT3,
+  type AddMachineProjectT3Request,
   type CloneMachineProjectInput,
   type CopiedProject,
   type MachineCloneProgress,
@@ -47,6 +50,10 @@ export interface MachineProjects {
   clone(machineId: string, projectId: string, input: CloneMachineProjectInput): void;
   /** Cancels a clone still going, or forgets one that failed. */
   dismissClone(machineId: string, projectId: string): void;
+  /** Whether the machine's own T3 Code has the project's checkout there. Never throws: what can't be known says why. */
+  t3(machineId: string, projectId: string): Promise<MachineProjectT3>;
+  /** Adds the checkout to the machine's T3 Code, unless it has it already. Throws the machine's sentence. */
+  addToT3(machineId: string, projectId: string): Promise<MachineProjectT3>;
 }
 
 export function createMachineProjects(deps: {
@@ -291,6 +298,63 @@ export function createMachineProjects(deps: {
         }
         changed();
       })();
+    },
+
+    async t3(machineId, projectId) {
+      const unavailable = (detail: string): MachineProjectT3 => ({
+        state: "unavailable",
+        t3Project: null,
+        via: null,
+        canAdd: false,
+        detail,
+      });
+      const blocked = blockedReason(machineId);
+      if (blocked) return unavailable(blocked);
+      const machine = deps.services().machines.get(machineId);
+      if (deps.machines.can(machineId, "t3Projects") === false) {
+        return unavailable(
+          `${machine.name} runs a version that can't tell whether its T3 Code has the project; update it`,
+        );
+      }
+      try {
+        const project = await copiedOf(projectId);
+        const query = new URLSearchParams({ remote: project.remote, machineName: machine.name });
+        // T3 Code's shell, and git in each of its project folders for a match by repository.
+        return await call(
+          machineId,
+          `${machineProjectT3Path(projectId)}?${query.toString()}`,
+          undefined,
+          (json) => MachineProjectT3.parse(json),
+          10_000,
+        );
+      } catch (error) {
+        return unavailable(messageOf(error));
+      }
+    },
+
+    async addToT3(machineId, projectId) {
+      assertCan(machineId);
+      const machine = deps.services().machines.get(machineId);
+      if (deps.machines.can(machineId, "t3Projects") === false) {
+        throw new AppError(
+          "CONFLICT",
+          `${machine.name} runs a version that can't add projects to its T3 Code; update it first`,
+        );
+      }
+      const project = await copiedOf(projectId);
+      const body: AddMachineProjectT3Request = {
+        project: { id: project.id, title: project.title, remote: project.remote, remoteUrl: project.remoteUrl },
+        machineName: machine.name,
+      };
+      const added = await call(
+        machineId,
+        machineProjectT3Path(projectId),
+        { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+        (json) => MachineProjectT3.parse(json),
+        15_000,
+      );
+      changed();
+      return added;
     },
 
     dismissClone(machineId, projectId) {

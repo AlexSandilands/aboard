@@ -6,7 +6,7 @@ import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckou
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { machineProjectsKey, useMachineProjects, useMachines } from "~/state/machines";
-import { pendingCloneOutcome, type RunOnOption } from "./runOn.logic";
+import { pendingCloneOutcome, withoutPlace, type RunOnOption, type RunOnPlace } from "./runOn.logic";
 
 // Choosing a machine the project isn't set up on (docs/features/remote-machines.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
@@ -29,17 +29,13 @@ const usePending = create<{
   pending: PendingChoice[];
   add: (choice: PendingChoice) => void;
   remove: (choice: PendingChoice) => void;
+  forget: (place: RunOnPlace) => void;
 }>((set) => ({
   pending: [],
-  add: (choice) => set((s) => ({ pending: [...s.pending.filter((p) => !samePlace(p, choice)), choice] })),
+  add: (choice) => set((s) => ({ pending: [...withoutPlace(s.pending, choice), choice] })),
   remove: (choice) => set((s) => ({ pending: s.pending.filter((p) => p !== choice) })),
+  forget: (place) => set((s) => ({ pending: withoutPlace(s.pending, place) })),
 }));
-
-/** Two choices for the same task (or project), whichever machine: the later one wins. */
-const samePlace = (a: PendingChoice, b: PendingChoice) =>
-  a.projectId === b.projectId &&
-  a.target.kind === b.target.kind &&
-  (a.target.kind === "project" || (b.target.kind === "task" && a.target.taskId === b.target.taskId));
 
 function save(choice: Pick<PendingChoice, "machineId" | "projectId" | "target">): Promise<unknown> {
   return choice.target.kind === "task"
@@ -52,7 +48,8 @@ const failed = (title: string) => (error: unknown) =>
 
 /**
  * For a Run on menu: `pick` opens Set up for a machine the project isn't set up on (and says it did), and `dialog` is
- * that dialog, rendered outside the menu so it outlives it. Cancel keeps the choice as it was.
+ * that dialog, rendered outside the menu so it outlives it. Cancel keeps the choice as it was. Call `chose` when a
+ * choice is saved straight away, so one still waiting for a clone here doesn't overwrite it when the clone finishes.
  */
 export function useRunOnSetUp({
   projectId,
@@ -66,11 +63,12 @@ export function useRunOnSetUp({
   current: string;
   /** Saves the choice once the folder is set. */
   apply: (machineId: string) => void;
-}): { pick: (option: RunOnOption) => boolean; dialog: ReactNode } {
+}): { pick: (option: RunOnOption) => boolean; chose: () => void; dialog: ReactNode } {
   const machines = useMachines().data?.machines;
   const [machineId, setMachineId] = useState<string | null>(null);
   const projects = useMachineProjects(machineId);
   const addPending = usePending((s) => s.add);
+  const forget = usePending((s) => s.forget);
   const queryClient = useQueryClient();
   const machine: Machine | undefined = machines?.find((m) => m.id === machineId);
   const view = projects.data?.projects.find((p) => p.projectId === projectId);
@@ -80,6 +78,9 @@ export function useRunOnSetUp({
     setMachineId(option.machine.id);
     return true;
   };
+  const chose = () => {
+    if (projectId) forget({ projectId, target });
+  };
   const who = target.kind === "task" ? `${target.label} runs` : `${target.name}'s tasks run`;
   const dialog =
     machine && view && projectId ? (
@@ -88,8 +89,10 @@ export function useRunOnSetUp({
         view={view}
         then={`Once it's set up, ${who} on ${machine.name}. Cancel keeps ${current}.`}
         onSetUp={(how) => {
-          if (how === "used") apply(machine.id);
-          else {
+          if (how === "used") {
+            chose();
+            apply(machine.id);
+          } else {
             addPending({ since: Date.now(), machineId: machine.id, projectId, target });
             // Read the machine again now: what is cached may be from before the clone, an earlier try's failure say.
             void queryClient.invalidateQueries({ queryKey: machineProjectsKey(machine.id) });
@@ -98,7 +101,7 @@ export function useRunOnSetUp({
         onClose={() => setMachineId(null)}
       />
     ) : null;
-  return { pick, dialog };
+  return { pick, chose, dialog };
 }
 
 /** Saves each choice waiting for a clone once the clone has finished; mounted once, in the app shell. */

@@ -1,17 +1,18 @@
-import type { Machine } from "@repo/contracts";
+import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   asSentence,
+  connectLine,
+  groupNeeds,
+  showConnectSummary,
   checkoutLine,
+  checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
   directRouteFrom,
   machineSummary,
   moveRoute,
   nameFromTarget,
-  pushName,
-  pushWords,
-  shownLogins,
   t3Line,
   untilLabel,
   versionLine,
@@ -45,6 +46,9 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   selfUpdate: true,
   t3: { state: "connected", detail: null },
   pushes: null,
+  os: null,
+  readiness: null,
+  ssh: null,
   updatesWithApp: false,
   update: null,
   versionState: "same",
@@ -260,15 +264,19 @@ describe("each project's push on a machine", () => {
     ],
   });
 
+  // The headless group's rows: logins, then each project's push.
+  const headless = (m: Machine) => machineReadiness(m, undefined).groups.find((g) => g.id === "headless")!.rows;
+  const names = (m: Machine) => headless(m).map((r) => r.name);
+
   it("stand for git once one was tried, dropping the machine-wide git check", () => {
-    expect(shownLogins(withGit).map((l) => l.name)).toEqual(["gh", "git"]);
-    expect(shownLogins({ ...withGit, pushes: [] }).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(names(withGit)).toEqual(["gh", "git push"]);
+    expect(names({ ...withGit, pushes: [] })).toEqual(["gh", "git push"]);
     // Not cloned or still being checked: the machine-wide check is all there is, and still counts.
     const untried = { ...withGit, pushes: [push({ state: "not-cloned" }), push({ state: "unknown" })] };
-    expect(shownLogins(untried).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(names(untried).slice(0, 2)).toEqual(["gh", "git push"]);
     expect(machineSummary(untried).badges).toEqual([{ tone: "warning", label: "1 login missing" }]);
-    expect(shownLogins({ ...withGit, pushes: [push()] }).map((l) => l.name)).toEqual(["gh"]);
-    expect(shownLogins({ ...withGit, pushes: [push({ state: "failing" })] }).map((l) => l.name)).toEqual(["gh"]);
+    expect(names({ ...withGit, pushes: [push()] })).toEqual(["gh", "git push · aboard (https)"]);
+    expect(names({ ...withGit, pushes: [push({ state: "failing" })] })).toEqual(["gh", "git push · aboard (https)"]);
     expect(machineSummary({ ...withGit, pushes: [push()] })).toMatchObject({ badges: [], attention: false });
   });
 
@@ -281,17 +289,50 @@ describe("each project's push on a machine", () => {
   });
 
   it("say a first check is running rather than that it couldn't be made", () => {
-    expect(pushWords(push({ state: "unknown", detail: "Being checked." }))).toBe("Checking");
-    expect(pushWords(push({ state: "unknown", detail: "A dry-run push didn't finish within 20s." }))).toBe(
+    const words = (p: ReturnType<typeof push>) => headless(machine({ pushes: [p] })).at(-1)!.words;
+    expect(words(push({ state: "unknown", detail: "Being checked." }))).toBe("Checking");
+    expect(words(push({ state: "unknown", detail: "A dry-run push didn't finish within 20s." }))).toBe(
       "Couldn't check",
     );
-    expect(pushWords(push({ state: "failing" }))).toBe("Can't push");
+    expect(words(push({ state: "failing" }))).toBe("Can't push");
   });
 
   it("are named by project and transport", () => {
     expect(pushName(push())).toBe("git push · aboard (https)");
     expect(pushName(push({ transport: "other" }))).toBe("git push · aboard");
     expect(pushName(push({ transport: null }))).toBe("git push · aboard");
+  });
+});
+
+describe("what the card's tiles and the connect summary say", () => {
+  const noTmux = machine({
+    readiness: [{ id: "tmux", group: "cli", state: "missing", detail: null, fix: null }],
+    ssh: { target: "alex@engine", state: "failing", detail: null, fix: null, checkedAt: new Date().toISOString() },
+  });
+  const cli = (m: Machine) => machineReadiness(m, ["claude-code"]).groups.find((g) => g.id === "cli")!;
+
+  it("name what stands in the way, or what the group unlocks when it is ready", () => {
+    expect(groupNeeds(cli(noTmux))).toBe("ssh login and tmux to fix");
+    expect(connectLine(cli(noTmux))).toBe("Needs ssh login and tmux.");
+    const headless = machineReadiness(noTmux, ["claude-code"]).groups[0]!;
+    expect(groupNeeds(headless)).toBe("Autopilot and automations");
+    expect(connectLine(headless)).toBe("Ready.");
+    // An older runner: nothing to blame, nothing known.
+    expect(groupNeeds(cli(machine()))).toBe("Can't tell yet");
+  });
+
+  it("show the summary for a day after a machine connects, until dismissed", () => {
+    const now = Date.parse("2026-11-29T10:00:00Z");
+    const fresh = machine({ createdAt: "2026-11-29T09:00:00Z" });
+    expect(showConnectSummary(fresh, false, now)).toBe(true);
+    expect(showConnectSummary(fresh, true, now)).toBe(false);
+    expect(showConnectSummary({ ...fresh, createdAt: "2026-11-27T09:00:00Z" }, false, now)).toBe(false);
+    // Not before it has answered with what it has.
+    expect(showConnectSummary({ ...fresh, logins: null }, false, now)).toBe(false);
+  });
+
+  it("badge a machine that can't open CLI sessions on its closed row", () => {
+    expect(machineSummary(noTmux, ["claude-code"]).badges).toContainEqual({ tone: "error", label: "No CLI sessions" });
   });
 });
 
@@ -326,5 +367,71 @@ describe("a project's folder on a machine", () => {
     expect(cloneUrlNote({ transport: "ssh", pushes: true }, "engine")).toBe("pushes work from engine");
     expect(cloneUrlNote({ transport: "https", pushes: false }, "engine")).toBe("pushes fail from engine");
     expect(cloneUrlNote({ transport: "https", pushes: null }, "engine")).toBeNull();
+  });
+});
+
+describe("checkoutT3Line", () => {
+  const ready = { state: "ready" as const, clone: null };
+  const t3 = (over: Partial<MachineProjectT3>): MachineProjectT3 => ({
+    state: "in-t3",
+    t3Project: null,
+    via: null,
+    canAdd: false,
+    detail: null,
+    ...over,
+  });
+
+  it("says nothing for a checkout that isn't set up or is being cloned", () => {
+    expect(checkoutT3Line({ state: "not-set-up", clone: null }, undefined, "engine", false)).toBeNull();
+    expect(
+      checkoutT3Line(
+        { state: "ready", clone: { state: "running", path: "~/app", progress: null, error: null } },
+        undefined,
+        "engine",
+        false,
+      ),
+    ).toBeNull();
+  });
+
+  it("says the checkout is in T3 Code, naming another clone it was matched by", () => {
+    expect(checkoutT3Line(ready, t3({ via: "folder" }), "engine", false)?.text).toBe("In T3 Code on engine.");
+    const byRepo = checkoutT3Line(
+      ready,
+      t3({ via: "repository", t3Project: { id: "p", title: "app-main", path: "~/src/app" } }),
+      "engine",
+      false,
+    );
+    expect(byRepo?.text).toBe("In T3 Code on engine as app-main, ~/src/app: another clone of the same repository.");
+    expect(byRepo?.action).toBeNull();
+  });
+
+  it("offers Add, Add again and Connect where each is the one thing to do", () => {
+    expect(checkoutT3Line(ready, t3({ state: "not-in-t3", canAdd: true }), "engine", false)).toMatchObject({
+      text: "Not in T3 Code on engine.",
+      action: "add",
+    });
+    expect(checkoutT3Line(ready, t3({ state: "gone", canAdd: true }), "engine", false)?.action).toBe("add-again");
+    expect(
+      checkoutT3Line(ready, t3({ state: "not-connected", detail: "T3 Code isn't running on engine" }), "engine", false),
+    ).toMatchObject({ text: "T3 Code isn't running on engine.", action: "connect" });
+  });
+
+  it("offers no Add over a read-only connection, and says why", () => {
+    const line = checkoutT3Line(
+      ready,
+      t3({ state: "not-in-t3", canAdd: false, detail: "This connection can only read" }),
+      "engine",
+      false,
+    );
+    expect(line).toMatchObject({ text: "Not in T3 Code on engine. This connection can only read.", action: null });
+  });
+
+  it("shows checking and adding as under way", () => {
+    expect(checkoutT3Line(ready, undefined, "engine", false)).toMatchObject({ pending: true, action: null });
+    expect(checkoutT3Line(ready, t3({ state: "not-in-t3", canAdd: true }), "engine", true)).toMatchObject({
+      text: "Adding it to T3 Code on engine…",
+      pending: true,
+      action: null,
+    });
   });
 });

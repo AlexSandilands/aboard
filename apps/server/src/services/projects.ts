@@ -327,6 +327,17 @@ export function createProjectsService(
       });
     },
 
+    setT3Project(id, t3ProjectId) {
+      return core.write((fx) => {
+        const current = get(id);
+        if (current.t3ProjectId === t3ProjectId) return current;
+        const next: Project = { ...current, t3ProjectId, updatedAt: nowIso() };
+        repos.projects.update(next);
+        fx.project(id);
+        return next;
+      });
+    },
+
     reorder(ids) {
       core.write((fx) => {
         const all = repos.projects.list(true);

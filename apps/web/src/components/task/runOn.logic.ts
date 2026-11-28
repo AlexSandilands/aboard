@@ -1,6 +1,7 @@
 import {
   machineOptionOf,
   RUN_HERE,
+  cliSessionsBlocked,
   resolveRunOn,
   runOnLocked,
   taskNumberText,
@@ -14,9 +15,11 @@ import {
 // Where a task runs, as the card, the task panel and the hand-off window show it
 // (docs/features/remote-machines.md#choosing-the-machine).
 
-type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold">;
+type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
+  Partial<Pick<TaskSummary, "ranOn">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
-type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt">;
+type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
+  Partial<Pick<Machine, "ssh" | "readiness">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -37,7 +40,9 @@ export type Placement =
       machine: MachineLike | undefined;
       waiting: number;
       offline: boolean;
-    };
+    }
+  /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
+  | { state: "ran"; machineName: string; prefix: string };
 
 export function placementOf(
   task: RunOnTask,
@@ -55,11 +60,19 @@ export function placementOf(
       offline: machine ? machineOffline(machine) : false,
     };
   }
+  // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
+  const ran: Placement = task.ranOn
+    ? {
+        state: "ran",
+        machineName: machines.find((m) => m.id === task.ranOn!.machineId)?.name ?? task.ranOn.machineName,
+        prefix: task.ranOn.prefix || task.ranOn.machineName.slice(0, 1).toUpperCase(),
+      }
+    : { state: "here" };
   // A task that started here stays here, whatever it was set to.
-  if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return { state: "here" };
+  if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
   const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
   const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
-  return machine ? { state: "will", machine } : { state: "here" };
+  return machine ? { state: "will", machine } : ran;
 }
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
@@ -111,17 +124,22 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
 export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
 
 function machineDetail(machine: MachineLike, state: MachineOption): string {
+  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
+  const noSessions = cliSessionsBlocked(machine);
   switch (state.state) {
     case "ready":
-      return state.folder ?? CONNECTION_DETAIL[machine.connection];
+      if (!state.folder) break;
+      return noSessions ? `${state.folder} · no CLI sessions until it's fixed` : state.folder;
     case "not-set-up":
       return `${state.reason ?? "Not set up"} · Set up…`;
     case "unavailable":
       return state.reason ?? CONNECTION_DETAIL[machine.connection];
     case "offline":
-    case "unknown":
       return CONNECTION_DETAIL[machine.connection];
+    case "unknown":
+      break;
   }
+  return noSessions ? "Connected · no CLI sessions until it's fixed" : CONNECTION_DETAIL[machine.connection];
 }
 
 /**
@@ -217,7 +235,9 @@ export function machineNumberParts(
   const letter =
     placement.state === "will"
       ? placement.machine.prefix
-      : (placement.machine?.prefix ?? placement.machineName.slice(0, 1).toUpperCase());
+      : placement.state === "ran"
+        ? placement.prefix
+        : (placement.machine?.prefix ?? placement.machineName.slice(0, 1).toUpperCase());
   if (!task.numberPrefix) return { letter, rest: String(task.number) };
   const own = `#${taskNumberText(task)}`;
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
@@ -236,6 +256,11 @@ export function heldLabel(placement: Extract<Placement, { state: "held" }>): str
     : `On ${placement.machineName}`;
 }
 
+/** The panel's line once the task is back from its machine. */
+export function ranLabel(placement: Extract<Placement, { state: "ran" }>): string {
+  return `Ran on ${placement.machineName}`;
+}
+
 /** The sentence a hover or the card's number shows. */
 export function placementTitle(placement: Placement, now = Date.now()): string | null {
   switch (placement.state) {
@@ -243,6 +268,8 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       return null;
     case "will":
       return `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
+    case "ran":
+      return `Ran on ${placement.machineName}. It's back on this board now.`;
     case "held": {
       const name = placement.machineName;
       const head = placement.offline
@@ -253,6 +280,17 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       return `${head} ${edits} waiting for it: shown already, applied once it can be reached.`;
     }
   }
+}
+
+/**
+ * The chip's tooltip with the folder the task works in where it runs: the project's checkout on the machine, or its
+ * folder here. Left as it is when the folder isn't known (a machine that hasn't said, a project not set up there).
+ */
+export function withFolder(title: string, placement: Placement, folder: string | null): string {
+  if (!folder) return title;
+  // Back from a machine ("ran"), the task runs here again: its folder is this board's.
+  const there = placement.state === "will" || placement.state === "held";
+  return `${title} ${there ? "Its folder there" : "Folder"}: ${folder}.`;
 }
 
 /** "hasn't answered since 14:02", or "can't be reached" when it never has. */
@@ -322,4 +360,25 @@ export function pendingCloneOutcome(
   if (view.state === "ready" && !view.clone) return "save";
   if (!fresh) return "wait";
   return "drop";
+}
+
+/** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */
+export interface RunOnPlace {
+  projectId: string;
+  target: { kind: "task"; taskId: string } | { kind: "project" };
+}
+
+/** Whether two choices are for the same task (or the same project's Runs on), whichever machine they pick. */
+export function samePlace(a: RunOnPlace, b: RunOnPlace): boolean {
+  if (a.projectId !== b.projectId || a.target.kind !== b.target.kind) return false;
+  return a.target.kind === "project" || (b.target.kind === "task" && a.target.taskId === b.target.taskId);
+}
+
+/**
+ * The choices still waiting for a clone once another choice is made for `place`: a later choice for the same task or
+ * project replaces the waiting one, whether it waits too (another Set up) or is saved at once (a Ready machine, This
+ * machine, Project default), so a clone finishing later never undoes it.
+ */
+export function withoutPlace<T extends RunOnPlace>(pending: readonly T[], place: RunOnPlace): T[] {
+  return pending.filter((p) => !samePlace(p, place));
 }

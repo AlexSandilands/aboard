@@ -148,6 +148,11 @@ export interface ProjectsService {
    */
   machineChoice(projectId: string, runOn: string | null): string | null;
   /**
+   * Records the T3 Code project a project's threads start in (null forgets it). Not part of `update`: the board reads
+   * it from T3 Code's own folder match, and a runner stores what it matched (integrations/machines/t3Projects.ts).
+   */
+  setT3Project(id: string, t3ProjectId: string | null): Project;
+  /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).
    */

@@ -59,6 +59,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
               if (next === null || next === value) return;
               const option = options.find((o) => o.value === next);
               if (option && setUp.pick(option)) return;
+              setUp.chose();
               choose(next);
             }}
           >

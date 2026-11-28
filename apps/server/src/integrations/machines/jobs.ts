@@ -16,10 +16,11 @@ const KEEP_FINISHED_MS = 6 * 60 * 60_000;
 const STOP_GRACE_MS = 10_000;
 
 export type JobUpdate = (patch: Record<string, unknown>) => void;
-/** What every job request has: the board's id for it and its kind. */
+/** What every job request has: the board's id for it and its kind; a task's job names its task. */
 export interface JobRequest {
   id: string;
   kind: string;
+  taskId?: string;
 }
 /**
  * Does a job's work, reporting what it records as it goes; what it returns is the job's result. `signal` aborts when
@@ -54,11 +55,14 @@ export interface MachineJobs {
   forget(id: string): void;
   /** Jobs still going, of the kinds `counts` says (all of them by default). */
   inFlight(counts?: (kind: string) => boolean): number;
+  /** Whether a job for the task is still going here. */
+  runningFor(taskId: string): boolean;
 }
 
 interface Job {
   id: string;
   kind: string;
+  taskId: string | null;
   state: "running" | "done" | "failed" | "cancelled";
   updates: Array<{ seq: number; patch: Record<string, unknown> }>;
   result?: unknown;
@@ -127,6 +131,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       const job: Job = {
         id: request.id,
         kind: request.kind,
+        taskId: request.taskId ?? null,
         state: "running",
         updates: [],
         finishedAt: null,
@@ -208,5 +213,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
 
     inFlight: (counts = () => true) =>
       [...jobs.values()].filter((job) => job.state === "running" && counts(job.kind)).length,
+
+    runningFor: (taskId) => [...jobs.values()].some((job) => job.state === "running" && job.taskId === taskId),
   };
 }
