@@ -16,7 +16,7 @@ import {
   type SessionLaunchOptions,
   type TaskSummary,
 } from "@repo/contracts";
-import { ArrowUpIcon, LightbulbIcon, ServerIcon } from "lucide-react";
+import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
@@ -45,7 +45,8 @@ import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { BranchPicker } from "./BranchPicker";
 import { announceSession } from "./announceSession";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
-import { ComposerControl, ComposerStrip } from "./T3LaunchPickers";
+import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
+import { ComposerControl } from "./T3LaunchPickers";
 import {
   branchRows,
   emptySessionPickState,
@@ -63,7 +64,7 @@ import {
   type SessionPicks,
   type SessionWhere,
 } from "./sessionLaunch.logic";
-import { RunOnStripControl, useRunOn } from "~/components/task/RunOn";
+import { useRunOn } from "~/components/task/RunOn";
 import { launchElsewhere } from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
@@ -255,7 +256,7 @@ function Composer({
   // A task set to run on another machine starts there, not in a session here (remote-machines.md#choosing-the-machine).
   const { placement } = useRunOn(task);
   // A planning session doesn't start the task, so it may run here whatever machine the task will start on.
-  const elsewhere = task.kind === "epic" ? { blocker: null, note: null } : launchElsewhere(placement, plan);
+  const elsewhere = task.kind === "epic" ? { blocker: null, status: null } : launchElsewhere(placement, plan);
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"
@@ -394,11 +395,12 @@ function Composer({
           </div>
         </div>
       </div>
-      <ComposerStrip className="justify-between gap-2">
+      <HandoffWhereStrip runOnTask={task.kind === "epic" || fix ? undefined : task} status={elsewhere.status}>
         {!ready ? (
           failure ? null : (
             <>
               <Skeleton className="my-1 h-4 w-28" />
+              <WhereStripSeparator />
               <Skeleton className="my-1 h-4 w-36" />
             </>
           )
@@ -411,13 +413,12 @@ function Composer({
           </span>
         ) : (
           <WhereStrip
-            task={task}
             options={ready.options}
             where={ready.where}
             onChange={(where) => pick((picks) => ({ ...picks, where }))}
           />
         )}
-      </ComposerStrip>
+      </HandoffWhereStrip>
       {failure && !options ? (
         <LaunchUnavailable
           message={failure.message}
@@ -453,12 +454,6 @@ function Composer({
             : null}
         </p>
       ) : null}
-      {elsewhere.note ? (
-        <p className="mt-2 flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
-          <ServerIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span>{elsewhere.note}</span>
-        </p>
-      ) : null}
       {preset ? <HandoffNote name={preset.name} /> : null}
     </form>
   );
@@ -469,12 +464,10 @@ function Composer({
  * checkout. The branch picker pins the task's branches: one with a worktree runs the session there.
  */
 function WhereStrip({
-  task,
   options,
   where,
   onChange,
 }: {
-  task: TaskSummary;
   options: SessionLaunchOptions;
   where: SessionWhere;
   onChange: (where: SessionWhere) => void;
@@ -487,7 +480,6 @@ function WhereStrip({
   ];
   return (
     <>
-      <RunOnStripControl task={task} />
       <Select
         items={items}
         value={where.mode}
@@ -502,7 +494,12 @@ function WhereStrip({
           )
         }
       >
-        <SelectTrigger size="sm" variant="ghost" aria-label="Where to run" className="w-auto">
+        <SelectTrigger
+          size="xs"
+          variant="ghost"
+          aria-label="Where to run"
+          className="w-auto text-xs text-muted-foreground"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
@@ -513,6 +510,7 @@ function WhereStrip({
           ))}
         </SelectPopup>
       </Select>
+      <WhereStripSeparator />
       {where.mode === "current" ? (
         <span className="truncate px-2 text-xs text-muted-foreground" title={options.workspaceRoot ?? undefined}>
           {options.machine
