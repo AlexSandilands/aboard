@@ -96,6 +96,11 @@ export interface SessionLaunchIntegration {
    * command to run by hand.
    */
   start(taskId: string, input: StartSessionInput, actor: string): Promise<StartSessionResult>;
+  /**
+   * Throws what `start` would refuse of this input on `machine` before reaching it: the input itself, the mode for the
+   * task, and what a session there can't take. Checked before a task is handed over for the session (launchOn.ts).
+   */
+  checkOnMachine(taskId: string, input: StartSessionInput, machine: { name: string }): void;
   /** The same for a session that plans several of a project's tasks: in the project's checkout, linked to each. */
   startPlanning(projectId: string, input: StartPlanningSessionInput, actor: string): Promise<StartSessionResult>;
 }
@@ -228,6 +233,11 @@ export function createSessionLaunch(deps: {
   linked?: (linkId: string) => void;
   /** The machine holding a task, which makes a session's folder and link there; a board's only. */
   remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "can">;
+  /**
+   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
+   * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
+   */
+  launchTarget?: (taskId: string) => { id: string; name: string } | null;
   /** Runs `ssh` to ask a machine whether a session can open there. */
   spawnSsh?: SpawnSsh;
   /** Whether a CLI session can open on a machine, from its last checks; a session is offered unless it can't. */
@@ -452,15 +462,11 @@ export function createSessionLaunch(deps: {
    * can't open on makes no worktree, then the machine makes the folder and links the session, then the terminal here
    * opens it over ssh. Images aren't sent: the CLI there couldn't open a path of this machine's.
    */
-  const startOnMachine = async (
-    task: TaskSummary,
-    input: StartSessionInput,
-    machine: { id: string; name: string },
-    actor: string,
-  ): Promise<StartSessionResult> => {
-    const record = deps.services().machines.get(machine.id);
-    const route = sshRouteOf(record.routes);
-    if (!route) throw noSshRoute(machine);
+  /**
+   * The workspace of a session on a machine, refusing what one there can't take: images, and a workspace other than a
+   * new worktree or its checkout.
+   */
+  const machineWorkspace = (task: TaskSummary, input: StartSessionInput, machine: { name: string }) => {
     if (input.attachmentIds?.length) {
       throw new AppError(
         "VALIDATION",
@@ -474,6 +480,29 @@ export function createSessionLaunch(deps: {
         `${taskLabel(task)} runs on ${machine.name}: a session there starts in a new worktree or in its checkout of the project.`,
       );
     }
+    return workspace;
+  };
+
+  /** The input, checked as `start` does before it looks at where the task is. */
+  const checkInput = (taskId: string, rawInput: unknown) => {
+    const input = StartSessionInputSchema.parse(rawInput);
+    const { task, root } = subject(taskId);
+    // An epic's session orchestrates its tasks; a task's does its own work.
+    const modeError = handoffModeError(task, input.mode === "fix" ? "work" : input.mode);
+    if (modeError) throw new AppError("VALIDATION", modeError);
+    return { input, task, root };
+  };
+
+  const startOnMachine = async (
+    task: TaskSummary,
+    input: StartSessionInput,
+    machine: { id: string; name: string },
+    actor: string,
+  ): Promise<StartSessionResult> => {
+    const record = deps.services().machines.get(machine.id);
+    const route = sshRouteOf(record.routes);
+    if (!route) throw noSshRoute(machine);
+    const workspace = machineWorkspace(task, input, machine);
     const ready = prepare(input.harness, true);
     const effort = launchEffort(input.harness, input.effort);
     const runId = randomUUID();
@@ -552,8 +581,8 @@ export function createSessionLaunch(deps: {
         typed(harness) ? cliEffortFor(harness, typed(harness)?.effort) : profileCliEffort(profile, harness);
       const resolved = terminal(settings, h);
       // A task a machine holds runs its session there: the CLI is that machine's (checked before it opens), and the
-      // worktrees of this machine's checkout aren't there.
-      const holder = deps.remote?.().holder(task.id) ?? null;
+      // worktrees of this machine's checkout aren't there. So does a Backlog task that is handed over when it starts.
+      const holder = deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
@@ -588,12 +617,13 @@ export function createSessionLaunch(deps: {
       return taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
     },
 
+    checkOnMachine(taskId, rawInput, machine) {
+      const { input, task } = checkInput(taskId, rawInput);
+      machineWorkspace(task, input, machine);
+    },
+
     async start(taskId, rawInput, actor) {
-      const input = StartSessionInputSchema.parse(rawInput);
-      const { task, root } = subject(taskId);
-      // An epic's session orchestrates its tasks; a task's does its own work.
-      const modeError = handoffModeError(task, input.mode === "fix" ? "work" : input.mode);
-      if (modeError) throw new AppError("VALIDATION", modeError);
+      const { input, task, root } = checkInput(taskId, rawInput);
       const holder = deps.remote?.().holder(task.id);
       if (holder) return startOnMachine(task, input, holder, actor);
       if (!root) throw new AppError("VALIDATION", "The task's project has no folder to start a session in");

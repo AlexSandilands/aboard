@@ -5,6 +5,7 @@ import {
   ConnectMachineT3Input,
   MachinePrefix,
   MachineT3Offer,
+  machineT3Unavailable,
   MachineStatus,
   SshTarget,
   UpdateMachineRequest,
@@ -187,5 +188,26 @@ describe("the runner install script", () => {
     expect(runnerInstallCommand("1.4.2", { baseUrl: "file:///tmp/my release" })).toBe(
       "curl -fsSL 'file:///tmp/my release/install-runner.sh' | sh -s -- --base-url 'file:///tmp/my release'",
     );
+  });
+});
+
+describe("machineT3Unavailable", () => {
+  const t3 = (state: "connected" | "read-only" | "not-connected" | "not-running" | "error") => ({
+    state,
+    detail: null,
+  });
+
+  it("is null when the machine's T3 Code can start threads, or when that isn't known yet", () => {
+    expect(machineT3Unavailable("engine", t3("connected"))).toBeNull();
+    expect(machineT3Unavailable("engine", null)).toBeNull();
+  });
+
+  it("says why it can't, and where to fix it", () => {
+    expect(machineT3Unavailable("engine", t3("not-connected"))).toBe(
+      "engine's T3 Code isn't connected: connect it under Settings › Machines › engine",
+    );
+    expect(machineT3Unavailable("engine", t3("not-running"))).toBe("T3 Code isn't running on engine");
+    expect(machineT3Unavailable("engine", t3("read-only"))).toContain("read-only");
+    expect(machineT3Unavailable("engine", t3("error"))).toContain("connect it again");
   });
 });

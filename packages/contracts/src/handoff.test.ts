@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { AGENT_HARNESSES } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import {
+  customHandoffWritesCode,
   defaultHandoffMode,
   handoffModeError,
+  sessionWritesCode,
   suggestEpicsPrompt,
   taskBoardUrl,
   taskHandoffPrompt,
@@ -429,5 +431,23 @@ describe("integration branch delivery in the prompts", () => {
     expect(unchosen).toContain("If epic_overview says the epic's delivery isn't chosen, ask me");
     const main = taskHandoffPrompt({ task: { ...epic, delivery: "main" }, boardUrl: "http://x", mode: "orchestrate" });
     expect(main).not.toContain("integration branch");
+  });
+});
+
+describe("which sessions write code (ADR 0020)", () => {
+  it("is work and fixing a PR; planning, a follow-up and an epic's orchestrating session write none", () => {
+    expect(sessionWritesCode("work")).toBe(true);
+    expect(sessionWritesCode("fix")).toBe(true);
+    expect(sessionWritesCode("plan")).toBe(false);
+    expect(sessionWritesCode("followup")).toBe(false);
+    expect(sessionWritesCode("orchestrate")).toBe(false);
+  });
+
+  it("follows a custom hand-off's workspace unless it says: a worktree writes code, the checkout doesn't", () => {
+    expect(customHandoffWritesCode({ workspace: "new_worktree" })).toBe(true);
+    expect(customHandoffWritesCode({ workspace: "task_worktree" })).toBe(true);
+    expect(customHandoffWritesCode({ workspace: "current" })).toBe(false);
+    expect(customHandoffWritesCode({ workspace: "current", writesCode: true })).toBe(true);
+    expect(customHandoffWritesCode({ workspace: "new_worktree", writesCode: false })).toBe(false);
   });
 });

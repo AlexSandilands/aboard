@@ -62,7 +62,7 @@ import { useHeldT3Entry } from "./useHeldT3Entry";
 import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
 import { useRunOn } from "~/components/task/RunOn";
-import { launchElsewhere, type Placement } from "~/components/task/runOn.logic";
+import { launchElsewhere, sessionMachine, type Placement } from "~/components/task/runOn.logic";
 
 /**
  * What the dialog starts a thread for: a task, which the thread is linked to, a project's Suggest epics, or a plan
@@ -435,18 +435,23 @@ function Composer({
     [loaded, fixing],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
-  // A planning thread doesn't start the task, so it may run here whatever machine the task will start on.
-  const placed = subject.placement ? launchElsewhere(subject.placement, planWithMe) : { blocker: null, status: null };
-  // A held task's thread starts in its machine's T3 Code, which must have the project's checkout there. When loading
-  // the options already failed with the machine's own refusal (and its Retry), that says it: the strip doesn't repeat it.
-  const heldEntry = useHeldT3Entry(subject.runOnTask ?? { hold: null, projectId: "" });
+  // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
+  // handed to it first; a Planned one is only planned here.
+  const placed = subject.placement
+    ? launchElsewhere(subject.placement, planWithMe, "t3")
+    : { blocker: null, status: null };
+  // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
+  // the project's checkout there. When loading the options already failed with the machine's own refusal (and its
+  // Retry), that says it: the strip doesn't repeat it.
+  const sessionOn = subject.placement ? sessionMachine(subject.placement) : null;
+  const heldEntry = useHeldT3Entry({ hold: sessionOn, projectId: subject.runOnTask?.projectId ?? "" });
   const elsewhere =
     heldEntry && !heldEntry.enabled && heldEntry.reason && !failure
       ? {
           blocker: `${heldEntry.reason}.`,
           status: {
             level: "error" as const,
-            headline: `This thread can't start on ${subject.runOnTask?.hold?.machineName ?? "the machine"} yet.`,
+            headline: `This thread can't start on ${sessionOn?.machineName ?? "the machine"} yet.`,
             detail: `${heldEntry.reason}.`,
           },
         }

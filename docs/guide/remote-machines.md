@@ -139,12 +139,20 @@ The choice is shown only for a project with a folder, and only while the task is
 run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts on the
 machine whose prefix is E.
 
-**Autopilot starts it there.** When Start planned tasks starts the task, it hands it to the machine first, and the
-work happens there. A thread or a session from the hand-off window would run on this machine, so the window won't
-start the work of a task set to another machine: pick **This machine** in its strip to start it here instead. Planning
-it from the window (Plan with me) is fine, since that doesn't start the task. If the
-machine can't be reached, or the project isn't [set up](#projects) there, when Autopilot starts the task, the run
-fails with the reason and nothing starts here.
+**A Backlog task goes there with its first session.** Start a thread or a session on a Backlog task from the
+hand-off window (Plan with me, say) with a machine picked, and the board hands the task to that machine first, then
+starts the session there. The line under the strip says so before you send. The task then stays on that machine, in
+Backlog or Planned, until you pull it back, and its Autopilot starts it there. The window checks first that the
+machine can take it: connected, the project [set up](#projects) there, an SSH route for a terminal session, and its
+T3 Code connected for a T3 Code thread. If the session still can't start once the task is there, the board takes the
+task back and tells you why.
+
+**Autopilot starts a Planned task there.** When Start planned tasks starts the task, it hands it to the machine first,
+and the work happens there. A thread or a session from the hand-off window on a Planned task would run on this machine,
+so the window won't start its work: pick **This machine** in its strip to start it here instead. Planning it from the
+window (Plan with me) is fine, since that doesn't start the task, and runs on this machine. If the machine can't be
+reached, or the project isn't set up there, when Autopilot starts the task, the run fails with the reason and nothing
+starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
 machine stays there until it is finished, or until you pull it back.

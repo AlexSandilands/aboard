@@ -86,6 +86,7 @@ const CAPABILITIES: MachineCapability[] = [
   "taskSessions",
   "tasklessJobs",
   "releaseIfIdle",
+  "launchHandOver",
 ];
 
 /**

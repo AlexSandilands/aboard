@@ -100,6 +100,11 @@ export interface MachineSyncDeps {
 
 export interface HandOverOptions {
   forRun?: string;
+  /**
+   * Hands over this task only, not the tasks it blocks that would go with a flagged one: a hand-over at launch, which
+   * may be undone if the launch fails, sends them once it hasn't (`handOverDependents`).
+   */
+  alone?: boolean;
   /** Called once the board holds the task, before anything else is awaited. */
   onHeld?: () => void;
 }
@@ -112,6 +117,8 @@ export interface MachineSync {
    * `forRun`: the Start planned run doing this hand-over. `onHeld` runs in the same step that records the hold.
    */
   handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
+  /** What `handOver` sends along with a flagged task, for one handed over `alone`. Never throws. */
+  handOverDependents(taskId: string, machineId: string, actor: string): Promise<void>;
   /**
    * Takes a task back. The machine gives it up and its last changes are applied first; with `force` the board
    * doesn't wait for a machine it can't reach, and what that machine changed since is lost.
@@ -672,8 +679,16 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   return {
     async handOver(taskId, machineId, actor, opts = {}) {
       const detail = await handOverOne(taskId, machineId, actor, opts);
-      if (detail.autopilot === true) await handOverDependents(taskId, machineId, actor);
+      if (detail.autopilot === true && !opts.alone) await handOverDependents(taskId, machineId, actor);
       return detail;
+    },
+
+    async handOverDependents(taskId, machineId, actor) {
+      try {
+        if (services().tasks.summary(taskId).autopilot === true) await handOverDependents(taskId, machineId, actor);
+      } catch (error) {
+        log.warn(`[machines] couldn't hand over what ${taskId} blocks: ${messageOf(error)}`);
+      }
     },
 
     async pullBack(taskId, opts, actor) {

@@ -1,4 +1,4 @@
-import { canFork, type AgentHarness, type TaskSummary } from "@repo/contracts";
+import { canFork, type AgentHarness, type TaskHold } from "@repo/contracts";
 import { CopyIcon, GitForkIcon, SquareTerminalIcon } from "lucide-react";
 import { ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
@@ -33,11 +33,11 @@ export function useHandoffClis(): AgentHarness[] {
 const ALWAYS: HandoffCli[] = [];
 
 /**
- * The CLIs a task's hand-off menu offers: those installed here, or for a task a machine holds those its session would
- * run there, each with why it can't open there when the machine's checks say so (heldHandoffClis). `machine` is the
- * holder, for the menu to point at its card.
+ * The CLIs a task's hand-off menu offers: those installed here, or for a task a machine holds (or a Backlog task handed
+ * to one at launch, `hold` being that machine) those its session would run there, each with why it can't open there
+ * when the machine's checks say so (heldHandoffClis). `machine` is that machine, for the menu to point at its card.
  */
-export function useTaskHandoffClis(task: Pick<TaskSummary, "hold">): {
+export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "machineName"> | null }): {
   clis: HandoffCli[];
   machine: { id: string; name: string } | null;
 } {
