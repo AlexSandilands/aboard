@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
+import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -450,10 +451,10 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
           ? "text-muted-foreground shadow-[inset_0_0_0_1px] shadow-violet-500/45"
           : offline
             ? "bg-muted text-muted-foreground"
-            : "bg-violet-500/14 text-foreground/80",
+            : cn(MACHINE_FILL, "text-foreground/80"),
       )}
     >
-      <b className={cn("font-bold", offline ? "line-through" : "text-violet-700 dark:text-violet-300")}>{letter}</b>
+      <b className={cn("font-bold", offline ? "line-through" : MACHINE_INK)}>{letter}</b>
       {rest}
       {waiting ? (
         <span aria-hidden className="absolute -end-1 -top-1 size-1.5 rounded-full bg-warning ring-2 ring-card" />
