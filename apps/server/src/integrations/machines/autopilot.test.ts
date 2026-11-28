@@ -5,6 +5,7 @@ import { boardPlacement, runnerPlacement } from "../../autopilot/placement.ts";
 import type { Runner, RunnerRequest } from "../../autopilot/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asRunnerRequest } from "./runnerWork.ts";
+import { handOverFirst } from "./startOn.ts";
 
 // Autopilot on a connected machine (docs/features/remote-machines.md#autopilot-on-the-machine): the machine runs the
 // board's automations over the tasks it holds, the board leaves those tasks alone, and the machine's runs and
@@ -73,14 +74,18 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     reminders: false,
     log: { warn: () => {} },
   });
+  /** Set false to make the machine one from before Autopilot ran there, as the board's start sees it. */
+  const machineRuns = { autopilot: null as boolean | null };
+  const runsAutopilot = (id: string) => machineRuns.autopilot ?? board.integrations.machines.can(id, "autopilot");
   const boardEngine = createAutopilotEngine({
     services: () => board.services,
     bus: board.bus,
-    runner: agentOn(board, onBoard),
-    placement: boardPlacement(
-      () => board.services,
-      (id) => board.integrations.machines.can(id, "autopilot"),
+    // As the board's own runner: a start of a task set to run on a machine hands it over first.
+    runner: handOverFirst(
+      { services: () => board.services, sync: board.integrations.machineSync, runsAutopilot },
+      agentOn(board, onBoard),
     ),
+    placement: boardPlacement(() => board.services, runsAutopilot),
     log: { warn: () => {} },
   });
   /** A pass of the runner's engine, with its agents done. */
@@ -102,6 +107,7 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     runnerPass,
     boardPass,
     fail,
+    machineRuns,
   };
 }
 
@@ -297,6 +303,30 @@ describe("Autopilot on a machine", () => {
       machine: { name: "engine" },
     });
     expect(runs.find((r) => r.id === tried.id)?.dedupeKey).toBe(`retried:${tried.id}:start:x`);
+  });
+
+  it("never retires a board run that is going: the machine's run under the same key is kept as history", async () => {
+    const { board, machine, first } = await setup();
+    const going = board.services.autopilot.record({
+      automation: AUTOPILOT_START_PLANNED,
+      candidate: { dedupeKey: "start:y", summary: "start", taskId: first.id },
+      dryRun: false,
+    })!;
+    board.services.autopilot.start(going.id);
+    const there = { ...going, id: "machine-run", status: "running" as const };
+    board.services.autopilot.keepFromMachine(there, { id: machine.id, name: "engine" });
+    // Its later reports keep it there, under the same key as it has on the machine.
+    board.services.autopilot.keepFromMachine(
+      { ...there, status: "succeeded", finishedAt: new Date().toISOString() },
+      { id: machine.id, name: "engine" },
+    );
+    const runs = board.services.autopilot.runsForTask(first.id);
+    expect(runs.find((r) => r.id === going.id)).toMatchObject({ dedupeKey: "start:y", status: "running" });
+    expect(runs.find((r) => r.id === "machine-run")).toMatchObject({
+      dedupeKey: "retried:machine-run:start:y",
+      status: "succeeded",
+      machine: { name: "engine" },
+    });
   });
 
   it("retries a machine's failed run on the machine when it is retried on the board", async () => {
@@ -495,5 +525,132 @@ describe("Autopilot on a machine", () => {
     expect(board.services.autopilot.runsForTask(second.id).find((r) => r.id === "machine-going")?.error).toContain(
       "engine was removed",
     );
+  });
+});
+
+describe("Starting a task set to run on a machine", () => {
+  it("starts it once, there: the board hands it over and the machine's Autopilot starts it", async () => {
+    const { board, runner, machine, first, onRunner, onBoard, runnerPass, boardPass, sync } = await setup();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+
+    await boardPass();
+    expect(onBoard).toEqual([]);
+    expect(board.services.holds.get(first.id)?.machineId).toBe(machine.id);
+    // The board's run only handed the task over: under a key of its own, skipped, with nothing to retry.
+    const [handed] = board.services.autopilot.runsForTask(first.id);
+    expect(handed).toMatchObject({
+      automation: AUTOPILOT_START_PLANNED,
+      status: "skipped",
+      dedupeKey: `handover:${first.id}:${handed!.id}`,
+      summary: "Handed #1 to engine; its Autopilot starts it there",
+      needsAttention: false,
+      machine: null,
+    });
+
+    await runnerPass();
+    await runnerPass();
+    expect(onRunner.map((r) => r.run.taskId)).toEqual([first.id]);
+    expect(runner.services.autopilot.runsForTask(first.id)).toHaveLength(1);
+
+    await sync();
+    await boardPass();
+    expect(onBoard).toEqual([]);
+    const runs = board.services.autopilot.runsForTask(first.id);
+    expect(runs).toHaveLength(2);
+    // The machine's run is the start, and the board's hand-over is never retired under it.
+    const there = runs.find((r) => r.machine);
+    expect(there?.status).toBe("succeeded");
+    expect(there?.dedupeKey.startsWith(`start:${first.id}:`)).toBe(true);
+    expect(runs.find((r) => r.id === handed!.id)?.dedupeKey).toBe(handed!.dedupeKey);
+    expect(runs.some((r) => r.dedupeKey.startsWith("retried:"))).toBe(false);
+  });
+
+  it("gives the machine's run as it ended once the board is back, with no flag", async () => {
+    const { board, machine, first, onRunner, runnerPass, boardPass, sync, link, clock } = await setup();
+    // On the board's own clock, so the check for a start that never came looks too.
+    clock.now = new Date();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+
+    // The board sleeps; the machine starts the task and its agent gets going.
+    await link(false);
+    await runnerPass();
+    expect(onRunner).toHaveLength(1);
+    clock.now = new Date(clock.now.getTime() + 60 * 60_000);
+    await link(true);
+    await sync();
+    clock.now = new Date(clock.now.getTime() + 60 * 60_000);
+    await sync();
+
+    const task = board.services.tasks.summary(first.id);
+    expect(task.status).toBe("in_progress");
+    expect(task.attentionRequest).toBeNull();
+    const runs = board.services.autopilot.runsForTask(first.id);
+    expect(runs.filter((r) => r.machine)).toMatchObject([{ status: "succeeded" }]);
+    expect(runs.some((r) => r.needsAttention)).toBe(false);
+  });
+
+  it("flags a task its machine hasn't started 15 minutes after the board caught up with it, and not before", async () => {
+    const { board, machine, first, boardPass, sync, clock } = await setup();
+    // The hold is stamped by the board's own clock.
+    clock.now = new Date();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+    // The machine's Autopilot never gets to it.
+    await sync();
+    clock.now = new Date(clock.now.getTime() + 14 * 60_000);
+    await sync();
+    expect(board.services.tasks.summary(first.id).attentionRequest).toBeNull();
+
+    clock.now = new Date(clock.now.getTime() + 2 * 60_000);
+    await sync();
+    // Raised on the machine, which orders the task's changes; the next round brings it back.
+    await sync();
+    expect(board.services.tasks.summary(first.id).attentionRequest?.message).toMatch(
+      /^engine hasn't started #1 15 minutes after taking it/,
+    );
+  });
+
+  it("doesn't flag a task the machine's quiet hours hold back", async () => {
+    const { board, machine, first, boardPass, sync, clock } = await setup();
+    clock.now = new Date();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+    const hhmm = (minutesFromNow: number) => {
+      const at = new Date(clock.now.getTime() + minutesFromNow * 60_000);
+      return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    };
+    board.services.autopilot.setMachineLimits(machine.id, {
+      quietHours: { enabled: true, start: hhmm(-60), end: hhmm(120) },
+    });
+    await sync();
+    clock.now = new Date(clock.now.getTime() + 30 * 60_000);
+    await sync();
+    await sync();
+    expect(board.services.tasks.summary(first.id).attentionRequest).toBeNull();
+  });
+
+  it("sends the start to a machine that doesn't run Autopilot, under the board's own key", async () => {
+    const { board, machine, first, onBoard, boardPass, machineRuns } = await setup();
+    machineRuns.autopilot = false;
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+    // One run, sent on (here to the stand-in for the job), and nothing starts it a second time.
+    expect(onBoard.map((r) => r.run.taskId)).toEqual([first.id]);
+    const [run] = board.services.autopilot.runsForTask(first.id);
+    expect(run?.dedupeKey).toMatch(/^start:/);
+    expect(board.services.holds.get(first.id)?.machineId).toBe(machine.id);
+    await boardPass();
+    expect(onBoard).toHaveLength(1);
+  });
+
+  it("starts the task here after it was pulled back before the machine started it", async () => {
+    const { board, machine, first, onBoard, boardPass } = await setup();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+    expect(onBoard).toEqual([]);
+    await board.integrations.machineSync.pullBack(first.id, {}, "user");
+    await boardPass();
+    expect(onBoard.map((r) => r.run.taskId)).toEqual([first.id]);
   });
 });

@@ -73,6 +73,11 @@ export interface CheckContext<C> {
   gitHosts?: GitHostActions;
   /** The repository a project's folder pushes to (its `origin`), or null when it has none the board can read. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
+  /**
+   * Whether starting this task only hands it to a machine whose own Autopilot starts it (Placement.handsOver): such a
+   * start runs no agent here. Unset on a runner.
+   */
+  handsOver?: (taskId: string) => boolean;
 }
 
 /** What a runner recorded about an agent action. */
@@ -294,6 +299,20 @@ export interface RunnerRequest {
 }
 
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
+/**
+ * The run's task went to the machine it is set to run on, which runs Autopilot itself and starts it there: nothing
+ * starts here (remote-machines.md#handing-over-at-start).
+ */
+export class HandedOverError extends Error {
+  constructor(
+    readonly machineId: string,
+    readonly machineName: string,
+  ) {
+    super(`Handed the task to ${machineName}`);
+    this.name = "HandedOverError";
+  }
+}
+
 export class RunAbandonedError extends Error {
   constructor(message: string) {
     super(message);

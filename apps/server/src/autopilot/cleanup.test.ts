@@ -36,7 +36,10 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
       },
     });
     /** A finished headless run on a new task, with its worktree. */
-    const finishedRun = async (title: string, opts: { runner?: string; pr?: boolean } = {}) => {
+    const finishedRun = async (
+      title: string,
+      opts: { runner?: string; pr?: boolean; status?: "succeeded" | "skipped"; alongside?: boolean } = {},
+    ) => {
       const task = s.tasks.create({
         projectId: project.id,
         title,
@@ -56,11 +59,36 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
         runId: run.id,
       });
       s.autopilot.update(run.id, { runner: opts.runner ?? "headless", worktreePath: wt.path });
-      s.autopilot.finish(run.id, {});
+      if (opts.alongside) {
+        // Another run of the same automation on the task, going while this one does: this one was a second start.
+        const other = s.autopilot.record({
+          automation: "test",
+          candidate: { dedupeKey: `${title}:other`, summary: "other", taskId: task.id },
+          dryRun: false,
+        })!;
+        s.autopilot.start(other.id);
+      }
+      s.autopilot.finish(run.id, opts.status ? { status: opts.status } : {});
       return { task, path: wt.path };
     };
     return { s, cleanup, warnings, finishedRun, advance: (ms: number) => (clock += ms) };
   }
+
+  it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
+    const { cleanup, finishedRun } = await setup();
+    const lone = await finishedRun("lone");
+    const duplicate = await finishedRun("duplicate", { alongside: true });
+    const skipped = await finishedRun("skipped", { status: "skipped" });
+    const dirty = await finishedRun("dirty", { status: "skipped" });
+    writeFileSync(join(dirty.path, "wip.txt"), "unsaved\n");
+
+    await cleanup.sweep();
+    expect(existsSync(lone.path)).toBe(true);
+    expect(existsSync(duplicate.path)).toBe(false);
+    expect(existsSync(skipped.path)).toBe(false);
+    // Uncommitted work is never removed, whatever the run.
+    expect(existsSync(dirty.path)).toBe(true);
+  });
 
   it("keeps recent worktrees, then removes clean ones after the retention and keeps dirty ones", async () => {
     const { cleanup, warnings, finishedRun, advance } = await setup();

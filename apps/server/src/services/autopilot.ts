@@ -291,6 +291,11 @@ export interface AutopilotService {
   start(runId: string): AutopilotRun;
   /** Runner details on a run in flight. */
   update(runId: string, patch: RunPatch): AutopilotRun;
+  /**
+   * Gives a run another dedupe key: Start planned's run takes a hand-over key while it hands its task to a machine
+   * that starts it itself, and its own key back when the hand-over fails. CONFLICT when another run has that key.
+   */
+  rekey(runId: string, dedupeKey: string): AutopilotRun;
   /** Ends a run with the action's result, logging it on the task. */
   finish(runId: string, result: ActionResult): AutopilotRun;
   /**
@@ -1283,6 +1288,14 @@ export function createAutopilotService(
     update(runId, patch) {
       return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });
     },
+    rekey(runId, dedupeKey) {
+      const run = runOf(runId);
+      if (run.dedupeKey === dedupeKey) return run;
+      if (repos.autopilotRuns.exists(run.automation, dedupeKey, run.dryRun)) {
+        throw new AppError("CONFLICT", `Another ${run.automation} run already has the key ${dedupeKey}`);
+      }
+      return save({ ...run, dedupeKey, updatedAt: nowIso() });
+    },
     finish(runId, result) {
       const run = runOf(runId);
       const { status = "succeeded", summary, error, needsAttention, ...patch } = result;
@@ -1405,13 +1418,24 @@ export function createAutopilotService(
         if (before && before.machine?.id !== machine.id) return null;
         const taskId = run.taskId && repos.tasks.get(run.taskId) ? run.taskId : null;
         const projectId = run.projectId && repos.projects.get(run.projectId) ? run.projectId : null;
-        const next: AutopilotRun = { ...run, taskId, projectId, machine };
-        if (before) repos.autopilotRuns.update(next);
-        else {
-          // The board tried the same work before handing the task over (a start that failed, say): the machine has
-          // done it since, so the board's run becomes history, as a retry would make it.
+        let next: AutopilotRun = { ...run, taskId, projectId, machine };
+        if (before) {
+          // Kept as history when it arrived (below): it stays so while the machine reports it under the same key.
+          if (isRetried(before.dedupeKey) && unretiredKey(before.dedupeKey) === run.dedupeKey) {
+            next = { ...next, dedupeKey: before.dedupeKey };
+          }
+          repos.autopilotRuns.update(next);
+        } else {
           const holder = repos.autopilotRuns.byKey(run.automation, run.dedupeKey, run.dryRun);
-          if (holder) repos.autopilotRuns.update({ ...holder, dedupeKey: retiredKey(holder), updatedAt: nowIso() });
+          if (holder && AUTOPILOT_ACTIVE_STATUSES.includes(holder.status)) {
+            // A run of the board's is doing the same work now: it is never retired under the run that is working.
+            // A start handed to a machine gives up its key first (startOn.ts), so this is only a run gone astray.
+            next = { ...next, dedupeKey: retiredKey(next) };
+          } else if (holder) {
+            // The board tried the same work before handing the task over (a start that failed, say): the machine has
+            // done it since, so the board's run becomes history, as a retry would make it.
+            repos.autopilotRuns.update({ ...holder, dedupeKey: retiredKey(holder), updatedAt: nowIso() });
+          }
           repos.autopilotRuns.insert(next);
         }
         if (taskId) fx.task(taskId);

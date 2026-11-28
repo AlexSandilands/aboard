@@ -6,6 +6,7 @@ import {
   customAutomationId,
   type CustomAutomation,
 } from "@repo/contracts";
+import { taskRunsOn } from "../services/runOn.ts";
 import type { Services } from "../services/types.ts";
 import type { Automation, Candidate } from "./types.ts";
 
@@ -28,6 +29,11 @@ export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([
 export interface Placement {
   runsHere(automation: Automation): boolean;
   owns(candidate: Candidate, automation: Automation): boolean;
+  /**
+   * Whether starting this task here only hands it to the machine it is set to run on, whose own Autopilot then
+   * starts it (remote-machines.md#handing-over-at-start). Such a start runs no agent here. A board's only.
+   */
+  handsOver?(taskId: string): boolean;
 }
 
 const customOf = (s: Services, key: string): CustomAutomation | null => {
@@ -61,6 +67,12 @@ export function boardPlacement(
       // Pinned to a machine the board no longer has, or one that doesn't run Autopilot (a runner from before it): it
       // runs here, rather than nowhere.
       return !pinned || !s.machines.list().some((m) => m.id === pinned) || runsAutopilot(pinned) === false;
+    },
+    handsOver(taskId) {
+      const s = services();
+      if (s.holds.get(taskId)) return false;
+      const { machineId } = taskRunsOn(s, taskId);
+      return machineId !== null && runsAutopilot(machineId) !== false;
     },
   };
 }

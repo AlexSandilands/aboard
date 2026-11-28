@@ -636,10 +636,27 @@ machine), then this machine. A machine the board no longer has counts as no choi
   none, and an unknown machine is refused.
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
   one that started here stays here, and one held stays held until it is pulled back.
-- **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverAtStart`):
-  a Start planned run of a task that resolves to a machine and isn't held hands it over first, as `autopilot`, and the
-  run then goes to the machine like every run of a held task. A hand-over that fails (the machine can't be reached,
-  can't clone the repository) fails the run with that reason; nothing starts here instead. Start planned is the one way
+- **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
+  `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
+  `autopilot`. One engine starts the task:
+  - **A machine that runs Autopilot** (`machines.can(id, "autopilot") !== false`) starts it itself. Before the
+    hand-over the board's run gives up its `start:<task>:<statusChangedAt>` key for `handover:<task>:<runId>`
+    (`autopilot.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the only one with that key and
+    nothing retires either. The board's run then ends **skipped** with no job (`HandedOverError`): "Handed #N to
+    devbox; its Autopilot starts it there", plus when it won't be at once (the machine's quiet hours, a full
+    concurrency slot, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
+    (`startedSince`). Such candidates are `startsNoAgent` (`Placement.handsOver`), so the board's quiet hours and caps
+    don't hold them back: the machine's apply there.
+  - **A machine that doesn't** (a runner from before Autopilot ran there) gets the run as a job like every run of a
+    held task, and the run keeps its `start:` key, so the board doesn't start the task again.
+
+  A hand-over that fails (the machine can't be reached, can't clone the repository) fails the run with that reason,
+  with its `start:` key back; nothing starts here instead. After a pull-back before the machine started it, the board
+  starts the task itself. A hand-over by hand (`holds.prepare`) is refused while a board Autopilot run on the task is
+  queued or running, except the start doing it (`forRun`): that run's key would no longer keep the machine's engine
+  off the same work. A held, flagged Planned task the machine hasn't started 15 minutes after the board caught up
+  with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as `autopilot`,
+  once per hold and entry into Planned; Pause all and the machine's quiet hours and caps are waits, not stuck. Start planned is the one way
   a task starts on a machine for now: before the hand-over, a thread or session from the hand-off window runs on this
   machine, so the window refuses one that would start the work of a task set to run elsewhere. Planning it is allowed
   (the task stays in Backlog or Planned). Once a machine holds the task, its threads and sessions start there
@@ -900,7 +917,17 @@ machine's runs apart (`usage(…, machineId)`). Nor do the board's own one-at-a-
 scheduled agent's slot, Merge ready PRs' repository) count them. When the machine is removed, or its log comes from a
 replaced database, the board ends the runs it still had going for it as failed, since nothing on the machine will
 (`autopilot.endMachineRuns`). When the board had tried the same work before handing the task over
-(the same automation and dedupe key), its run is retired as a retry retires one, so the machine's is kept.
+(the same automation and dedupe key) and that run has ended, its run is retired as a retry retires one, so the
+machine's is kept. A board run under the key that is still queued or running is never retired: the machine's run is
+kept as history instead (`retried:<id>:<key>`), and stays so as the machine reports it. A start handed over gives up
+its key first ([handing over at start](#choosing-the-machine)), so this is only a run gone astray.
+
+**Worktrees** of the runner's runs are cleaned up as a board's are (`autopilot/cleanup.ts`). A run's Autopilot branch
+goes with its worktree: by force (`git branch -D`) when it has no commits of its own, none on any branch of origin
+(`hasOwnCommits`, `deleteRunBranch` in `autopilot/worktrees.ts`), else only once git sees it merged. A run that was
+skipped, or ran alongside another run of its automation on the task (a second start), loses a worktree with no
+changes and no commits at once; any other run keeps its worktree until its PR merges or the retention ends, so its
+session can still be resumed there.
 
 **Notifications** raised on the runner go to the board as `notice` entries, before the runner's own switches; the board
 raises each by its own switches and dedupe key, so a request for attention, a failed run or failing checks on a held

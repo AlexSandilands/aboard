@@ -160,13 +160,36 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   return { path, branch, pushTo: pushTo ?? branch, defaultBranch, hooksPath };
 }
 
-export type RemoveOutcome = "removed" | "dirty" | "missing";
+export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";
 
 /**
- * Removes a run's worktree unless it has uncommitted changes. Its branch is deleted only when git sees it as
- * merged (`git branch -d`), so unpushed commits are never lost.
+ * Whether a run's branch has commits of its own: ones on no branch of `origin`. True when git can't tell (no such
+ * branch, no `origin`), so nothing is deleted on a guess.
  */
-export async function removeWorktree(runGit: RunGit, path: string): Promise<RemoveOutcome> {
+export async function hasOwnCommits(runGit: RunGit, repo: string, branch: string): Promise<boolean> {
+  const counted = await runGit(["rev-list", "--count", branch, "--not", "--remotes=origin"], repo);
+  return counted.code !== 0 || Number(counted.stdout.trim()) !== 0;
+}
+
+/**
+ * Deletes a run's branch. One with nothing of its own (an agent that stood down, or whose commits are all pushed) goes
+ * by force, since git's own merge check would keep it for ever; one with commits only pushed nowhere is deleted only
+ * when git sees it merged (`git branch -d`), so they are never lost.
+ */
+export async function deleteRunBranch(runGit: RunGit, repo: string, branch: string): Promise<void> {
+  const own = await hasOwnCommits(runGit, repo, branch);
+  await runGit(["branch", own ? "-d" : "-D", branch], repo);
+}
+
+/**
+ * Removes a run's worktree unless it has uncommitted changes, and its Autopilot branch with it (deleteRunBranch). With
+ * `onlyEmpty`, a worktree whose branch has commits of its own is kept too ("has commits").
+ */
+export async function removeWorktree(
+  runGit: RunGit,
+  path: string,
+  opts: { onlyEmpty?: boolean } = {},
+): Promise<RemoveOutcome> {
   if (!existsSync(path)) return "missing";
   const status = await runGit(["status", "--porcelain"], path);
   if (status.code !== 0) throw gitError(`Couldn't read ${path}`, status);
@@ -177,8 +200,9 @@ export async function removeWorktree(runGit: RunGit, path: string): Promise<Remo
   const list = await runGit(["worktree", "list", "--porcelain"], path);
   const main = /^worktree (.+)$/m.exec(list.stdout)?.[1]?.trim();
   if (list.code !== 0 || !main) throw gitError(`Couldn't find the checkout ${path} belongs to`, list);
+  if (opts.onlyEmpty && (!branch || (await hasOwnCommits(runGit, main, branch)))) return "has commits";
   const removed = await runGit(["worktree", "remove", path], main);
   if (removed.code !== 0) throw gitError(`Couldn't remove ${path}`, removed);
-  if (branch.startsWith(AUTOPILOT_BRANCH_PREFIX)) await runGit(["branch", "-d", branch], main);
+  if (branch.startsWith(AUTOPILOT_BRANCH_PREFIX)) await deleteRunBranch(runGit, main, branch);
   return "removed";
 }
