@@ -13,6 +13,7 @@ import {
   type T3IntegrationStatus,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { childEnvironment } from "../integrations/childEnv.ts";
 import type { AgentJob } from "../integrations/headlessAgent.ts";
 import { t3Unavailable, type T3Integration, type TaskThreadInput, type ThreadWorkspace } from "../integrations/t3.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
@@ -315,7 +316,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       probeHooks: async () => null,
       agent: async (job) => {
         // What lefthook or husky does: write where the agent's git says hooks live.
-        const env = { ...process.env, ...job.env };
+        const env = childEnvironment(job.env);
         hooks = resolvePath(
           job.cwd,
           execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
@@ -340,7 +341,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       const { h, task, start, patches } = setup({
         probeHooks: async () => null,
         agent: async (job) => {
-          const env = { ...process.env, ...job.env };
+          const env = childEnvironment(job.env);
           const hooks = resolvePath(
             job.cwd,
             execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
@@ -371,7 +372,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const { h, task, start, patches } = setup({
       probeHooks: async () => null,
       agent: async (job) => {
-        const env = { ...process.env, ...job.env };
+        const env = childEnvironment(job.env);
         hooks = resolvePath(
           job.cwd,
           execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
+import { childEnvironment } from "./childEnv.ts";
 import { claudeOutput, parseClaudeOutput, runClaude } from "./claudeCli.ts";
 import type { RunModelUsage } from "./runUsage.ts";
 import type { RunAgent } from "./headlessAgent.ts";
@@ -152,7 +153,7 @@ export function importArgs(
  * before the first turn or a slow server's tools aren't there yet.
  */
 export function importEnv(sourceKind: IssueSource["kind"]): NodeJS.ProcessEnv | undefined {
-  return sourceKind === "ticket" ? { ...process.env, MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
+  return sourceKind === "ticket" ? childEnvironment({ MCP_CONNECTION_NONBLOCKING: "false" }) : undefined;
 }
 
 const STYLE = [

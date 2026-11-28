@@ -9,6 +9,7 @@
     "sandbox": "node --import tsx scripts/sandbox.ts",
     "backup": "node --import tsx src/backupCli.ts",
     "test": "vitest run",
+    "test:hostile-env": "node --import tsx scripts/hostileEnv.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

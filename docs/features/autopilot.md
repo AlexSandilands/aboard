@@ -1432,7 +1432,8 @@ the automation. Runs stay, under the old key.
   passed as arguments to another program are still unsafe there, since Windows PowerShell doesn't escape their quotes
   and `.cmd`/`.bat` programs re-parse them in cmd.exe; only the guide and the editor can warn about it), in the
   project's `workspaceRoot`, with the
-  server's environment minus every `brandEnv` variable (the API token) plus the values as `brandEnv` variables
+  server's environment minus every `brandEnv` variable (the API token) and inherited git config (see
+  [the agent's environment](#the-agents-environment)) plus the values as `brandEnv` variables
   (`customShellEnv`). The command is never interpolated, and `{{…}}` in it is refused on save. A timeout kills the
   process tree (`processTree.ts`, shared with `claude -p`), with SIGKILL and giving up on the run 5 seconds later if
   it doesn't end. Non-zero exits and timeouts fail the run and flag the task; the output's last 4,000 characters and
@@ -2031,13 +2032,15 @@ written the worktree is removed and the run fails.
 **How the agent's git finds it.** Only through the agent's environment: entries in `GIT_CONFIG_PARAMETERS` (how
 `git -c` passes config on), so every git the agent starts uses the guard and no config file changes, not the
 repository's (turning on `extensions.worktreeConfig` would break a bare repository's worktrees), not the user's. Git
-run by the board itself, or by the user in that worktree, doesn't use it. `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0` would
-be the documented way, but a Codex shell was only seen keeping them in a read-only run, and a tool that drops
-variables with `KEY` in their name would break git outright. At the start of each run, `armPushGuard` picks one of:
+run by the board itself, or by the user in that worktree, doesn't use it. The server's own `GIT_CONFIG_PARAMETERS`
+isn't chained in: an agent doesn't inherit it ([the agent's environment](#the-agents-environment)), so the guard's is
+the only one it sees. `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0` would be the documented way, but a Codex shell was only
+seen keeping them in a read-only run, and a tool that drops variables with `KEY` in their name would break git
+outright. At the start of each run, `armPushGuard` picks one of:
 
 | Mode | Environment (`GIT_CONFIG_PARAMETERS`) | Used when |
 | --- | --- | --- |
-| Config guard (`configGuardEnv`) | `hook.<brand>guard.event=pre-push`, `hook.<brand>guard.command=<the guard, sh-quoted>`, `hook.<brand>guard.enabled=true`, `hook.pre-push.enabled=true` | `git hook list pre-push`, run from the agent's PATH with the agent's environment in the worktree, lists `<brand>guard` |
+| Config guard (`configGuardEnv`) | `hook.<brand>guard.event=pre-push`, `hook.<brand>guard.command=<the guard, sh-quoted>`, `hook.<brand>guard.enabled=true`, `hook.pre-push.enabled=true` | `git hook list pre-push`, run in the worktree from the agent's PATH with the environment the agent gets (`childEnvironment`), lists `<brand>guard` |
 | Folder guard (`folderGuardEnv`) | `core.hooksPath=<git dir>/autopilot-hooks` | anything else: an older git without config-based hooks or `git hook list`, an error, a git that couldn't be run |
 
 The probe runs every run, not once per machine, since the agent's git can change; it can only ever choose between the
@@ -2072,6 +2075,23 @@ push to the default branch or force-push." The check comes after the fact: with 
 installer and the end of the run weren't guarded. The Needs attention message is the run's own summary or error; the
 note says why it is flagged. There is no check when the board accepts a run's push or PR (there is no such point
 yet). T3 Code threads get no guard.
+
+#### The agent's environment
+
+Every agent, command, script and terminal the board or a runner starts gets `childEnvironment(extra)`
+(`integrations/childEnv.ts`): the server's environment without its own variables (every `brandEnv` name: the API
+token, a runner service's `SERVICE` and `LAUNCHER`, `HOME`, `PORT`, `ROLE`...) and without inherited git config
+(`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`), then the run's own values on top, untouched: the
+push guard, the run token, `MCP_CONNECTION_NONBLOCKING`, a command's task values. Names compare case-insensitively,
+as Windows treats them. The board's own git (backups, a runner's checkouts) drops inherited git config the same way.
+Agents reach the board through their MCP config, never these variables. Without it, a runner service's `SERVICE=1`
+made an agent's own test suite see a self-updating install, and a parent run's push guard refused the pushes its
+test fixtures make to temp repositories.
+
+This repo's server tests are immune to both too: a vitest setup file (`src/test/inheritedEnv.ts`) removes the same
+variables, the git fixtures (`src/test/gitRepo.ts`, `gitEnv.ts`) take git redirects out of what their git sees, and
+the self-updater tests inject an empty environment. `pnpm --filter @repo/server test:hostile-env` runs the suite with
+a runner service's variables and a refusing push guard exported and the setup file's cleanup off, to prove it.
 
 **Cleanup** (`autopilot/cleanup.ts`) runs hourly with the pollers. It removes a finished headless run's worktree
 once the task has a merged PR, or `worktreeRetentionDays` after the run finished. It uses `git worktree remove`

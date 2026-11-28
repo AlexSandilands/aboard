@@ -1,5 +1,5 @@
-import { brandEnv } from "@repo/contracts";
 import { captureProcess } from "./captureProcess.ts";
+import { childEnvironment } from "./childEnv.ts";
 
 // Autopilot's shell actions: a command the user wrote, run in a project's folder. Task values reach it only as
 // environment variables, never in the command line.
@@ -35,22 +35,6 @@ export interface ShellResult {
 export type RunShell = (request: ShellRequest) => Promise<ShellResult>;
 
 /**
- * The server's environment without the board's own variables (`ABOARD_TOKEN` and the rest), so a command can't read
- * the API token. Names compare case-insensitively, as Windows treats them.
- */
-export function shellEnvironment(
-  extra: Record<string, string>,
-  base: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
-  const prefix = brandEnv("").toUpperCase();
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined && !key.toUpperCase().startsWith(prefix)) env[key] = value;
-  }
-  return { ...env, ...extra };
-}
-
-/**
  * The PowerShell script that runs a command and exits with its status: a failing native program's exit code, 1 for
  * a failing cmdlet, else 0 (PowerShell's own `-Command` exit code would lose the program's).
  */
@@ -84,7 +68,7 @@ export const runShellCommand: RunShell = async (request) => {
     exe,
     args,
     cwd: request.cwd,
-    env: shellEnvironment(request.env),
+    env: childEnvironment(request.env),
     timeoutMs: request.timeoutMs,
     tail: SHELL_OUTPUT_TAIL,
   });

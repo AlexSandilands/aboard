@@ -13,9 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { BRAND } from "@repo/contracts";
+import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup.ts";
+import { childEnvironment } from "../integrations/childEnv.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import {
@@ -41,7 +42,7 @@ const configHooksSupported = (() => {
       cwd: dir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, ...configGuardEnv("/x/pre-push", undefined) },
+      env: childEnvironment(configGuardEnv("/x/pre-push")),
     });
     return listed.split(/\r?\n/).includes(GUARD_HOOK_NAME);
   } catch {
@@ -132,21 +133,19 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   describe("the push guard", () => {
-    it("passes core.hooksPath on as one quoted key=value, after any parameters already set", () => {
-      expect(folderGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks", undefined)).toEqual({
+    it("passes core.hooksPath on as one quoted key=value", () => {
+      expect(folderGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks")).toEqual({
         GIT_CONFIG_PARAMETERS: "'core.hooksPath=C:/w/.git/worktrees/x/autopilot-hooks'",
       });
-      expect(folderGuardEnv("/r/it's/hooks", " 'user.name=A' ").GIT_CONFIG_PARAMETERS).toBe(
-        "'user.name=A' 'core.hooksPath=/r/it'\\''s/hooks'",
-      );
+      expect(folderGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
     });
 
     it("passes the config hook on switched on by name and for pre-push, with its path quoted for sh", () => {
       const name = GUARD_HOOK_NAME;
-      expect(configGuardEnv("C:/my repo/.git/x-guard/pre-push", " 'user.name=A' ").GIT_CONFIG_PARAMETERS).toBe(
-        `'user.name=A' 'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
+      expect(configGuardEnv("C:/my repo/.git/x-guard/pre-push").GIT_CONFIG_PARAMETERS).toBe(
+        `'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
       );
-      expect(configGuardEnv("/it's/pre-push", undefined).GIT_CONFIG_PARAMETERS).not.toContain("core.hooksPath");
+      expect(configGuardEnv("/it's/pre-push").GIT_CONFIG_PARAMETERS).not.toContain("core.hooksPath");
     });
 
     const guarded = (repoPath = repo.checkout) =>
@@ -163,7 +162,7 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       beforeEach(async () => {
         guard = (await guarded()).pushGuard!;
       });
-      const pick = async (probe: ProbeHooks) => (await armPushGuard(guard, process.env, probe)).mode;
+      const pick = async (probe: ProbeHooks) => (await armPushGuard(guard, probe)).mode;
 
       it("uses the config guard only when git lists it for pre-push", async () => {
         expect(await pick(async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }))).toBe("config");
@@ -184,20 +183,31 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         ).toBe("folder");
       });
 
-      it("asks git with the agent's own environment, in the worktree", async () => {
-        const asked: Array<{ cwd: string; params: string | undefined }> = [];
-        const armed = await armPushGuard(
-          guard,
-          { ...process.env, GIT_CONFIG_PARAMETERS: "'user.name=A'" },
-          async (cwd, env) => {
-            asked.push({ cwd, params: env.GIT_CONFIG_PARAMETERS });
+      it("asks git with the environment the agent gets, in the worktree", async () => {
+        // The server's own git config and variables are the board's: the agent never sees them, so nor does the probe.
+        const token = brandEnv("TOKEN");
+        const saved = { params: process.env.GIT_CONFIG_PARAMETERS, token: process.env[token] };
+        process.env.GIT_CONFIG_PARAMETERS = "'core.hooksPath=/parent/hooks'";
+        process.env[token] = "secret";
+        const asked: Array<{ cwd: string; env: NodeJS.ProcessEnv }> = [];
+        try {
+          const armed = await armPushGuard(guard, async (cwd, env) => {
+            asked.push({ cwd, env });
             return null;
-          },
-        );
-        expect(asked).toEqual([
-          { cwd: guard.worktree, params: configGuardEnv(guard.hook, "'user.name=A'").GIT_CONFIG_PARAMETERS },
-        ]);
-        expect(armed.env).toEqual(folderGuardEnv(guard.folder, "'user.name=A'"));
+          });
+          expect(armed.env).toEqual(folderGuardEnv(guard.folder));
+        } finally {
+          for (const [key, value] of [
+            ["GIT_CONFIG_PARAMETERS", saved.params],
+            [token, saved.token],
+          ] as const) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+          }
+        }
+        expect(asked.map((a) => a.cwd)).toEqual([guard.worktree]);
+        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(configGuardEnv(guard.hook).GIT_CONFIG_PARAMETERS);
+        expect(asked[0]!.env).not.toHaveProperty(token);
       });
 
       it("matches what this machine's git can do", async () => {
@@ -214,7 +224,7 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
       expect(checkPushGuard(guard)).toBe(false);
       rmSync(guard.hook);
-      const armed = await armPushGuard(guard, process.env, async () => null);
+      const armed = await armPushGuard(guard, async () => null);
       expect(armed.replaced).toBe(true);
       expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
     });
@@ -244,16 +254,14 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       describe.skipIf(mode === "config" && !configHooksSupported)(`as a ${mode} hook`, () => {
         /** The guard's environment, as armPushGuard gives it in this mode. */
         const envOf = (wt: Worktree) =>
-          mode === "config"
-            ? configGuardEnv(wt.pushGuard!.hook, process.env.GIT_CONFIG_PARAMETERS)
-            : folderGuardEnv(wt.pushGuard!.folder, process.env.GIT_CONFIG_PARAMETERS);
+          mode === "config" ? configGuardEnv(wt.pushGuard!.hook) : folderGuardEnv(wt.pushGuard!.folder);
         /** git as the agent runs it: with the guard in its environment. */
         const agentGit = (wt: Worktree, ...args: string[]) =>
           execFileSync("git", args, {
             cwd: wt.path,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "pipe"],
-            env: { ...process.env, ...envOf(wt) },
+            env: childEnvironment(envOf(wt)),
           }).trim();
         const push = (wt: Worktree, ...args: string[]) => {
           try {

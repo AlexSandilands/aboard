@@ -477,7 +477,7 @@ export function createAutopilotRunner(deps: {
     };
     const guard = where.pushGuard ?? null;
     // Before the agent starts: the guard as written, and the way the agent's own git will run it.
-    const armed = guard ? await armPushGuard(guard, process.env, probeHooks) : null;
+    const armed = guard ? await armPushGuard(guard, probeHooks) : null;
     if (armed?.replaced) guardReplaced(task, update);
     const tools = request.runTools ? await mintRunTools(request.run.id, request.runTools, options) : null;
     try {

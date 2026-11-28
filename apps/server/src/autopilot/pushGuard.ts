@@ -4,6 +4,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } 
 import { dirname, join, resolve } from "node:path";
 import { BRAND } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
+import { childEnvironment } from "../integrations/childEnv.ts";
 
 // A pre-push hook for the worktrees Autopilot's headless agents work in. Codex and the Copilot CLI can't be given
 // rules that refuse a force-push (Claude Code gets pushDenyRules), so git itself refuses it: every headless worktree
@@ -207,19 +208,15 @@ export function checkPushGuard(guard: PushGuard): boolean {
 /** One `'key=value'` entry the way `git -c` passes it on, the form every git reads (`'key'='value'` needs 2.31). */
 const configParameter = (key: string, value: string) => `'${`${key}=${value}`.replace(/'/g, `'\\''`)}'`;
 
-/** Kept after any parameters already set, which they would otherwise override. */
-const withExisting = (own: string, existing: string | undefined) => ({
-  GIT_CONFIG_PARAMETERS: existing?.trim() ? `${existing.trim()} ${own}` : own,
-});
-
 /**
  * The folder guard's environment: `core.hooksPath` in GIT_CONFIG_PARAMETERS (how `git -c` passes config on), so every
  * git the agent starts gets it and nothing is written to any config. Not `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`: a
  * shell that drops variables with `KEY` in their name (Codex 0.166.0 kept them, in a read-only run) would leave git
- * failing outright on a counted key that is missing.
+ * failing outright on a counted key that is missing. The server's own GIT_CONFIG_PARAMETERS isn't chained in, here or
+ * in configGuardEnv: an agent doesn't inherit it (childEnvironment), so only the guard's reaches it.
  */
-export function folderGuardEnv(folder: string, existing: string | undefined): { GIT_CONFIG_PARAMETERS: string } {
-  return withExisting(configParameter("core.hooksPath", folder), existing);
+export function folderGuardEnv(folder: string): { GIT_CONFIG_PARAMETERS: string } {
+  return { GIT_CONFIG_PARAMETERS: configParameter("core.hooksPath", folder) };
 }
 
 /**
@@ -229,14 +226,14 @@ export function folderGuardEnv(folder: string, existing: string | undefined): { 
  * the hooks folder stays the repository's, where a hook installer then writes. A git without config-based hooks
  * ignores all of this, so it is only used once the probe has seen git list the guard (armPushGuard).
  */
-export function configGuardEnv(hook: string, existing: string | undefined): { GIT_CONFIG_PARAMETERS: string } {
+export function configGuardEnv(hook: string): { GIT_CONFIG_PARAMETERS: string } {
   const own = [
     configParameter(`hook.${GUARD_HOOK_NAME}.event`, "pre-push"),
     configParameter(`hook.${GUARD_HOOK_NAME}.command`, shQuote(hook)),
     configParameter(`hook.${GUARD_HOOK_NAME}.enabled`, "true"),
     configParameter("hook.pre-push.enabled", "true"),
   ].join(" ");
-  return withExisting(own, existing);
+  return { GIT_CONFIG_PARAMETERS: own };
 }
 
 /** Runs `git hook list pre-push` in `cwd` with `env`; null when git couldn't be run at all. */
@@ -260,20 +257,19 @@ export type GuardMode = "config" | "folder";
 
 /**
  * At the start of a run: checks the guard (checkPushGuard), then picks how the agent's git is pointed at it. The
- * config guard only when git, run with the agent's own environment, lists it for pre-push; anything else (an older
+ * config guard only when git, run with the environment the agent gets (childEnvironment), lists it for pre-push; anything else (an older
  * git, no `git hook list`, an error, a git that couldn't be run) falls back to the folder guard, never to no guard.
  * Probed every run, not cached: the agent's git can change between runs.
  */
 export async function armPushGuard(
   guard: PushGuard,
-  baseEnv: NodeJS.ProcessEnv,
   probe: ProbeHooks = probeHooksWithGit,
 ): Promise<{ mode: GuardMode; env: { GIT_CONFIG_PARAMETERS: string }; replaced: boolean }> {
   const replaced = checkPushGuard(guard);
-  const config = configGuardEnv(guard.hook, baseEnv.GIT_CONFIG_PARAMETERS);
-  const listed = await probe(guard.worktree, { ...baseEnv, ...config }).catch(() => null);
+  const config = configGuardEnv(guard.hook);
+  const listed = await probe(guard.worktree, childEnvironment(config)).catch(() => null);
   if (listed?.code === 0 && listed.stdout.split(/\r?\n/).some((line) => line.trim() === GUARD_HOOK_NAME)) {
     return { mode: "config", env: config, replaced };
   }
-  return { mode: "folder", env: folderGuardEnv(guard.folder, baseEnv.GIT_CONFIG_PARAMETERS), replaced };
+  return { mode: "folder", env: folderGuardEnv(guard.folder), replaced };
 }
