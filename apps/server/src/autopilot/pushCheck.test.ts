@@ -125,6 +125,15 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
   });
 
+  it("doesn't count the user's push of main that the run then rebases onto with no commits of its own", async () => {
+    const opened = await start();
+    commit(repo.checkout, "mine.txt");
+    git(repo.checkout, "push", "--quiet", "origin", "main");
+    git(wt, "rebase", "--quiet", "origin/main");
+    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
+  });
+
   it("says pushes to the default branch weren't checked when it isn't known", async () => {
     const opened = await startPushCheck(defaultRunGit, wt, { defaultBranch: null, branch: BRANCH });
     const checked = await checkRunPushes(defaultRunGit, wt, opened);
