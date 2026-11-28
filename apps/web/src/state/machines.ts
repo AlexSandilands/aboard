@@ -28,10 +28,12 @@ import { queryKeys } from "./queries";
 
 const enc = encodeURIComponent;
 
-export function useMachines() {
+/** `enabled` false reads nothing (a card whose task no machine holds), sharing the cache with every other reader. */
+export function useMachines(enabled = true) {
   return useQuery({
     queryKey: queryKeys.machines,
     queryFn: ({ signal }) => api<MachinesResponse>("/api/machines", { signal }),
+    enabled,
   });
 }
 
@@ -72,6 +74,14 @@ export function useRemoveMachine() {
 export function useCheckMachine() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/machines/${enc(id)}/check`, { method: "POST" }),
+    onError: failed("Couldn't check the machine"),
+  });
+}
+
+/** Checks again now what the machine is ready for: the ssh login sessions there need, and its status. */
+export function useCheckMachineReadiness() {
+  return useMutation({
+    mutationFn: (id: string) => api<Machine>(`/api/machines/${enc(id)}/readiness`, { method: "POST" }),
     onError: failed("Couldn't check the machine"),
   });
 }

@@ -10,6 +10,7 @@ import {
   canStartProjectT3Thread,
   canStartT3Thread,
   handoffClis,
+  heldHandoffClis,
   emptyPickState,
   initialPicks,
   pickBy,
@@ -496,5 +497,50 @@ describe("a custom hand-off's workspace in the T3 dialog", () => {
 
   it("leaves a folder that isn't a repository on its checkout", () => {
     expect(presetWorkspaceChoice({ ...options, isRepo: false }, "new_worktree")).toBeNull();
+  });
+});
+
+describe("the CLIs offered for a task a machine holds", () => {
+  const settings = {
+    providers: [
+      { id: "claude-code" as const, enabled: true },
+      { id: "codex" as const, enabled: true },
+    ],
+    handoffMenus: { ...DEFAULT_HANDOFF_MENUS },
+  };
+  const engine = (readiness: Array<{ id: string; state: "ok" | "missing" }> | null) => ({
+    name: "engine",
+    connection: "connected" as const,
+    ssh: null,
+    readiness: readiness?.map((r) => ({ ...r, group: "cli" as const, detail: null, fix: null })) ?? null,
+  });
+
+  it("are the providers added and shown, whether or not they are installed here", () => {
+    expect(heldHandoffClis(settings, engine(null))).toEqual([
+      { harness: "claude-code", unavailable: null },
+      { harness: "codex", unavailable: null },
+    ]);
+    expect(
+      heldHandoffClis({ ...settings, handoffMenus: { ...DEFAULT_HANDOFF_MENUS, codex: false } }, undefined),
+    ).toEqual([{ harness: "claude-code", unavailable: null }]);
+  });
+
+  it("say why one can't open on the machine: all of them without tmux, one without its CLI", () => {
+    expect(heldHandoffClis(settings, engine([{ id: "tmux", state: "missing" }]))).toEqual([
+      { harness: "claude-code", unavailable: "tmux isn't installed on engine" },
+      { harness: "codex", unavailable: "tmux isn't installed on engine" },
+    ]);
+    expect(
+      heldHandoffClis(
+        settings,
+        engine([
+          { id: "tmux", state: "ok" },
+          { id: "cli:codex", state: "missing" },
+        ]),
+      ),
+    ).toEqual([
+      { harness: "claude-code", unavailable: null },
+      { harness: "codex", unavailable: "codex isn't installed on engine" },
+    ]);
   });
 });

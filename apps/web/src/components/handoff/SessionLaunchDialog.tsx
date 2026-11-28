@@ -262,7 +262,7 @@ function Composer({
       ? "The launch options didn't load"
       : "Loading the launch options"
     : !cli?.available
-      ? `${harnessLabel(harness)} isn't installed`
+      ? (cli?.reason ?? `${harnessLabel(harness)} isn't installed`)
       : !ready.options.workspaceRoot
         ? "The project has no folder"
         : !workspace

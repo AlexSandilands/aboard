@@ -305,9 +305,10 @@ describe("a run for a task a machine holds", () => {
 });
 
 describe("the board's settings sent to a machine", () => {
-  function work() {
-    const puts: Array<{ revision?: string }> = [];
+  function work(inUse: string[] = ["claude-code"]) {
+    const puts: Array<{ revision?: string; configuredProviders?: string[] }> = [];
     const remote = createRemoteWork({
+      providersInUse: () => inUse as never,
       services: () =>
         ({
           settings: { get: () => ({ autoReview: true, reviewSkill: { source: "builtin" } }) },
@@ -315,14 +316,14 @@ describe("the board's settings sent to a machine", () => {
         }) as never,
       machines: {
         request: (_id, _path, init) => {
-          puts.push(JSON.parse(init?.body as string) as { revision?: string });
+          puts.push(JSON.parse(init?.body as string) as { revision?: string; configuredProviders?: string[] });
           return Promise.resolve(new Response(null, { status: 204 }));
         },
         can: () => true,
       },
       runGit: defaultRunGit,
     });
-    return { remote, puts };
+    return { remote, puts, inUse };
   }
 
   it("go again to a machine that says it has none, or others, but not on every round", async () => {
@@ -343,6 +344,19 @@ describe("the board's settings sent to a machine", () => {
     remote.observeSettings("m", "something-else");
     await remote.syncSettings("m");
     expect(puts).toHaveLength(3);
+  });
+
+  it("carry the providers in use beside them, and go again when those change", async () => {
+    const { remote, puts, inUse } = work(["claude-code"]);
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.configuredProviders).toEqual(["claude-code"]);
+    // Not part of the settings' revision: the machine reports that, and it is the same.
+    const revision = puts[0]!.revision;
+    inUse.push("codex");
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]).toMatchObject({ revision, configuredProviders: ["claude-code", "codex"] });
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {

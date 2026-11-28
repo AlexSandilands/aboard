@@ -235,7 +235,7 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `POST /machine/pair`       | no    | Trades a pairing code for a token                                           |
 | `GET /machine/session`     | yes   | What the token is good for: the paired board, since when, and the descriptor |
 | `DELETE /machine/session`  | yes   | The board unpairing itself: its token stops working                         |
-| `GET /machine/status`      | yes   | Version, platform, runs in flight, logins, and where an update is ([below](#status-and-logins)) |
+| `GET /machine/status`      | yes   | Version, platform, runs in flight, logins, what a CLI session there would find, and where an update is ([below](#status-and-logins)) |
 | `POST /machine/update`     | yes   | The board asking the runner to update to a version ([below](#updates))      |
 | `POST /machine/tasks`      | yes   | The board handing a task over ([held tasks](#held-tasks))                   |
 | `DELETE /machine/tasks/:id` | yes  | The board taking a task back                                                |
@@ -244,7 +244,7 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `POST /machine/replies`    | yes   | The board's answer to something the runner asked                            |
 | `POST /machine/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
 | `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
-| `PUT /machine/settings`    | yes   | The board's settings the machine works by                                   |
+| `PUT /machine/settings`    | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for)) |
 | `POST /machine/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
 | `PUT /machine/attachments/:id` | yes | One of a held task's pasted images                                        |
 | `POST /machine/t3`         | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine)) |
@@ -387,10 +387,11 @@ per install that hasn't finished, then a row per machine. The list is refetched 
 server publishes on every change to a machine, its link or an install, so nothing on the page polls.
 
 - **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, the route in use and
-  runs in flight, then a badge for anything wrong (logins missing, an update waiting, running or failed) and its
-  version. It opens to a callout for a machine that isn't connected, then Version, Projects (each project's folder
-  there, with Set up: [projects on a machine](#projects-on-a-machine)), Logins, T3 Code, Routes, and Name and prefix
-  with Remove. Settings › Projects › General has the same row per machine, **Folder on <machine>**.
+  runs in flight, then a badge for anything wrong (logins missing, a project it can't push, no CLI sessions, an update
+  waiting, running or failed) and its version. It opens to a callout for a machine that isn't connected (or, the first
+  day, what it can do so far), then Version, Projects (each project's folder there, with Set up:
+  [projects on a machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, Routes, and Name
+  and prefix with Remove. Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, unpaired, a login
   missing or an update that failed. Once the user opens or closes a row, that choice holds until the page is left.
 - **Each callout carries its one action**: Try now (`/check`) for unreachable, a code field and Pair (`/pair`) for
@@ -468,6 +469,11 @@ While a machine is connected the board reads `GET /machine/status` on every chec
       "command": "gh auth setup-git"
     }
   ],
+  "os": { "id": "arch", "name": "Arch Linux", "packageManager": "pacman" },
+  "readiness": [
+    { "id": "tmux", "group": "cli", "state": "missing", "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.", "fix": { "command": "sudo pacman -S tmux", "where": "machine" } },
+    { "id": "cli:claude-code", "group": "cli", "state": "ok", "detail": null, "fix": null }
+  ],
   "checkouts": [
     { "projectId": "<the board's id>", "title": "aboard", "path": "~/Projects/aboard", "state": "ready" }
   ]
@@ -522,6 +528,80 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
 like `t3`. The card shows a row per project, and once one of them was actually tried (`ok` or `failing`) they
 replace the `git` login, which until then is all there is, and a failing one puts
 "Can't push N projects" on the machine's closed row and opens it.
+
+### Ready for
+
+A machine runs three kinds of work, and each needs different things there. The card's **Ready for** part
+(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: a tile per kind,
+then only what needs the user, each with the command that fixes it, and every check behind **Show all checks**.
+
+| Kind            | Unlocked by                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| Headless runs   | Each provider's login, `gh`, and git push per project ([above](#status-and-logins))               |
+| T3 Code threads | The machine's T3 Code connected, with a token that allows starting threads                        |
+| CLI sessions    | The board's ssh key login on the way in for terminals, `tmux`, and each CLI on a login shell's PATH |
+
+`machineReadiness` (`packages/contracts/src/machineReadiness.ts`) builds the groups from what the machine reported and
+the board's ssh check. A group is `ready`, `partial` (one provider's login or one CLI missing), `unavailable` (nothing
+of that kind can run: no provider logged in; no ssh login or no tmux) or `unknown` (an older runner, or not read yet).
+
+**Only providers in use are checked.** `configuredProviders(settings, automations)` keeps the providers added and on
+in Settings → Agents → Providers that something would run on a machine: a hand-off target the menus show or a custom
+hand-off's, and each agent automation on at the board or a project, resolved as `resolveOperationModel` would for a
+task on every tier and every custom model a label picks (the board reviewer too, while headless review is on). T3 Code
+counts for a T3 hand-off, or an automation whose runner is `t3` or `auto`. The board computes it
+(`integrations/machines/providersInUse.ts`), lists it in `GET /api/machines` (`providersInUse`) and sends it beside the
+settings as `configuredProviders` in `PUT /machine/settings`, since no setting holds it. A runner keeps it in memory;
+one that hasn't been sent it (an older board, or since a restart) checks every provider added and on. The card names
+the providers left out ("GitHub Copilot isn't checked: nothing that runs on engine uses it").
+
+**What the runner checks** (`integrations/machines/readiness.ts`) is what an ssh session there would find. It runs the
+one check script (`integrations/machines/checkScript.ts`) the way sshd runs a session's command: through the user's
+own shell (`$SHELL -c "sh -lc '…'"`, the account's shell first), so the PATH that shell's startup files set (fish's
+config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a session (`HOME`, `USER`, a plain `PATH`,
+…). At most once a minute, and `/machine/status` waits at most 4 seconds for it, as for the
+logins. The script puts the folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`) and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS
+(os-release's `ID` and `PRETTY_NAME`, or macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk,
+brew), then `checked`. The status gains `os` and `readiness` (items `{id, group, state, detail, fix}`: `tmux`,
+`cli:<harness>`), both read tolerantly: null from an older runner, an item this board can't read dropped. On Windows
+nothing runs: tmux reads as missing, since sessions there can't hold one.
+
+**Fix commands** come from one table, `installFix`: `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
+tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux` (gh is `github-cli` on pacman and apk),
+and npm for the CLIs (`npm install -g @openai/codex`). A login that is out gives its own (`claude`, `codex login`,
+`gh auth login`, `gh auth setup-git`). Each is shown with Copy and where to run it, on the machine or on this one.
+Nothing is run from here; the user does it, and the board checks again within a minute.
+
+**The ssh check** is the board's (`checkSsh` in `integrations/machines/index.ts`): a BatchMode `ssh` on the route a
+session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
+`sshFailure`'s sentence and, for a login that asks for a password, `ssh-copy-id <target>` to run here, or for a host key
+never seen, `ssh <target>` once; `unknown` when ssh won't start here; `none` when the machine has no SSH route. It runs
+after a status read when the last check is over 5 minutes old (with background work on: never with the pollers off,
+as in tests and the sandbox, unless a test asks for it), and on demand: `POST /api/machines/:id/readiness` checks
+the ssh login and the status again (a check under 15 seconds old is reused), which the card calls when it opens and
+from Check now, and the hand-off menu when it opens on a held task. Kept in memory, as `Machine.ssh`.
+
+**Before a session is offered.** `cliSessionAvailability(machine, harness)` turns a CLI session off, with the reason,
+only when a check says it can't open: no SSH route, an ssh login that failed in the last 15 minutes, tmux missing (all
+CLIs), or that CLI missing (that one). A machine that isn't connected, a stale check or an older runner turns nothing
+off, and the launch's own check still runs. Where it shows:
+
+- The hand-off menu and Fix in → on a task a machine holds (`useTaskHandoffClis`, `SessionLaunchItems`) offer each
+  provider added and shown, whether or not its CLI is installed here; one that can't open stays in place, greyed, with
+  the reason and an **Open <machine>'s card** link under it, and choosing it opens that card. T3 Code threads stay
+  offered as before.
+- The launch options for a held task report such a CLI with `available: false` and its `reason`, which the launch
+  dialog shows.
+- The Run on picker keeps the machine a choice, since its runs and threads still work, with "Connected · no CLI
+  sessions until it's fixed"; the closed row badges it **No CLI sessions**.
+
+**When a machine first connects**, its row opens with what it can do so far (`ConnectSummary`): a line per kind,
+"Ready." or what it needs, with **See what's missing** and **Got it**. It shows for a day after the machine was added,
+until dismissed on that browser.
+
+In a sandbox, `PUT /api/demo/machines/:id/report` lays a report over what a machine said (logins, pushes, T3 Code,
+OS, readiness, the ssh check), so each state can be seen without a machine in it; `null` clears it.
 
 ### Updates
 
@@ -1440,7 +1520,8 @@ A CLI session of a held task, and any session whose link names a machine, opens 
 `POST /machine/sessions {taskId, harness, sessionId, label, workspace}` has the runner make a worktree under its data
 dir from origin's copy of the base (or use its clone), link the session to its copy with the machine named, and answer
 the folder, branch and link id (`integrations/machines/runnerInteractive.ts`). The board checks over ssh first that
-tmux and the CLI are there, so a machine it can't open on makes no worktree.
+tmux and the CLI are there (the same check script as the card's), so a machine it can't open on makes no worktree; the
+card and the hand-off menu say so before that ([ready for](#ready-for)).
 
 A CLI that picks its own session id (Codex) links itself, so the machine can't record the terminal on a link it makes.
 For a machine with the `launchTokens` capability the board adds a `launch` token to the request and to the session's
@@ -1730,6 +1811,10 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
 | `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
 | `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
+| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, `installFix`, the card's groups, `cliSessionAvailability` |
+| `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
+| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use and the OS        |
+| `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
 | `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
 | `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
 | `packages/contracts/src/workingCopies.ts` | The log entry formats, `readChangeLogEntry`, and what a board and a runner exchange about a held task |

@@ -145,7 +145,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
-  const { logins, updater, folders } = integrations.runnerHost;
+  const { logins, readiness, updater, folders } = integrations.runnerHost;
   /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
   const checkouts = (): MachineCheckout[] =>
     services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
@@ -157,21 +157,27 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     MACHINE_STATUS_PATH,
-    handle(async (c) =>
-      c.json({
+    handle(async (c) => {
+      // Well inside the board's request timeout, both at once: a slow check answers with what was last known.
+      const [found, ready] = await Promise.all([
+        logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        readiness.within(STATUS_LOGINS_WAIT_MS),
+      ]);
+      return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
         runsInFlight: integrations.runnerHost.workInFlight(),
-        // Well inside the board's request timeout: a slow check answers with what was last known.
-        logins: await logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),
         t3: integrations.runnerHost.interactive.t3Status(),
         // Never waits: each project's dry-run push is checked in the background.
         pushes: logins.pushes(),
+        os: ready?.os ?? null,
+        readiness: ready?.items ?? null,
         ...(hosted ? {} : { checkouts: checkouts() }),
-      } satisfies MachineStatusInput),
-    ),
+      } satisfies MachineStatusInput);
+    }),
   );
   // The board asking this runner to move to its version. A runner never updates by itself. The request and its
   // answer keep their shape across protocol versions (UpdateMachineRequest): a board on another one still sends it.
@@ -451,8 +457,9 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.put(
     MACHINE_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision } = await parseBody(c, MachineSettingsInput);
+      const { settings, revision, configuredProviders } = await parseBody(c, MachineSettingsInput);
       work.applySettings(settings);
+      readiness.setConfiguredProviders(configuredProviders);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(
         console,

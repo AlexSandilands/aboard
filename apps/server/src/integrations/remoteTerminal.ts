@@ -4,12 +4,14 @@ import {
   BRAND,
   DEFAULT_RUNNER_PORT,
   SshTarget,
+  installFix,
   type AgentHarness,
   type MachineRoute,
   type MachineT3Offer,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import { addressKind } from "../http/addresses.ts";
+import { EXTRA_PATH, machineCheckScript, parseMachineCheck } from "./machines/checkScript.ts";
 import { sshArgs, sshFailure, type SpawnSsh } from "./machines/ssh.ts";
 import { shQuote } from "./terminal.ts";
 
@@ -49,12 +51,6 @@ export function sshRouteOf(routes: readonly MachineRoute[]): SshRoute | null {
 export const tmuxSessionName = (id: string): string => `${BRAND.id}-${id.replace(/-/g, "").slice(0, 12)}`;
 
 /**
- * Where a login shell on the machine may not look but a CLI installer puts things. A non-interactive ssh command
- * reads less of the user's shell setup than a terminal does.
- */
-const EXTRA_PATH = "$HOME/.local/bin:$HOME/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin";
-
-/**
  * Quotes text so that both a POSIX shell and fish, the login shells ssh may hand a command to, read it back as
  * written: single quotes, with `'` and `\` written outside them, escaped, where both shells agree on what they mean.
  */
@@ -63,7 +59,7 @@ export function loginShellQuote(value: string): string {
 }
 
 /** A POSIX sh script run by a login `sh` on the machine, as the one argument ssh passes to the user's shell. */
-const remoteSh = (script: string): string => `sh -lc ${loginShellQuote(script)}`;
+export const remoteSh = (script: string): string => `sh -lc ${loginShellQuote(script)}`;
 
 /**
  * The tmux session option set once the CLI in it has exited. The shell left behind keeps what the CLI printed
@@ -162,16 +158,11 @@ export async function remotePreflight(
   /** `cwd` is left out for a session whose folder the machine is about to make. */
   check: { cwd?: string; harness: AgentHarness; exe: string; tmuxName: string },
 ): Promise<RemotePreflight> {
-  const script = [
-    `PATH=${EXTRA_PATH}:$PATH`,
-    `command -v tmux >/dev/null 2>&1 || echo no-tmux`,
-    ...(check.cwd ? [`test -d ${shQuote(check.cwd)} || echo no-folder`] : []),
-    `command -v ${shQuote(check.exe)} >/dev/null 2>&1 || echo no-cli`,
-    // Open only while the CLI runs in it: once it has exited, the session's shell is all that is left.
-    `tmux has-session -t ${shQuote(`=${check.tmuxName}`)} 2>/dev/null && ` +
-      `{ tmux show-options -qv -t ${shQuote(`=${check.tmuxName}`)} ${ENDED_OPTION} | grep -qx 1 || echo open; }`,
-    `echo checked`,
-  ].join("; ");
+  const script = machineCheckScript({
+    clis: [{ id: "session", exe: check.exe }],
+    ...(check.cwd ? { cwd: check.cwd } : {}),
+    tmuxSession: { name: check.tmuxName, endedOption: ENDED_OPTION },
+  });
   const child = spawn([...sshArgs(route), remoteSh(script)]);
   let out = "";
   let err = "";
@@ -181,32 +172,33 @@ export async function remotePreflight(
   const exit = await child.exit.finally(() => clearTimeout(timer));
   const machineName = machine.name;
   const offer = t3Offer(machine.id);
-  const words = new Set(out.split(/\s+/));
-  if (!words.has("checked")) {
+  const found = parseMachineCheck(out);
+  if (!found.checked) {
     throw new AppError(
       "VALIDATION",
       `${sshFailure(route.target, err, exit.error)} Sessions on ${machineName} open over SSH; a T3 Code thread there doesn't need it.`,
       offer,
     );
   }
-  if (words.has("no-tmux")) {
+  if (found.tmux === false) {
+    const fix = installFix("tmux", found.os)?.command;
     throw new AppError(
       "VALIDATION",
-      `tmux isn't installed on ${machineName}, and sessions there run in tmux so they keep going when the terminal closes. Install it on ${machineName} (\`sudo apt install tmux\` or \`brew install tmux\`) and try again, or start a T3 Code thread there instead.`,
+      `tmux isn't installed on ${machineName}, and sessions there run in tmux so they keep going when the terminal closes. Install it on ${machineName} (${fix ? `\`${fix}\`` : "with its package manager"}) and try again, or start a T3 Code thread there instead.`,
       offer,
     );
   }
-  if (words.has("no-folder")) {
+  if (!found.folder) {
     throw new AppError("VALIDATION", `The session's folder no longer exists on ${machineName}: ${check.cwd ?? ""}`);
   }
-  if (words.has("no-cli")) {
+  if (found.clis.session === false) {
     throw new AppError(
       "VALIDATION",
       `${AGENT_HARNESSES[check.harness].label} (\`${check.exe}\`) isn't on the PATH of a login shell on ${machineName}. Install it there, or put it on that PATH, and try again.`,
       offer,
     );
   }
-  return { open: words.has("open") };
+  return { open: found.open };
 }
 
 /** The `details` of an error a T3 Code thread on that machine would avoid: the web offers one, or to connect it. */

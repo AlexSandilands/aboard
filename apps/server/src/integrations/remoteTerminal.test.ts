@@ -121,16 +121,23 @@ describe("asking the machine first", () => {
 
   it("says what to install, or how ssh failed, and offers T3 Code", async () => {
     const route = { target: "engine", port: null };
-    await expect(remotePreflight(fakeSsh("no-tmux\nchecked\n").spawn, ENGINE, route, check)).rejects.toMatchObject({
+    await expect(remotePreflight(fakeSsh("tmux=no\nchecked\n").spawn, ENGINE, route, check)).rejects.toMatchObject({
       message: expect.stringContaining("tmux isn't installed on engine"),
       details: { t3: "offer", machineId: "m1" },
     });
-    await expect(remotePreflight(fakeSsh("no-cli\nchecked\n").spawn, ENGINE, route, check)).rejects.toThrow(
-      "Claude Code (`claude`) isn't on the PATH of a login shell on engine",
+    // The machine's own package manager names the command.
+    await expect(
+      remotePreflight(fakeSsh("tmux=no\nos.id=arch\npm=pacman\nchecked\n").spawn, ENGINE, route, check),
+    ).rejects.toThrow("(`sudo pacman -S tmux`)");
+    await expect(remotePreflight(fakeSsh("tmux=no\nchecked\n").spawn, ENGINE, route, check)).rejects.toThrow(
+      "with its package manager",
     );
-    await expect(remotePreflight(fakeSsh("no-folder\nchecked\n").spawn, ENGINE, route, check)).rejects.toThrow(
-      "no longer exists on engine: /w/app",
-    );
+    await expect(
+      remotePreflight(fakeSsh("tmux=yes\ncli.session=no\nchecked\n").spawn, ENGINE, route, check),
+    ).rejects.toThrow("Claude Code (`claude`) isn't on the PATH of a login shell on engine");
+    await expect(
+      remotePreflight(fakeSsh("tmux=yes\nfolder=no\nchecked\n").spawn, ENGINE, route, check),
+    ).rejects.toThrow("no longer exists on engine: /w/app");
     await expect(
       remotePreflight(fakeSsh("", 255, "me@engine: Permission denied (publickey).").spawn, ENGINE, route, check),
     ).rejects.toThrow(/SSH couldn't log in to engine.*a T3 Code thread there doesn't need it/);

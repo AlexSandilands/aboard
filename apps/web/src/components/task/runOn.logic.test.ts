@@ -167,6 +167,20 @@ describe("choosing the machine", () => {
   });
 });
 
+describe("a machine that can't open CLI sessions", () => {
+  it("stays a choice, saying so, since its runs and threads still work", () => {
+    const noTmux = {
+      ...engine,
+      readiness: [{ id: "tmux", group: "cli" as const, state: "missing" as const, detail: null, fix: null }],
+    };
+    expect(runOnOptions(project, [noTmux])[2]).toMatchObject({
+      value: "engine",
+      detail: "Connected · no CLI sessions until it's fixed",
+      disabled: false,
+    });
+  });
+});
+
 describe("machineNumberParts", () => {
   const will = { state: "will", machine: engine } as const;
   const heldBy = (machineId: string) =>
