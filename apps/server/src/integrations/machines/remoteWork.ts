@@ -23,6 +23,7 @@ import {
   type MachineT3Request,
   type ProviderId,
   type TaskSummary,
+  taskLabel,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { readRunnerOptions } from "../../autopilot/runnerOptions.ts";
@@ -35,7 +36,7 @@ import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "
 import type { TranscriptRead } from "../sessionTranscript.ts";
 import type { ShellRequest, ShellResult } from "../shellCommand.ts";
 import { taskBranches } from "../taskBranches.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { MachinesIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
@@ -252,10 +253,12 @@ export function createRemoteWork(deps: {
    * failure after an answer has the link check its routes at once: after a suspend an ssh tunnel can keep its port
    * with nothing behind it. An answer that isn't a job's state throws.
    */
-  const jobAsker = (machine: { id: string; name: string }, graceMs: number) => {
+  const jobAsker = (machine: { id: string; name: string }, graceMs: number, label: string) => {
     const silence = createSilence({ graceMs, now });
     let delay = RETRY_MIN_MS;
     let checked = false;
+    /** Failed tries since the last answer: said on the first, and once it answers again. */
+    let failures = 0;
     return async (path: string, init: RequestInit | undefined, timeoutMs: number): Promise<MachineJobState> => {
       for (;;) {
         let res: Response;
@@ -264,10 +267,23 @@ export function createRemoteWork(deps: {
           res = await deps.machines.request(machine.id, path, init, { timeoutMs });
         } catch (error) {
           const comingUp = deps.machines.comingUp?.(machine.id) ?? false;
+          failures++;
           if (silence.failed({ startedAt, capMs: timeoutMs, waitMs: delay, comingUp })) {
+            logInfo(
+              log,
+              "machines",
+              `${label} on ${machine.name}: given up after ${failures} failed tries, silent for its grace of ${elapsed(graceMs)}`,
+            );
             throw new MachineUnreachableError(
               `${machine.name} couldn't be reached, so what became of this is unknown: ${messageOf(error)}`,
               { cause: error },
+            );
+          }
+          if (failures === 1) {
+            logInfo(
+              log,
+              "machines",
+              `${label} on ${machine.name}: not reached (${messageOf(error)}); asking again, ${elapsed(silence.leftMs())} of its grace left${comingUp ? " (its link still coming up)" : ""}`,
             );
           }
           if (!checked) {
@@ -281,6 +297,10 @@ export function createRemoteWork(deps: {
         delay = RETRY_MIN_MS;
         checked = false;
         silence.answered();
+        if (failures > 0) {
+          logInfo(log, "machines", `${label} on ${machine.name}: reached again after ${failures} failed tries`);
+          failures = 0;
+        }
         if (!res.ok) {
           // With the machine's own code: a refused task-less job is a CONFLICT or VALIDATION the caller can show.
           const refused = ApiErrorBody.safeParse(
@@ -325,6 +345,19 @@ export function createRemoteWork(deps: {
     void deps.machines.request(machineId, machineJobPath(jobId), { method: "DELETE" }).catch(() => {});
   };
 
+  /** How a job is named in the log: its kind, id and task, never its prompt. */
+  const jobLabel = (job: MachineJobRequest | MachineOperationRequest): string => {
+    if (job.kind === MACHINE_OPERATION_KIND && "operation" in job) return `operation ${job.operation} (job ${job.id})`;
+    if (!("taskId" in job)) return `job ${job.id}`;
+    let task = job.taskId;
+    try {
+      task = taskLabel(services().tasks.summary(job.taskId));
+    } catch {
+      // Gone meanwhile: its id says enough.
+    }
+    return `${job.kind} job ${job.id} for ${task}`;
+  };
+
   /**
    * Starts a job on a machine and reads it to its end. A machine that can't be reached is asked again until it has
    * been silent for `graceMs`: the job goes on there meanwhile, however long it has been going, so a link that drops
@@ -340,8 +373,29 @@ export function createRemoteWork(deps: {
     if (deps.machines.can(machine.id, "runs") === false) {
       throw new Error(`${machine.name} runs a version that can't run things for a task; update it first`);
     }
-    const ask = jobAsker(machine, graceMs);
-    const state = await follow(job.id, await ask(MACHINE_JOBS_PATH, json("POST", job), JOB_MARGIN_MS), ask, onUpdate);
+    const label = jobLabel(job);
+    const ask = jobAsker(machine, graceMs, label);
+    const startedAt = now();
+    let state: MachineJobState;
+    try {
+      const first = await ask(MACHINE_JOBS_PATH, json("POST", job), JOB_MARGIN_MS);
+      logInfo(log, "machines", `${label} started on ${machine.name}`);
+      state = await follow(job.id, first, ask, onUpdate);
+    } catch (error) {
+      logInfo(
+        log,
+        "machines",
+        // Lost only when the machine went silent: a refusal is the machine's own answer.
+        `${label} on ${machine.name}: ${error instanceof MachineUnreachableError ? "lost" : "refused or failed"} after ${elapsed(now() - startedAt)}: ${messageOf(error)}`,
+      );
+      throw error;
+    }
+    const failure = state.state === "failed" ? `: ${state.error?.message ?? "no reason given"}` : "";
+    logInfo(
+      log,
+      "machines",
+      `${label} on ${machine.name} ended ${state.state} after ${elapsed(now() - startedAt)}${failure}`,
+    );
     if (state.state === "unknown") {
       throw new Error(`${machine.name} restarted while this was going, so it was cut short`);
     }
@@ -362,8 +416,25 @@ export function createRemoteWork(deps: {
 
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {
     const machine = { id: machineId, name: services().machines.get(machineId).name };
+    const label = `run ${runId}`;
     // Not `can`: right after a start the board hasn't read what the machine can do yet.
-    const ask = jobAsker(machine, RUN_GRACE_MS);
+    const ask = jobAsker(machine, RUN_GRACE_MS, label);
+    logInfo(log, "machines", `reading ${label} on ${machine.name} again`);
+    const ending = await readAgain(machine, runId, ask, onUpdate);
+    logInfo(
+      log,
+      "machines",
+      `${label} on ${machine.name} read again: ${ending.kind}${"error" in ending ? ` (${ending.error})` : ""}`,
+    );
+    return ending;
+  };
+
+  const readAgain = async (
+    machine: { id: string; name: string },
+    runId: string,
+    ask: ReturnType<typeof jobAsker>,
+    onUpdate: (patch: Record<string, unknown>) => void,
+  ): Promise<JobEnding> => {
     let state: MachineJobState;
     try {
       state = await follow(
@@ -466,6 +537,14 @@ export function createRemoteWork(deps: {
     );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
+      const name = services().machines.get(machineId).name;
+      logInfo(
+        log,
+        "machines",
+        res.ok
+          ? `sent ${name} the board's settings (revision ${revision}${lost ? ", as it had lost them" : ""})`
+          : `${name} runs a version that takes no settings; it works by its own`,
+      );
       sentSettings.set(machineId, text);
       if (heldSettings.has(machineId)) heldSettings.set(machineId, revision);
     }
@@ -525,6 +604,11 @@ export function createRemoteWork(deps: {
       body: new Uint8Array(bytes),
     });
     if (res.ok) {
+      logInfo(
+        log,
+        "machines",
+        `sent ${services().machines.get(machineId).name} the image ${image.filename} (${bytes.length} bytes)`,
+      );
       sentImages.add(`${machineId}:${image.id}`);
       return true;
     }

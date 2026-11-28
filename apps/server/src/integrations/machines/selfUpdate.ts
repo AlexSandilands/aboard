@@ -27,7 +27,7 @@ import {
   type UpdateMachineRequest,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { logInfo, messageOf, type Logger } from "../util.ts";
 
 // A runner updating itself when its board asks (docs/features/remote-machines.md#updates). It never does so by
 // itself. The new release is unpacked beside the running one, `current` is pointed at it, and the process exits so
@@ -135,9 +135,11 @@ export function createSelfUpdater(deps: SelfUpdateDeps): SelfUpdater {
     const releases = join(root, "releases");
     const dest = join(releases, name);
     const launcher = join(dest, "bin", SERVER_LAUNCHER_NAME);
-    if (!existsSync(launcher)) {
+    if (existsSync(launcher)) logInfo(log, "update", `${name} is here already`);
+    else {
       const base = env[brandEnv("RELEASE_URL")] || serverReleaseBaseUrl(version);
       if (!base) throw new Error("There is nowhere to download releases from");
+      logInfo(log, "update", `downloading ${name} from ${base}`);
       const sums = (await download(`${base}/${SERVER_CHECKSUMS}`)).toString("utf8");
       const expected = sums
         .split(/\r?\n/)
@@ -156,6 +158,7 @@ export function createSelfUpdater(deps: SelfUpdateDeps): SelfUpdater {
         await exec("tar", ["-xzf", join(tmp, `${name}.tar.gz`), "-C", tmp]);
         rmSync(dest, { recursive: true, force: true });
         renameSync(join(tmp, name), dest);
+        logInfo(log, "update", `${name} downloaded, checked against its checksum and unpacked`);
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }
@@ -168,6 +171,7 @@ export function createSelfUpdater(deps: SelfUpdateDeps): SelfUpdater {
     const next = join(root, `current.${randomUUID()}`);
     symlinkSync(join("releases", name), next);
     renameSync(next, join(root, "current"));
+    logInfo(log, "update", `${name} started with --version and is now current`);
 
     // The release left behind (the one running now) stays, to go back to by hand; older ones go.
     const keep = new Set([name, serverReleaseName(BRAND.version, platform)]);
@@ -191,6 +195,7 @@ export function createSelfUpdater(deps: SelfUpdateDeps): SelfUpdater {
 
   function start(version: string): void {
     stopWaiting();
+    logInfo(log, "update", `${BRAND.version} → ${version}: starting`);
     current = { state: "downloading", targetVersion: version, error: null };
     void run(version);
   }
@@ -230,6 +235,7 @@ export function createSelfUpdater(deps: SelfUpdateDeps): SelfUpdater {
       }
       if (same && current.state === "waiting") return current;
       stopWaiting();
+      logInfo(log, "update", `${BRAND.version} → ${version}: waiting for ${deps.runsInFlight()} run(s) to end`);
       current = { state: "waiting", targetVersion: version, error: null };
       waiting = setInterval(() => {
         if (deps.runsInFlight() === 0) start(version);

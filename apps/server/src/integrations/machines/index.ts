@@ -36,7 +36,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { MachineClientError, type MachineClient, type MachineTarget } from "../machineClient.ts";
 import type { MachineSecrets } from "../machineSecrets.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { logInfo, messageOf, type Logger } from "../util.ts";
 import { remoteSh, sshRouteOf } from "../remoteTerminal.ts";
 import { SshInstallError, runSshInstall } from "./bootstrap.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
@@ -315,6 +315,11 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     } catch (error) {
       state = { state: "failed", targetVersion: BRAND.version, error: messageOf(error) };
     }
+    logInfo(
+      log,
+      "machines",
+      `asked ${machine.name} to update to ${BRAND.version}${now ? " now" : ""}: ${state.state}${state.error ? ` (${state.error})` : ""}`,
+    );
     const entry = live.get(machine.id);
     if (entry) {
       entry.update = state;
@@ -356,6 +361,13 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     const sshAt = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
     if (deps.backgroundSshChecks && found.state === "connected" && Date.now() - sshAt > SSH_CHECK_EVERY_MS) {
       void refreshSsh(id);
+    }
+    if (machine.version !== descriptor.version) {
+      logInfo(
+        log,
+        "machines",
+        `${machine.name} runs ${descriptor.version}${machine.version ? ` (was ${machine.version})` : ""}`,
+      );
     }
     machines().observe(id, {
       version: descriptor.version,
@@ -432,6 +444,8 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
         probe: (url) => probe(machine, url),
         onChange: () => changed(),
         onReached: (found, url) => reached(machine.id, found, url),
+        name: machine.name,
+        log,
       }),
     };
     live.set(machine.id, entry);

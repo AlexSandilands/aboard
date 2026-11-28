@@ -195,6 +195,29 @@ The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written on
 (M) changes: an idle
 runner polling the same PR every 20 seconds used to fill its journal with it.
 
+#### What each side records
+
+Each step of machine work is one `info` line, on both sides, so a run on a machine can be followed from the two logs
+alone. A line is written when something changes (a route goes up or down, a job starts or ends, a login changes),
+never for a repeat of the same state: the board's 8-second long polls and a route failing again for the same reason
+write nothing. Tasks are named by `taskLabel`, jobs and runs by their kind, id and task, never by their prompt; a
+span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
+
+| Side   | Tag            | Lines                                                                                                                                                                                                                                                                                                       |
+| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Board  | `[machines]`   | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                           |
+| Board  | `[machines]`   | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                             |
+| Board  | `[machines]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
+| Board  | `[machines]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
+| Board  | `[machines]`   | The board's settings, Autopilot's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Autopilot's settings                                                                                                                                        |
+| Both   | `[autopilot]`  | Each Autopilot run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
+| Runner | `[machines]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/machine.ts`)                                                                                                                                       |
+| Runner | `[machines]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
+| Runner | `[machines]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Autopilot's taken, and projects cloned for a pinned automation                                                                                                                  |
+| Runner | `[update]`     | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                  |
+| Runner | `[t3]`         | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                 |
+| Runner | `[logins]`     | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                  |
+
 ### Identity
 
 A machine is its `instanceId`: the random id in `<data dir>/instance-id` that every data dir gets on first start

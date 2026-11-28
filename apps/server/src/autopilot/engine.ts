@@ -1,9 +1,15 @@
-import { AUTOPILOT_ACTOR, type AutopilotEngineSettings, type AutopilotRun, type Project } from "@repo/contracts";
+import {
+  AUTOPILOT_ACTOR,
+  taskLabel,
+  type AutopilotEngineSettings,
+  type AutopilotRun,
+  type Project,
+} from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/machines/freshness.ts";
-import { messageOf } from "../integrations/util.ts";
+import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
 import { agentHold } from "./limits.ts";
@@ -128,6 +134,29 @@ export function createAutopilotEngine(deps: {
     }
   };
 
+  /** How a run is named in the log: its automation, id and task, never its prompt. */
+  const runLabel = (s: Services, run: AutopilotRun): string => {
+    if (!run.taskId) return `${run.automation} run ${run.id}`;
+    let task = run.taskId;
+    try {
+      task = taskLabel(s.tasks.summary(run.taskId));
+    } catch {
+      // Gone meanwhile: its id says enough.
+    }
+    return `${run.automation} run ${run.id} for ${task}`;
+  };
+
+  /** One line for how a run ended: its state, how long it took, its session and cost. */
+  const logEnded = (s: Services, run: AutopilotRun, startedAt: number) => {
+    const extras = [
+      run.sessionId ? `session ${run.sessionId}` : null,
+      run.costUsd !== null ? `$${run.costUsd.toFixed(2)}` : null,
+      run.error ? run.error.slice(0, 200) : null,
+    ].filter(Boolean);
+    const tail = extras.length > 0 ? ` (${extras.join(", ")})` : "";
+    logInfo(log, "autopilot", `${runLabel(s, run)} ${run.status} after ${elapsed(Date.now() - startedAt)}${tail}`);
+  };
+
   const act = async (
     automation: Automation,
     run: AutopilotRun,
@@ -136,8 +165,10 @@ export function createAutopilotEngine(deps: {
     standby: Standby | null,
   ) => {
     const s = deps.services();
+    const startedAt = Date.now();
     try {
       const started = self(() => s.autopilot.start(run.id));
+      logInfo(log, "autopilot", `${runLabel(s, run)} started`);
       const update = (patch: RunPatch) => {
         self(() => s.autopilot.update(run.id, patch));
       };
@@ -158,6 +189,7 @@ export function createAutopilotEngine(deps: {
         }),
       );
       const finished = self(() => s.autopilot.finish(run.id, result));
+      logEnded(s, finished, startedAt);
       ended(finished);
     } catch (error) {
       try {
@@ -168,6 +200,7 @@ export function createAutopilotEngine(deps: {
             needsAttention: run.taskId !== null,
           }),
         );
+        logEnded(s, failed, startedAt);
         ended(failed);
       } catch (finishError) {
         // The run went with its task (deleted meanwhile); nothing is left to record it on.

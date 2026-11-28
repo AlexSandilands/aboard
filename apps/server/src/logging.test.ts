@@ -1,6 +1,6 @@
 import { createServer, request, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { logInfo } from "./integrations/util.ts";
+import { elapsed, logInfo } from "./integrations/util.ts";
 import { installLogStamp, scrub, withLogPrefix } from "./logging.ts";
 
 const NOW = new Date("2026-11-29T08:15:30.123Z");
@@ -123,5 +123,15 @@ describe("scrubbing", () => {
 
   it("logInfo is a no-op on a logger that only warns", () => {
     expect(() => logInfo({ warn: () => {} }, "git", "x")).not.toThrow();
+  });
+});
+
+describe("a span in a log line", () => {
+  it("reads in the two units that matter", () => {
+    expect(elapsed(8_400)).toBe("8s");
+    expect(elapsed(12 * 60_000 + 5_000)).toBe("12m 5s");
+    expect(elapsed((4 * 60 + 3) * 60_000 + 20_000)).toBe("4h 3m");
+    expect(elapsed(49 * 3_600_000)).toBe("2d 1h");
+    expect(elapsed(-5)).toBe("0s");
   });
 });

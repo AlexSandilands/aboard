@@ -24,7 +24,7 @@ import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
-import { messageOf, type Logger } from "../util.ts";
+import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { HeldFreshness } from "./freshness.ts";
 import type { MachinesIntegration } from "./index.ts";
@@ -319,22 +319,38 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   /** Reads one machine's log for as long as the board runs and still knows the machine. */
   async function loop(machineId: string): Promise<void> {
     let delay = RETRY_MIN_MS;
+    /** Since when the machine's log couldn't be read, and how many rounds failed: said once down, once back. */
+    let down: { since: number; failures: number } | null = null;
     try {
       const running = () => started;
       while (running()) {
-        if (
-          !services()
-            .machines.list()
-            .some((m) => m.id === machineId)
-        )
-          return;
+        const machine = services()
+          .machines.list()
+          .find((m) => m.id === machineId);
+        if (!machine) return;
+        // Read here, with the check above: a failed round can end after the board's database has closed.
+        const name = () => machine.name;
         try {
           const result = await pump(machineId, { wait: POLL_WAIT_MS });
           // An entry this board can't read stays where it is, and the runner answers at once while it does: wait
           // as for a machine that can't be reached, rather than ask again straight away.
           if (result.error) throw new Error(result.error);
           delay = RETRY_MIN_MS;
-        } catch {
+          if (down) {
+            const failures = down.failures;
+            logInfo(
+              log,
+              "machines",
+              `reading ${name()}'s log again after ${elapsed(now().getTime() - down.since)} (${failures} failed round${failures === 1 ? "" : "s"})`,
+            );
+            down = null;
+          }
+        } catch (error) {
+          if (down) down.failures++;
+          else {
+            down = { since: now().getTime(), failures: 1 };
+            logInfo(log, "machines", `can't read ${name()}'s log, retrying with backoff: ${messageOf(error)}`);
+          }
           // Not connected, or it dropped: the link keeps trying its routes, and this waits for it.
           await sleep(delay);
           delay = Math.min(delay * 2, RETRY_MAX_MS);
@@ -443,6 +459,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       try {
         const { head } = LogPosition.parse(await res.json());
         const detail = services().holds.confirm(taskId, machineId, request.state, head, actor);
+        logInfo(
+          log,
+          "machines",
+          `handed ${taskLabel(task)} to ${machine.name}${opts.forRun ? " for a run" : ""} (its log at ${head})`,
+        );
         try {
           opts.onHeld?.();
         } catch (error) {
@@ -455,6 +476,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         await deps.machines.request(machineId, machineTaskPath(taskId), { method: "DELETE" }).catch(() => {});
         throw error;
       }
+    } catch (error) {
+      logInfo(log, "machines", `couldn't hand ${taskLabel(task)} to ${machine.name}: ${messageOf(error)}`);
+      throw error;
     } finally {
       handing.delete(taskId);
     }
@@ -467,7 +491,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     const machine = services().machines.get(hold.machineId);
     if (opts.force) {
       services().holds.forceRelease(taskId, actor);
-      await deps.machines.request(machine.id, machineTaskPath(taskId), { method: "DELETE" }).catch(() => {});
+      const told = await deps.machines
+        .request(machine.id, machineTaskPath(taskId), { method: "DELETE" })
+        .then((res) => (res.ok ? "it gave its copy up" : `it answered ${res.status}`))
+        .catch(() => "not reached; it drops its copy when it is");
+      logInfo(log, "machines", `took ${taskLabel(task)} back from ${machine.name} by force (${told})`);
       return services().tasks.detail(taskId);
     }
     try {
@@ -481,6 +509,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         while (result.more && !result.error) result = await pump(machine.id);
       }
     } catch (error) {
+      logInfo(log, "machines", `couldn't take ${taskLabel(task)} back from ${machine.name}: ${messageOf(error)}`);
       throw new AppError(
         "CONFLICT",
         `${taskLabel(task)} couldn't be taken back from ${machine.name}: ${messageOf(error)} ` +
@@ -488,8 +517,10 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       );
     }
     if (services().holds.get(taskId)) {
+      logInfo(log, "machines", `${machine.name} hasn't given ${taskLabel(task)} back after ${RELEASE_READS} reads`);
       throw new AppError("CONFLICT", `${machine.name} hasn't given ${taskLabel(task)} back yet; try again`);
     }
+    logInfo(log, "machines", `took ${taskLabel(task)} back from ${machine.name}`);
     return services().tasks.detail(taskId);
   };
 
@@ -527,6 +558,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       }
       await release(taskId, opts, actor);
       services().tasks.setRunOn(taskId, RUN_HERE, actor, { afterStart: true });
+      logInfo(log, "machines", `pulled ${taskLabel(task)} back from ${machine.name} to run here`);
       // What the machine pushed, so the task's branch is here to carry on from. Not fatal: a fetch can be done later.
       const root = services().projects.get(task.projectId).workspaceRoot;
       if (root) {
