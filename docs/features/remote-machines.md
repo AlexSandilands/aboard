@@ -647,7 +647,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
     devbox; its Autopilot starts it there", plus when it won't be at once (the machine's quiet hours, a full
     concurrency slot, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
     (`startedSince`). Such candidates are `startsNoAgent` (`Placement.handsOver`), so the board's quiet hours and caps
-    don't hold them back: the machine's apply there.
+    don't hold them back: the machine's apply there. Once held, the task takes none of the board's Start planned room
+    either, even before the machine's run reaches the board (`CheckContext.ownsTask`).
   - **A machine that doesn't** (a runner from before Autopilot ran there) gets the run as a job like every run of a
     held task, and the run keeps its `start:` key, so the board doesn't start the task again.
 
@@ -927,7 +928,8 @@ its key first ([handing over at start](#choosing-the-machine)), so this is only 
 **Worktrees** of the runner's runs are cleaned up as a board's are (`autopilot/cleanup.ts`). A run's Autopilot branch
 goes with its worktree: by force (`git branch -D`) when it has no commits of its own, none on any branch of origin
 (`hasOwnCommits`, `deleteRunBranch` in `autopilot/worktrees.ts`), else only once git sees it merged. A run that was
-skipped, or ran alongside another run of its automation on the task (a second start), loses a worktree with no
+skipped, or was a second start (another run of its automation on the task began before it and was still going),
+loses a worktree with no
 changes and no commits at once; any other run keeps its worktree until its PR merges or the retention ends, so its
 session can still be resumed there.
 

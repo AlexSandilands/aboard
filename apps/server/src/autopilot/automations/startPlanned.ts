@@ -228,7 +228,7 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver }) => {
+  check: ({ services, projects, engine, now, handsOver, ownsTask }) => {
     const self = services.autopilot.automations().find((a) => a.key === AUTOPILOT_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
@@ -274,7 +274,9 @@ export const startPlanned = defineAutomation({
     const fresh = candidates
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
-      .filter((c) => !services.autopilot.hasRun(AUTOPILOT_START_PLANNED, c.dedupeKey, false));
+      .filter((c) => !services.autopilot.hasRun(AUTOPILOT_START_PLANNED, c.dedupeKey, false))
+      // A task a machine's own Autopilot starts takes none of this server's room, even before its run is back here.
+      .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
     const handOvers = fresh.filter((c) => c.startsNoAgent);
     const starts = fresh.filter((c) => !c.startsNoAgent);

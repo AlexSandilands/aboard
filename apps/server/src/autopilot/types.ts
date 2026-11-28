@@ -78,6 +78,11 @@ export interface CheckContext<C> {
    * start runs no agent here. Unset on a runner.
    */
   handsOver?: (taskId: string) => boolean;
+  /**
+   * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Autopilot
+   * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
+   */
+  ownsTask?: (taskId: string) => boolean;
 }
 
 /** What a runner recorded about an agent action. */

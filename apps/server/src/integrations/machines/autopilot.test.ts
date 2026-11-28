@@ -566,6 +566,26 @@ describe("Starting a task set to run on a machine", () => {
     expect(runs.some((r) => r.dedupeKey.startsWith("retried:"))).toBe(false);
   });
 
+  it("leaves the board's room to its own tasks once one is handed over, before the machine's run is back", async () => {
+    const { board, project, machine, first, onBoard, boardPass } = await setup();
+    board.services.autopilot.updateEngine({ maxConcurrent: 1 });
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    await boardPass();
+    // Ready only once the first is held there.
+    const here = board.services.tasks.create({
+      projectId: project.id,
+      title: "Here",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    });
+    board.services.tasks.move(here.id, { status: "planned" }, "user");
+    board.services.tasks.update(here.id, { autopilot: true }, "user");
+
+    await boardPass();
+    // The machine hasn't started the first yet: it holds the task, so the one slot is the board's own task's.
+    expect(board.services.holds.get(first.id)?.machineId).toBe(machine.id);
+    expect(onBoard.map((r) => r.run.taskId)).toEqual([here.id]);
+  });
+
   it("doesn't start the task again while the hand-over is still going", async () => {
     const { board, machine, first, onBoard, boardEngine, net } = await setup();
     board.services.tasks.setRunOn(first.id, machine.id, "user");

@@ -2054,7 +2054,8 @@ once the task has a merged PR, or `worktreeRetentionDays` after the run finished
 without `--force`, so a worktree with uncommitted changes is kept and logged once. The branch is deleted with
 `git branch -d`, which keeps a branch that has unmerged commits, or with `-D` when it has no commits of its own (none
 that aren't on a branch of origin: `hasOwnCommits`, `deleteRunBranch`), which `-d` would keep when the checkout is
-behind. A run that was skipped, or ran alongside another real run of its automation on the task (a second start),
+behind. A run that was skipped, or was a second start (another real run of its automation on the task began before it and
+was still going),
 loses a worktree with no changes and no commits on the next sweep; every other run keeps its worktree until then, so
 its session can still be resumed in it.
 

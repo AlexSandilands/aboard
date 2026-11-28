@@ -46,11 +46,13 @@ export function createWorktreeCleanup(deps: {
     }
   };
 
-  /** Whether another real run of the same automation on the task was going while this one was. */
+  /**
+   * Whether this run was a second start: another real run of the same automation on the task began before it (by id
+   * on a tie, so exactly one of a pair counts) and was still going when it began. The first one did the work.
+   */
   const overlapped = (s: Services, run: AutopilotRun): boolean => {
     if (!run.taskId || !run.startedAt) return false;
     const from = Date.parse(run.startedAt);
-    const to = Date.parse(run.finishedAt!);
     try {
       return s.autopilot
         .runsForTask(run.taskId, 50)
@@ -60,7 +62,7 @@ export function createWorktreeCleanup(deps: {
             !o.dryRun &&
             o.automation === run.automation &&
             o.startedAt !== null &&
-            Date.parse(o.startedAt) <= to &&
+            (Date.parse(o.startedAt) < from || (Date.parse(o.startedAt) === from && o.id < run.id)) &&
             (o.finishedAt === null || Date.parse(o.finishedAt) >= from),
         );
     } catch {
