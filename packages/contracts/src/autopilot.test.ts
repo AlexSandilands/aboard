@@ -244,10 +244,21 @@ describe("Orchestrate's fingerprint", () => {
     expect(orchestrateChanged([], [])).toBe(false);
   });
 
-  it("says a task was seen stuck only when the last look saw it 8 hours quiet or more", () => {
-    expect(orchestrateSeenStuck(null, "t1")).toBe(false);
-    expect(orchestrateSeenStuck(["t1|in_progress||quiet:2"], "t1")).toBe(false);
-    expect(orchestrateSeenStuck(["t1|in_progress||quiet:3"], "t1")).toBe(true);
-    expect(orchestrateSeenStuck(["t10|in_progress||quiet:4"], "t1")).toBe(false);
+  it("says a task was seen stuck only when the last look saw it as it is now, 8 hours quiet or more", () => {
+    const entry = "t1|in_progress||pr:p:open/b/passing/mergeable|quiet:4";
+    expect(orchestrateSeenStuck(null, entry)).toBe(false);
+    expect(orchestrateSeenStuck(["t1|in_progress||pr:p:open/b/passing/mergeable|quiet:2"], entry)).toBe(false);
+    expect(orchestrateSeenStuck(["t1|in_progress||pr:p:open/b/passing/mergeable|quiet:3"], entry)).toBe(true);
+    // A new head since that look is something to look at first.
+    expect(orchestrateSeenStuck(["t1|in_progress||pr:p:open/a/passing/mergeable|quiet:3"], entry)).toBe(false);
+    expect(orchestrateSeenStuck(["t10|in_progress||pr:p:open/b/passing/mergeable|quiet:4"], entry)).toBe(false);
+  });
+
+  it("counts a PR's new head and a session's end as activity", () => {
+    const createdAt = ago(600);
+    const pr = { kind: "pr", snapshot: { headCommittedAt: ago(5) } } as never;
+    const session = { kind: "agent_session", snapshot: { status: "finished", endedAt: ago(7) } } as never;
+    expect(orchestrateQuietSince({ createdAt, links: [pr] }, ago(90), now)).toBe(ago(5));
+    expect(orchestrateQuietSince({ createdAt, links: [session] }, ago(90), now)).toBe(ago(7));
   });
 });

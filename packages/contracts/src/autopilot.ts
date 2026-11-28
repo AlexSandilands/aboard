@@ -699,9 +699,10 @@ export type OrchestrateFingerprintTask = Pick<
 };
 
 /**
- * When the task last showed signs of life: the later of its last board activity by anyone but Orchestrate, and its
- * threads' last activity. A session or thread at work now is activity now (a reviewer can run for 40+ minutes and
- * write nothing to the board).
+ * When the task last showed signs of life: the latest of its last board activity by anyone but Orchestrate and
+ * Autopilot, its threads' last activity, a session's end, and its PRs' head commits (a push by Fix PRs writes nothing
+ * to the board). A session or thread at work now is activity now (a reviewer can run for 40+ minutes and write nothing
+ * to the board).
  */
 export function orchestrateQuietSince(
   t: Pick<TaskSummary, "links" | "createdAt">,
@@ -714,6 +715,8 @@ export function orchestrateQuietSince(
     if (l.kind === "t3_thread" && l.role !== "followup" && l.snapshot?.lastActivityAt) {
       times.push(l.snapshot.lastActivityAt);
     }
+    if (l.kind === "agent_session" && l.snapshot?.endedAt) times.push(l.snapshot.endedAt);
+    if (l.kind === "pr" && l.snapshot?.headCommittedAt) times.push(l.snapshot.headCommittedAt);
   }
   return times.reduce((a, b) => (new Date(b) > new Date(a) ? b : a));
 }
@@ -726,27 +729,30 @@ export function orchestrateQuietSince(
 export function orchestrateFingerprint(tasks: readonly OrchestrateFingerprintTask[], now: Date): string[] {
   return tasks
     .filter(orchestrateNeedsLooking)
-    .map((t) => {
-      const parts = [
-        t.id,
-        t.status,
-        [...new Set(t.attention.map((a) => a.kind))].sort().join(","),
-        ...t.links.flatMap((l) => {
-          if (l.kind === "pr") {
-            const s = l.snapshot;
-            return [`pr:${l.id}:${s ? `${s.state}/${s.headOid ?? ""}/${s.checks}/${s.mergeable}` : "-"}`];
-          }
-          if (l.kind === "t3_thread" && l.role !== "followup") {
-            return [`t3:${l.id}:${l.snapshot ? `${l.snapshot.status}/${l.snapshot.settled ? "settled" : ""}` : "-"}`];
-          }
-          if (l.kind === "agent_session") return [`session:${l.id}:${l.snapshot?.status ?? "-"}`];
-          return [];
-        }),
-        `quiet:${orchestrateStallBucket(t.quietSince, now)}`,
-      ];
-      return parts.join("|");
-    })
+    .map((t) => orchestrateEntry(t, now))
     .sort();
+}
+
+/** One task's entry in `orchestrateFingerprint`: what it looks like, then `|quiet:<stall bucket>`. */
+export function orchestrateEntry(t: OrchestrateFingerprintTask, now: Date): string {
+  const parts = [
+    t.id,
+    t.status,
+    [...new Set(t.attention.map((a) => a.kind))].sort().join(","),
+    ...t.links.flatMap((l) => {
+      if (l.kind === "pr") {
+        const s = l.snapshot;
+        return [`pr:${l.id}:${s ? `${s.state}/${s.headOid ?? ""}/${s.checks}/${s.mergeable}` : "-"}`];
+      }
+      if (l.kind === "t3_thread" && l.role !== "followup") {
+        return [`t3:${l.id}:${l.snapshot ? `${l.snapshot.status}/${l.snapshot.settled ? "settled" : ""}` : "-"}`];
+      }
+      if (l.kind === "agent_session") return [`session:${l.id}:${l.snapshot?.status ?? "-"}`];
+      return [];
+    }),
+    `quiet:${orchestrateStallBucket(t.quietSince, now)}`,
+  ];
+  return parts.join("|");
 }
 
 /**
@@ -758,13 +764,19 @@ export const orchestrateChanged = (current: readonly string[], last: readonly st
   last === null || current.some((entry) => !last.includes(entry));
 
 /**
- * Whether the look that left `last` saw the task stuck already: in the bucket before the last (8 hours) or later. Only
- * such a task has outlived Orchestrate's looks; one found quiet for a day without one gets a look first.
+ * Whether the look that left `last` saw the task stuck already, as it is now (`entry`, from `orchestrateEntry`): the
+ * same in everything but its quiet, and in the bucket before the last (8 hours) or later. Only such a task has
+ * outlived Orchestrate's looks; one found quiet for a day without one, or changed since (a new head, a session that
+ * ended), gets a look first.
  */
-export function orchestrateSeenStuck(last: readonly string[] | null, taskId: string): boolean {
-  const entry = last?.find((e) => e.startsWith(`${taskId}|`));
-  const bucket = entry ? Number(/\|quiet:(\d+)$/.exec(entry)?.[1] ?? -1) : -1;
-  return bucket >= ORCHESTRATE_ESCALATE_BUCKET - 1;
+export function orchestrateSeenStuck(last: readonly string[] | null, entry: string): boolean {
+  const split = (e: string) => {
+    const at = e.lastIndexOf("|quiet:");
+    return { state: e.slice(0, at), bucket: Number(e.slice(at + "|quiet:".length)) };
+  };
+  const now = split(entry);
+  const seen = last?.map(split).find((e) => e.state === now.state);
+  return seen !== undefined && seen.bucket >= ORCHESTRATE_ESCALATE_BUCKET - 1;
 }
 
 /** `GET /api/autopilot/orchestrate/:projectId`: Orchestrate in one project, for its section of the lane popover. */

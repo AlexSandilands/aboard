@@ -12,6 +12,7 @@ import {
   ORCHESTRATE_ACTOR,
   ORCHESTRATE_ESCALATE_BUCKET,
   orchestrateChanged,
+  orchestrateEntry,
   orchestrateFingerprint,
   orchestrateNeedsLooking,
   orchestrateQuietSince,
@@ -152,7 +153,7 @@ function escalateStuck(
   const asked: string[] = [];
   for (const t of tasks) {
     if (orchestrateStallBucket(t.quietSince, now) < ORCHESTRATE_ESCALATE_BUCKET) continue;
-    if (t.hold || !orchestrateSeenStuck(last, t.id)) continue;
+    if (t.hold || !orchestrateSeenStuck(last, orchestrateEntry(t, now))) continue;
     try {
       services.attention.request(
         t.id,

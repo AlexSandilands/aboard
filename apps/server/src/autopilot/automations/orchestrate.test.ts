@@ -368,6 +368,40 @@ describe("Orchestrate skipping slots with nothing new", () => {
     expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
   });
 
+  it("looks at a fix pushed after a day of quiet instead of asking the user", async () => {
+    const { s, project, pass, on, agentRuns } = setup();
+    const task = s.tasks.create({
+      projectId: project.id,
+      title: "Fixing",
+      plan,
+      links: [{ value: "https://github.com/acme/app/pull/9" }],
+    });
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    const linkId = s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
+    const pr = (head: string, committedAt: string): PrSnapshot => ({
+      state: "open",
+      title: "Fix",
+      checks: "failing",
+      reviewDecision: null,
+      mergeable: "mergeable",
+      headRef: "fix",
+      updatedAt: null,
+      headOid: head,
+      headCommittedAt: committedAt,
+    });
+    const start = Date.now();
+    s.links.setSnapshot(linkId, pr("a".repeat(40), new Date(start).toISOString()));
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    // Fix PRs pushed a minute before the day was up: it writes nothing to the board, but the head is new.
+    s.links.setSnapshot(linkId, pr("b".repeat(40), new Date(start + (24 * 60 - 1) * MINUTE).toISOString()));
+    await pass(24 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    expect(agentRuns).toHaveLength(3);
+  });
+
   it("doesn't count the quiet-task reminder's note as activity", async () => {
     const { s, busyTask, pass, on, agentRuns } = setup();
     const task = busyTask();
