@@ -182,13 +182,14 @@ export async function deleteRunBranch(runGit: RunGit, repo: string, branch: stri
 }
 
 /**
- * Removes a run's worktree unless it has uncommitted changes, and its Autopilot branch with it (deleteRunBranch). With
- * `onlyEmpty`, a worktree whose branch has commits of its own is kept too ("has commits").
+ * Removes a run's worktree unless it has uncommitted changes, and its branch with it (deleteRunBranch) when that is
+ * under one of `branchPrefixes` (Autopilot's by default). With `onlyEmpty`, a worktree whose branch has commits of its
+ * own is kept too ("has commits").
  */
 export async function removeWorktree(
   runGit: RunGit,
   path: string,
-  opts: { onlyEmpty?: boolean } = {},
+  opts: { onlyEmpty?: boolean; branchPrefixes?: readonly string[] } = {},
 ): Promise<RemoveOutcome> {
   if (!existsSync(path)) return "missing";
   const status = await runGit(["status", "--porcelain"], path);
@@ -203,6 +204,7 @@ export async function removeWorktree(
   if (opts.onlyEmpty && (!branch || (await hasOwnCommits(runGit, main, branch)))) return "has commits";
   const removed = await runGit(["worktree", "remove", path], main);
   if (removed.code !== 0) throw gitError(`Couldn't remove ${path}`, removed);
-  if (branch.startsWith(AUTOPILOT_BRANCH_PREFIX)) await deleteRunBranch(runGit, main, branch);
+  const prefixes = opts.branchPrefixes ?? [AUTOPILOT_BRANCH_PREFIX];
+  if (prefixes.some((prefix) => branch.startsWith(prefix))) await deleteRunBranch(runGit, main, branch);
   return "removed";
 }

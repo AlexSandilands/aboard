@@ -10,6 +10,7 @@ import {
   MACHINE_REPLIES_PATH,
   MACHINE_REFERENCES_PATH,
   ReferencesUpdate,
+  ReleaseQuery,
   MACHINE_TASKS_PATH,
   MACHINE_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
@@ -65,6 +66,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchTokens",
   "taskSessions",
   "tasklessJobs",
+  "releaseIfIdle",
 ];
 
 /**
@@ -177,7 +179,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,
-    handle((c) => c.json(copies.release(idParam(c)))),
+    handle(async (c) => c.json(await integrations.runnerHost.release.release(idParam(c), parseQuery(c, ReleaseQuery)))),
   );
   // The board's poll: what it hasn't applied yet, and what this runner asks of it. Held open while there is neither.
   app.get(

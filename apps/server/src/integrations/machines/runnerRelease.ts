@@ -1,0 +1,114 @@
+import {
+  AUTOPILOT_ACTIVE_STATUSES,
+  agentAtWorkOn,
+  taskLabel,
+  type KeptWorktree,
+  type LogPosition,
+  type ReleaseQuery,
+} from "@repo/contracts";
+import { canonicalPath, isInside, removeWorktree, AUTOPILOT_BRANCH_PREFIX } from "../../autopilot/worktrees.ts";
+import { AppError } from "../../errors.ts";
+import type { Services } from "../../services/types.ts";
+import type { RunGit } from "../backup.ts";
+import { messageOf, type Logger } from "../util.ts";
+import type { MachineJobs } from "./jobs.ts";
+import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
+
+// A runner giving a task back to its board (docs/features/remote-machines.md#handing-a-finished-task-back). A plain
+// release logs the task's last state and drops the copy. A board handing a finished task back by itself asks only
+// while nothing works on the task here (`ifIdle`), and has the task's worktrees cleaned up first: those that hold
+// nothing to lose go, with their branches; the rest are kept and named in the `released` entry.
+
+/** How many of a task's runs are looked at for a worktree: far more than one task ever has. */
+const RUNS_LOOKED_AT = 500;
+
+export interface RunnerRelease {
+  release(taskId: string, query: ReleaseQuery): Promise<LogPosition>;
+}
+
+export function createRunnerRelease(deps: {
+  services: () => Services;
+  jobs: Pick<MachineJobs, "runningFor">;
+  runGit: RunGit;
+  /** Where this machine makes worktrees: only folders under it are ever removed. */
+  worktreesDir: string;
+  log?: Logger;
+}): RunnerRelease {
+  const log = deps.log ?? console;
+
+  /** What works on the task here, said as the reason the board can't have it yet; null when nothing does. */
+  const busy = (s: Services, taskId: string): string | null => {
+    const task = s.tasks.summary(taskId);
+    const machine = s.settings.get().machineName;
+    if (deps.jobs.runningFor(taskId)) return `${machine} is still running a job for ${taskLabel(task)}`;
+    const run = s.autopilot
+      .runsForTask(taskId, RUNS_LOOKED_AT)
+      .find((r) => !r.dryRun && AUTOPILOT_ACTIVE_STATUSES.includes(r.status));
+    if (run) return `An Autopilot run for ${taskLabel(task)} is ${run.status} on ${machine}`;
+    if (agentAtWorkOn(task)) return `An agent is still at work on ${taskLabel(task)} on ${machine}`;
+    return null;
+  };
+
+  /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
+  const worktreesOf = (s: Services, taskId: string): string[] => {
+    const root = canonicalPath(deps.worktreesDir);
+    const paths = new Set<string>();
+    for (const run of s.autopilot.runsForTask(taskId, RUNS_LOOKED_AT)) {
+      if (run.worktreePath) paths.add(run.worktreePath);
+    }
+    for (const link of s.tasks.summary(taskId).links) {
+      if (link.kind === "agent_session") paths.add(link.ref.cwd);
+    }
+    // Never a project's own checkout, nor anything else the user keeps: only what this machine made for runs.
+    return [...paths].filter((path) => {
+      const real = canonicalPath(path);
+      return real !== root && isInside(real, root);
+    });
+  };
+
+  /** Removes the task's worktrees that hold nothing to lose; returns the ones kept. */
+  const cleanUp = async (paths: readonly string[], merged: boolean): Promise<KeptWorktree[]> => {
+    const kept: KeptWorktree[] = [];
+    for (const path of paths) {
+      try {
+        const outcome = await removeWorktree(deps.runGit, path, {
+          // A merged PR's commits are on its base: a clean worktree goes whatever its branch has.
+          onlyEmpty: !merged,
+          branchPrefixes: [AUTOPILOT_BRANCH_PREFIX, SESSION_BRANCH_PREFIX],
+        });
+        if (outcome === "dirty") kept.push({ path, why: "dirty" });
+        else if (outcome === "has commits") kept.push({ path, why: "unpushed" });
+      } catch (error) {
+        // Not a worktree git can read (moved, or its checkout gone): left where it is, and said nothing of.
+        log.warn(`[machines] couldn't remove the worktree ${path}: ${messageOf(error)}`);
+      }
+    }
+    return kept;
+  };
+
+  return {
+    async release(taskId, query) {
+      const s = deps.services();
+      const copies = s.workingCopies;
+      if (copies.role(taskId) !== "held") return copies.release(taskId);
+      if (query.ifIdle) {
+        const reason = busy(s, taskId);
+        if (reason) throw new AppError("CONFLICT", `${reason}; it comes back once that ends`);
+      }
+      if (!query.handBack) return copies.release(taskId);
+      // The board read the task as finished, maybe from a copy older than what happened here since (reopened).
+      const task = s.tasks.summary(taskId);
+      if (task.status !== "done" && task.archivedAt === null) {
+        throw new AppError("CONFLICT", `${taskLabel(task)} isn't finished on ${s.settings.get().machineName}`);
+      }
+      // Read before the release, which may drop the task's rows here (and its runs and links with them).
+      const kept = await cleanUp(worktreesOf(s, taskId), query.merged === "1");
+      // Something may have started while git worked: the task stays, and the board tries again later.
+      if (query.ifIdle) {
+        const reason = busy(s, taskId);
+        if (reason) throw new AppError("CONFLICT", `${reason}; it comes back once that ends`);
+      }
+      return copies.release(taskId, { reason: query.handBack, kept });
+    },
+  };
+}

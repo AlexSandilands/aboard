@@ -1,5 +1,7 @@
 import {
+  AUTOPILOT_ACTIVE_STATUSES,
   RUN_HERE,
+  agentAtWorkOn,
   ApiErrorBody,
   CallToolParams,
   ChangesResponse,
@@ -15,7 +17,9 @@ import {
   type BridgeReply,
   type BridgeRequest,
   type CallToolReply,
+  type HandBackReason,
   type HeldEditRequest,
+  type ReleaseQuery,
   type TaskDetail,
   type TaskSummary,
 } from "@repo/contracts";
@@ -40,19 +44,37 @@ const POLL_WAIT_MS = 8_000;
 const POLL_MARGIN_MS = 10_000;
 /** A hand-over may clone the project's repository on the machine first. */
 const HAND_OVER_TIMEOUT_MS = 35 * 60_000;
+/** A hand-back removes the task's worktrees on the machine before it answers. */
+const HAND_BACK_TIMEOUT_MS = 2 * 60_000;
 const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 /** How long the board's projects' repositories are remembered before `origin` is read again. */
 const REMOTES_TTL_MS = 10 * 60_000;
 /** Reads of the log after a release before giving up on seeing it. */
 const RELEASE_READS = 5;
+/** How long a finished task the machine wouldn't give back yet (still busy there) waits before it is asked again. */
+export const HAND_BACK_RETRY_MS = 2 * 60_000;
+/** Who takes a finished task back, in the activity log. */
+const HAND_BACK_ACTOR = "board";
+
+/** A machine that won't give a finished task back yet: something still works on it there. */
+class HandBackRefused extends Error {
+  override name = "HandBackRefused";
+}
+
+/** Why a finished task comes back by itself, or null for one that isn't finished. */
+function handBackReason(task: TaskSummary): HandBackReason | null {
+  if (task.archivedAt !== null) return "archived";
+  if (task.status !== "done") return null;
+  return task.resolution === "wont_do" ? "wont_do" : "done";
+}
 
 /** Runs one of this board's MCP tools for a machine that asked (a task it doesn't hold). */
 export type CallTool = (params: CallToolParams) => Promise<CallToolReply>;
 
 export interface MachineSyncDeps {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "list">;
+  machines: Pick<MachinesIntegration, "request" | "list" | "can">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "unpushed">;
   /** Sends a machine the board's Autopilot when it changed, so it runs the tasks it holds by it. */
@@ -95,6 +117,12 @@ export interface MachineSync {
    * doesn't wait for a machine it can't reach, and what that machine changed since is lost.
    */
   release(taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail>;
+  /**
+   * Takes back, by itself, each finished task (Done, Won't do or archived) the machine holds and nothing works on
+   * any more (remote-machines.md#handing-a-finished-task-back). Runs after a read of the machine's log, never inside
+   * one; a call while one is going for the machine does nothing. Never throws.
+   */
+  handBackFinished(machineId: string): Promise<void>;
   /**
    * The user taking a started task back to this machine (remote-machines.md#pulling-a-task-back): refused (CONFLICT)
    * while a run for it is going there; otherwise the task is released (by force, when asked, for a machine that
@@ -334,6 +362,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
           // as for a machine that can't be reached, rather than ask again straight away.
           if (result.error) throw new Error(result.error);
           delay = RETRY_MIN_MS;
+          // After the read, not inside it: a hand-back's release reads the log itself. Not awaited, so the loop
+          // goes on reading while it does; a pass already going for the machine makes this one do nothing.
+          if (!result.more) void handBackFinished(machineId);
         } catch {
           // Not connected, or it dropped: the link keeps trying its routes, and this waits for it.
           await sleep(delay);
@@ -444,7 +475,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     }
   }
 
-  const release = async (taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail> => {
+  const release = async (
+    taskId: string,
+    opts: { force?: boolean; handBack?: { reason: HandBackReason; merged: boolean } },
+    actor: string,
+  ): Promise<TaskDetail> => {
     const hold = services().holds.get(taskId);
     const task = services().tasks.summary(taskId);
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
@@ -457,14 +492,30 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     try {
       // Edits made here go first, so they are in what the machine gives back.
       await sendInOrder(machine.id);
-      const res = await deps.machines.request(machine.id, machineTaskPath(taskId), { method: "DELETE" });
-      if (!res.ok) throw new AppError("CONFLICT", await refusal(res, machine.name));
+      const query: ReleaseQuery = opts.handBack
+        ? { ifIdle: "1", handBack: opts.handBack.reason, ...(opts.handBack.merged ? { merged: "1" } : {}) }
+        : {};
+      const search = new URLSearchParams(query).toString();
+      const res = await deps.machines.request(
+        machine.id,
+        `${machineTaskPath(taskId)}${search ? `?${search}` : ""}`,
+        { method: "DELETE" },
+        // Cleaning up the task's worktrees runs git there before it answers.
+        opts.handBack ? { timeoutMs: HAND_BACK_TIMEOUT_MS } : undefined,
+      );
+      if (!res.ok) {
+        const message = await refusal(res, machine.name);
+        // Still busy there: not a failure to report, the task waits for a later pass.
+        if (opts.handBack && res.status === 409) throw new HandBackRefused(message);
+        throw new AppError("CONFLICT", message);
+      }
       // The release is the log's last entry: every read that leaves more to read doesn't count.
       for (let read = 0; read < RELEASE_READS && services().holds.get(taskId); read++) {
         let result = await pump(machine.id);
         while (result.more && !result.error) result = await pump(machine.id);
       }
     } catch (error) {
+      if (error instanceof HandBackRefused) throw error;
       throw new AppError(
         "CONFLICT",
         `${taskLabel(task)} couldn't be taken back from ${machine.name}: ${messageOf(error)} ` +
@@ -476,6 +527,86 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     }
     return services().tasks.detail(taskId);
   };
+
+  /** What the machine pushed, so the task's branch is here to carry on from. Not fatal: a fetch can be done later. */
+  async function fetchBranches(task: TaskSummary): Promise<void> {
+    const root = services().projects.get(task.projectId).workspaceRoot;
+    if (!root) return;
+    const fetched = await deps.runGit(["fetch", "origin", "--prune"], root).catch((error: unknown) => ({
+      code: 1,
+      stdout: "",
+      stderr: messageOf(error),
+    }));
+    if (fetched.code !== 0) log.warn(`Couldn't fetch ${root} after taking ${taskLabel(task)} back: ${fetched.stderr}`);
+  }
+
+  /** Machines a hand-back pass is going for: one at a time, since a release reads the log itself. */
+  const handingBack = new Set<string>();
+  /** Per task, when the machine last refused to give it back, so a busy task isn't asked after every read. */
+  const refusedAt = new Map<string, number>();
+
+  /** Whether something on the board's side still works on the task there, so it isn't asked for yet. */
+  const stillWorking = (task: TaskSummary, machineId: string): boolean => {
+    const s = services();
+    // An agent's session or thread on the machine, as the machine last said.
+    if (agentAtWorkOn(task, now().getTime())) return true;
+    // A board run doing a job there, and one given up on while the machine was away that is still to be corrected
+    // by how its job ended (reattach.ts): the task's state may change once it is.
+    if (
+      s.autopilot.runsForTask(task.id, 50).some((run) => !run.dryRun && AUTOPILOT_ACTIVE_STATUSES.includes(run.status))
+    )
+      return true;
+    return s.autopilot.unreachableOn(machineId).some((run) => run.taskId === task.id);
+  };
+
+  async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason): Promise<void> {
+    const merged = task.links.some((l) => l.kind === "pr" && l.snapshot?.state === "merged");
+    try {
+      await release(task.id, { handBack: { reason, merged } }, HAND_BACK_ACTOR);
+      refusedAt.delete(task.id);
+    } catch (error) {
+      refusedAt.set(task.id, now().getTime());
+      // Busy there, or not reached: a later pass tries again. Only a real failure is worth a line in the log.
+      if (!(error instanceof HandBackRefused)) {
+        log.warn(`[machines] couldn't hand ${taskLabel(task)} back from its machine: ${messageOf(error)}`);
+      }
+      return;
+    }
+    await fetchBranches(task);
+  }
+
+  async function handBackFinished(machineId: string): Promise<void> {
+    if (handingBack.has(machineId)) return;
+    handingBack.add(machineId);
+    try {
+      const s = services();
+      // A machine from before hand-backs can't say whether the task is busy there: the user pulls it back.
+      if (deps.machines.can(machineId, "releaseIfIdle") !== true) return;
+      const connected = deps.machines.list().machines.find((m) => m.id === machineId)?.connection === "connected";
+      if (!connected) return;
+      // What is judged is the board's copy of each task: only once the machine's log has been read through since a wake.
+      if (deps.freshness && !deps.freshness.settled(machineId)) return;
+      const at = now().getTime();
+      for (const hold of s.holds.forMachine(machineId)) {
+        let task: TaskSummary;
+        try {
+          task = s.tasks.summary(hold.taskId);
+        } catch {
+          continue;
+        }
+        const reason = handBackReason(task);
+        if (!reason) continue;
+        const refused = refusedAt.get(task.id);
+        if (refused !== undefined && at - refused < HAND_BACK_RETRY_MS) continue;
+        if (stillWorking(task, machineId)) continue;
+        await handBackOne(task, machineId, reason);
+      }
+    } catch (error) {
+      log.warn(`[machines] couldn't hand finished tasks back: ${messageOf(error)}`);
+    } finally {
+      handingBack.delete(machineId);
+    }
+  }
 
   return {
     async handOver(taskId, machineId, actor, opts = {}) {
@@ -511,19 +642,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       }
       await release(taskId, opts, actor);
       services().tasks.setRunOn(taskId, RUN_HERE, actor, { afterStart: true });
-      // What the machine pushed, so the task's branch is here to carry on from. Not fatal: a fetch can be done later.
-      const root = services().projects.get(task.projectId).workspaceRoot;
-      if (root) {
-        const fetched = await deps.runGit(["fetch", "origin", "--prune"], root).catch((error: unknown) => ({
-          code: 1,
-          stdout: "",
-          stderr: messageOf(error),
-        }));
-        if (fetched.code !== 0)
-          log.warn(`Couldn't fetch ${root} after pulling ${taskLabel(task)} back: ${fetched.stderr}`);
-      }
+      await fetchBranches(task);
       return services().tasks.detail(taskId);
     },
+
+    handBackFinished,
 
     release,
 

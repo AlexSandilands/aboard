@@ -1,0 +1,273 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
+import { HAND_BACK_RETRY_MS } from "./sync.ts";
+
+// A finished task coming back from its machine by itself (docs/features/remote-machines.md#handing-a-finished-task-back).
+
+const stops: Array<() => void> = [];
+const dirs: string[] = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
+  const pair = await createBoardAndRunner(options);
+  stops.push(pair.stop);
+  const { board, machine } = pair;
+  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+  const task = board.services.tasks.create({
+    projectId: project.id,
+    title: "Ship the thing",
+    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+  });
+  await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+  const handBack = () => board.integrations.machineSync.handBackFinished(machine.id);
+  const deletes = () => pair.net.sent.filter((r) => r.method === "DELETE" && r.path.startsWith("/machine/tasks/"));
+  return { ...pair, project, task, handBack, deletes };
+}
+
+/** Finishes the task on the machine, as its agent would, and lets the board read it. */
+async function finishThere(pair: Awaited<ReturnType<typeof setup>>, how: "done" | "wont_do" = "done") {
+  const { runner, task, sync } = pair;
+  if (how === "done") runner.services.tasks.move(task.id, { status: "done" }, "claude");
+  else runner.services.tasks.close(task.id, { resolution: "wont_do" }, "claude");
+  await sync();
+}
+
+const SESSION = "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f";
+
+describe("handing a finished task back", () => {
+  it("takes a Done task back by itself, says so in one line, and keeps where it ran", async () => {
+    const pair = await setup();
+    const { board, runner, task, handBack, machine } = pair;
+    await finishThere(pair);
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+
+    await handBack();
+
+    const back = board.services.tasks.detail(task.id);
+    expect(back.hold).toBeNull();
+    expect(back.status).toBe("done");
+    expect(back.ranOn).toEqual({ machineId: machine.id, machineName: "engine", prefix: machine.prefix });
+    const released = back.events.filter((e) => e.type === "released");
+    expect(released).toHaveLength(1);
+    expect(released[0]).toMatchObject({ actor: "engine", payload: { handedBack: "done", kept: [] } });
+    // Nothing else: no run-on change (a reopened task follows its own or its project's choice), no attention.
+    expect(back.events.some((e) => e.type === "run_on")).toBe(false);
+    expect(back.attentionRequest).toBeNull();
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+  });
+
+  it("says won't do for a task closed as won't do", async () => {
+    const pair = await setup();
+    await finishThere(pair, "wont_do");
+    await pair.handBack();
+    const back = pair.board.services.tasks.detail(pair.task.id);
+    expect(back.hold).toBeNull();
+    expect(back.events.find((e) => e.type === "released")?.payload).toMatchObject({ handedBack: "wont_do" });
+  });
+
+  it("leaves a task that isn't finished where it is", async () => {
+    const { board, runner, task, sync, handBack, deletes } = await setup();
+    runner.services.tasks.move(task.id, { status: "review" }, "claude");
+    await sync();
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+    expect(deletes()).toEqual([]);
+  });
+
+  it("waits while an agent's session there is busy, and takes it back once it isn't", async () => {
+    const pair = await setup();
+    const { board, runner, task, sync, handBack, deletes, clock } = pair;
+    const link = runner.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: SESSION, cwd: "/elsewhere" } },
+      "claude",
+    );
+    runner.services.links.setSnapshot(link.id, { status: "busy", inApp: false });
+    await finishThere(pair);
+
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+
+    runner.services.links.setSnapshot(link.id, { status: "idle", inApp: false });
+    await sync();
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    expect(deletes().length).toBeGreaterThan(0);
+  });
+
+  it("is refused by the machine while something there still works on the task, and asked again later", async () => {
+    const pair = await setup();
+    const { board, runner, task, handBack, deletes, clock, sync } = pair;
+    await finishThere(pair);
+    // A job the board can't see from its copy of the task: only the machine knows it is going.
+    let finish = () => {};
+    runner.integrations.runnerHost.jobs.start({ id: "job-1", kind: "shell", taskId: task.id }, () => {
+      return new Promise((resolve) => {
+        finish = () => resolve(null);
+      });
+    });
+    await Promise.resolve();
+
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+    expect(deletes()).toHaveLength(1);
+    expect(runner.services.workingCopies.role(task.id)).toBe("held");
+    // Not asked again straight away.
+    await handBack();
+    expect(deletes()).toHaveLength(1);
+
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await sync();
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+  });
+
+  it("refuses on the machine when its copy isn't finished, whatever the board read", async () => {
+    const { board, runner, task, machine } = await setup();
+    const res = await board.integrations.machines.request(
+      machine.id,
+      `/machine/tasks/${task.id}?ifIdle=1&handBack=done`,
+      {
+        method: "DELETE",
+      },
+    );
+    expect(res.status).toBe(409);
+    expect(runner.services.workingCopies.role(task.id)).toBe("held");
+  });
+
+  it("takes a task finished while the machine was away back once it is reached again", async () => {
+    const pair = await setup();
+    const { board, task, link, handBack, sync } = pair;
+    await finishThere(pair);
+    await link(false);
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+
+    await link(true);
+    await sync();
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+  });
+
+  it("runs one pass per machine at a time", async () => {
+    const pair = await setup();
+    await finishThere(pair);
+    await Promise.all([pair.handBack(), pair.handBack()]);
+    expect(pair.board.services.tasks.summary(pair.task.id).hold).toBeNull();
+    expect(pair.deletes()).toHaveLength(1);
+  });
+
+  it("leaves a machine from before hand-backs alone: the user pulls its tasks back", async () => {
+    const pair = await setup();
+    const { board, net, machine, task, handBack, deletes } = pair;
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const body = (await res.json()) as { capabilities: string[] };
+      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "releaseIfIdle") });
+    };
+    await pair.link(true);
+    await board.integrations.machines.check(machine.id);
+    await finishThere(pair);
+    await handBack();
+    expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
+    expect(deletes()).toEqual([]);
+  });
+});
+
+/** A repository with an `origin`, and worktrees of it under `worktrees`, made with the real git. */
+function repoWithWorktrees() {
+  const root = mkdtempSync(join(tmpdir(), "hand-back-"));
+  dirs.push(root);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd, stdio: "pipe" })
+      .toString()
+      .trim();
+  const origin = join(root, "origin.git");
+  const repo = join(root, "repo");
+  const worktrees = join(root, "worktrees");
+  mkdirSync(origin);
+  git(origin, "init", "--bare", "-b", "main");
+  git(root, "clone", origin, repo);
+  writeFileSync(join(repo, "README.md"), "hello\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-m", "first");
+  git(repo, "push", "origin", "HEAD:main");
+  const worktree = (name: string, branch: string) => {
+    const path = join(worktrees, "repo", name);
+    git(repo, "worktree", "add", "-b", branch, path, "origin/main");
+    return path;
+  };
+  return { root, repo, worktrees, git, worktree };
+}
+
+describe("cleaning up a finished task's worktrees on the machine", () => {
+  it("removes those with nothing to lose, keeps those with work, and never touches the checkout", async () => {
+    const repo = repoWithWorktrees();
+    const pair = await setup({ runnerWorktreesDir: repo.worktrees });
+    const { board, runner, task } = pair;
+    const empty = repo.worktree("1-aaaaaaaa", "autopilot/1-aaaaaaaa");
+    const unpushed = repo.worktree("1-bbbbbbbb", `${SESSION_BRANCH_PREFIX}1-bbbbbbbb`);
+    writeFileSync(join(unpushed, "work.txt"), "work\n");
+    repo.git(unpushed, "add", ".");
+    repo.git(unpushed, "commit", "-m", "not pushed");
+    const dirty = repo.worktree("1-cccccccc", "autopilot/1-cccccccc");
+    writeFileSync(join(dirty, "scratch.txt"), "uncommitted\n");
+    const sessions = [empty, unpushed, dirty, repo.repo];
+    sessions.forEach((cwd, i) => {
+      runner.services.links.add(
+        task.id,
+        { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
+        "claude",
+      );
+    });
+    await finishThere(pair, "wont_do");
+
+    await pair.handBack();
+
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    expect(existsSync(empty)).toBe(false);
+    expect(repo.git(repo.repo, "branch", "--list", "autopilot/1-aaaaaaaa")).toBe("");
+    expect(existsSync(unpushed)).toBe(true);
+    expect(existsSync(dirty)).toBe(true);
+    expect(existsSync(join(repo.repo, "README.md"))).toBe(true);
+    const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
+    expect(released?.payload).toMatchObject({
+      handedBack: "wont_do",
+      kept: expect.arrayContaining([
+        { path: unpushed, why: "unpushed" },
+        { path: dirty, why: "dirty" },
+      ]),
+    });
+    expect(released?.payload.kept).toHaveLength(2);
+  });
+});
+
+describe("where a task ran", () => {
+  it("survives the hand-back and a restore on another board, without the machine's id", async () => {
+    const pair = await setup();
+    await finishThere(pair);
+    await pair.handBack();
+    const dump = pair.board.services.backup.dump();
+    expect(JSON.stringify(dump)).not.toContain(pair.machine.id);
+
+    const other = createTestHarness();
+    other.services.backup.restoreBoard(dump, { attachmentsFrom: null });
+    expect(other.services.tasks.summary(pair.task.id).ranOn).toEqual({
+      machineId: null,
+      machineName: "engine",
+      prefix: pair.machine.prefix,
+    });
+  });
+});

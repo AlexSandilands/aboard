@@ -246,6 +246,42 @@ const CreatedPayload = StatePayload.extend({
 });
 
 /**
+ * Why the board took a finished task back by itself (remote-machines.md#handing-a-finished-task-back): it is Done, Won't
+ * do (a Done task closed as won't do) or archived.
+ */
+export const HandBackReason = z.enum(["done", "wont_do", "archived"]);
+export type HandBackReason = z.infer<typeof HandBackReason>;
+
+/** A worktree of the task's that the runner kept when it gave the task back: it has work that isn't pushed. */
+export const KeptWorktree = z.object({
+  path: z.string(),
+  /** `dirty`: uncommitted changes; `unpushed`: commits on no branch of `origin`. */
+  why: z.enum(["dirty", "unpushed"]),
+});
+export type KeptWorktree = z.infer<typeof KeptWorktree>;
+
+/**
+ * `released` carries the last state, and for a hand-back (added without raising the format, so optional) why, with
+ * the worktrees the runner kept when it cleaned up the task's.
+ */
+const ReleasedPayload = StatePayload.extend({
+  handBack: z.object({ reason: HandBackReason, kept: z.array(KeptWorktree) }).optional(),
+});
+
+/**
+ * `DELETE /machine/tasks/:id`: the board taking the task back. A board's hand-back of a finished task
+ * (`releaseIfIdle` capability) passes `ifIdle`, so the runner refuses (CONFLICT) while a run, job or busy session for
+ * the task is going there, and `handBack`, so it removes the task's worktrees it can lose first; `merged` when the
+ * task's pull request merged, so a clean worktree whose commits are only on a merged branch goes too.
+ */
+export const ReleaseQuery = z.object({
+  ifIdle: z.literal("1").optional(),
+  handBack: HandBackReason.optional(),
+  merged: z.literal("1").optional(),
+});
+export type ReleaseQuery = z.infer<typeof ReleaseQuery>;
+
+/**
  * A run the machine's own Autopilot made (format 2), whole as it stands after the change: the board keeps it under
  * the same id, tagged with the machine. `projectId` is the board's id for the project.
  */
@@ -280,7 +316,7 @@ export const ChangeLogEntry = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("released"),
     ...entryBase(),
-    payload: StatePayload,
+    payload: ReleasedPayload,
   }),
   /** A run of the machine's Autopilot, as it now stands. `taskId` is its task's, or "" for a run with none. */
   z.object({ kind: z.literal("run"), ...entryBase(), payload: RunPayload }),

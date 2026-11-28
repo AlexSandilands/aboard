@@ -40,6 +40,11 @@ export const MachineCapability = z.enum([
   "taskSessions",
   /** `POST /machine/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
   "tasklessJobs",
+  /**
+   * `DELETE /machine/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
+   * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
+   */
+  "releaseIfIdle",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

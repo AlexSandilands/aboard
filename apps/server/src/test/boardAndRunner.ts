@@ -15,6 +15,8 @@ export interface PairOptions {
   runner?: IntegrationOverrides;
   /** Where the runner's harnesses keep their files, for tests that read a session there. */
   runnerSessionDirs?: SessionDirs;
+  /** Where the runner makes its worktrees, for tests that check what it removes. */
+  runnerWorktreesDir?: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   const runner = createTestHarness({
     role: "runner",
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
+    ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),
     integrations: {
       now: () => clock.now,
       readRemote: () => null,

@@ -11,7 +11,7 @@ code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|autopilot|crowded|branches|machine|none]`. This checkout's server on
+- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|autopilot|crowded|branches|machine|handback|none]`. This checkout's server on
   a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
   web, server or contracts changes, and anything that writes.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
@@ -62,6 +62,9 @@ Seeds (`apps/server/src/dev/seeds.ts`):
   ([remote machines](../../../docs/features/remote-machines.md#running-a-runner-while-developing)), hand a task over,
   switch the automations on, and the runs happen on the runner. Agents need a `claude` on the runner's `PATH`, or a
   stand-in set as the provider's CLI path in the runner's settings.
+- `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
+  itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
+  connects, so its held tasks show it as away.
 - `none`: an empty board.
 
 ## Steps

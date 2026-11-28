@@ -71,7 +71,7 @@ interface AwaitingTerminal {
 }
 
 /** The branch prefix of a session's worktree, as on a board (integrations/sessionLaunch.ts). */
-const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
+export const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 /** What `/machine/status` says of a T3 Code, from its integration's status and what the stored token allows. */
 export function machineT3Status(status: T3IntegrationStatus, tokenSet: boolean, access: T3Access): MachineT3Status {

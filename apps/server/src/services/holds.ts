@@ -21,7 +21,7 @@ import {
 } from "@repo/contracts";
 import type { HeldEditRecord, HoldRecord } from "../db/repos/holds.ts";
 import type { MachineRecord } from "../db/repos/machines.ts";
-import type { TaskRecord } from "../db/repos/tasks.ts";
+import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { syncEpicStatus } from "./tasks.ts";
@@ -46,6 +46,13 @@ const HANDOVER_EVENTS = 50;
 const HANDOVER_RUNS = 500;
 /** Who refuses an edit in the activity log: the board, on the machine's word. */
 const BOARD_ACTOR = "board";
+
+/** Where a task ran, as the task keeps it (remote-machines.md#where-a-task-ran). */
+const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
+  machineId: machine.id,
+  name: machine.name,
+  prefix: machine.prefix,
+});
 
 /** Where the board is in a machine's log, and what the machine numbers tasks with. */
 export interface MachinePosition {
@@ -236,6 +243,7 @@ export function createHoldsService(
       title: state.task.title,
       status: state.task.status,
       position: positionAmong(repos.tasks.lane(project.id, state.task.status), {}),
+      ranOn: ranOnOf(machine),
     };
     repos.tasks.insert(task);
     holds.insert({ taskId: task.id, machineId: machine.id, heldAt: at, afterLogId: 0 });
@@ -280,7 +288,10 @@ export function createHoldsService(
     // A task this board doesn't have the machine holding (taken back by force, say): its changes aren't the board's.
     if (!task || !held) return;
     applyState(task, entry.payload, entry.id, machine, fx);
-    if (entry.kind === "released") dropHold(task.id, machine, machine.name, {}, fx);
+    if (entry.kind !== "released") return;
+    // A finished task the board took back by itself says so, with the worktrees the machine kept for work not pushed.
+    const handBack = entry.payload.handBack;
+    dropHold(task.id, machine, machine.name, handBack ? { handedBack: handBack.reason, kept: handBack.kept } : {}, fx);
   };
 
   return {
@@ -347,6 +358,8 @@ export function createHoldsService(
           throw new AppError("CONFLICT", `${taskLabel(task)} changed while it was being handed over; try again`);
         }
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
+        // Kept once the task is back, so the card still says where it ran.
+        repos.tasks.update({ ...task, ranOn: ranOnOf(machine) });
         fx.log(taskId, actor, "handed_over", { machine: machine.name });
       });
       return deps.detail(taskId);
