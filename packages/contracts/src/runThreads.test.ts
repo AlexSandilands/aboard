@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { implementingThread } from "./runThreads.ts";
+import type { AutopilotRun } from "./autopilot.ts";
+import type { TaskReviewSummary } from "./reviews.ts";
+import {
+  AGENT_WAIT_CEILING_MS,
+  PR_SETTLE_MS,
+  agentAtWorkOn,
+  busyLinks,
+  implementingThread,
+  prWaitsForAgent,
+  type PrAgentWaitInput,
+} from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "./schemas.ts";
 
 const NOW = Date.parse("2026-11-03T12:00:00Z");
@@ -114,5 +124,181 @@ describe("implementingThread", () => {
     ).toBe("b");
     const fresh = thread("fresh", { snapshot: null, createdAt: new Date(NOW - 30_000).toISOString() });
     expect(idOf([fresh, thread("b", { snapshot: { status: "done" } })])).toBe("fresh");
+  });
+});
+
+function session(id: string, status: "busy" | "idle" | "running"): TaskLink {
+  return {
+    id: `session-${id}`,
+    taskId: "task",
+    kind: "agent_session",
+    url: `agent-session://${id}`,
+    label: null,
+    syncedAt: null,
+    createdAt: "2026-11-03T08:00:00Z",
+    ref: { harness: "claude-code", sessionId: "00000000-0000-4000-8000-000000000000", cwd: "/work" },
+    snapshot: { status, inApp: false },
+  };
+}
+
+function run(extra: Partial<AutopilotRun>): AutopilotRun {
+  return {
+    id: "run",
+    automation: "start_planned",
+    taskId: "task",
+    projectId: "p",
+    dedupeKey: "k",
+    status: "succeeded",
+    summary: "",
+    dryRun: false,
+    runner: "headless",
+    sessionId: null,
+    threadUrl: null,
+    worktreePath: null,
+    costUsd: null,
+    detail: null,
+    exitCode: null,
+    error: null,
+    deferred: null,
+    needsAttention: false,
+    dismissedAt: null,
+    output: null,
+    model: null,
+    createdAt: "2026-11-03T11:00:00Z",
+    startedAt: "2026-11-03T11:00:00Z",
+    finishedAt: "2026-11-03T11:00:00Z",
+    updatedAt: "2026-11-03T11:00:00Z",
+    ...extra,
+  };
+}
+
+describe("busyLinks and agentAtWorkOn", () => {
+  it("counts busy threads and sessions, not follow-ups, settled threads or idle and merely running sessions", () => {
+    const links = [
+      thread("impl", { snapshot: { status: "working" } }),
+      thread("ask", { role: "followup", snapshot: { status: "working" } }),
+      thread("old", { snapshot: { status: "working", settled: true } }),
+      session("a", "busy"),
+      session("b", "idle"),
+      session("c", "running"),
+    ];
+    expect(busyLinks({ links }, NOW).map((l) => l.id)).toEqual(["link-impl", "session-a"]);
+    // agentAtWorkOn still gives the newest of them.
+    expect(agentAtWorkOn({ links }, NOW)?.id).toBe("session-a");
+    expect(agentAtWorkOn({ links: [session("b", "idle")] }, NOW)).toBeNull();
+  });
+});
+
+describe("prWaitsForAgent", () => {
+  const SUBMITTED = "2026-11-03T11:50:00Z";
+  const minorsLeft: TaskReviewSummary = {
+    state: "clean",
+    round: 1,
+    maxRounds: 3,
+    open: { blocking: 0, major: 0, minor: 1, nit: 0 },
+    byBoard: false,
+    verifiedOnPr: false,
+    completedAt: SUBMITTED,
+  };
+  const HEAD = Date.parse("2026-11-03T11:40:00Z");
+  const wait = (over: Partial<PrAgentWaitInput> & { links?: TaskLink[] } = {}) => {
+    const { links = [], ...rest } = over;
+    return prWaitsForAgent({
+      task: { links, status: "review", review: minorsLeft },
+      autoReview: true,
+      runs: [],
+      headSince: HEAD,
+      now: NOW,
+      ...rest,
+    });
+  };
+
+  it("doesn't wait on an idle task with minors left open", () => {
+    expect(wait({ links: [thread("impl", { snapshot: { status: "done" } }), session("s", "idle")] })).toBe(false);
+  });
+
+  it("waits while the local loop runs", () => {
+    expect(wait({ task: { links: [], status: "in_progress", review: null } })).toBe(true);
+    expect(wait({ task: { links: [], status: "review", review: { ...minorsLeft, state: "running" } } })).toBe(true);
+  });
+
+  /** A thread the live poll read a minute ago. */
+  const seen = (id: string, status: T3ThreadSnapshot["status"], syncedAt = "2026-11-03T11:59:00Z"): TaskLink => ({
+    ...thread(id, { snapshot: { status } }),
+    syncedAt,
+  });
+
+  it("waits while a thread or session of the task's is busy, with auto-review on or off", () => {
+    expect(wait({ links: [seen("impl", "working")] })).toBe(true);
+    // Linked a moment ago, before the poll read it.
+    expect(wait({ links: [thread("new", { snapshot: null, createdAt: "2026-11-03T11:59:30Z" })] })).toBe(true);
+    expect(wait({ links: [session("s", "busy")], autoReview: false })).toBe(true);
+    expect(
+      wait({ task: { links: [session("s", "busy")], status: "in_progress", review: null }, autoReview: false }),
+    ).toBe(true);
+  });
+
+  it("doesn't wait on a thread waiting on subagents, a monitor or the user: it may be waiting on this review", () => {
+    for (const status of ["waiting", "input", "approval"] as const) {
+      expect(wait({ links: [seen("impl", status)] })).toBe(false);
+    }
+  });
+
+  it("doesn't wait on a working thread the poll stopped refreshing", () => {
+    expect(wait({ links: [seen("impl", "working", "2026-11-03T11:45:00Z")] })).toBe(false);
+    expect(wait({ links: [thread("impl", { snapshot: { status: "working" } })] })).toBe(false);
+  });
+
+  it("doesn't wait on a busy follow-up thread", () => {
+    expect(wait({ links: [thread("ask", { role: "followup", snapshot: { status: "working" } })] })).toBe(false);
+  });
+
+  it("waits while an agent run on the task is active, but not on a review or a dry run", () => {
+    expect(wait({ runs: [run({ automation: "fix_prs", status: "running" })] })).toBe(true);
+    expect(wait({ runs: [run({ automation: "task_sessions", status: "queued" })] })).toBe(true);
+    expect(wait({ runs: [run({ automation: "custom:abc", status: "running" })] })).toBe(true);
+    expect(wait({ runs: [run({ automation: "start_planned", status: "running", dryRun: true })] })).toBe(false);
+    expect(wait({ runs: [run({ automation: "review_prs", status: "running" })] })).toBe(false);
+    expect(wait({ runs: [run({ automation: "fix_prs", status: "succeeded" })] })).toBe(false);
+  });
+
+  it("waits while a finished T3 run's thread is still working, though the poll hasn't read it yet", () => {
+    const url = "t3code://threads/env/fix";
+    // Linked long ago and never read, so the link alone isn't busy: the run's end is the evidence.
+    const links = [{ ...thread("fix", { snapshot: null }), url }];
+    expect(wait({ links })).toBe(false);
+    const runs = [run({ automation: "fix_prs", runner: "t3", threadUrl: url, finishedAt: "2026-11-03T11:55:00Z" })];
+    expect(wait({ links, runs })).toBe(true);
+    // Once the poll reads it waiting on CI after the run ended, it no longer holds the PR.
+    const waiting = [{ ...thread("fix", { snapshot: { status: "waiting" } }), url, syncedAt: "2026-11-03T11:58:00Z" }];
+    expect(wait({ links: waiting, runs })).toBe(false);
+  });
+
+  it("waits for the head to settle", () => {
+    expect(wait({ headSince: NOW - 30_000 })).toBe(true);
+    expect(wait({ headSince: NOW - PR_SETTLE_MS })).toBe(false);
+    expect(wait({ headSince: NOW - 3 * 60_000 })).toBe(false);
+  });
+
+  it("stops waiting on the agent 45 minutes after the later of the round's submission and the head move", () => {
+    const links = [session("s", "busy")];
+    const submitted = Date.parse(SUBMITTED);
+    const late = (since: number) => ({ links, now: since + AGENT_WAIT_CEILING_MS });
+    // From the submission, later than the head move.
+    expect(wait({ ...late(submitted), now: submitted + AGENT_WAIT_CEILING_MS - 1 })).toBe(true);
+    expect(wait(late(submitted))).toBe(false);
+    // From the head move, when it came after the submission.
+    const moved = submitted + 10 * 60_000;
+    expect(wait({ ...late(moved), headSince: moved, now: submitted + AGENT_WAIT_CEILING_MS })).toBe(true);
+    expect(wait({ ...late(moved), headSince: moved })).toBe(false);
+    // Without a round, from the head move.
+    expect(wait({ links, task: { links, status: "review", review: null }, now: HEAD + AGENT_WAIT_CEILING_MS })).toBe(
+      false,
+    );
+  });
+
+  it("still waits on the local loop past the ceiling", () => {
+    const review = { ...minorsLeft, state: "pending" as const };
+    expect(wait({ task: { links: [], status: "review", review }, now: NOW + 24 * 60 * 60_000 })).toBe(true);
   });
 });

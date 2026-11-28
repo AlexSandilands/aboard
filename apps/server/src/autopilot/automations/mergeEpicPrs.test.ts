@@ -77,6 +77,7 @@ function setup() {
     },
   };
   const headGit = fakeHeadMoveGit();
+  let clockOffset = 0;
   const engine = createAutopilotEngine({
     services: () => h.services,
     bus: h.bus,
@@ -86,6 +87,7 @@ function setup() {
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
+    now: () => new Date(Date.now() + clockOffset),
   });
   engines.push(engine);
   const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
@@ -143,6 +145,8 @@ function setup() {
     ...h,
     s,
     project,
+    /** How far ahead of the board's clock the engine's runs. */
+    setClockOffset: (ms: number) => (clockOffset = ms),
     epic,
     task,
     linkId,
@@ -257,7 +261,7 @@ describe("merge into epic branch", () => {
   });
 
   it("merges a PR whose head only merged the epic's branch in after its last clean round, with no one stepping in", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, merges, reviewed, moveHead, linkId } = setup();
+    const { s, task, setPr, toReview, pass, turnOn, merges, reviewed, moveHead, linkId, setClockOffset } = setup();
     turnOn();
     turnOn(AUTOPILOT_REVIEW_PRS);
     toReview();
@@ -271,6 +275,8 @@ describe("merge into epic branch", () => {
     // The session merged the epic's branch into the PR, and git merged it on its own.
     moveHead(SHA_A, SHA_B, "clean");
     setPr({ headOid: SHA_B });
+    // Review PRs leaves a head that just moved to settle first.
+    setClockOffset(3 * 60_000);
     await pass();
     await pass();
     const carried = s.autopilot.runsForTask(task.id).find((r) => r.automation === AUTOPILOT_REVIEW_PRS)!;

@@ -622,7 +622,10 @@ What is the board's alone isn't sent: a card's place in its lane, and its epic.
 
 The methods passed on are the ones that change a task, its plan, its links, a request for attention and its review
 rounds (`reviews.openRound`, `submit`, `resolveFinding`): Run review or a finding resolved on the board happens on
-the machine, under the ids the board gave.
+the machine, under the ids the board gave. So is a session Orchestrate asks for (`taskSessions.request`) when the
+machine runs Autopilot, with the time it was asked ([Task sessions](autopilot.md#task-sessions)): the machine's own
+Task sessions starts it. A machine that answered without the `taskSessions` capability is refused it up front; one not
+heard from yet gets it queued, and refuses it on reconnect if its version can't read it.
 
 ### Choosing the machine
 
@@ -903,9 +906,10 @@ on what happened when it is back.
 **One engine per candidate** (`autopilot/placement.ts`). The board's engine leaves out every candidate whose task a
 machine holds when that machine runs Autopilot (`machines.can(id, "autopilot")`, unknown counting as yes), and every
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
-PRs and custom automations (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned
-to it. Everything else is the board's: Recurring tasks, the digest, Orchestrate, Auto-archive, other people's PRs and
-the reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
+PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
+(`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
+the board's: Recurring tasks, the digest, Orchestrate's look over a project, Auto-archive, other people's PRs and the
+reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
 **What the board sends** (`PUT /machine/autopilot`, `MachineAutopilotConfig`): every Autopilot switch and its config,
 by the board's project ids, which the runner maps to its own and keeps for projects it adopts later (a hand-over

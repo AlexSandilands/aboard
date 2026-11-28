@@ -63,6 +63,7 @@ const CAPABILITIES: MachineCapability[] = [
   "autopilot",
   "t3Connect",
   "launchTokens",
+  "taskSessions",
   "tasklessJobs",
 ];
 

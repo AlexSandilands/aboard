@@ -539,7 +539,20 @@ approves, asks for changes or hands them to the user.
   holds it. An agent that opens its PR early would otherwise get it reviewed on GitHub while the loop is still
   changing the code. A task sent back to In Progress after feedback waits for its next loop the same way. Once the
   loop ends (clean, or the round limit, stuck included) the PR's current head is reviewed as usual; a failed round
-  isn't waited on, and tasks with auto-review off are never held back.
+  isn't waited on, and tasks with auto-review off are never held back by the loop.
+- **While the task's agent works.** A round that ends with only minors open counts as a finished loop, but the agent is
+  told to fix them, so its push is on the way. So, with auto-review on or off, a PR also waits while the task's agent
+  is at work (`prWaitsForAgent` in `runThreads.ts`): a T3 thread of the task's `working` (or linked under two minutes ago
+  with no status read yet; not a follow-up, settled or archived thread, nor one whose snapshot the live poll stopped
+  refreshing ten minutes ago), an agent session the board reads as `busy`, or a Start planned, Fix PRs, Task sessions
+  or custom automation run on the task that is queued, running, or whose T3 thread is still `working`
+  (`t3RunWorking`). A thread waiting on subagents, a monitor or the user doesn't hold the PR: an agent watching CI, or
+  waiting for this review to merge, would otherwise wait on Review PRs while Review PRs waits on it. That wait ends 45 minutes
+  (`AGENT_WAIT_CEILING_MS`) after the later of the latest round's submission and the head's move (`headSeenSince`), so
+  a session left busy can't hold reviews for ever. And after every head move the PR waits two minutes
+  (`PR_SETTLE_MS`), so a run of pushes settles first. A waiting PR yields no candidate, so nothing is recorded; the
+  next pass looks again. Only Review PRs waits this way: Merge ready PRs already waits for its verdict at the current
+  head, and `merge_task_pr` and the `link` note keep the loop's gate alone.
 - **One at a time, and rounds.** While a review of the PR is queued or running, a new head commit waits; the next
   pass reviews the latest head with the earlier review in view. A PR gets at most **Rounds per PR** reviews (`rounds`,
   default 3): the rounds used are its real review runs, a failed one included and a skipped one (which
@@ -1130,7 +1143,9 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   working on the task, retry a failed run instead of pushing an empty commit, re-run a flaky CI job once,
   `request_attention` for what only the user can decide). Stalls are judged by the thread's status and the work's
   state, never by the age of the task's last board activity: a working thread or a pending or running local review
-  round is activity (a reviewer can run for 40+ minutes and write nothing to the board). A Review task with no PR
+  round is activity (a reviewer can run for 40+ minutes and write nothing to the board). A PR that Review PRs hasn't
+  reviewed yet while the task's agent is at work, or in the two minutes after a push, is waiting, not stalled; past
+  the 45-minute ceiling with nothing at work on it, it is. A Review task with no PR
   is asked for one only when `get_task` says the loop has ended, since with auto-review the PR is opened after the
   local loop; a stalled or failed round is sent back to its review loop instead. A PR left red or conflicting by a
   merge into the default branch is a stall like any other. A **green PR stuck on review threads** is one too: a Review
@@ -1166,19 +1181,36 @@ and can be retried.
   `retry_autopilot_run(…, "start_planned")`), Backlog or Done, a blocked task, a project with neither a folder nor a T3
   project, a task with a T3 thread or agent session at work (`agentAtWorkOn` in contracts: a busy thread that isn't a
   follow-up, one linked in the last two minutes, or a busy session), one with an Autopilot run queued or running, one
-  outside the run's project, one a connected machine holds whose own Autopilot looks after it (the board runs no
-  automation on it, `boardPlacement`, and the machine has no Task sessions; `heldElsewhere`), and one a session was
-  asked for on in the last hour (`TASK_SESSION_COOLDOWN_MS`). The
+  outside the run's project, one held by a connected machine whose own Autopilot looks after it but whose version
+  can't start these sessions (it answered without the `taskSessions` capability), and one a session was asked for on
+  in the last hour (`TASK_SESSION_COOLDOWN_MS`). The
   rules are `sessionRefusal`, which the run checks again. Otherwise it stores a row in `task_session_requests`
   (migration 058: task, project, note, actor, the asking run, created at, the run that took it up, and why it was
   dropped), adds a note to the task ("Orchestrate asked for a new agent session …", through the task service so a held
-  task's machine gets it) and publishes `autopilot.changed`, which starts a pass. Requests are history: backups leave
-  them out, and a deleted task takes its own.
+  task's machine gets it) and publishes `autopilot.changed`, which starts a pass. Request ids come from `core.newId`.
+  Requests are history: backups leave them out, and a deleted task takes its own.
+- **On a machine** (#222). A request on a task a connected machine holds whose own Autopilot looks after it
+  (`holder`, boardPlacement's rule: a machine that hasn't said counts as yes) is passed to that machine as a held edit
+  (`taskSessions.request`, [remote machines](remote-machines.md#edits-from-the-board)), and the machine's own Task
+  sessions runs it ([Autopilot on the machine](remote-machines.md#autopilot-on-the-machine)); the board never does.
+  The board keeps its row closed (`passed_to`, migration 059: the check skips it, the hour's rule counts it) and the
+  tool's result says it is queued for that machine. The edit carries the board's id and time (`requestedAt`), so the
+  machine's row and run have the same `task_sessions:<id>` key, its two hours count from when Orchestrate asked, and
+  its project is the machine's copy of the task's. A request that reaches the machine more than two hours late (it was
+  away) is kept dropped with a note; one the machine refuses (the task moved on there) is taken back on the board, with
+  `edit_refused`, and its row deleted so it doesn't hold the hour. The note on the task is added once: the board's
+  copy is the edit's, and the machine's log replaces it. When the hold ends before the machine ran it (no
+  `task_sessions:<id>` run came back; `takeBack`), a release gives it back to the board, whose Task sessions runs it on
+  its own two hours (one past them is closed without another note: the machine noted it), and the machine drops its
+  copy; a forced or lost one forgets it with a note asking Orchestrate to
+  ask again, since the machine may have started it unseen. A machine that doesn't run Autopilot keeps the board's way:
+  the board's Task sessions runs the request and sends the job to the machine, as for any run of a held task.
 - **Check.** Each request from the last day not dropped and without a run of its key (`task_sessions:<requestId>`)
-  is a candidate. A waiting request is dropped (`dropped_at`, `dropped_reason`) when its task is gone, when a machine whose
-  Autopilot looks after it has since taken it, when Orchestrate is off in its project, or after two hours without room
-  to run (`TASK_SESSION_REQUEST_TTL_MS`), so a session never starts long after the stall it was for. A dropped request
-  adds a note to its task saying why, so the next Orchestrate run knows no session came. Like Start planned, it leaves room in the concurrency cap for T3 threads
+  is a candidate. A waiting request is dropped (`dropped_at`, `dropped_reason`) when its task is gone, when Orchestrate
+  is off in its project, or after two hours without room to run (`TASK_SESSION_REQUEST_TTL_MS`), so a session never starts long after the stall it was for. A dropped request
+  adds a note to its task saying why, so the next Orchestrate run knows no session came. One whose task a machine whose
+  Autopilot looks after it has taken since is forgotten with such a note (`forget`), so Orchestrate's next ask, which
+  goes to the machine, isn't held by the hour's rule. Like Start planned, it leaves room in the concurrency cap for T3 threads
   still working (`workingAgents`, which counts both automations' threads).
 - **Action.** Re-checks `sessionRefusal` (without its own run) and skips with the reason if the task moved on, then
   `runner.start` with operation `taskRun` and only `{ runner }` from Orchestrate's config as options: budget, timeout
@@ -1199,9 +1231,11 @@ and can be retried.
   skipped run (the task moved on, or got an agent) did nothing, so it isn't retryable (`canRetryRun` in contracts, so
   the Retry buttons and `retry_autopilot_run`'s default pick pass it over; `retryRefusal` gives the service's reason): a
   new session is asked for again, under the once-an-hour rule. A failed run's retry is refused too, with the reason,
-  when its request couldn't run again: dropped, more than a day old (`TASK_SESSION_RETRY_MS`), its task now held by a
-  machine whose Autopilot looks after it, or Orchestrate off in its project (`retryRefusal` gets the board's services
-  for this, as its third argument). A retried request that can no longer run by the next pass (Orchestrate switched
+  when its request couldn't run again: dropped, passed to a machine that no longer holds the task, more than a day old
+  (`TASK_SESSION_RETRY_MS`), or Orchestrate off in its project (`retryRefusal` gets the board's services for this, as
+  its third argument). On a task a machine whose Autopilot looks after it holds, a run that machine made isn't judged
+  here: the retry is an `autopilot.retry` edit, and the machine decides by its own copy of the request. A run the board
+  made before the hand-over is refused, since its request stayed on the board. A retried request that can no longer run by the next pass (Orchestrate switched
   off in its project, or a machine took the task) is dropped with a note on the task, like a waiting one.
 
 **Start planned tasks** (`start_planned`, #94; `automations/startPlanned.ts`). Needs an agent, so it counts against

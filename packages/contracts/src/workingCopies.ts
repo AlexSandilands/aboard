@@ -471,6 +471,8 @@ export const HeldEditOp = z.enum([
   // A run the machine's own Autopilot made, retried or its flag dismissed on the board: the machine's engine owns it.
   "autopilot.retry",
   "autopilot.dismiss",
+  // A session Orchestrate asked for on the board (start_task_session): the machine's own Task sessions starts it.
+  "taskSessions.request",
 ]);
 export type HeldEditOp = z.infer<typeof HeldEditOp>;
 

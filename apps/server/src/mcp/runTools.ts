@@ -326,7 +326,8 @@ function registerOrchestrateTools(server: McpServer, grant: RunGrant, services: 
         "hand-off prompt and your note, on the runner and provider the user set for task runs (T3 Code or a headless " +
         "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Autopilot " +
         `pass, as an Autopilot run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
-        "hours. Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
+        "hours; on a task a connected machine holds, that machine's Autopilot starts it, and the result says so. " +
+        "Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
         "Backlog or Done, a blocked task, one with a T3 thread or agent session working on it (message the thread " +
         "instead), one an Autopilot run is working on, one outside this project, and one a session was already " +
         "asked for on in the last hour.",
@@ -355,11 +356,15 @@ function registerOrchestrateTools(server: McpServer, grant: RunGrant, services: 
         });
         const summary = services.tasks.summary(request.taskId);
         const ref = `${taskLabel(summary)} "${summary.title}"`;
+        const machine = request.passedTo ? services.taskSessions.heldElsewhere(request.taskId) : null;
+        const where = machine
+          ? `Queued for ${machine}, which holds the task: its Autopilot's Task sessions starts it on a later pass ` +
+            "once it has the request (at once if it is connected, else when it reconnects)"
+          : "Autopilot's Task sessions starts it on a later pass";
         return textResult(
-          `Asked for a new agent session on ${ref}. Autopilot's Task sessions starts it on a later pass, as an ` +
-            `Autopilot run under the user's limits (it may wait up to ${hours} hours for room, and is dropped after). ` +
-            `Don't message the task's thread or ask again this run: look at ${taskLabel(summary)} again on a later run, ` +
-            "and mention it in your handover.",
+          `Asked for a new agent session on ${ref}. ${where}, as an Autopilot run under the user's limits (it may ` +
+            `wait up to ${hours} hours for room, and is dropped after). Don't message the task's thread or ask again ` +
+            `this run: look at ${taskLabel(summary)} again on a later run, and mention it in your handover.`,
         );
       }),
   );
