@@ -104,6 +104,7 @@ export function createContext(
     role: config.role ?? "board",
     machineRunsAutopilot: (machineId) => integrations.machines.can(machineId, "autopilot"),
     machineCan: (machineId, capability) => integrations.machines.can(machineId, capability),
+    machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
     onHeldEdit: (machineId) => integrations.machineSync.flush(machineId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),

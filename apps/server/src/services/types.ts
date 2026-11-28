@@ -146,6 +146,11 @@ export interface ProjectsService {
   create(input: CreateProjectInput): Project;
   update(id: string, input: UpdateProjectInput): Project;
   /**
+   * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
+   * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
+   */
+  machineChoice(projectId: string, runOn: string | null): string | null;
+  /**
    * Records the T3 Code project a project's threads start in (null forgets it). Not part of `update`: the board reads
    * it from T3 Code's own folder match, and a runner stores what it matched (integrations/machines/t3Projects.ts).
    */
