@@ -362,7 +362,10 @@ How each automation is doing, on its detail in Settings → Autopilot and in Nee
   (`POST /api/autopilot/auto-pauses/resume`, `{ automation, projectId }`; 409 when it isn't paused) lifts it, counts
   failures again only from then (`counted_from`), marks the notification read, and calls `onEnabled` as lifting Pause
   all does, so automations with a schedule of their own don't catch up. Board-wide runs (no project) never pause.
-  Auto-pauses aren't in backups.
+  The pause keeps the run whose failure caused it (`run_id`, migration 060): when that run turns out to have
+  succeeded after all (a machine that couldn't be reached says so once it can,
+  [remote machines](remote-machines.md#a-machine-that-couldnt-be-reached)), the pause is lifted as by Resume, except
+  that `counted_from` stays. A pause another failure caused stays. Auto-pauses aren't in backups.
 
 ### Needs attention
 
