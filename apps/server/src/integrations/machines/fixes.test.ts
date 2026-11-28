@@ -136,6 +136,8 @@ async function withStandIns(command: "fails" | "waits" | "unverified") {
           run: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
         },
         readiness: {
+          // A Linux machine wherever the tests run: on Windows the check reports Windows, where no Fix is offered.
+          platform: "linux",
           run: (script) =>
             Promise.resolve({
               code: 0,
