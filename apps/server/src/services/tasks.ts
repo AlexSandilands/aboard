@@ -584,6 +584,7 @@ export function createTasksService(
           movedTo: null,
           deletedAt: null,
           runOn: null,
+          ranOn: null,
         };
         repos.tasks.insert(task);
         fx.log(task.id, actor, "created", {
@@ -862,7 +863,9 @@ export function createTasksService(
           throw new AppError(
             "CONFLICT",
             `${label} has started on ${where}, and stays there` +
-              (hold ? `: pull it back to change where it runs` : `; move it back to Planned to choose again`),
+              (hold
+                ? `: it comes back by itself once it is finished, or pull it back to change where it runs now`
+                : `; move it back to Planned to choose again`),
           );
         }
         const next = runOn === null || runOn === RUN_HERE ? runOn : machineChoice(repos, runOn);

@@ -23,10 +23,12 @@ describe("a machine's silence", () => {
 });
 
 describe("catching up with a machine's log", () => {
-  const deps = (pump: () => Promise<{ more: boolean; error?: string | null }>) => {
+  type Round = { more: boolean; error?: string | null; applied?: number; appliedLogId?: number };
+  const deps = (pump: () => Promise<Round>) => {
     const clock = { now: 0 };
     const waits: number[] = [];
     const warned: string[] = [];
+    const lines: string[] = [];
     return {
       clock,
       waits,
@@ -39,8 +41,12 @@ describe("catching up with a machine's log", () => {
           clock.now += ms;
           return Promise.resolve();
         },
-        log: { warn: (message: string) => warned.push(message) },
+        log: {
+          warn: (message: string) => warned.push(message),
+          info: (message: string) => lines.push(message),
+        },
       },
+      lines,
     };
   };
 
@@ -69,6 +75,20 @@ describe("catching up with a machine's log", () => {
     expect(rounds).toBe(1);
     expect(waits).toEqual([]);
     expect(warned[0]).toContain("an entry of an unknown kind");
+  });
+
+  it("logs what it read once, counting the rounds of a try that failed partway", async () => {
+    const answers: Array<() => Promise<Round>> = [
+      () => Promise.resolve({ more: true, applied: 3, appliedLogId: 8 }),
+      () => Promise.reject(new Error("fetch failed")),
+      () => Promise.resolve({ more: true, applied: 2, appliedLogId: 10 }),
+      () => Promise.resolve({ more: false, applied: 1, appliedLogId: 11 }),
+    ];
+    const { deps: d, lines } = deps(() => answers.shift()!());
+    expect(await catchUp(d, "m", "a run")).toBe(true);
+    expect(lines).toEqual([
+      "[machines] read the log for a run: 6 entries (after entry 5, now at 11) in 2s, after 1 failed try",
+    ]);
   });
 
   it("gives up once the machine has been silent for its awake-time budget", async () => {

@@ -917,7 +917,8 @@ export function renderTaskDetail(
         ? `; ${task.hold.waiting} ${task.hold.waiting === 1 ? "change" : "changes"} made on the board ${task.hold.waiting === 1 ? "is" : "are"} waiting for it and may still be refused`
         : "";
     lines.push(
-      `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). It stays there until the user pulls it back`,
+      `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
+        "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back",
     );
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
@@ -927,6 +928,8 @@ export function renderTaskDetail(
         ? "a session the user starts on it from the board hands the task to it first, and Autopilot starts it there"
         : "Autopilot hands the task to it when it starts the task";
     lines.push(`Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Only the user changes where a task runs)`);
+  } else if (task.ranOn) {
+    lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }
   if (task.autopilot !== null) lines.push(`Autopilot: flagged ${task.autopilot ? "on" : "off"}`);
   if (task.autoMerge !== null) {

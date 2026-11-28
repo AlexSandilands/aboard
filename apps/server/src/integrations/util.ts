@@ -8,6 +8,17 @@ export function logInfo(log: Logger, tag: string, msg: string): void {
   log.info?.(scrub(`[${tag}] ${msg}`));
 }
 
+/** A span for a log line: `8s`, `12m 5s`, `4h 3m`, `2d 1h`. */
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
 /** Runs `fn` over `items` with at most `limit` in flight. */
 export async function mapWithConcurrency<T>(
   items: ReadonlyArray<T>,

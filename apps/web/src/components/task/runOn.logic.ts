@@ -13,7 +13,8 @@ import {
 // Where a task runs, as the card, the task panel and the hand-off window show it
 // (docs/features/remote-machines.md#choosing-the-machine).
 
-type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold">;
+type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
+  Partial<Pick<TaskSummary, "ranOn">>;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> & Partial<Pick<Machine, "t3">>;
 
@@ -39,7 +40,9 @@ export type Placement =
       machine: MachineLike | undefined;
       waiting: number;
       offline: boolean;
-    };
+    }
+  /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
+  | { state: "ran"; machineName: string; prefix: string };
 
 export function placementOf(
   task: RunOnTask,
@@ -57,11 +60,19 @@ export function placementOf(
       offline: machine ? machineOffline(machine) : false,
     };
   }
+  // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
+  const ran: Placement = task.ranOn
+    ? {
+        state: "ran",
+        machineName: machines.find((m) => m.id === task.ranOn!.machineId)?.name ?? task.ranOn.machineName,
+        prefix: task.ranOn.prefix || task.ranOn.machineName.slice(0, 1).toUpperCase(),
+      }
+    : { state: "here" };
   // A task that started here stays here, whatever it was set to.
-  if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return { state: "here" };
+  if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return ran;
   const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
   const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
-  return machine ? { state: "will", machine, atLaunch: handsOverAtLaunch(task) } : { state: "here" };
+  return machine ? { state: "will", machine, atLaunch: handsOverAtLaunch(task) } : ran;
 }
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
@@ -139,7 +150,9 @@ export function machineNumberParts(
   const letter =
     placement.state === "will"
       ? placement.machine.prefix
-      : (placement.machine?.prefix ?? placement.machineName.slice(0, 1).toUpperCase());
+      : placement.state === "ran"
+        ? placement.prefix
+        : (placement.machine?.prefix ?? placement.machineName.slice(0, 1).toUpperCase());
   if (!task.numberPrefix) return { letter, rest: String(task.number) };
   const own = `#${taskNumberText(task)}`;
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
@@ -158,6 +171,11 @@ export function heldLabel(placement: Extract<Placement, { state: "held" }>): str
     : `On ${placement.machineName}`;
 }
 
+/** The panel's line once the task is back from its machine. */
+export function ranLabel(placement: Extract<Placement, { state: "ran" }>): string {
+  return `Ran on ${placement.machineName}`;
+}
+
 /** The sentence a hover or the card's number shows. */
 export function placementTitle(placement: Placement, now = Date.now()): string | null {
   switch (placement.state) {
@@ -167,6 +185,8 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       return placement.atLaunch
         ? `Runs on ${placement.machine.name}: a session started on it from here hands it over first, and Autopilot starts it there.`
         : `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
+    case "ran":
+      return `Ran on ${placement.machineName}. It's back on this board now.`;
     case "held": {
       const name = placement.machineName;
       const head = placement.offline

@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ClockIcon,
+  HistoryIcon,
   LaptopIcon,
   LockIcon,
   ServerIcon,
@@ -24,6 +25,7 @@ import {
   canChooseRunOn,
   heldLabel,
   placementOf,
+  ranLabel,
   placementTitle,
   runOnLabel,
   runOnOptions,
@@ -40,7 +42,8 @@ import {
 type RunOnTask = Pick<
   TaskSummary,
   "id" | "number" | "numberPrefix" | "projectId" | "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"
->;
+> &
+  Partial<Pick<TaskSummary, "ranOn">>;
 
 const NO_MACHINES: Machine[] = [];
 
@@ -117,6 +120,18 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const setRunOn = useSetRunOn(task.id);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} />;
+  if (placement.state === "ran" && !choosable) {
+    // History, not a control: nothing goes on there any more, so nothing to click.
+    return (
+      <span
+        title={placementTitle(placement) ?? undefined}
+        className="inline-flex h-6 shrink-0 items-center gap-1 px-1 text-xs text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
+      >
+        <HistoryIcon aria-hidden />
+        {ranLabel(placement)}
+      </span>
+    );
+  }
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
@@ -370,7 +385,8 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
 
 /**
  * The card's number, with the machine's letter in front when the task runs on one: dashed before it starts, an amber
- * dot while edits made here wait for the machine, greyed and struck through while the machine can't be reached.
+ * dot while edits made here wait for the machine, greyed and struck through while the machine can't be reached. Once
+ * the task is back from its machine the letter stays as history, in a softer violet with no fill.
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
   const number = taskLabel(task);
@@ -378,6 +394,19 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);
+  if (placement.state === "ran") {
+    return (
+      <span
+        title={placementTitle(placement) ?? undefined}
+        data-machine-number="ran"
+        className="inline-flex shrink-0 items-center gap-0.5 font-mono text-xs tabular-nums text-muted-foreground/70"
+      >
+        <b className="font-bold text-violet-700/60 dark:text-violet-300/60">{letter}</b>
+        {rest}
+        <span className="sr-only">{placementTitle(placement)}</span>
+      </span>
+    );
+  }
   const offline = placement.state === "held" && placement.offline;
   const waiting = placement.state === "held" && placement.waiting > 0 && !offline;
   return (

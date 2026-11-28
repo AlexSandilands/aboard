@@ -8,8 +8,11 @@ import { freeLoopbackPort, loopbackPortOpen, spawnSsh, sshArgs, sshFailure, type
 export interface RouteHandle {
   url: string;
   close(): void;
-  /** Resolves when the route ended by itself (the tunnel's ssh exited). Never, for a route with nothing to end. */
-  ended: Promise<void>;
+  /**
+   * Resolves when the route ended by itself (the tunnel's ssh exited), with why when it is known. Never, for a route
+   * with nothing to end.
+   */
+  ended: Promise<string | void>;
 }
 
 export type OpenRoute = (route: MachineRoute) => Promise<RouteHandle>;
@@ -53,6 +56,7 @@ async function openSshTunnel(route: SshMachineRoute, deps: TunnelDeps): Promise<
   const ssh: { exited: { code: number | null; error?: string } | null } = { exited: null };
   const ended = (async () => {
     ssh.exited = await child.exit;
+    return `${sshFailure(route.target, stderr, ssh.exited.error)} (exit code ${ssh.exited.code ?? "none"})`;
   })();
 
   const deadline = Date.now() + TUNNEL_READY_TIMEOUT_MS;

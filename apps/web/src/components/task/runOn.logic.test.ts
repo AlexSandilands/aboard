@@ -9,6 +9,7 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  ranLabel,
   runOnOptions,
   type Placement,
 } from "./runOn.logic";
@@ -38,6 +39,42 @@ const hold = (waiting: number, machineId = "engine"): TaskHold => ({
   machineName: machineId,
   since: "2026-11-15T10:00:00.000Z",
   waiting,
+});
+
+describe("where a task back from its machine ran", () => {
+  const ranOn = { machineId: "engine", machineName: "Engine (old name)", prefix: "E" };
+
+  it("keeps the machine as history once nothing holds the task, with its current name", () => {
+    const placement = placementOf(task({ status: "done", ranOn }), project, machines);
+    expect(placement).toEqual({ state: "ran", machineName: "engine", prefix: "E" });
+    expect(ranLabel(placement as Extract<Placement, { state: "ran" }>)).toBe("Ran on engine");
+    expect(placementTitle(placement)).toBe("Ran on engine. It's back on this board now.");
+    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" }>)).toEqual({
+      letter: "E",
+      rest: "198",
+    });
+  });
+
+  it("keeps the name and letter it ran under for a machine the board no longer has", () => {
+    expect(
+      placementOf(
+        task({ status: "done", archivedAt: "2026-11-20", ranOn: { ...ranOn, machineId: null } }),
+        project,
+        machines,
+      ),
+    ).toEqual({
+      state: "ran",
+      machineName: "Engine (old name)",
+      prefix: "E",
+    });
+  });
+
+  it("gives way to a hold, and to where a reopened task will start", () => {
+    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold(0) }), project, machines).state).toBe("held");
+    expect(placementOf(task({ ranOn, runOn: "engine" }), project, machines).state).toBe("will");
+    // Reopened and set to run here: still shows where it ran before.
+    expect(placementOf(task({ ranOn, runOn: "here" }), project, machines).state).toBe("ran");
+  });
 });
 
 describe("placementOf", () => {
