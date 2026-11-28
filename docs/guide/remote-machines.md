@@ -188,9 +188,12 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   Machines**: open the machine, and under **T3 Code on the machine** paste a pairing link made in T3 Code there under
   Settings → Connections (allow "Operate tasks", or threads can't be started). A machine that runs the board app
   itself uses that app's T3 Code connection: connect it there.
-- **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
-  project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
-  it is still being worked on.
+- **Archiving, deleting and moving it to another project wait for the machine.** Do them as on any task: the card
+  stays where it is with an **Archiving**, **Deleting** or **Moving** badge, and the board takes the task back once
+  nothing works on it there, then does it. While the machine is offline they wait until it is back; a delete can
+  also take the task back without it, losing what its agent did since it was last reached. Cancel one from the
+  task's machine chip. **Moving it to another board** is the one thing to do by hand: take it back first, then move
+  it from the other board.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 

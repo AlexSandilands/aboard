@@ -603,6 +603,29 @@ export const MovedTo = z.object({
 });
 export type MovedTo = z.infer<typeof MovedTo>;
 
+/**
+ * What only the board can do to a held task, so it waits for the task to come back
+ * (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+ */
+export const HeldIntentAction = z.enum(["archive", "delete", "move_project"]);
+export type HeldIntentAction = z.infer<typeof HeldIntentAction>;
+
+/** One action waiting for the machine to give a held task back. */
+export const HeldIntent = z.object({
+  id: z.string(),
+  action: HeldIntentAction,
+  /** The task it is done to: the held task itself, or its epic when the epic's archive, delete or move waits for it. */
+  targetId: z.string(),
+  /** For a move: the project it goes to. */
+  projectId: z.string().optional(),
+  requestedAt: IsoDate,
+});
+export type HeldIntent = z.infer<typeof HeldIntent>;
+
+/** `DELETE /api/tasks/:id/held-intents`: takes back what waits to be done to the task, of one action or all. */
+export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
+export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
+
 /** The machine holding a task (remote-machines.md#held-tasks), on the task's summary. */
 export const TaskHold = z.object({
   machineId: z.string(),
@@ -614,6 +637,8 @@ export const TaskHold = z.object({
   waitingSteps: z.array(z.string()).optional(),
   /** The activity entries those edits wrote here, which read "waiting for <machine>" until the machine answers. */
   waitingEvents: z.array(z.number().int()).optional(),
+  /** Archive, delete or move asked here, carried out once the machine gives the task back; oldest first. */
+  intents: z.array(HeldIntent).optional(),
 });
 export type TaskHold = z.infer<typeof TaskHold>;
 
@@ -972,7 +997,11 @@ export const TaskRefsInput = z.object({ tasks: z.array(z.string().trim().min(1))
 export type TaskRefsInput = z.infer<typeof TaskRefsInput>;
 
 /** What a delete put in the trash: the ids to pass back to restore for Undo. */
-export const DeleteTasksResult = z.object({ deleted: z.array(z.string()) });
+export const DeleteTasksResult = z.object({
+  deleted: z.array(z.string()),
+  /** Tasks a machine holds (or epics waiting for one), deleted once it gives them back. */
+  waiting: z.array(z.string()).optional(),
+});
 export type DeleteTasksResult = z.infer<typeof DeleteTasksResult>;
 
 /** A task in the trash, for Settings → Recently deleted. */

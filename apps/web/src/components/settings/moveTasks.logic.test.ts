@@ -25,6 +25,15 @@ const project = (overrides: Partial<ImportProject> = {}): ImportProject => ({
 });
 
 describe("moving tasks from another machine", () => {
+  it("blocks a move of a task a machine holds there, naming the machine", () => {
+    const held = task({ busy: true, heldBy: "engine" });
+    expect(blockedReason(held, "move")).toBe(
+      "engine holds it there: take it back from engine on that board first, then move it",
+    );
+    expect(blockedReason(held, "copy")).toBeNull();
+    expect(taskNote(held, "Alpha")).toBe("Alpha · in progress · held by engine there");
+  });
+
   it("blocks tasks already here, and busy ones only for a move", () => {
     expect(blockedReason(task(), "move")).toBeNull();
     expect(blockedReason(task({ onBoard: "here" }), "copy")).toBe("Already on this board");

@@ -9,6 +9,7 @@ import {
   epicBranchMerge,
   type PlanPhase,
   type PlanStep,
+  type HeldIntent,
   type TaskHold,
   type TaskRef,
   type TaskImport,
@@ -21,6 +22,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
+import { heldIntentOf } from "./heldIntents.ts";
 import { loadSettings } from "./settings.ts";
 
 /** Held edits whose first argument is the step they change. */
@@ -128,6 +130,10 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.machines.all().map((m) => [m.id, m]) : []);
+  const intents = new Map<string, HeldIntent[]>();
+  for (const row of holds.size > 0 ? repos.holds.intentsFor([...holds.keys()]) : []) {
+    intents.set(row.taskId, [...(intents.get(row.taskId) ?? []), heldIntentOf(row)]);
+  }
 
   const holdOf = (taskId: string): TaskHold | null => {
     const hold = holds.get(taskId);
@@ -145,6 +151,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       waiting: count,
       waitingSteps: [...new Set(steps)],
       waitingEvents: open.flatMap((edit) => edit.eventIds),
+      intents: intents.get(taskId) ?? [],
     };
   };
 

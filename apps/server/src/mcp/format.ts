@@ -920,6 +920,18 @@ export function renderTaskDetail(
       `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
         "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back",
     );
+    const intents = task.hold.intents ?? [];
+    if (intents.length > 0) {
+      const what = intents.map((intent) =>
+        intent.action === "move_project"
+          ? "move to another project"
+          : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
+      );
+      lines.push(
+        `Waiting for ${task.hold.machineName}: ${[...new Set(what)].join(", ")}. ` +
+          "The board takes the task back once nothing works on it there, then does it; the user can cancel it from the task",
+      );
+    }
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
     lines.push(

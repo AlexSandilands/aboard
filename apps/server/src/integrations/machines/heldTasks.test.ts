@@ -85,9 +85,9 @@ describe("handing a task to a machine", () => {
     runner.services.tasks.move(task.id, { status: "review" }, "claude");
 
     const back = await board.integrations.machineSync.release(task.id, {}, "user");
-    expect(back.hold).toBeNull();
-    expect(back.status).toBe("review");
-    expect(back.events.map((e) => e.type)).toContain("released");
+    expect(back?.hold).toBeNull();
+    expect(back?.status).toBe("review");
+    expect(back?.events.map((e) => e.type)).toContain("released");
     expect(runner.services.workingCopies.role(task.id)).toBeNull();
     expect(() => runner.services.tasks.detail(task.id)).toThrow(/not found/i);
   });

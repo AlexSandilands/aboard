@@ -2,7 +2,7 @@ import { taskLabel } from "@repo/contracts";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Machine, Project, TaskSummary } from "@repo/contracts";
-import { ArchiveIcon, LockIcon, StarIcon } from "lucide-react";
+import { ArchiveIcon, ClockIcon, LockIcon, StarIcon } from "lucide-react";
 import { memo, useCallback, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { AutopilotBadge } from "~/components/autopilot/AutopilotBadge";
 import { Badge } from "~/components/ui/badge";
@@ -15,7 +15,7 @@ import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/com
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnEpicBranchChip } from "~/components/task/EpicDelivery";
 import { MachineNumber } from "~/components/task/RunOn";
-import { placementOf, type Placement } from "~/components/task/runOn.logic";
+import { intentBadge, placementOf, type Placement } from "~/components/task/runOn.logic";
 import { useMachines } from "~/state/machines";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
@@ -86,6 +86,8 @@ export const TaskCardContent = memo(function TaskCardContent({
     projects.find((p) => p.id === task.projectId),
     machines,
   );
+  // An archive, delete or move waiting for the machine that holds the task: the card stays until it's back.
+  const waitingBadge = intentBadge(task);
   if (compact)
     return (
       <CompactCardLine task={task} project={project} blocked={blocked} attention={attention} placement={placement} />
@@ -126,6 +128,12 @@ export const TaskCardContent = memo(function TaskCardContent({
             {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
           </Badge>
         ) : null}
+        {waitingBadge ? (
+          <Badge variant="warning" size="sm" title={waitingBadge.title}>
+            <ClockIcon aria-hidden />
+            {waitingBadge.label}
+          </Badge>
+        ) : null}
         {fetching ? (
           <span className="flex min-w-0 shrink-0 items-center gap-1 text-muted-foreground">
             <Spinner size="xs" />
@@ -152,7 +160,9 @@ export const TaskCardContent = memo(function TaskCardContent({
           {formatElapsedDurationLabel(task.updatedAt)}
         </span>
         {archivable && task.kind !== "epic" && !task.archivedAt ? <PriorityButton task={task} /> : null}
-        {archivable && task.status === "done" && !task.archivedAt ? <ArchiveButton task={task} /> : null}
+        {archivable && task.status === "done" && !task.archivedAt && !waitingBadge ? (
+          <ArchiveButton task={task} />
+        ) : null}
       </div>
       <p className="line-clamp-2 min-h-[2lh] text-sm font-medium text-foreground/90 [overflow-wrap:anywhere]">
         {task.title}

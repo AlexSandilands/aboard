@@ -613,11 +613,12 @@ the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual)
 attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
 poller read of them: each side polls for itself, except a session that ran on the machine, whose status is the
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
-archiving and deleting. A held task can't be archived (by itself, with its epic, or by Autopilot's Auto-archive),
-deleted, moved to another project or made an epic, and its project can't be archived or deleted, until it is taken
-back (a finished one comes back by itself: [handing a finished task back](#handing-a-finished-task-back)); its epic
-and its place in the lane change on the
-board without the machine hearing of it. Pasted images are sent beside the copy
+archiving and deleting. Archiving a held task (by itself or with its epic), deleting it and moving it to another
+project wait until the machine gives it back, and are then done ([archiving, deleting and moving a held
+task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a finished one comes back by itself
+([handing a finished task back](#handing-a-finished-task-back)). It can't be made an epic, and its project can't be
+archived or deleted, until it is taken back. Its epic and its place in the lane change on the board without the
+machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
@@ -827,7 +828,9 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   `releaseIfIdle` capability (an older runner's tasks wait for the user to pull them back), and is settled
   ([after a wake](#after-a-wake)): what is judged is the board's copy of each task.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
-  (`"wont_do"`), and that nothing on the board's side still works on: no busy agent link (`agentAtWorkOn`, which
+  (`"wont_do"`), or that has an archive, delete or move [waiting for it](#archiving-deleting-and-moving-a-held-task)
+  (released with `ifIdle=1` and no `handBack`, so nothing is cleaned up there), and that nothing on the board's side
+  still works on: no busy agent link (`agentAtWorkOn`, which
   includes a session on the machine, whose status travels), no board run queued or going, and no run
   [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
   correction may change the task.
@@ -850,6 +853,43 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
 - **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
   done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.
 
+### Archiving, deleting and moving a held task
+
+Archive, unarchive, delete and move to another project are the board's to do, and doing them under the machine would
+take the task out from under it, so on a held task none is refused: each **waits** for the machine to give the task
+back, and is then done (`services/heldIntents.ts`). Archiving a task's epic, moving it, or deleting it with its tasks
+waits the same way for each held task it takes along. The same goes for every way in: the panel and card, a bulk
+action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `services/heldEdits.ts`
+(`waitForHeldTasks`, board only) wraps `tasks.update`, `tasks.delete` and `tasks.archiveFinishedEpic`.
+
+- **Recording.** The call records an intent in `held_intents` (the held task it waits for, the task it is done to,
+  the action and its arguments, who asked and when; one `group_id` for rows recorded together), logs `intent_waiting`
+  on the target, and returns at once: an update returns the task's detail with what it asked still undone, and a
+  delete returns `{deleted, waiting}`. The rest of an update goes to the machine as any edit does. An epic with open
+  tasks is still refused, as for any epic. Asking again for what already waits changes nothing; a new move replaces
+  the one waiting; unarchiving, or moving back to the task's own project, takes the waiting one back
+  (`intent_cancelled`).
+- **Carrying out.** Whenever a hold ends, whatever ended it, `heldIntents.applyDue` does what waited for tasks no
+  machine holds any more, in the order asked, through the ordinary services (now unheld, so nothing waits again).
+  For an epic's action it waits until the last held task of its group is back. One that can't be done any more
+  (the epic got an open task meanwhile) logs `intent_failed` with the reason. The board takes the task back for it in
+  its [hand-back pass](#handing-a-finished-task-back), with `ifIdle`: while the machine is online that is within a
+  pass, once nothing works on the task there; while it is offline, after it is back. A **pull-back by hand**, by force
+  too, does it right after the release: deleting a task whose machine is offline offers **Take it back without
+  <machine> and delete now**, which deletes, then takes it back by force (with the usual warning that the machine's
+  unsent changes are lost).
+- **Not carried out.** A task moved to another board while held drops its intents with its hold
+  (`transfers.applyTransfer`). Like `task_holds`, `held_intents` isn't in a backup, and a restore clears it.
+- **Seeing and cancelling.** `TaskHold.intents` lists them. The card shows the number's warning dot and an
+  **Archiving**, **Moving** or **Deleting** badge where **Archived** goes; the hover and the panel's chip count them
+  with the edits waiting; the chip's popover lists each with **Cancel**
+  (`DELETE /api/tasks/:id/held-intents/:intentId`, or `?action=` on `/held-intents` for the toast's Cancel).
+  `get_task` says "Waiting for <machine>: archive".
+- **Moving to another board** is made on the other board, which can't reach this one's machine, so it can't wait:
+  the board publishes who holds what (`heldBy` in `machine.json`), and the other board's Move tasks dialog refuses
+  the move with "<machine> holds it there: take it back from <machine> on that board first". Archiving or deleting
+  a project with held tasks is still refused.
+
 ### Where a task ran
 
 A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
@@ -866,8 +906,9 @@ the machine is removed; a backup leaves out only the machine's id, which means n
 the board ends the hold when it applies that entry, after everything before it. With `{"force": true}` the board
 doesn't wait: the hold ends at once, the queued edits stay as the task's state, and whatever the machine changed
 since it was last read is lost; the machine drops its copy when it is next reached. Removing a machine takes back
-its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, so another board
-won't [move it](backup.md#moving-tasks-between-machines).
+its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
+to take it back from.
 
 ### Projects on a machine
 
