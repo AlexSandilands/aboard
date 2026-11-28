@@ -1191,11 +1191,13 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   them once the board hasn't polled it for three of the project's intervals, and stands down when the board is back
   ([remote machines](remote-machines.md#orchestrate-while-the-board-is-away)). On the board, its runs come back like
   any machine run's (`machine` set) and are left out of Orchestrate's own state: the fingerprint, the handover
-  (`lastHandover(…, { own: true })`), Run now's slot and `lastRun` go by the board's own runs only (`ownRuns`). What a
-  machine's standby left since the board's last finished look is read as a note: the next prompt carries the latest
-  handover per machine in `<machine-handover machine="…" at="…">` tags, as data (`standbyHandovers`). A slot in which
-  a machine's standby started or ended, or while one is going, is skipped (`standbyLookedSince`), so the board's
-  first look after it is back waits a slot.
+  (`lastHandover(…, { own: true })`), Run now's slot, one-run-at-a-time, `running` and `lastRun` go by the board's own
+  runs only (`ownRuns`). What a machine's standby left since the board's last successful look is read as a note: the
+  next prompt carries the latest handover per machine in `<machine-handover machine="…" at="…">` tags, as data
+  (`standbyHandovers`). The board's look waits, unrecorded, while a machine's standby started or ended less than an
+  interval ago, or is going (counted only within its timeout, so a run whose end never reached the board holds
+  nothing back for long; `standbyLookedLately`), so its first look after it is back comes an interval after the
+  standby's.
 
 #### Task sessions
 

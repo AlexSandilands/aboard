@@ -1,6 +1,6 @@
 import { AUTOPILOT_ORCHESTRATE, AUTOPILOT_TASK_SESSIONS, BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { orchestrateState, STANDBY_DENIED_BOARD_TOOLS } from "../../autopilot/automations/orchestrate.ts";
+import { orchestrate, orchestrateState, STANDBY_DENIED_BOARD_TOOLS } from "../../autopilot/automations/orchestrate.ts";
 import { createAutopilotEngine } from "../../autopilot/engine.ts";
 import { boardPlacement, runnerPlacement } from "../../autopilot/placement.ts";
 import type { RunnerRequest, RunnerResult } from "../../autopilot/types.ts";
@@ -136,9 +136,13 @@ describe("Orchestrate on a machine while the board is away", () => {
     await runnerPass();
     expect(looks(onRunner)).toHaveLength(1);
 
-    // The board polls: from then on Orchestrate is the board's again.
+    // The board polls: from then on Orchestrate is the board's again, its check included, so nothing on the machine
+    // asks the user about a task the board looks after.
+    const placement = runnerPlacement(() => runner.services, runner.instanceId, runner.integrations.runnerHost.bridge);
+    expect(placement.runsHere(orchestrate)).toBe(true);
     await sync();
     expect(request.signal?.aborted).toBe(true);
+    expect(placement.runsHere(orchestrate)).toBe(false);
     later(90 * MINUTE);
     runner.services.tasks.addNote(task.id, "still going", "claude");
     await sync();
@@ -146,7 +150,7 @@ describe("Orchestrate on a machine while the board is away", () => {
     expect(looks(onRunner)).toHaveLength(1);
   });
 
-  it("stands down when the board polls mid-run, and the board's first look waits a slot", async () => {
+  it("stands down when the board polls mid-run, and the board's first look waits an interval", async () => {
     const { board, machine, project, agents, onRunner, onBoard, runnerEngine, later, looks, sync, boardPass } =
       await setup();
     let started!: () => void;
@@ -177,10 +181,10 @@ describe("Orchestrate on a machine while the board is away", () => {
     expect(kept[0]!.dedupeKey).toMatch(new RegExp(`^orchestrate:${project.id}:standby:`));
     expect(board.services.autopilot.isAutoPaused(AUTOPILOT_ORCHESTRATE, project.id)).toBe(false);
 
-    // Back in the slot the machine looked in: the board waits for the next one.
+    // Back right after the machine looked: the board waits out an interval.
     await boardPass();
     expect(looks(onBoard)).toEqual([]);
-    later(30 * MINUTE);
+    later(31 * MINUTE);
     await sync();
     await boardPass();
     expect(looks(onBoard)).toHaveLength(1);
@@ -202,11 +206,17 @@ describe("Orchestrate on a machine while the board is away", () => {
     expect(looks(onRunner)[0]!.prompt).toContain("There is no handover");
     await sync();
 
-    // The board is back in a later slot than the standby's look; the task has crossed a stall step since its last.
-    later(30 * MINUTE);
+    // The board is back in the next slot, less than an interval after the standby's look: it waits out the interval,
+    // then runs that slot.
+    later(29 * MINUTE);
+    await sync();
+    await boardPass();
+    expect(looks(onBoard)).toHaveLength(1);
+    later(2 * MINUTE);
     await sync();
     await boardPass();
     expect(looks(onBoard)).toHaveLength(2);
+    expect(looks(onBoard)[1]!.run.dedupeKey).toMatch(/T14:00:00$/);
     const prompt = looks(onBoard)[1]!.prompt;
     expect(prompt).toContain('<machine-handover machine="engine"');
     expect(prompt).toContain("standby: asked for a session on the stalled task");
@@ -249,5 +259,79 @@ describe("Orchestrate on a machine while the board is away", () => {
     expect(board.services.taskSessions.get(asked.id)).toBeNull();
     await runnerPass();
     expect(sessions()).toHaveLength(1);
+  });
+
+  it("keeps a standby's handover for the board's next look that succeeds", async () => {
+    const { agents, onBoard, onRunner, runnerPass, boardPass, later, looks, sync } = await setup();
+    later(91 * MINUTE);
+    await runnerPass();
+    expect(looks(onRunner)).toHaveLength(1);
+    await sync();
+    agents.board = () => Promise.reject(new Error("The agent hit its budget"));
+    later(31 * MINUTE);
+    await sync();
+    await boardPass();
+    expect(looks(onBoard)).toHaveLength(1);
+    expect(looks(onBoard)[0]!.prompt).toContain("standby: asked for a session on the stalled task");
+
+    // The failed look read nothing it could pass on: the next one still gets the note.
+    agents.board = answering("board: back on it");
+    later(30 * MINUTE);
+    await sync();
+    await boardPass();
+    expect(looks(onBoard)).toHaveLength(2);
+    expect(looks(onBoard)[1]!.prompt).toContain("standby: asked for a session on the stalled task");
+  });
+
+  it("holds the board's look for a standby run it last saw going only within that run's timeout", async () => {
+    const { board, machine, project, onBoard, boardPass, later, looks } = await setup();
+    board.services.autopilot.setScope("project", project.id, AUTOPILOT_ORCHESTRATE, {
+      mode: "on",
+      config: { everyMinutes: 30, timeoutMinutes: 60 },
+    });
+    // The machine's log said its standby was looking, then the machine dropped off before saying it stopped.
+    const at = new Date(Date.now()).toISOString();
+    board.services.autopilot.keepFromMachine(
+      {
+        id: "standby-run",
+        automation: AUTOPILOT_ORCHESTRATE,
+        taskId: null,
+        projectId: project.id,
+        dedupeKey: `orchestrate:${project.id}:standby:x`,
+        status: "running",
+        summary: "look over App",
+        dryRun: false,
+        runner: "headless",
+        sessionId: null,
+        threadUrl: null,
+        worktreePath: null,
+        costUsd: null,
+        detail: null,
+        exitCode: null,
+        error: null,
+        deferred: null,
+        needsAttention: false,
+        dismissedAt: null,
+        output: null,
+        model: null,
+        createdAt: at,
+        startedAt: at,
+        finishedAt: null,
+        updatedAt: at,
+        machine: null,
+      },
+      { id: machine.id, name: "engine" },
+    );
+    await boardPass();
+    expect(looks(onBoard)).toEqual([]);
+    expect(orchestrateState(board.services, project.id, new Date()).running).toBe(false);
+
+    later(59 * MINUTE);
+    await boardPass();
+    expect(looks(onBoard)).toEqual([]);
+    // Past Orchestrate's timeout, the run counts for nothing: the board looks after the project again.
+    later(2 * MINUTE);
+    await boardPass();
+    expect(looks(onBoard)).toHaveLength(1);
   });
 });

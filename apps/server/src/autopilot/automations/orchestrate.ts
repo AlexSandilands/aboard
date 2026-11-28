@@ -172,9 +172,9 @@ function fingerprintTasks(services: Services, projectId: string, now: Date, held
  */
 function standbyHandovers(services: Services, projectId: string): StandbyHandover[] {
   const runs = services.autopilot.automationRunsForProject(AUTOPILOT_ORCHESTRATE, projectId, 50);
-  // The board's last look that has ended: the run this prompt is for is recorded already, and still going.
-  const ownAt =
-    runs.find((r) => !r.machine && !r.dryRun && !AUTOPILOT_ACTIVE_STATUSES.includes(r.status))?.createdAt ?? null;
+  // The board's last look that succeeded, as for its own handover: one that failed read none of them, and the run this
+  // prompt is for is recorded already, still going.
+  const ownAt = runs.find((r) => !r.machine && !r.dryRun && r.status === "succeeded")?.createdAt ?? null;
   const seen = new Set<string>();
   const found: StandbyHandover[] = [];
   for (const run of runs) {
@@ -189,21 +189,26 @@ function standbyHandovers(services: Services, projectId: string): StandbyHandove
 }
 
 /**
- * Whether a machine's standby looked over the project in this slot, or is looking now: the board's first look after
- * it is back waits for the next slot, so what the standby triggered has a slot's time, and the board reads its log
- * before judging the machine's tasks.
+ * Whether a machine's standby looked over the project less than an interval ago, or is looking now: the board's first
+ * look after it is back waits until an interval has passed since, so what the standby triggered has a run's time.
+ * The slot isn't recorded meanwhile, so the latest slot runs once the wait is over. A run the board last saw going
+ * counts only within its timeout: one whose end the board never heard of (the machine dropped off as the board came
+ * back) mustn't hold the project's looks back for good.
  */
-function standbyLookedSince(services: Services, projectId: string, slot: Date): boolean {
-  return services.autopilot
-    .automationRunsForProject(AUTOPILOT_ORCHESTRATE, projectId, 20)
-    .some(
-      (r) =>
-        r.machine !== null &&
-        !r.dryRun &&
-        (AUTOPILOT_ACTIVE_STATUSES.includes(r.status) ||
-          new Date(r.createdAt) >= slot ||
-          (r.finishedAt !== null && new Date(r.finishedAt) >= slot)),
-    );
+function standbyLookedLately(
+  services: Services,
+  projectId: string,
+  config: Pick<OrchestrateConfig, "everyMinutes" | "timeoutMinutes">,
+  now: Date,
+): boolean {
+  const since = now.getTime() - config.everyMinutes * 60_000;
+  const going = now.getTime() - config.timeoutMinutes * 60_000;
+  return services.autopilot.automationRunsForProject(AUTOPILOT_ORCHESTRATE, projectId, 20).some((r) => {
+    if (r.machine === null || r.dryRun) return false;
+    const started = new Date(r.createdAt).getTime();
+    if (AUTOPILOT_ACTIVE_STATUSES.includes(r.status)) return started >= going;
+    return started >= since || (r.finishedAt !== null && new Date(r.finishedAt).getTime() >= since);
+  });
 }
 
 /**
@@ -345,7 +350,7 @@ export function orchestratePrompt(input: {
     `You are ${BRAND.name} Autopilot's Orchestrate automation for the project "${project.title}". You run every few minutes, unattended, to keep its work moving: unstick what has stalled and report what is ready to merge. Nobody is watching; you can't ask questions. Be efficient: if nothing is stalled, say so in a line and stop.`,
     standby
       ? [
-          `**You are standing in for the board.** You run on ${standby.machineName}, a machine that holds some of the board's tasks, because the user's board has been away for a while (off, asleep or out of reach). You see only the tasks this machine holds: lists here show only those, and other tasks can't be read or changed. The board's own Orchestrate takes over again as soon as it is back, and this run is stopped then, so write your handover as you go.`,
+          `**You are standing in for the board.** You run on ${standby.machineName}, a machine that holds some of the board's tasks, because the user's board has been away for a while (off, asleep or out of reach). You see only the tasks this machine holds: lists here show only those, and other tasks can't be read or changed. The board's own Orchestrate takes over again as soon as it is back, and this run is stopped then, at any moment: note what you start on each task with add_note as you do it (the board reads task notes), so nothing is lost if you are stopped before your handover.`,
           "   - message_task_thread and retry_autopilot_run are the board's and aren't available here. Where the steps below say to message a task's thread, use start_task_session(task, note) instead, but only when nothing is working on the task; otherwise leave it and say in your handover what it needs. Where they say to retry an Autopilot run, leave it for the board and name it in your handover; ask the user with request_attention only when it holds up work nothing else will move.",
         ].join("\n")
       : null,
@@ -466,11 +471,11 @@ export const orchestrate = defineAutomation({
   defaults,
   check: ({ services, projects, now, standby }) => {
     // One run at a time per project: a run that outlasts the interval holds the next slot back (unrecorded), and the
-    // latest slot runs once it ends.
+    // latest slot runs once it ends. This server's own: a machine's standby is held back below, within bounds.
     const busy = new Set(
       services.autopilot
         .status()
-        .active.filter((r) => r.automation === AUTOPILOT_ORCHESTRATE)
+        .active.filter((r) => r.automation === AUTOPILOT_ORCHESTRATE && !r.machine)
         .map((r) => r.projectId),
     );
     // A request in a project Orchestrate has since been switched off in is dropped, not kept for when it's back on.
@@ -522,8 +527,8 @@ export const orchestrate = defineAutomation({
       if (ranManuallySince(services, project.id, slot, dryRun)) return [];
       // Nothing new since the last look: the user may be away for days, and each look over the same flags costs a run.
       if (!orchestrateChanged(fingerprint, last)) return [];
-      // Back from being away: a machine's standby looked in this slot (or is looking), so the board looks next slot.
-      if (!standby && standbyLookedSince(services, project.id, slot)) return [];
+      // Back from being away: a machine's standby looked lately (or is looking), so the board waits an interval.
+      if (!standby && standbyLookedLately(services, project.id, config, now)) return [];
       const stamp = localStamp(slot);
       return [
         {
@@ -659,7 +664,7 @@ export function orchestrateState(services: Services, projectId: string, now: Dat
     hold: holdAt(services, project.id, resolved.enabled, dryRun, next, now),
     running: services.autopilot
       .status()
-      .active.some((r) => r.automation === AUTOPILOT_ORCHESTRATE && r.projectId === project.id),
+      .active.some((r) => r.automation === AUTOPILOT_ORCHESTRATE && r.projectId === project.id && !r.machine),
     // A request is cleared by the pass after its run; until then the run stands for it.
     requestedAt:
       requested && !services.autopilot.hasRun(AUTOPILOT_ORCHESTRATE, manualKey(project.id, requested), dryRun)

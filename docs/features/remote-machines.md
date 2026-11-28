@@ -1058,15 +1058,17 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
   the standby is denied them as well (`STANDBY_DENIED_TOOLS`). Its prompt says it runs on this machine while the board
   is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with
   `start_task_session` where the board would message a thread, only when nothing is working on the task, and leaves
-  retries to the board, naming them in its handover. A session it asks for is this machine's Task sessions' to run,
+  retries to the board, naming them in its handover. It may be stopped at any moment, so it notes what it starts on each
+  task with `add_note` as it goes. A session it asks for is this machine's Task sessions' to run,
   and the board's request for the same task within the hour is refused on the machine, so none runs twice.
 - **Standing down.** The bridge's `untilBoardPolls()` signal is aborted by the board's next poll, and a standby run
   passes it to the agent (`RunnerRequest.signal`, down to `runClaude`, which ends the agent's process tree), so a
   look still going when the board is back stops and ends **skipped** ("Stood down in App: the board is back"),
-  which counts toward no auto-pause. From then on Orchestrate doesn't run on the machine.
+  which counts toward no auto-pause. From then on Orchestrate doesn't run on the machine, not even its check
+  (`runsHere` is false), so nothing there asks the user about a task the board looks after again.
 - **Handing back.** The standby's runs reach the board in the log like any run of the machine's, with their
-  handovers. The board reads them only as a note in its next look, never as its own Orchestrate's state, and waits a
-  slot after one ([Orchestrate](autopilot.md#automations)). [After a wake](#after-a-wake), it judges the machine's
+  handovers. The board reads them only as a note in its next look, never as its own Orchestrate's state, and waits an
+  interval after one ([Orchestrate](autopilot.md#automations)). [After a wake](#after-a-wake), it judges the machine's
   tasks only once their log is read, so it sees what the standby did first.
 
 ### Interactive work
