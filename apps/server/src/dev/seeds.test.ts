@@ -11,7 +11,21 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * What a scenario seeds, read back through a fresh app. Seeded once per scenario for the whole file: the tests only read
+ * it, and seeding a board and building its context again for each one took over 15 s a test on a busy Windows runner.
+ */
+const seededOnce = new Map<ScenarioName, ReturnType<typeof seedFresh>>();
 function seeded(scenario: ScenarioName) {
+  let result = seededOnce.get(scenario);
+  if (!result) {
+    result = seedFresh(scenario);
+    seededOnce.set(scenario, result);
+  }
+  return result;
+}
+
+function seedFresh(scenario: ScenarioName) {
   const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
   dirs.push(dir);
   const dbPath = join(dir, "data.sqlite");
