@@ -1124,11 +1124,12 @@ repository and the board then runs on every machine the project is set up on, wi
 | `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
 | `accepted`             | False for the agent's drafts, which never run                                               |
 
-Beyond its shape, a check **only asks a tool for its version or one setting** (`checkRefusal`, an allowlist): its
-arguments are a version flag (`--version`, `-v`, `-V`, `-version`, `version`), `config get <name>`, `get <name>` or
-nothing. Every schema a check passes through holds it (the agent's answer, the save route, the stored list), and so
-does `project.checks` on the machine ([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md) says why
-it is an allowlist).
+Beyond its shape, a check **only asks a tool for its version or a package manager for one setting** (`checkRefusal`,
+an allowlist by program and arguments): `<program> --version` or `-version`, `<program> version` for `go`, `docker`,
+`deno`, `helm`, `kubectl`, `terraform`, `dotnet` and `npm`, and `<npm|pnpm|yarn|bun> config get <name>`; never no
+arguments or `-v`. Every schema a check passes through holds it (the agent's answer, the save route, the stored list),
+and so does `project.checks` on the machine ([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)
+says why). A stored list keeps its other checks when one no longer passes (`readChecklist`).
 
 The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
 proposed checks and the **stack fingerprint** it read then. It is written only through the board's REST routes;

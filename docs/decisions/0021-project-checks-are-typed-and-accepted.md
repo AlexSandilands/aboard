@@ -16,10 +16,12 @@ poisoned `AGENTS.md` run anything there.
   fix}`. `program` is a bare name found on a login shell's PATH (no folder), and each argument is plain text (letters,
   digits and `. _ : = @ + , -`, no `/`), so no shell or cmd.exe syntax and no path can get in. It runs without a shell;
   a Windows `.cmd` shim goes through cmd.exe with those arguments, which can't hold anything cmd reads as syntax.
-- **A check only asks a tool for its version or one setting** (`checkRefusal`, an allowlist): its arguments are a
-  version flag (`--version`, `-v`, `-V`, `-version`, `version`), `config get <name>` or `get <name>`, or nothing. So
-  it never runs a file from the checkout, the project's scripts, code it is given, an install or a download. The board
-  refuses any other check, from the agent and from the user alike, and the machine refuses it again before it runs.
+- **A check only asks a tool for its version or a package manager for one setting** (`checkRefusal`, an allowlist by
+  program and arguments): `<program> --version` (or `-version`), `<program> version` only for programs whose
+  subcommand just reports (`go`, `docker`, `deno`, `helm`, `kubectl`, `terraform`, `dotnet`, `npm`), and
+  `<npm|pnpm|yarn|bun> config get <name>`. Never no arguments (`make`, `yarn` would build or install) or `-v` (`pytest
+  -v` runs the tests). The board refuses any other check, from the agent and from the user alike, and the machine
+  refuses it again before it runs.
 - **A fix is text to copy.** The board never runs it. A fix the board can run unaided is #238's to add, by id.
 - **The agent's checks are drafts** until the user accepts each one, seeing the exact program, arguments and fix. A
   draft never runs. Regenerating replaces the drafts and keeps every accepted check.
@@ -39,7 +41,11 @@ poisoned `AGENTS.md` run anything there.
   (`pnpm exec playwright --version` runs code from `node_modules`) or "the build works". The tools a project needs on
   the PATH, at the versions it needs, is what the checklist covers.
 - An allowlist rather than a list of what runs code: such a list missed `node build`, `node --run build`,
-  `python3 -mpip install` and `pnpm env use` in review, and a new tool would add more.
+  `python3 -mpip install` and `pnpm env use` in review, and arguments alone missed `make`, `make version` and
+  `pytest -v`, since what an argument does depends on the program.
+- A program that loads files from the folder it runs in on `--version` (a test runner reading its config) is still
+  asked in the checkout, which version managers need (corepack reads `packageManager` there). The user sees the exact
+  command before accepting it.
 - `minVersion` covers the common case (Node 24, pnpm 11) without the agent writing a regular expression.
 - A runner from before #228 doesn't know `project.checks`; the board shows its refusal ("update it") on the project's
   row for that machine.

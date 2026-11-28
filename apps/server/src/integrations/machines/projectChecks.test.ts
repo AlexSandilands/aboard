@@ -45,7 +45,7 @@ beforeAll(() => {
   tool("node", "echo v24.1.0");
   tool("slow", "sleep 5");
   tool(
-    "args",
+    "npm",
     `printf '%s|' "$@"; echo; echo "network=$COREPACK_ENABLE_NETWORK prompt=$COREPACK_ENABLE_DOWNLOAD_PROMPT"`,
   );
   tool("touchme", `touch "${join(home, "ran")}"`);
@@ -115,16 +115,16 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
         check({
           label: "Slow",
           program: "slow",
-          args: [],
+          args: ["--version"],
           expect: { exitCode: 0, stdoutMatches: null, minVersion: null },
         }),
         check({
           label: "Arguments",
-          program: "args",
+          program: "npm",
           args: ["config", "get", "a.b"],
           expect: { exitCode: 0, stdoutMatches: "^config\\|get\\|a\\.b\\|\\nnetwork=0 prompt=0", minVersion: null },
         }),
-        check({ label: "A draft", program: "touchme", args: [], accepted: false }),
+        check({ label: "A draft", program: "touchme", args: ["--version"], accepted: false }),
       ],
     });
     await setUp();
@@ -135,7 +135,7 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
       ["pnpm 11", "failing", "`pnpm --version` printed 10.2.0; this project needs 11 or later."],
       ["Node 24", "ok", null],
       ["Cargo", "missing", "`nosuchtool-228` isn't on the PATH of a login shell on engine."],
-      ["Slow", "unknown", "`slow` didn't answer within 15 seconds."],
+      ["Slow", "unknown", "`slow --version` didn't answer within 15 seconds."],
       ["Arguments", "ok", null],
     ]);
     // A draft never runs; a fix shows only where the check doesn't pass.

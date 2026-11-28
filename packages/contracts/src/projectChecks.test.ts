@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkRefusal,
+  readChecklist,
   editChecklist,
   evaluateCheck,
   firstVersion,
@@ -38,40 +39,44 @@ let n = 0;
 const nextId = () => `id${++n}`;
 
 describe("what a check may run", () => {
-  const refused = (...args: string[]) => checkRefusal(args) !== null;
+  const allowed = (program: string, ...args: string[]) => checkRefusal(program, args) === null;
 
-  it("only asks a tool for its version or a setting", () => {
-    for (const args of [
-      [],
-      ["--version"],
-      ["-v"],
-      ["-V"],
-      ["-version"],
-      ["version"],
-      ["config", "get", "prefix"],
-      ["get", "nodeLinker"],
-    ]) {
-      expect({ args, refused: refused(...args) }).toEqual({ args, refused: false });
-    }
+  it("only asks a tool for its version, or a package manager for a setting", () => {
+    const ok: Array<[string, ...string[]]> = [
+      ["node", "--version"],
+      ["pnpm", "--version"],
+      ["java", "-version"],
+      ["go", "version"],
+      ["pnpm.cmd", "--version"],
+      ["npm", "config", "get", "prefix"],
+    ];
+    expect(ok.filter(([program, ...args]) => !allowed(program, ...args))).toEqual([]);
   });
 
-  it("never runs a file from the checkout, the project's scripts, code it is given or a download", () => {
-    const attempts = [
-      ["build"],
-      ["--run", "build"],
-      ["check.js"],
-      ["-e", "process.exit"],
-      ["-mpip", "install", "x"],
-      ["exec", "playwright", "--version"],
-      ["dlx", "x"],
-      ["-y", "cowsay"],
-      ["env", "use", "--global", "24"],
-      ["config", "set", "prefix", "x"],
-      ["env", "-w", "GOFLAGS=x"],
-      ["config", "get", "prefix", "extra"],
-      ["--version", "build"],
+  it("never runs a target, a script, the tests, code it is given or an install", () => {
+    const attempts: Array<[string, ...string[]]> = [
+      ["make"],
+      ["yarn"],
+      ["make", "version"],
+      ["rake", "version"],
+      ["pytest", "-v"],
+      ["node", "-v"],
+      ["node", "build"],
+      ["node", "--run", "build"],
+      ["node", "check.js"],
+      ["node", "-e", "process.exit"],
+      ["python3", "-mpip", "install", "x"],
+      ["pnpm", "exec", "playwright", "--version"],
+      ["pnpm", "dlx", "x"],
+      ["npx", "-y", "cowsay"],
+      ["pnpm", "env", "use", "--global", "24"],
+      ["npm", "config", "set", "prefix", "x"],
+      ["go", "env", "-w", "GOFLAGS=x"],
+      ["git", "config", "get", "user.name"],
+      ["npm", "config", "get", "prefix", "extra"],
+      ["node", "--version", "build"],
     ];
-    expect(attempts.filter((args) => !refused(...args))).toEqual([]);
+    expect(attempts.filter(([program, ...args]) => allowed(program, ...args))).toEqual([]);
   });
 
   it("holds the user's checks, the stored list and the machine's operation to it", () => {
@@ -81,8 +86,23 @@ describe("what a check may run", () => {
       false,
     );
     expect(
-      PROJECT_CHECKS_OPERATION.args.safeParse({ checks: [{ id: "a", program: "node", args: ["build"] }] }).success,
+      PROJECT_CHECKS_OPERATION.args.safeParse({ checks: [{ id: "a", program: "make", args: ["version"] }] }).success,
     ).toBe(false);
+  });
+
+  it("keeps the rest of a stored list when one of its checks no longer keeps the rules", () => {
+    const stored = {
+      enabled: true,
+      checks: [
+        { ...fields(), id: "a", accepted: true },
+        { ...fields({ program: "make", args: [] }), id: "b", accepted: true },
+      ],
+      generatedAt: "t",
+      fingerprint: "f",
+    };
+    expect(readChecklist(stored)?.checks.map((c) => c.id)).toEqual(["a"]);
+    expect(readChecklist({ nonsense: true })).toBeNull();
+    expect(readChecklist(null)).toBeNull();
   });
 });
 

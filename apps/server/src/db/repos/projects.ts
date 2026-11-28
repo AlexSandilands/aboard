@@ -5,7 +5,7 @@ import {
   overrideValue,
   parseModelChoice,
   type ProjectIcon,
-  ProjectChecklist,
+  readChecklist,
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { parseJson } from "../database.ts";
@@ -44,8 +44,8 @@ const toProject = (r: ProjectRow): Project => ({
   // A row that no longer parses (a cap lowered later) reads as no overrides rather than breaking the board.
   variables: AutomationVariables.catch([]).parse(parseJson(r.variables_json) ?? []),
   runOn: r.run_on,
-  // One that no longer parses (a cap lowered later) reads as none rather than breaking the board.
-  checklist: ProjectChecklist.nullable().catch(null).parse(parseJson(r.checklist_json)),
+  // A check that no longer keeps the rules is left out rather than the whole list (readChecklist).
+  checklist: readChecklist(parseJson(r.checklist_json)),
   position: r.position,
   collapsed: r.collapsed !== 0,
   archivedAt: r.archived_at,

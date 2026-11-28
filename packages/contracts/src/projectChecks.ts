@@ -35,30 +35,42 @@ export const CHECK_PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
  */
 export const CHECK_ARG = /^[A-Za-z0-9._:=@+,-]+$/;
 
-/** What a check may ask a tool for its version with. */
-const VERSION_ARGS = new Set(["--version", "-version", "-v", "-V", "version"]);
+/**
+ * What any program may be asked: its version as a flag. Not `-v` or `-V`, which are verbose for some (`pytest -v` runs
+ * the tests), and never nothing, which runs some (`make`, `yarn`).
+ */
+const VERSION_FLAGS = new Set(["--version", "-version"]);
+/** Programs whose `version` subcommand only reports (`make version` runs a target, so it isn't open to all). */
+const VERSION_SUBCOMMAND = new Set(["go", "docker", "deno", "helm", "kubectl", "terraform", "dotnet", "npm"]);
+/** Package managers whose `config get <name>` only reads a setting. */
+const CONFIG_GET = new Set(["npm", "pnpm", "yarn", "bun"]);
 /** A setting's name, as `config get` takes it. */
 const SETTING = /^[A-Za-z0-9._:@-]+$/;
 
 /**
- * Why a check could do more than ask a tool about itself, or null when it can't (ADR 0021). An allowlist: a check asks
- * for a version (`node --version`, `go version`, `java -version`) or reads one setting (`npm config get prefix`), and
- * nothing else, so it never runs a file from the checkout, the project's scripts, code it is given or a download. The
- * agent's proposals and the user's checks are held to it alike, on the board and again on the machine.
+ * Why a check could do more than ask a tool about itself, or null when it can't (ADR 0021). An allowlist by program and
+ * arguments: `<program> --version` (or `-version`), `<program> version` for the few whose subcommand only reports, and
+ * `<package manager> config get <name>`. Nothing else, so a check doesn't run a target, a script, the tests or an
+ * install. The agent's proposals and the user's checks are held to it alike, on the board and again on the machine.
  */
-export function checkRefusal(args: readonly string[]): string | null {
-  if (args.length === 0) return null;
-  if (args.every((arg) => VERSION_ARGS.has(arg))) return null;
-  const [first, second, third, ...rest] = args;
-  const getsSetting =
-    (first === "config" && second === "get" && third !== undefined && SETTING.test(third) && rest.length === 0) ||
-    (first === "get" && second !== undefined && SETTING.test(second) && third === undefined);
-  if (getsSetting) return null;
-  return "can only ask a tool for its version (--version, -v, version) or a setting (config get <name>)";
+export function checkRefusal(program: string, args: readonly string[]): string | null {
+  const name = program.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
+  if (args.length === 1 && VERSION_FLAGS.has(args[0]!)) return null;
+  if (args.length === 1 && args[0] === "version" && VERSION_SUBCOMMAND.has(name)) return null;
+  if (
+    args.length === 3 &&
+    args[0] === "config" &&
+    args[1] === "get" &&
+    CONFIG_GET.has(name) &&
+    SETTING.test(args[2]!)
+  ) {
+    return null;
+  }
+  return "can only ask a tool for its version (--version) or a package manager for a setting (config get <name>)";
 }
 
-const refuseRunning = (check: { args: string[] }, ctx: z.RefinementCtx) => {
-  const refusal = checkRefusal(check.args);
+const refuseRunning = (check: { program: string; args: string[] }, ctx: z.RefinementCtx) => {
+  const refusal = checkRefusal(check.program, check.args);
   if (refusal) ctx.addIssue({ code: "custom", path: ["args"], message: refusal });
 };
 
@@ -118,6 +130,21 @@ export const ProjectChecklist = z.object({
   fingerprint: z.string().nullable(),
 });
 export type ProjectChecklist = z.infer<typeof ProjectChecklist>;
+
+/**
+ * A stored checklist read back: a check that no longer keeps the rules (a version from before they were tightened) is
+ * left out, the rest kept, so one stale check doesn't lose the list and with it the user's accepted checks. Null when
+ * there is none, or it isn't a checklist at all.
+ */
+export function readChecklist(raw: unknown): ProjectChecklist | null {
+  const shell = ProjectChecklist.extend({ checks: z.array(z.unknown()) }).safeParse(raw);
+  if (!shell.success) return null;
+  const checks = shell.data.checks.flatMap((c) => {
+    const check = ProjectCheck.safeParse(c);
+    return check.success ? [check.data] : [];
+  });
+  return { ...shell.data, checks: checks.slice(0, PROJECT_CHECKS_MAX) };
+}
 
 /** `PUT /api/projects/:id/checklist`: the user's edit of the whole list. A check without an id is a new one. */
 export const SetProjectChecklistInput = z.object({

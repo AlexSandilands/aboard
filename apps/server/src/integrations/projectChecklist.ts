@@ -109,7 +109,7 @@ export function checklistPrompt(projectTitle: string): string {
     "Each check runs a program and looks at how it ends and what it prints:",
     "- program is the bare name of a program found on PATH (node, pnpm, cargo, python3, uv). Never a folder, a path or a file in this repository.",
     '- args are plain arguments, nearly always ["--version"]: no spaces, slashes, quotes, pipes, variables or shell syntax.',
-    '- A check only asks a tool for its version or one setting, so args is one of: ["--version"], ["-v"], ["-V"], ["-version"], ["version"], ["config", "get", "<name>"] or ["get", "<name>"]. Anything else (running a script, a build, a file, npx, an install) is dropped. It never installs, downloads or runs the project\'s code.',
+    '- A check only asks a tool for its version, so args is ["--version"] (or ["-version"] for java, or ["version"] for go, docker, deno, helm, kubectl, terraform, dotnet and npm), or asks npm, pnpm, yarn or bun for one setting with ["config", "get", "<name>"]. Anything else (no arguments, -v, a target, a script, the tests, a file, npx, an install) is dropped. It never installs, downloads or runs the project\'s code.',
     "- exitCode is the exit code it must end with, usually 0.",
     '- minVersion is the lowest version the repository needs when it pins or requires one (for engines.node ">=24", "24"; for packageManager "pnpm@11.2.0", "11"), else null.',
     "- stdoutMatches is a regular expression its output must match, only when minVersion can't express it, else null.",
