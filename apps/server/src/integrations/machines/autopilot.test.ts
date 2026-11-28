@@ -676,37 +676,42 @@ describe("Starting a task set to run on a machine", () => {
   });
 
   it("doesn't flag a task while the machine's one slot is taken by an agent still working in a T3 thread", async () => {
-    const { board, project, machine, first, sync, clock } = await setup();
+    const { board, runner, project, machine, first, sync, clock } = await setup();
     clock.now = new Date();
     await board.integrations.machineSync.handOver(first.id, machine.id, "user");
-    // The machine started the first in T3: its run ended once the thread was up, and the agent works on.
-    const threadUrl = board.services.links.add(
+    // On the machine: its Start planned started the first in T3. The run ended once the thread was up, and the agent
+    // works on, on one long step: the thread's snapshot doesn't change, so the machine sends nothing more about it.
+    const threadUrl = runner.services.links.add(
       first.id,
-      { t3Thread: { environmentId: "env-1", threadId: "thread-1" } },
+      {
+        t3Thread: {
+          environmentId: "env-1",
+          threadId: "thread-1",
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
       "autopilot",
     ).url;
-    const started = new Date().toISOString();
-    board.services.autopilot.keepFromMachine(
-      {
-        ...board.services.autopilot.record({
-          automation: AUTOPILOT_START_PLANNED,
-          candidate: { dedupeKey: `start:${first.id}:x`, summary: "start", taskId: first.id },
-          dryRun: true,
-        })!,
-        id: "machine-start",
-        dedupeKey: `start:${first.id}:machine`,
-        dryRun: false,
-        status: "succeeded",
-        runner: "t3",
-        threadUrl,
-        startedAt: started,
-        finishedAt: started,
-        updatedAt: started,
-      },
-      { id: machine.id, name: "engine" },
+    const recorded = runner.services.autopilot.record({
+      automation: AUTOPILOT_START_PLANNED,
+      candidate: { dedupeKey: `start:${first.id}:machine`, summary: "start", taskId: first.id },
+      dryRun: false,
+    })!;
+    runner.services.autopilot.start(recorded.id);
+    runner.services.autopilot.update(recorded.id, { runner: "t3", threadUrl });
+    runner.services.autopilot.finish(recorded.id, {});
+    const link = runner.services.tasks.detail(first.id).links.find((l) => l.kind === "t3_thread")!;
+    runner.services.links.setSnapshot(link.id, {
+      title: "T",
+      status: "working",
+      lastActivityAt: new Date().toISOString(),
+    });
+    runner.services.tasks.move(first.id, { status: "in_progress" }, "claude");
+    await sync();
+    expect(board.services.autopilot.runsForTask(first.id).find((r) => r.machine)).toMatchObject({ runner: "t3" });
+    expect(board.services.tasks.detail(first.id).links.find((l) => l.kind === "t3_thread")?.snapshot?.status).toBe(
+      "working",
     );
-    const link = board.services.tasks.detail(first.id).links.find((l) => l.kind === "t3_thread")!;
-    board.services.links.setSnapshot(link.id, { title: "T", status: "working", lastActivityAt: started });
 
     const next = board.services.tasks.create({
       projectId: project.id,
@@ -717,13 +722,9 @@ describe("Starting a task set to run on a machine", () => {
     board.services.tasks.update(next.id, { autopilot: true }, "user");
     await board.integrations.machineSync.handOver(next.id, machine.id, "user");
     await sync();
-    for (let minutes = 0; minutes < 16; minutes += 4) {
-      clock.now = new Date(clock.now.getTime() + 4 * 60_000);
-      board.services.links.setSnapshot(link.id, {
-        title: "T",
-        status: "working",
-        lastActivityAt: clock.now.toISOString(),
-      });
+    // Well past the ten minutes a snapshot counts without being seen again, and the fifteen of the check.
+    for (let minutes = 0; minutes < 40; minutes += 5) {
+      clock.now = new Date(clock.now.getTime() + 5 * 60_000);
       await sync();
     }
     expect(board.services.tasks.summary(next.id).attentionRequest).toBeNull();

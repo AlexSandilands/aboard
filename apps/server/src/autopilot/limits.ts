@@ -46,8 +46,8 @@ export function agentHold(s: Services, engine: AutopilotEngineSettings, at: Date
 export const STARTS_AGENTS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS]);
 
 /**
- * On a board: the agents a machine's Autopilot started in T3 threads that are still at work, by the runs of its the
- * board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
+ * On a board: the agents a machine's Autopilot started in T3 threads that are still at work, by the runs and thread
+ * snapshots of its the board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
  * it (startPlanned.ts' workingAgents) as long as its thread works.
  */
 function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
@@ -62,7 +62,14 @@ function machineWorkingAgents(s: Services, machineId: string, at: Date): number 
     const run = s.autopilot
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
-    return run?.machine?.id === machineId && t3RunWorking(task, run, at.getTime());
+    if (run?.machine?.id !== machineId) return false;
+    // The board polls none of a machine's threads: the machine sends a thread's snapshot only when it changes, stamped
+    // with the task's last change. So the copy here is the machine's latest word as of the board's read, however long
+    // ago the task was stamped, and a busy thread on one long step keeps its slot as it does on the machine.
+    const links = task.links.map((l) =>
+      l.kind === "t3_thread" && l.ref.machine && l.snapshot ? { ...l, syncedAt: at.toISOString() } : l,
+    );
+    return t3RunWorking({ links }, run, at.getTime());
   }).length;
 }
 
