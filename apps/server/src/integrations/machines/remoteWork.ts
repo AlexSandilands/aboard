@@ -38,6 +38,7 @@ import { messageOf, type Logger } from "../util.ts";
 import type { MachinesIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { machineSettingsOf } from "./runnerWork.ts";
+import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
 // A board's side of work on a connected machine (docs/features/remote-machines.md#work-on-the-machine): a run, a
 // command or a script for a task a machine holds is sent there as a job and read until it ends. Also what the
@@ -49,8 +50,9 @@ const JOB_MARGIN_MS = 10_000;
 const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 /**
- * How long the board keeps asking a machine that stopped answering before it fails the run, counted from the
- * machine's last answer. The run's own timeout is the machine's to keep: it stops the agent there.
+ * How long the board keeps asking a machine that stopped answering before it fails the run, in the board's awake time
+ * since the machine's last answer (silence.ts). The run's own timeout is the machine's to keep: it stops the agent
+ * there.
  */
 const RUN_GRACE_MS = 15 * 60_000;
 const COMMAND_GRACE_MS = 5 * 60_000;
@@ -94,10 +96,11 @@ export interface RemoteWork {
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
-   * Reads again the job a run sent to a machine before the board restarted (its id is the run's), applying what it
-   * recorded from the start, until it ends: GET only, since a POST of an id the machine forgot would start a second
-   * agent. The machine is asked again while it can't be reached, until RUN_GRACE_MS from this board's start. Never
-   * throws: how the job ended is the answer.
+   * Reads again the job a run sent to a machine (its id is the run's), applying what it recorded from the start, until
+   * it ends: after the board restarted, or once a machine that couldn't be reached is again. GET only, since a POST of
+   * an id the machine forgot would start a second agent. The machine is asked again while it can't be reached, as for
+   * a job in progress: its silence starts from nothing, and doesn't count while its routes come up. Never throws: how
+   * the job ended is the answer.
    */
   reattach(machineId: string, runId: string, onUpdate: (patch: RunPatch) => void): Promise<JobEnding>;
   /** Tells a machine the board has a job's outcome, so it may forget it. Never throws. */
@@ -146,16 +149,19 @@ export type JobEnding =
 
 export function createRemoteWork(deps: {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "can">;
+  machines: Pick<MachinesIntegration, "request" | "can"> & Partial<Pick<MachinesIntegration, "check" | "connected">>;
   runGit: RunGit;
+  /**
+   * One round of a machine's log (MachineSync.pump), read through once a run's job ends there before it is judged.
+   * Absent, it isn't read first.
+   */
+  pump?: CatchUpDeps["pump"];
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: Logger;
 }): RemoteWork {
   const log = deps.log ?? console;
   const now = deps.now ?? Date.now;
-  /** When this board started: a re-attach's grace period counts from it, since its machine routes come up after. */
-  const bootedAt = now();
   const sleep =
     deps.sleep ??
     ((ms: number) =>
@@ -236,30 +242,39 @@ export function createRemoteWork(deps: {
 
   /**
    * How a job is asked about: one request, tried again while the machine can't be reached until it has been silent
-   * for `graceMs` (counted from `since` until it first answers), which then throws `MachineUnreachableError`. An answer
-   * that isn't a job's state throws.
+   * for `graceMs` of this board's awake time (silence.ts), which then throws `MachineUnreachableError`. The first
+   * failure after an answer has the link check its routes at once: after a suspend an ssh tunnel can keep its port
+   * with nothing behind it. An answer that isn't a job's state throws.
    */
-  const jobAsker = (machine: { id: string; name: string }, graceMs: number, since = now()) => {
-    let lastAnswer = since;
+  const jobAsker = (machine: { id: string; name: string }, graceMs: number) => {
+    const silence = createSilence({ graceMs, now });
     let delay = RETRY_MIN_MS;
+    let checked = false;
     return async (path: string, init: RequestInit | undefined, timeoutMs: number): Promise<MachineJobState> => {
       for (;;) {
         let res: Response;
+        const startedAt = now();
         try {
           res = await deps.machines.request(machine.id, path, init, { timeoutMs });
         } catch (error) {
-          if (now() + delay - lastAnswer > graceMs) {
+          const connected = deps.machines.connected?.(machine.id) ?? true;
+          if (silence.failed({ startedAt, capMs: timeoutMs, waitMs: delay, connected })) {
             throw new MachineUnreachableError(
               `${machine.name} couldn't be reached, so what became of this is unknown: ${messageOf(error)}`,
               { cause: error },
             );
+          }
+          if (!checked) {
+            checked = true;
+            await deps.machines.check?.(machine.id).catch(() => {});
           }
           await sleep(delay);
           delay = Math.min(delay * 2, RETRY_MAX_MS);
           continue;
         }
         delay = RETRY_MIN_MS;
-        lastAnswer = now();
+        checked = false;
+        silence.answered();
         if (!res.ok) {
           // With the machine's own code: a refused task-less job is a CONFLICT or VALIDATION the caller can show.
           const refused = ApiErrorBody.safeParse(
@@ -342,7 +357,7 @@ export function createRemoteWork(deps: {
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {
     const machine = { id: machineId, name: services().machines.get(machineId).name };
     // Not `can`: right after a start the board hasn't read what the machine can do yet.
-    const ask = jobAsker(machine, RUN_GRACE_MS, bootedAt);
+    const ask = jobAsker(machine, RUN_GRACE_MS);
     let state: MachineJobState;
     try {
       state = await follow(
@@ -567,19 +582,61 @@ export function createRemoteWork(deps: {
     // Images pasted since the hand-over: the prompt may name them.
     await sendImages(task.id, machine.id);
     const { stillWanted: _stillWanted, ...sent } = request;
-    const result = (await runJob(
-      machine,
-      {
-        id: request.run.id,
-        kind: "run",
-        taskId: task.id,
-        // The board's own defaults resolved here: the machine has none of the board's Autopilot settings.
-        params: { request: { ...sent, options: { ...request.options, ...options, runner: "headless" } } },
-      },
-      RUN_GRACE_MS,
-      (patch) => update(withNotes(patch)),
-    )) as Awaited<ReturnType<Runner["start"]>>;
+    let result: Awaited<ReturnType<Runner["start"]>>;
+    try {
+      result = (await runJob(
+        machine,
+        {
+          id: request.run.id,
+          kind: "run",
+          taskId: task.id,
+          // The board's own defaults resolved here: the machine has none of the board's Autopilot settings.
+          params: { request: { ...sent, options: { ...request.options, ...options, runner: "headless" } } },
+        },
+        RUN_GRACE_MS,
+        (patch) => update(withNotes(patch)),
+      )) as typeof result;
+    } catch (error) {
+      if (error instanceof MachineUnreachableError) {
+        // Said as a fact on the run, whatever the action makes of the error: once the machine is back, how the job
+        // really ended is read and the run corrected (remote-machines.md#a-machine-that-couldnt-be-reached).
+        markUnreachable(request.run.id, machine.id);
+        throw error;
+      }
+      await caughtUp(machine.id);
+      throw error;
+    }
+    await caughtUp(machine.id);
     return withNotes(result) as typeof result;
+  };
+
+  /** Records that a run's job was given up on because its machine couldn't be reached. Never throws. */
+  const markUnreachable = (runId: string, machineId: string) => {
+    try {
+      services().autopilot.markUnreachable(runId, machineId);
+    } catch (error) {
+      log.warn(`[machines] couldn't record a run as unreachable: ${messageOf(error)}`);
+    }
+  };
+
+  /**
+   * Once a run's job has ended there, the board reads the machine's log through before the action judges the task:
+   * what the agent did (moving the task out of Planned) reaches the board only that way, and the machine logged it
+   * before the job ended.
+   */
+  const caughtUp = async (machineId: string): Promise<void> => {
+    if (!deps.pump) return;
+    await catchUp(
+      {
+        pump: deps.pump,
+        ...(deps.machines.connected ? { connected: deps.machines.connected } : {}),
+        now,
+        sleep,
+        log,
+      },
+      machineId,
+      "a run that ended on a machine",
+    );
   };
 
   const command = <T>(kind: "shell" | "script", request: ShellRequest | ScriptRequest): Promise<T> | null => {

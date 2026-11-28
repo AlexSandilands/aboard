@@ -284,6 +284,23 @@ export function createAutopilotRunsRepo(sql: Sql) {
     update(run: AutopilotRun): void {
       sql.update("autopilot_runs", toRow(run));
     },
+    /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
+    markUnreachable(id: string, machineId: string): void {
+      sql.run("UPDATE autopilot_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);
+    },
+    /** Takes the mark off: the run has been corrected, or is past correcting. */
+    clearUnreachable(id: string): void {
+      sql.run("UPDATE autopilot_runs SET unreachable_machine_id = NULL WHERE id = ?", id);
+    },
+    /** The failed runs given up on because `machineId` couldn't be reached, oldest first. */
+    unreachableOn(machineId: string): AutopilotRun[] {
+      return sql
+        .all<RunRow>(
+          `SELECT * FROM autopilot_runs WHERE unreachable_machine_id = ? AND status = 'failed' ORDER BY created_at, id`,
+          machineId,
+        )
+        .map(toRun);
+    },
     /** Task-less runs of these automations that were retried since `since` (by when the run last changed). */
     retriedTaskless(automations: readonly string[], since: string): AutopilotRun[] {
       if (automations.length === 0) return [];

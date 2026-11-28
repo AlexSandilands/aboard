@@ -131,6 +131,66 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
+    "doesn't count the board's own sleep as the machine's silence, and reads its log through before answering",
+    async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const pair: { moved?: () => unknown } = {};
+      const { board, runner, task, machine } = await setup({
+        agent: async () => {
+          await gate;
+          // The agent there moves its task out of Planned, as Start planned judges it by.
+          pair.moved?.();
+          return result({ result: "Done", total_cost_usd: 0.5 });
+        },
+      });
+      const clock = { now: 0 };
+      const checks: string[] = [];
+      let reads = 0;
+      const work = createRemoteWork({
+        services: () => board.services,
+        machines: {
+          can: (id, capability) => board.integrations.machines.can(id, capability),
+          connected: () => true,
+          check: (id) => {
+            checks.push(id);
+            return board.integrations.machines.check(id);
+          },
+          request: (id, path, init, opts) => {
+            if (!init?.method && path.startsWith("/machine/jobs/") && (reads += 1) === 1) {
+              // The board slept for four hours in this read, while the agent there finished; the tunnel died with it.
+              clock.now += 4 * 60 * 60_000;
+              release();
+              return Promise.reject(new TypeError("fetch failed"));
+            }
+            return board.integrations.machines.request(id, path, init, opts);
+          },
+        },
+        runGit: defaultRunGit,
+        pump: (id) => board.integrations.machineSync.pump(id),
+        now: () => clock.now,
+        sleep: (ms) => {
+          clock.now += ms;
+          return Promise.resolve();
+        },
+        log: { warn: () => {} },
+      });
+      pair.moved = () => runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+      const out = await work.runner(HERE).start({
+        run: runOf(task.id, task.projectId),
+        prompt: "Do the task",
+        operation: "taskRun",
+        options: { modelChoice: { provider: "claude-code", model: "haiku" }, timeoutMinutes: 5 },
+      });
+      expect(out).toMatchObject({ runner: "headless", result: "Done", costUsd: 0.5 });
+      expect(checks).toEqual([machine.id]);
+      // Read through before the answer came back: the action judges the task by what the agent did.
+      expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
     "starts from origin's copy of the branch it is given, which is all the machine has",
     async () => {
       const { repo, jobs, start } = await setup();

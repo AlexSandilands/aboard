@@ -200,7 +200,9 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
   needs?: (projects: readonly Project[]) => string | null;
   /**
    * How a run of it that a board restart left going on a machine ends once the board reads the job's end again
-   * (remote-machines.md#after-a-restart): its `act`, which would have judged the answer, is gone. `flag` (the default)
+   * (remote-machines.md#after-a-restart), and how one failed because its machine couldn't be reached is corrected once
+   * it can be (remote-machines.md#a-machine-that-couldnt-be-reached): its `act`, which would have judged the answer,
+   * is gone. `flag` (the default)
    * records what the job did and flags the run, since what the action does with the answer never happened. `finish`
    * takes a job that ended well as the run's success, for an action whose agent is the whole of the work; a function
    * does the same with a judgement of its own, given the job's result. A job that failed fails the run either way.

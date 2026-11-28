@@ -435,12 +435,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     open: createRouteOpener(overrides.machines),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
     releaseUrl: deps.config.releaseUrl ?? null,
+    // Runs failed while the machine couldn't be reached are read again, and corrected by how their jobs ended.
+    onConnected: (machineId) => void reattacher.correct(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   remoteWork = createRemoteWork({
     services: deps.services,
     machines,
     runGit: overrides.runGit ?? defaultRunGit,
+    // Built below; only called once a job has ended.
+    pump: (machineId) => machineSync.pump(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
@@ -475,6 +479,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     work: remoteWork,
     pump: (machineId) => machineSync.pump(machineId),
+    connected: (machineId) => machines.connected(machineId),
     runEnded,
     ...(overrides.log ? { log: overrides.log } : {}),
   });

@@ -53,6 +53,8 @@ export interface MachinesDeps {
   spawnSsh?: SpawnSsh;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
+  /** A machine's link has just come up: from any other state to connected, not on every check that finds it so. */
+  onConnected?: (id: string) => void;
   log?: Logger;
 }
 
@@ -86,6 +88,8 @@ export interface MachinesIntegration {
    * since the board started), so a caller can leave the machine itself to refuse.
    */
   can(id: string, capability: MachineCapability): boolean | null;
+  /** Whether the machine's link is up now, so that `request` sends anything; false for one this board doesn't know. */
+  connected(id: string): boolean;
   start(): void;
   stop(): void;
 }
@@ -266,6 +270,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
 
   function startLink(machine: MachineRecord): void {
     live.get(machine.id)?.link.close();
+    let connection: LinkState["connection"] | null = null;
     const entry: Live = {
       status: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
@@ -275,7 +280,18 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
         routes: machine.routes,
         open: deps.open,
         probe: (url) => probe(machine, url),
-        onChange: () => changed(),
+        onChange: (state) => {
+          const was = connection;
+          connection = state.connection;
+          changed();
+          if (state.connection === "connected" && was !== "connected") {
+            try {
+              deps.onConnected?.(machine.id);
+            } catch (error) {
+              log.warn(`[machines] ${machine.name}: after connecting: ${messageOf(error)}`);
+            }
+          }
+        },
         onReached: (found, url) => reached(machine.id, found, url),
       }),
     };
@@ -607,6 +623,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     },
 
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
+    connected: (id) => live.get(id)?.link.state().connection === "connected",
 
     request,
 

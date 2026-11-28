@@ -345,9 +345,14 @@ describe("a job the board reads on a machine", () => {
     const clock = { now: 0 };
     const waits: number[] = [];
     const sent: string[] = [];
+    const checks: string[] = [];
     const link = {
       /** Requests that fail before they reach the machine. */
       down: 0,
+      /** Whether the board's link to the machine is up, as its routes say. */
+      connected: true,
+      /** How far the clock jumps during the next request that fails: the board sleeping in it. */
+      jump: 0,
       can: true as boolean | null,
       respond: null as ((path: string, init?: RequestInit) => Response | null) | null,
     };
@@ -355,10 +360,17 @@ describe("a job the board reads on a machine", () => {
       services: () => pair.board.services,
       machines: {
         can: () => link.can,
+        connected: () => link.connected,
+        check: (id) => {
+          checks.push(id);
+          return Promise.resolve(pair.board.integrations.machines.list().machines[0]!);
+        },
         request: (id, path, init, opts) => {
           sent.push(`${init?.method ?? "GET"} ${path.split("?")[0]}`);
           if (link.down > 0) {
             link.down -= 1;
+            clock.now += link.jump;
+            link.jump = 0;
             return Promise.reject(new TypeError("fetch failed"));
           }
           const canned = link.respond?.(path, init);
@@ -374,7 +386,7 @@ describe("a job the board reads on a machine", () => {
       },
       log: { warn: () => {} },
     });
-    return { ...pair, remote, link, waits, sent, clock };
+    return { ...pair, remote, link, waits, sent, clock, checks };
   }
 
   it("asks again while the machine can't be reached, and starts the job once", async () => {
@@ -438,6 +450,66 @@ describe("a job the board reads on a machine", () => {
     };
     expect(await remote.script(script(task.id))).toMatchObject({ exitCode: 0, output: "late\n" });
     expect(waits).toEqual([2_000, 4_000, 8_000]);
+  });
+
+  it("doesn't count the board's own sleep: a request it slept through costs no more than its timeout", async () => {
+    const { remote, link, waits, checks, task, machine } = await work({
+      runner: {
+        runScript: () =>
+          Promise.resolve({
+            exitCode: 0,
+            output: "slept\n",
+            stdout: "slept\n",
+            stderr: "",
+            timedOut: false,
+            stdoutTruncated: false,
+          }),
+      },
+    });
+    let reads = 0;
+    link.respond = (path, init) => {
+      if (init?.method || !path.startsWith("/machine/jobs/")) return null;
+      reads += 1;
+      if (reads > 1) return null;
+      // The board suspends for four hours in the next read, and wakes to a tunnel that died with it.
+      link.down = 1;
+      link.jump = 4 * 60 * 60_000;
+      return answer({ id: "x", state: "running", updates: [] });
+    };
+    expect(await remote.script(script(task.id))).toMatchObject({ exitCode: 0, output: "slept\n" });
+    expect(waits).toEqual([2_000]);
+    // Its routes looked at again at once: a tunnel can keep its port with nothing behind it after a suspend.
+    expect(checks).toEqual([machine.id]);
+  });
+
+  it("waits for a machine whose routes are coming back without counting it, up to a far longer bound", async () => {
+    const ok = {
+      exitCode: 0,
+      output: "back\n",
+      stdout: "back\n",
+      stderr: "",
+      timedOut: false,
+      stdoutTruncated: false,
+    };
+    const { remote, link, waits, checks, task } = await work({ runner: { runScript: () => Promise.resolve(ok) } });
+    // An hour and a half of tries with the link down, far past the five minutes of grace: then it is back.
+    link.connected = false;
+    link.down = 180;
+    expect(await remote.script(script(task.id))).toMatchObject({ output: "back\n" });
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(60 * 60_000);
+    // Looked at once, not on every try.
+    expect(checks).toHaveLength(1);
+
+    // A machine that never comes back is given up on all the same, after two hours.
+    const again = await work();
+    again.link.connected = false;
+    again.link.down = Number.POSITIVE_INFINITY;
+    await expect(again.remote.script(script(again.task.id))).rejects.toThrow(
+      "engine couldn't be reached, so what became of this is unknown",
+    );
+    const waited = again.waits.reduce((sum, ms) => sum + ms, 0);
+    expect(waited).toBeGreaterThan(2 * 60 * 60_000 - 30_000);
+    expect(waited).toBeLessThanOrEqual(2 * 60 * 60_000);
   });
 
   it("fails a job the machine no longer knows: it restarted", async () => {
