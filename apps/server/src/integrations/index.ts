@@ -447,6 +447,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     open: createRouteOpener(overrides.machines),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    // Never the real ssh with pollers off (tests, the sandbox) unless a test stands in for it.
+    backgroundSshChecks: deps.config.pollers || overrides.machines?.spawn !== undefined,
     releaseUrl: deps.config.releaseUrl ?? null,
     ...(overrides.log ? { log: overrides.log } : {}),
   });

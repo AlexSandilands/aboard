@@ -433,7 +433,10 @@ export function cliSessionsBlocked(machine: SessionMachine, now: number = Date.n
   if (machine.connection !== "connected") return null;
   if (machine.ssh?.state === "none") return `There's no SSH route to ${machine.name}`;
   if (machine.ssh?.state === "failing" && freshSsh(machine, now)) {
-    return `The board can't log in to ${machine.name} over SSH without a password`;
+    // Only a refused key gets ssh-copy-id as its fix; anything else (no answer, a host key) is said plainly.
+    return machine.ssh.fix?.command.startsWith("ssh-copy-id")
+      ? `The board can't log in to ${machine.name} over SSH without a password`
+      : `The board can't open an SSH session on ${machine.name}`;
   }
   if (machine.readiness?.find((item) => item.id === "tmux")?.state === "missing") {
     return `tmux isn't installed on ${machine.name}`;

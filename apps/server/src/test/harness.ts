@@ -21,6 +21,11 @@ const NO_PROCESSES: IntegrationOverrides = {
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
 };
 
+/** A runner's readiness check that ran and found nothing it could tell: every item unknown. */
+const NO_READINESS = {
+  run: () => Promise.resolve({ code: 0, stdout: "checked\n", stderr: "" }),
+};
+
 export function createTestHarness(
   overrides: {
     webPort?: number;
@@ -62,7 +67,12 @@ export function createTestHarness(
       attachmentsDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-test-attachments-`)),
       ...config,
     },
-    { ...NO_PROCESSES, ...integrations },
+    {
+      ...NO_PROCESSES,
+      ...integrations,
+      // A runner's readiness check would start the user's own shell with its startup files: never in tests.
+      runnerHost: { readiness: NO_READINESS, ...integrations?.runnerHost },
+    },
   );
   const app = createApp(ctx);
   const events: BoardEvent[] = [];

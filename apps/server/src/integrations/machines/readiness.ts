@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { userInfo } from "node:os";
 import {
   AGENT_HARNESSES,
   AgentHarness,
@@ -7,11 +8,12 @@ import {
   type MachineReadinessItem,
   type ProviderId,
 } from "@repo/contracts";
+import { remoteSh } from "../remoteTerminal.ts";
 import { machineCheckScript, parseMachineCheck } from "./checkScript.ts";
 import type { ProbeResult } from "./logins.ts";
 
 // What a CLI session on this runner's machine would find (docs/features/remote-machines.md#ready-for): tmux and each
-// CLI in use, on the PATH of a login shell started the way sshd starts one, and the OS for the fix commands. Checked at
+// CLI in use, on the PATH of the user's shell started the way sshd starts it, and the OS for the fix commands. Checked at
 // most once a minute, like the logins; the board adds whether it can log in over ssh, which only it can tell.
 
 const CHECK_TIMEOUT_MS = 15_000;
@@ -23,9 +25,16 @@ export interface Readiness {
 }
 
 export interface ReadinessProbes {
-  /** Runs the check script in a login `sh`; `code` is null when it was killed or couldn't start. */
+  /**
+   * Runs the check script as an ssh session would: through the user's own shell, which runs `sh -lc` with it. `code` is
+   * null when it was killed or couldn't start.
+   */
   run(script: string, timeoutMs: number): Promise<ProbeResult>;
   platform: NodeJS.Platform;
+  /** The user's login shell; their account's by default, as sshd uses. */
+  shell: string;
+  /** What the session's environment is made from (`HOME`, `USER`, …): the runner's own by default. */
+  env: NodeJS.ProcessEnv;
 }
 
 export interface ReadinessDetector {
@@ -57,27 +66,45 @@ export function loginShellEnvironment(base: NodeJS.ProcessEnv): Record<string, s
   return env;
 }
 
-const runLoginSh: ReadinessProbes["run"] = (script, timeoutMs) =>
-  new Promise((resolve) => {
-    const child = spawn("sh", ["-lc", script], {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: loginShellEnvironment(process.env),
-      windowsHide: true,
+/** The user's login shell, from their account, else `$SHELL`, else sh. */
+function userShell(env: NodeJS.ProcessEnv): string {
+  try {
+    const shell = userInfo().shell;
+    if (shell) return shell;
+  } catch {
+    // No account entry: fall back to the environment.
+  }
+  return env.SHELL || "/bin/sh";
+}
+
+/**
+ * sshd runs a command through the user's shell (`$SHELL -c`), which reads its own startup files first (fish's
+ * config.fish, zsh's .zshenv, bash's .bashrc under sshd), so the PATH they set reaches the `sh -lc` a session runs. The
+ * check does the same, with the script quoted the way a session's is (remoteSh), so it finds what a session would.
+ */
+const loginShellRunner =
+  (shell: string, base: NodeJS.ProcessEnv): ReadinessProbes["run"] =>
+  (script, timeoutMs) =>
+    new Promise((resolve) => {
+      const child = spawn(shell, ["-c", remoteSh(script)], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...loginShellEnvironment(base), SHELL: shell },
+        windowsHide: true,
+      });
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => child.kill(), timeoutMs);
+      child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+      child.once("error", (error) => {
+        clearTimeout(timer);
+        resolve({ code: null, stdout, stderr: error.message });
+      });
+      child.once("close", (code) => {
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr });
+      });
     });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
-    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      resolve({ code: null, stdout, stderr: error.message });
-    });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    });
-  });
 
 const item = (
   id: string,
@@ -91,9 +118,13 @@ export function createReadinessDetector(
   overrides: Partial<ReadinessProbes> = {},
 ): ReadinessDetector {
   const now = options.now ?? Date.now;
+  const env = overrides.env ?? process.env;
+  const shell = overrides.shell ?? userShell(env);
   const probes: ReadinessProbes = {
-    run: overrides.run ?? runLoginSh,
+    run: overrides.run ?? loginShellRunner(shell, env),
     platform: overrides.platform ?? process.platform,
+    shell,
+    env,
   };
   let configured: readonly ProviderId[] | undefined;
   let cached: { at: number; key: string; value: Promise<Readiness> } | null = null;
@@ -131,24 +162,29 @@ export function createReadinessDetector(
       };
     }
     const items: MachineReadinessItem[] = [
-      found.tmux
-        ? item("tmux", "ok")
-        : item(
-            "tmux",
-            "missing",
-            "CLI sessions run in tmux there, so they keep going when the terminal closes.",
-            installFix("tmux", found.os),
-          ),
+      found.tmux === null
+        ? item("tmux", "unknown")
+        : found.tmux
+          ? item("tmux", "ok")
+          : item(
+              "tmux",
+              "missing",
+              "CLI sessions run in tmux there, so they keep going when the terminal closes.",
+              installFix("tmux", found.os),
+            ),
       ...clis.map((h) => {
         const exe = AGENT_HARNESSES[h].cli;
-        return found.clis[h]
-          ? item(`cli:${h}`, "ok")
-          : item(
-              `cli:${h}`,
-              "missing",
-              `\`${exe}\` isn't on the PATH of a login shell there, which is where a session looks for it.`,
-              installFix(h, found.os),
-            );
+        const there = found.clis[h];
+        return there === undefined
+          ? item(`cli:${h}`, "unknown")
+          : there
+            ? item(`cli:${h}`, "ok")
+            : item(
+                `cli:${h}`,
+                "missing",
+                `\`${exe}\` isn't on the PATH of a login shell there, which is where a session looks for it.`,
+                installFix(h, found.os),
+              );
       }),
     ];
     return { os: found.os, items };

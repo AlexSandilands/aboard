@@ -113,10 +113,23 @@ describe("what a machine is ready for", () => {
   });
 
   it("turns off CLI sessions for a fresh failed ssh login or no SSH route, but not a stale one", () => {
-    const failing = (checkedAt: string) =>
-      engine({ ssh: { target: "riv@engine", state: "failing", detail: "Permission denied", fix: null, checkedAt } });
-    expect(cliSessionAvailability(failing(fresh), "codex", NOW).state).toBe("unavailable");
+    const failing = (checkedAt: string, fix: string | null = "ssh-copy-id riv@engine") =>
+      engine({
+        ssh: {
+          target: "riv@engine",
+          state: "failing",
+          detail: "Permission denied",
+          fix: fix ? { command: fix, where: "here" } : null,
+          checkedAt,
+        },
+      });
+    expect(cliSessionAvailability(failing(fresh), "codex", NOW)).toEqual({
+      state: "unavailable",
+      reason: "The board can't log in to engine over SSH without a password",
+    });
     expect(cliSessionAvailability(failing(stale), "codex", NOW).state).toBe("unknown");
+    // A machine that didn't answer on ssh: no password to blame.
+    expect(cliSessionsBlocked(failing(fresh, null), NOW)).toBe("The board can't open an SSH session on engine");
     const none = engine({ ssh: { target: null, state: "none", detail: null, fix: null, checkedAt: fresh } });
     expect(cliSessionsBlocked(none, NOW)).toBe("There's no SSH route to engine");
     expect(group(none, "cli")?.missing.map((r) => r.words)).toEqual(["No SSH route"]);

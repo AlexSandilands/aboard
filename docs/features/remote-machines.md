@@ -525,8 +525,10 @@ one that hasn't been sent it (an older board, or since a restart) checks every p
 the providers left out ("GitHub Copilot isn't checked: nothing that runs on engine uses it").
 
 **What the runner checks** (`integrations/machines/readiness.ts`) is what an ssh session there would find. It runs the
-one check script (`integrations/machines/checkScript.ts`) in `sh -lc` with only what sshd gives a session (`HOME`,
-`USER`, a plain `PATH`, …), at most once a minute, and `/machine/status` waits at most 4 seconds for it, as for the
+one check script (`integrations/machines/checkScript.ts`) the way sshd runs a session's command: through the user's
+own shell (`$SHELL -c "sh -lc '…'"`, the account's shell first), so the PATH that shell's startup files set (fish's
+config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a session (`HOME`, `USER`, a plain `PATH`,
+…). At most once a minute, and `/machine/status` waits at most 4 seconds for it, as for the
 logins. The script puts the folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`,
 `/opt/homebrew/bin`, `/usr/local/bin`) and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS
 (os-release's `ID` and `PRETTY_NAME`, or macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk,
@@ -544,7 +546,8 @@ Nothing is run from here; the user does it, and the board checks again within a 
 session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
 `sshFailure`'s sentence and, for a login that asks for a password, `ssh-copy-id <target>` to run here, or for a host key
 never seen, `ssh <target>` once; `unknown` when ssh won't start here; `none` when the machine has no SSH route. It runs
-after a status read when the last check is over 5 minutes old, and on demand: `POST /api/machines/:id/readiness` checks
+after a status read when the last check is over 5 minutes old (with background work on: never with the pollers off,
+as in tests and the sandbox, unless an ssh stand-in is given), and on demand: `POST /api/machines/:id/readiness` checks
 the ssh login and the status again (a check under 15 seconds old is reused), which the card calls when it opens and
 from Check now, and the hand-off menu when it opens on a held task. Kept in memory, as `Machine.ssh`.
 

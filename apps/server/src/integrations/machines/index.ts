@@ -54,6 +54,11 @@ export interface MachinesDeps {
   secrets: MachineSecrets;
   open: OpenRoute;
   spawnSsh?: SpawnSsh;
+  /**
+   * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
+   * sandbox): the card and the hand-off menu still ask for one when they open.
+   */
+  backgroundSshChecks?: boolean;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
   log?: Logger;
@@ -119,6 +124,8 @@ interface Live {
   ssh: MachineSshCheck | null;
   /** The ssh check going on now, which a second asker waits for. */
   sshRunning: Promise<void> | null;
+  /** Ends that check's ssh when the link closes. */
+  sshAbort: AbortController | null;
 }
 
 const MAX_INSTALLS = 10;
@@ -136,6 +143,7 @@ export async function checkSsh(
   spawn: SpawnSsh,
   machine: Pick<MachineRecord, "id" | "name" | "routes">,
   now: () => number = Date.now,
+  signal?: AbortSignal,
 ): Promise<MachineSshCheck> {
   const checkedAt = new Date(now()).toISOString();
   const route = sshRouteOf(machine.routes);
@@ -150,7 +158,12 @@ export async function checkSsh(
   child.onStdout((text) => (out += text));
   child.onStderr((text) => (err += text));
   const timer = setTimeout(() => child.kill(), SSH_CHECK_TIMEOUT_MS);
-  const exit = await child.exit.finally(() => clearTimeout(timer));
+  const stop = () => child.kill();
+  signal?.addEventListener("abort", stop, { once: true });
+  const exit = await child.exit.finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  });
   if (/^checked$/m.test(out)) return { target, state: "ok", detail: null, fix: null, checkedAt };
   if (exit.error)
     return { target, state: "unknown", detail: sshFailure(route.target, err, exit.error), fix: null, checkedAt };
@@ -313,7 +326,9 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     if (status) entry.update = null;
     // Sessions there need an ssh login of the board's own; checked in the background, every few minutes.
     const sshAt = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
-    if (found.state === "connected" && Date.now() - sshAt > SSH_CHECK_EVERY_MS) void refreshSsh(id);
+    if (deps.backgroundSshChecks && found.state === "connected" && Date.now() - sshAt > SSH_CHECK_EVERY_MS) {
+      void refreshSsh(id);
+    }
     machines().observe(id, {
       version: descriptor.version,
       protocolVersion: descriptor.protocolVersion,
@@ -347,28 +362,39 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     if (!entry) return Promise.resolve();
     if (entry.sshRunning) return entry.sshRunning;
     const machine = machines().get(id);
+    const abort = new AbortController();
+    entry.sshAbort = abort;
     const running = (async () => {
       try {
-        const ssh = await checkSsh(deps.spawnSsh ?? defaultSpawnSsh, machine);
+        const ssh = await checkSsh(deps.spawnSsh ?? defaultSpawnSsh, machine, Date.now, abort.signal);
+        if (abort.signal.aborted) return;
         // A link restarted meanwhile (its routes changed) checks for itself.
         if (live.get(id) === entry) entry.ssh = ssh;
       } catch (error) {
         log.warn(`[machines] ${machine.name}: ssh check failed: ${messageOf(error)}`);
       } finally {
         entry.sshRunning = null;
-        changed();
+        entry.sshAbort = null;
+        if (!abort.signal.aborted) changed();
       }
     })();
     entry.sshRunning = running;
     return running;
   }
 
+  /** Closes a machine's link and ends its ssh check, if one is going. */
+  function closeLink(entry: Live | undefined): void {
+    entry?.link.close();
+    entry?.sshAbort?.abort();
+  }
+
   function startLink(machine: MachineRecord): void {
-    live.get(machine.id)?.link.close();
+    closeLink(live.get(machine.id));
     const entry: Live = {
       status: null,
       ssh: null,
       sshRunning: null,
+      sshAbort: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
       update: live.get(machine.id)?.update ?? null,
@@ -614,7 +640,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       // Told while its route is still open; a machine that can't be reached is unpaired there with `pair revoke`.
       if (url) await deps.client.unpair(targetOf(machine, url));
       else deps.secrets.remove(machine.instanceId);
-      entry?.link.close();
+      closeLink(entry);
       live.delete(id);
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
@@ -734,7 +760,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
 
     stop() {
       started = false;
-      for (const entry of live.values()) entry.link.close();
+      for (const entry of live.values()) closeLink(entry);
       live.clear();
     },
   };
