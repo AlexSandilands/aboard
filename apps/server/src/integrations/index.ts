@@ -482,7 +482,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       machineName: () => deps.services().settings.get().machineName,
       ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
     }),
-    logins: createLoginDetector(overrides.runnerHost?.logins),
+    logins: createLoginDetector(overrides.runnerHost?.logins, {
+      machineName: () => deps.services().settings.get().machineName,
+      pushTargets: () =>
+        deps
+          .services()
+          .workingCopies.boardProjects()
+          // A project with no repository has nothing to push.
+          .filter(({ remoteUrl }) => remoteUrl !== null)
+          .map(({ boardId, project }) => ({ projectId: boardId, title: project.title, dir: project.workspaceRoot })),
+    }),
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
       ...(deps.config.hostedBy ? { withApp: true } : {}),

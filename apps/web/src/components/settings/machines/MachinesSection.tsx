@@ -5,6 +5,7 @@ import {
   type Machine,
   type MachineInstall,
   type MachineLogin,
+  type MachinePush,
   type MachinesResponse,
 } from "@repo/contracts";
 import {
@@ -37,15 +38,18 @@ import {
   useUpdateMachine,
 } from "~/state/machines";
 import { BlurInput } from "../BlurInput";
-import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
+import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
 import {
   LOGIN_WORDS,
+  PUSH_WORDS,
   asSentence,
   directRouteFrom,
   loginName,
   machineSummary,
   moveRoute,
+  pushName,
+  shownLogins,
   t3Line,
   untilLabel,
   versionLine,
@@ -188,6 +192,43 @@ const LOGIN_BADGES: Record<MachineLogin["state"], { tone: BadgeTone | "outline";
   unknown: { tone: "outline", mark: "?" },
 };
 
+const PUSH_BADGES: Record<MachinePush["state"], { tone: BadgeTone | "outline"; mark: string }> = {
+  ok: { tone: "success", mark: "✓" },
+  failing: { tone: "warning", mark: "!" },
+  "not-cloned": { tone: "outline", mark: "–" },
+  unknown: { tone: "outline", mark: "?" },
+};
+
+/** One row of the logins list: a badge, the name and its state, and what to do about it. */
+function LoginRow(props: {
+  badge: { tone: BadgeTone | "outline"; mark: string };
+  name: string;
+  words: string;
+  detail: string | null;
+  command?: string | null;
+}) {
+  return (
+    <li className="flex min-w-0 items-start gap-2">
+      <Badge variant={props.badge.tone} aria-hidden className="w-6 justify-center">
+        {props.badge.mark}
+      </Badge>
+      <div className="min-w-0">
+        <span className="font-mono text-xs break-words">{props.name}</span>{" "}
+        <span className="text-xs text-muted-foreground">{props.words}</span>
+        {props.detail ? <p className="text-xs break-words text-muted-foreground">{props.detail}</p> : null}
+        {props.command ? (
+          <div className="mt-1 flex min-w-0 items-center gap-1">
+            <code className="min-w-0 truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-xs">
+              {props.command}
+            </code>
+            <CopyButton text={props.command} label="Copy command" />
+          </div>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
 function LoginsPart({ machine }: { machine: Machine }) {
   if (machine.connection === "needs-update" || !machine.logins) {
     return (
@@ -203,19 +244,30 @@ function LoginsPart({ machine }: { machine: Machine }) {
   return (
     <Part title="Logins on the machine">
       <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-        {machine.logins.map((login) => (
-          <li key={login.name} className="flex min-w-0 items-start gap-2">
-            <Badge variant={LOGIN_BADGES[login.state].tone} aria-hidden className="w-6 justify-center">
-              {LOGIN_BADGES[login.state].mark}
-            </Badge>
-            <div className="min-w-0">
-              <span className="font-mono text-xs">{loginName(login)}</span>{" "}
-              <span className="text-xs text-muted-foreground">{LOGIN_WORDS[login.state]}</span>
-              {login.detail ? <p className="text-xs break-words text-muted-foreground">{login.detail}</p> : null}
-            </div>
-          </li>
+        {shownLogins(machine).map((login) => (
+          <LoginRow
+            key={login.name}
+            badge={LOGIN_BADGES[login.state]}
+            name={loginName(login)}
+            words={LOGIN_WORDS[login.state]}
+            detail={login.detail}
+          />
         ))}
       </ul>
+      {machine.pushes?.length ? (
+        <ul className="grid gap-y-2">
+          {machine.pushes.map((push) => (
+            <LoginRow
+              key={push.projectId}
+              badge={PUSH_BADGES[push.state]}
+              name={pushName(push)}
+              words={PUSH_WORDS[push.state]}
+              detail={push.detail}
+              command={push.state === "failing" ? push.command : null}
+            />
+          ))}
+        </ul>
+      ) : null}
       <Hint>
         Agents on {machine.name} use its own logins. Log in there yourself; the board checks again within a minute.
       </Hint>

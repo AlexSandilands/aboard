@@ -398,7 +398,18 @@ While a machine is connected the board reads `GET /machine/status` on every chec
   ],
   "update": { "state": "idle", "targetVersion": null, "error": null },
   "selfUpdate": true,
-  "t3": { "state": "connected", "detail": null }
+  "t3": { "state": "connected", "detail": null },
+  "pushes": [
+    {
+      "projectId": "<the board's id>",
+      "title": "aboard",
+      "transport": "https",
+      "host": "github.com",
+      "state": "failing",
+      "detail": "HTTPS push to github.com has no credentials. Run `gh auth setup-git` on engine (gh is logged in), or use an SSH remote.",
+      "command": "gh auth setup-git"
+    }
+  ]
 }
 ```
 
@@ -410,7 +421,7 @@ them on the runner, with the service's `PATH`, at most once a minute:
 | `claude` | `claude auth status` exits 0                                                                    |
 | `codex`  | `codex login status` exits 0                                                                    |
 | `gh`     | `gh auth status` exits 0                                                                        |
-| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted |
+| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted; replaced on the card by [each project's push](#pushing-from-each-project) once there are projects |
 
 Each is `ok`, `logged-out`, `missing` (not on the `PATH`) or `unknown` (the check didn't finish), with a sentence
 saying what to run. The git check is about GitHub only, where the board's pull requests are. The checks start
@@ -419,6 +430,35 @@ with what was last known (`unknown` the first time); the check carries on for th
 
 `t3` is the machine's own T3 Code ([below](#connecting-it-from-the-board)); a runner from before `t3Connect` leaves
 it out, and a state this board doesn't know drops only that part, as an unknown login does.
+
+#### Pushing from each project
+
+The `git` login above passes on any credential helper or SSH key, which says nothing about the URL an agent actually
+pushes to: Engine had an SSH key GitHub accepted, but its checkout of the project pushes over HTTPS, where it had no
+credentials. So once the runner has projects, `pushes` checks each one in its own checkout
+([projects on a machine](#projects-on-a-machine)):
+
+- The transport and host come from `git remote get-url --push origin`.
+- The check is `git push --dry-run --no-verify origin HEAD:refs/heads/<brand id>-push-probe`: it asks the host for
+  write access and sends nothing, and `--no-verify` keeps the project's pre-push hook out of it. `ls-remote` wouldn't
+  do: reading a public repository needs no credentials.
+- It runs in the agents' environment (`childEnvironment`) with every way of asking for a password off, since nobody
+  sits at a runner: `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=true` (so `core.askpass` or `SSH_ASKPASS` never opens a
+  window), `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, and `-o BatchMode=yes -o ConnectTimeout=10` appended
+  to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
+  does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
+- `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
+  checkout there yet), or `unknown` (being checked, or didn't finish). Any host reports its real result; only the
+  `gh auth setup-git` / `gh auth login` fix is GitHub's. Other failures quote git's last line.
+- It never slows the status: `/machine/status` answers with the last result (`unknown` "Being checked." at first)
+  and starts a check in the background when one is due. A pass is checked again after 10 minutes, anything else after
+  a minute, so a fix the user makes shows within a minute. gh's login is read only when a push fails, for the fix text.
+- Nothing is fixed: credentials on a machine are its user's. The `command` is what the card offers to copy (and what
+  a "Fix with agent" can run).
+
+`pushes` is null when the runner has no projects, and from a runner before this check; the board keeps it in memory
+like `t3`. While it has entries, the card shows a row per project in place of the `git` login, and a failing one puts
+"Can't push N projects" on the machine's closed row and opens it.
 
 ### Updates
 

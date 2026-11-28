@@ -108,6 +108,21 @@ describe("machine status", () => {
     });
   });
 
+  it("reads each project's push, drops one it can't read, and reads a runner that sends none", () => {
+    const push = {
+      projectId: "p1",
+      title: "aboard",
+      transport: "https",
+      host: "github.com",
+      state: "ok",
+      detail: null,
+      command: null,
+    };
+    expect(MachineStatus.parse(base).pushes).toBeNull();
+    expect(MachineStatus.parse({ ...base, pushes: "lots" }).pushes).toBeNull();
+    expect(MachineStatus.parse({ ...base, pushes: [push, { ...push, state: "levitating" }] }).pushes).toEqual([push]);
+  });
+
   it("drops only the T3 part when its state is one this version doesn't know", () => {
     const status = MachineStatus.parse({ ...base, t3: { state: "sleeping", detail: null } });
     expect(status.t3).toBeNull();

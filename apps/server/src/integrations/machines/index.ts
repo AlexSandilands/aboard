@@ -154,6 +154,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       runsInFlight: entry?.status?.runsInFlight ?? null,
       selfUpdate: entry?.status?.selfUpdate ?? null,
       t3: entry?.status?.t3 ?? null,
+      pushes: entry?.status?.pushes ?? null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",

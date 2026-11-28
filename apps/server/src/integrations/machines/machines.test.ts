@@ -491,6 +491,32 @@ describe("the machines API", () => {
 });
 
 describe("a runner's status", () => {
+  it("carries each project's push in memory, and reads a runner that sends none or sends one it can't read", async () => {
+    const { machines, connectByCode, net } = setup();
+    const id = (await connectByCode()).machine!.id;
+    // A runner with no projects yet has nothing to say: its git login stands for the machine.
+    expect((await machines.check(id)).pushes).toBeNull();
+    const failing = {
+      projectId: "p1",
+      title: "aboard",
+      transport: "https",
+      host: "github.com",
+      state: "failing",
+      detail: "HTTPS push to github.com has no credentials.",
+      command: "gh auth setup-git",
+    };
+    net.status = (s) => ({ ...s, pushes: [failing, { ...failing, projectId: "p2", state: "levitating" }] });
+    expect((await machines.check(id)).pushes).toEqual([failing]);
+    // A runner from before per-project checks.
+    net.status = (s) => {
+      const { pushes: _pushes, ...rest } = s;
+      return rest;
+    };
+    const old = await machines.check(id);
+    expect(old).toMatchObject({ connection: "connected", pushes: null });
+    expect(old.logins?.length).toBeGreaterThan(0);
+  });
+
   it("tells its board its version, platform, runs, logins and whether it can update itself", async () => {
     const { machines, connectByCode } = setup();
     const id = (await connectByCode()).machine!.id;

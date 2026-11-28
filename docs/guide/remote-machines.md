@@ -58,6 +58,10 @@ missing, with the command to run there:
 - `gh`, for pull requests
 - `git push`, which needs a credential helper (`gh auth setup-git`) or an SSH key on GitHub
 
+Once the machine has a project, `git push` is checked for each project, with a dry run to the URL its checkout
+pushes to: an `https` remote needs a credential helper there even when an SSH key works. A failing row says why and
+what to run, with a button to copy the command. The board never changes the machine's credentials itself.
+
 Log in on the machine yourself; the board checks again within a minute.
 
 ### Routes
