@@ -414,6 +414,11 @@ export function createRemoteWork(deps: {
       // Ended before the cancel reached it: the caller asked to stop, so it isn't handed a result it gave up on.
       if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
       return result;
+    } catch (error) {
+      // However it ended once cancelled (a DELETE sent again can make the machine forget the outcome before it is
+      // read, which reads as a restart), the caller is told it was cancelled.
+      if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
+      throw error;
     } finally {
       call.settled = true;
       opts.signal?.removeEventListener("abort", onAbort);
