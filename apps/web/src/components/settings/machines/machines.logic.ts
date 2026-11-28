@@ -5,6 +5,7 @@ import {
   type Machine,
   type MachineCloneUrl,
   type MachineProjectState,
+  type MachineProjectT3,
   type MachineProjectView,
   type MachineRoute,
   type MachineT3State,
@@ -354,3 +355,57 @@ export function cloneUrlNote(url: Pick<MachineCloneUrl, "transport" | "pushes">,
   if (url.pushes === false) return `pushes fail from ${machineName}`;
   return null;
 }
+
+// --- The checkout as a project in the machine's own T3 Code (docs/features/remote-machines.md#its-project-in-t3-code) ---
+
+export type CheckoutT3Action = "add" | "add-again" | "connect";
+
+/**
+ * The line under a set-up checkout saying whether the machine's T3 Code has it, and the one thing to do about it:
+ * add it, add it again, or connect T3 Code there. Null for a checkout that isn't set up, which has nothing to match.
+ */
+export function checkoutT3Line(
+  view: Pick<MachineProjectView, "state" | "clone">,
+  t3: MachineProjectT3 | undefined,
+  machineName: string,
+  adding: boolean,
+): { text: string; action: CheckoutT3Action | null; pending: boolean } | null {
+  if (view.state !== "ready" || view.clone?.state === "running") return null;
+  const on = `T3 Code on ${machineName}`;
+  if (adding) return { text: `Adding it to ${on}…`, action: null, pending: true };
+  if (!t3) return { text: `Checking ${on}…`, action: null, pending: true };
+  const why = t3.detail ? ` ${asSentence(t3.detail)}` : "";
+  switch (t3.state) {
+    case "in-t3":
+      return {
+        text:
+          t3.via === "repository" && t3.t3Project
+            ? `In ${on} as ${t3.t3Project.title}, ${t3.t3Project.path}: another clone of the same repository.`
+            : `In ${on}.`,
+        action: null,
+        pending: false,
+      };
+    case "not-in-t3":
+      return { text: `Not in ${on}.${why}`, action: t3.canAdd ? "add" : null, pending: false };
+    case "gone":
+      return {
+        text: `Its project in ${on} was removed.${why}`,
+        action: t3.canAdd ? "add-again" : null,
+        pending: false,
+      };
+    case "not-connected":
+      return { text: t3.detail ? asSentence(t3.detail) : `${on} isn't connected.`, action: "connect", pending: false };
+    case "unavailable":
+      return {
+        text: t3.detail ? asSentence(t3.detail) : `Can't tell whether ${on} has it.`,
+        action: null,
+        pending: false,
+      };
+  }
+}
+
+export const CHECKOUT_T3_ACTIONS: Record<CheckoutT3Action, string> = {
+  add: "Add",
+  "add-again": "Add again",
+  connect: "Connect…",
+};

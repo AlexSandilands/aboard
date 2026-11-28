@@ -58,6 +58,7 @@ import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { usePlanPrompt } from "./PlanTasksDialog";
 import { RefPicker } from "./BranchPicker";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
+import { useHeldT3Entry } from "./useHeldT3Entry";
 import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
 import { useRunOn } from "~/components/task/RunOn";
@@ -435,9 +436,21 @@ function Composer({
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // A planning thread doesn't start the task, so it may run here whatever machine the task will start on.
-  const elsewhere = subject.placement
-    ? launchElsewhere(subject.placement, planWithMe)
-    : { blocker: null, status: null };
+  const placed = subject.placement ? launchElsewhere(subject.placement, planWithMe) : { blocker: null, status: null };
+  // A held task's thread starts in its machine's T3 Code, which must have the project's checkout there. When loading
+  // the options already failed with the machine's own refusal (and its Retry), that says it: the strip doesn't repeat it.
+  const heldEntry = useHeldT3Entry(subject.runOnTask ?? { hold: null, projectId: "" });
+  const elsewhere =
+    heldEntry && !heldEntry.enabled && heldEntry.reason && !failure
+      ? {
+          blocker: `${heldEntry.reason}.`,
+          status: {
+            level: "error" as const,
+            headline: `This thread can't start on ${subject.runOnTask?.hold?.machineName ?? "the machine"} yet.`,
+            detail: `${heldEntry.reason}.`,
+          },
+        }
+      : placed;
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.

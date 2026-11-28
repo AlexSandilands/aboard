@@ -1310,7 +1310,10 @@ export function createAutopilotService(
       const run = runOf(runId);
       if (run.status !== "queued") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not queued`);
       const at = nowIso();
-      return save({ ...run, status: "running", startedAt: at, updatedAt: at }, { log: true });
+      // The folder it works from, as the project has it now: on a runner that is the checkout the user chose there.
+      const projectId = run.projectId ?? (run.taskId ? (repos.tasks.get(run.taskId)?.projectId ?? null) : null);
+      const checkoutPath = (projectId ? repos.projects.get(projectId)?.workspaceRoot : null) ?? null;
+      return save({ ...run, status: "running", startedAt: at, updatedAt: at, checkoutPath }, { log: true });
     },
     update(runId, patch) {
       return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });

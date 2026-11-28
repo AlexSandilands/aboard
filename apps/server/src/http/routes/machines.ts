@@ -4,6 +4,7 @@ import {
   MachineCheckoutInput,
   type MachineFolderSuggestions,
   type MachineProjectsView,
+  type MachineProjectT3,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
   HOSTED_RUNNER_PAIRING_PATH,
@@ -101,6 +102,17 @@ export function registerMachinesRoutes(app: Hono, { integrations, hostedRunner }
       machineProjects.dismissClone(idParam(c), projectParam(c));
       return noContent(c);
     }),
+  );
+  // The project's checkout as a project in the machine's own T3 Code: whether it is, and adding it.
+  app.get(
+    "/api/machines/:id/projects/:projectId/t3",
+    handle(async (c) => c.json((await machineProjects.t3(idParam(c), projectParam(c))) satisfies MachineProjectT3)),
+  );
+  app.post(
+    "/api/machines/:id/projects/:projectId/t3",
+    handle(async (c) =>
+      c.json((await machineProjects.addToT3(idParam(c), projectParam(c))) satisfies MachineProjectT3),
+    ),
   );
   // Tries every route now, whatever their waits.
   app.post(

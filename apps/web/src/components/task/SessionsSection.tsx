@@ -289,10 +289,14 @@ function SessionRow({ taskId, link, onRemove }: { taskId: string; link: SessionL
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />
         <PanelLabel className="min-w-0 flex-1">{name ?? `${harness} session`}</PanelLabel>
-        <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
-          {folderName(link.ref.cwd)}
-        </PanelLabel>
-        {link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null}
+        {link.ref.machine ? (
+          // On a machine the folder joins its name, so the row says which checkout there it works in.
+          <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} className="max-w-[45%] shrink-0" />
+        ) : (
+          <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
+            {folderName(link.ref.cwd)}
+          </PanelLabel>
+        )}
         <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
           <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
           {link.snapshot?.inApp && !isSettledSession(link.snapshot) ? `${status.label} in T3` : status.label}

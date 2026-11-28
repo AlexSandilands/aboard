@@ -14,8 +14,8 @@ import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from 
 import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
 
 /** Where a run a connected machine's Autopilot made ran, beside its automation. */
-export function RunMachineBadge({ name }: { name: string }) {
-  return <MachineLabel name={name} title={`Ran on ${name}, by its own Autopilot`} />;
+export function RunMachineBadge({ name, folder }: { name: string; folder?: string | null | undefined }) {
+  return <MachineLabel name={name} folder={folder} title={`Ran on ${name}, by its own Autopilot`} />;
 }
 
 /** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */
@@ -103,7 +103,7 @@ export function RunHistoryRow({
               </Badge>
               <span className="min-w-0 truncate font-medium text-foreground">{automation}</span>
               {where ? <span className="min-w-0 truncate text-muted-foreground">· {where}</span> : null}
-              {run.machine ? <RunMachineBadge name={run.machine.name} /> : null}
+              {run.machine ? <RunMachineBadge name={run.machine.name} folder={run.checkoutPath} /> : null}
             </span>
             {run.error ? (
               <span className="text-destructive-foreground [overflow-wrap:anywhere]">{run.error}</span>
@@ -138,6 +138,13 @@ function RunDetail({ run, summary, cost }: { run: AutopilotRun; summary: string;
   if (model) rows.push(["Model", model]);
   if (run.runner) rows.push(["Runner", run.runner]);
   if (run.machine) rows.push(["Machine", `${run.machine.name}, by its own Autopilot`]);
+  if (run.checkoutPath)
+    rows.push([
+      "Folder",
+      <span key="checkoutPath" className="font-mono">
+        {run.checkoutPath}
+      </span>,
+    ]);
   if (run.threadUrl && isOpenable(run.threadUrl)) {
     rows.push([
       "Thread",

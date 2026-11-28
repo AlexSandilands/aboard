@@ -10,6 +10,7 @@ import {
   MACHINE_REPLIES_PATH,
   MACHINE_REFERENCES_PATH,
   ReferencesUpdate,
+  ReleaseQuery,
   MACHINE_TASKS_PATH,
   MACHINE_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
@@ -28,6 +29,9 @@ import {
   MACHINE_PROJECTS_PATH,
   MachineAutopilotConfig,
   MachineProjectsQuery,
+  MachineProjectT3Query,
+  AddMachineProjectT3Request,
+  type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
   type MachineProjectsResponse,
@@ -81,6 +85,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchTokens",
   "taskSessions",
   "tasklessJobs",
+  "releaseIfIdle",
 ];
 
 /**
@@ -99,7 +104,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
     // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
-    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts"]) : [],
+    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
     paired: services.machineAuth.paired(),
     updatesWithApp: Boolean(config.hostedBy),
   });
@@ -261,7 +266,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,
-    handle((c) => {
+    handle(async (c) => {
       const id = idParam(c);
       let label = id;
       try {
@@ -269,7 +274,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       } catch {
         // Not here (given back already): its id says which.
       }
-      const position = copies.release(id);
+      const position = await integrations.runnerHost.release.release(id, parseQuery(c, ReleaseQuery));
       logInfo(console, "machines", `gave ${label} back to the board; log at ${position.head}`);
       return c.json(position);
     }),
@@ -385,6 +390,31 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       // A project new here, or newly the board's, gets the board's Autopilot switches for it now.
       services.runnerAutopilot.reapply();
       return c.json(check);
+    }),
+  );
+
+  // The checkout as a project in this machine's T3 Code (remote-machines.md#its-project-in-t3-code): its state, and
+  // adding it when the user asks.
+  const { t3Projects } = integrations.runnerHost;
+  const namedAs = (machineName: string | undefined) => machineName || services.settings.get().machineName;
+  app.get(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { remote, machineName } = parseQuery(c, MachineProjectT3Query);
+      return c.json(
+        (await t3Projects.state({ id: idParam(c), remote }, namedAs(machineName))) satisfies MachineProjectT3,
+      );
+    }),
+  );
+  app.post(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { project, machineName } = await parseBody(c, AddMachineProjectT3Request);
+      if (project.id !== idParam(c))
+        throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
+      return c.json((await t3Projects.add(project, namedAs(machineName))) satisfies MachineProjectT3);
     }),
   );
 

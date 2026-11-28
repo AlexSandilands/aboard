@@ -766,6 +766,26 @@ describe("failures and attention", () => {
     expect(s.autopilot.finish(run.id, { summary: "Started", needsAttention: false }).needsAttention).toBe(true);
   });
 
+  it("records the folder a run starts in: its project's, found through its task when the run names no project", () => {
+    const { s, task } = setup();
+    const recordAndStart = (dedupeKey: string, projectId: string | undefined, taskId: string | undefined) => {
+      const run = s.autopilot.record({
+        automation: "agent",
+        candidate: { dedupeKey, summary: "start it", taskId, projectId },
+        dryRun: false,
+      })!;
+      expect(run.checkoutPath ?? null).toBeNull();
+      return s.autopilot.start(run.id);
+    };
+    expect(recordAndStart("agent:a", task.projectId, task.id).checkoutPath).toBe("/work/alpha");
+    expect(recordAndStart("agent:b", undefined, task.id).checkoutPath).toBe("/work/alpha");
+    expect(s.autopilot.runsForTask(task.id).map((r) => r.checkoutPath)).toEqual(["/work/alpha", "/work/alpha"]);
+    // A project with no folder (a General task, a task-less digest) has none to name.
+    const general = s.projects.create({ title: "Notes" });
+    expect(recordAndStart("agent:c", general.id, undefined).checkoutPath).toBeNull();
+    expect(recordAndStart("agent:d", undefined, undefined).checkoutPath).toBeNull();
+  });
+
   it("clears the flag when a later run of the same automation succeeds, not another automation's", async () => {
     const { s, engine, task, started } = setup();
     s.autopilot.setScope("board", null, "agent", { mode: "on" });

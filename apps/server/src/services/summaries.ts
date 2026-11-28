@@ -179,6 +179,9 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       numberPrefix: record.numberPrefix,
       hold: holdOf(record.id),
       runOn: record.runOn,
+      ranOn: record.ranOn
+        ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }
+        : null,
       projectId: record.projectId,
       kind: record.kind,
       parent: taskRef(record.parentId ? referenced.get(record.parentId) : undefined),

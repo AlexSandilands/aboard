@@ -8,7 +8,9 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  ranLabel,
   runOnOptions,
+  withFolder,
   type Placement,
 } from "./runOn.logic";
 
@@ -37,6 +39,42 @@ const hold = (waiting: number, machineId = "engine"): TaskHold => ({
   machineName: machineId,
   since: "2026-11-15T10:00:00.000Z",
   waiting,
+});
+
+describe("where a task back from its machine ran", () => {
+  const ranOn = { machineId: "engine", machineName: "Engine (old name)", prefix: "E" };
+
+  it("keeps the machine as history once nothing holds the task, with its current name", () => {
+    const placement = placementOf(task({ status: "done", ranOn }), project, machines);
+    expect(placement).toEqual({ state: "ran", machineName: "engine", prefix: "E" });
+    expect(ranLabel(placement as Extract<Placement, { state: "ran" }>)).toBe("Ran on engine");
+    expect(placementTitle(placement)).toBe("Ran on engine. It's back on this board now.");
+    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" }>)).toEqual({
+      letter: "E",
+      rest: "198",
+    });
+  });
+
+  it("keeps the name and letter it ran under for a machine the board no longer has", () => {
+    expect(
+      placementOf(
+        task({ status: "done", archivedAt: "2026-11-20", ranOn: { ...ranOn, machineId: null } }),
+        project,
+        machines,
+      ),
+    ).toEqual({
+      state: "ran",
+      machineName: "Engine (old name)",
+      prefix: "E",
+    });
+  });
+
+  it("gives way to a hold, and to where a reopened task will start", () => {
+    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold(0) }), project, machines).state).toBe("held");
+    expect(placementOf(task({ ranOn, runOn: "engine" }), project, machines).state).toBe("will");
+    // Reopened and set to run here: still shows where it ran before.
+    expect(placementOf(task({ ranOn, runOn: "here" }), project, machines).state).toBe("ran");
+  });
 });
 
 describe("placementOf", () => {
@@ -86,6 +124,18 @@ describe("the chip's words", () => {
     expect(placementTitle(held(1))).toContain("1 change made here is waiting for it");
     expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
     expect(placementTitle({ state: "here" })).toBeNull();
+  });
+
+  it("names the folder the task works in where it runs, once it is known", () => {
+    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+      "Held there. Its folder there: ~/Projects/aboard.",
+    );
+    expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
+    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    // Back from its machine, it runs here again: the folder is this board's.
+    expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
+      "Runs here. Folder: /home/me/aboard.",
+    );
   });
 });
 

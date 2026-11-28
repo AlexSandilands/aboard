@@ -17,11 +17,15 @@ export interface PairOptions {
   runner?: IntegrationOverrides;
   /** Where the runner's harnesses keep their files, for tests that read a session there. */
   runnerSessionDirs?: SessionDirs;
+  /** Where the runner looks for T3 Code's runtime file: a temp folder with one makes T3 Code run there. */
+  runnerT3Home?: string;
   /**
    * Before a hand-over, the user sets the project up on the runner as the folder `clone` makes (ADR 0019), as tests
    * from before then expect. False leaves every project not set up, for tests of that.
    */
   autoSetUp?: boolean;
+  /** Where the runner makes its worktrees, for tests that check what it removes. */
+  runnerWorktreesDir?: string;
 }
 
 /**
@@ -53,6 +57,8 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   const runner = createTestHarness({
     role: "runner",
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
+    ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
+    ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),
     integrations: {
       now: () => clock.now,
       readRemote: () => null,

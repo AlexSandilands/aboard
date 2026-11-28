@@ -617,6 +617,17 @@ export const TaskHold = z.object({
 });
 export type TaskHold = z.infer<typeof TaskHold>;
 
+/**
+ * The last machine that held a task, kept once it is back (remote-machines.md#where-a-task-ran): the card keeps its
+ * letter as history. `machineId` is null when the machine isn't this board's (a restore from another board).
+ */
+export const TaskRanOn = z.object({
+  machineId: z.string().nullable(),
+  machineName: z.string(),
+  prefix: z.string(),
+});
+export type TaskRanOn = z.infer<typeof TaskRanOn>;
+
 export const TaskSummary = z.object({
   id: z.string(),
   number: z.number().int(),
@@ -626,6 +637,8 @@ export const TaskSummary = z.object({
   hold: TaskHold.nullable().optional(),
   /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
   runOn: z.string().nullable().optional(),
+  /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */
+  ranOn: TaskRanOn.nullable().optional(),
   projectId: z.string(),
   kind: TaskKind,
   /** The epic this task belongs to; null for loose tasks and for epics. */

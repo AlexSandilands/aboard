@@ -218,6 +218,28 @@ describe("a task a machine holds", () => {
     expect(text("released", { machine: "engine", lost: true })).toBe("took this back: engine no longer has it");
   });
 
+  it("says a finished task came back by itself, naming the worktrees the machine kept", () => {
+    expect(text("released", { machine: "engine", handedBack: "done", kept: [] })).toBe("handed this back: done");
+    expect(text("released", { machine: "engine", handedBack: "wont_do", kept: [] })).toBe("handed this back: won't do");
+    expect(
+      text("released", {
+        machine: "engine",
+        handedBack: "wont_do",
+        kept: [{ path: "/w/app/7-aaaa", why: "unpushed" }],
+      }),
+    ).toBe("handed this back: won't do. Kept 1 worktree there with work not pushed: /w/app/7-aaaa");
+    expect(
+      text("released", {
+        machine: "engine",
+        handedBack: "archived",
+        kept: [
+          { path: "/w/a", why: "dirty" },
+          { path: "/w/b", why: "unpushed" },
+        ],
+      }),
+    ).toBe("handed this back: archived. Kept 2 worktrees there with work not pushed: /w/a, /w/b");
+  });
+
   it("gives the machine's reason for refusing a change made on the board", () => {
     expect(text("edit_refused", { edit: "plans.updateStep", reason: "Step not found" })).toBe(
       "took back a change made here: the machine refused it (Step not found)",

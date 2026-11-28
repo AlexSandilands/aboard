@@ -254,6 +254,8 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `PUT /machine/references`  | yes   | The tasks held ones point at, as the board has them now                     |
 | `GET /machine/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
 | `PUT /machine/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
+| `GET /machine/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
+| `POST /machine/projects/:id/t3` | yes | Add the checkout to its T3 Code, unless it has a project for it already |
 
 ```json
 {
@@ -695,7 +697,8 @@ poller read of them: each side polls for itself, except a session that ran on th
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
 archiving and deleting. A held task can't be archived (by itself, with its epic, or by Autopilot's Auto-archive),
 deleted, moved to another project or made an epic, and its project can't be archived or deleted, until it is taken
-back; its epic and its place in the lane change on the
+back (a finished one comes back by itself: [handing a finished task back](#handing-a-finished-task-back)); its epic
+and its place in the lane change on the
 board without the machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
@@ -717,7 +720,7 @@ entry is **the task's whole state after the change**, plus the activity entries 
 | ---------- | ---------------------------------------------- | ---------------------------------------------------------- |
 | `state`    | A held task changed                            | The state, the new activity, and what its sessions and runs there have used |
 | `created`  | A task was made on the runner                  | Its identity, project and references too; it is held at once |
-| `released` | The board took the task back                   | The last state; the runner drops its copy with this entry  |
+| `released` | The board took the task back                   | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
 | `run`      | A run of the machine's own Autopilot was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
 | `notice`   | A notification was raised on the runner (format 2) | Its kind, task, title, body and dedupe key          |
 
@@ -841,7 +844,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
   `PATCH /api/projects/:id {runOn}`. Only the user sets it: no MCP tool does. An epic, a manual or archived task has
   none, and an unknown machine is refused.
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
-  one that started here stays here, and one held stays held until it is pulled back.
+  one that started here stays here, and one held stays held until it is finished or pulled back.
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:
@@ -872,15 +875,19 @@ machine), then this machine. A machine the board no longer has counts as no choi
   ([interactive work](#interactive-work)).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
   devbox", a menu of the project's default, this machine and each machine with how it is) and, once held, is the hold
-  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. The hand-off window has the
+  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. Its tooltip names the
+  folder the task works in there: the project's checkout as the machine last reported it (`useMachineProjects`), or
+  the project's folder for a task that runs here; nothing while it isn't known. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
   prefix (`D182`): outlined for a task that will start there, tinted while held, with an amber dot while edits wait,
-  greyed and struck through while the machine can't be reached. Project settings › General has Runs on. All of it
-  shows only once a machine is connected and the project has a folder.
+  greyed and struck through while the machine can't be reached, and as history once it is back
+  ([where a task ran](#where-a-task-ran)). Project settings › General has Runs on. All of it shows only once a machine
+  is connected and the project has a folder.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
   now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
-- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, and `Held by: devbox
-  (…)` once it has, and that only the user changes it.
+- **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one, `Held by: devbox
+  (…)` once it has (and that it comes back by itself once finished, or when the user pulls it back), and `Ran on:
+  devbox` once it is back; only the user changes where a task runs.
 
 A task-less scheduled automation's own machine pin is #184's, with Autopilot on the machine: a job today needs a held
 task.
@@ -892,6 +899,49 @@ refused (CONFLICT, naming the automation) while a run for the task is queued or 
 machine to stop; runs push their own branch. Otherwise it takes the task back as below (with `force` for a machine that
 can't be reached, which the panel offers only then), sets the task to `here`, and fetches `origin` in the board's
 checkout so the branch the machine pushed is here. A fetch that fails is logged, not fatal.
+
+### Handing a finished task back
+
+A finished task the machine holds comes back by itself, so it doesn't sit held for ever after its PR merged
+(`machineSync.handBackFinished`). Nothing about it shows but one activity line; there is no prompt, toast or confirm.
+
+- **When.** After each read of the machine's log that left nothing more to read, the read loop runs a pass for that
+  machine: outside `pump` (a release reads the log itself, so a pass inside it would re-enter), not awaited, and one
+  at a time per machine (a call during one does nothing). It runs only for a machine that is connected, has the
+  `releaseIfIdle` capability (an older runner's tasks wait for the user to pull them back), and is settled
+  ([after a wake](#after-a-wake)): what is judged is the board's copy of each task.
+- **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
+  (`"wont_do"`), and that nothing on the board's side still works on: no busy agent link (`agentAtWorkOn`, which
+  includes a session on the machine, whose status travels), no board run queued or going, and no run
+  [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
+  correction may change the task.
+- **How.** The release as [below](#taking-a-task-back), with `DELETE /machine/tasks/:id?ifIdle=1&handBack=<reason>`
+  (and `mergedHeads=<sha,…>`, the head commits of the task's merged PRs as the board polled them). The runner (`integrations/machines/runnerRelease.ts`)
+  refuses (CONFLICT) while a job for the task is going there (`jobs.runningFor`), an Autopilot run of its own or the
+  board's is queued or going, or an agent is at work on it, and also while its own copy isn't finished: the board's
+  copy may be behind (reopened there). A refusal is no failure: the task stays held and the board asks again after
+  `HAND_BACK_RETRY_MS` (2 minutes). Other failures are logged. Once the hold has ended the board fetches `origin`, as
+  Pull back does, but leaves where the task runs alone: a reopened task starts where it, or its project, is set to.
+- **Cleaning up on the machine.** Before it releases, the runner reads the task's worktrees while it still has the
+  task's rows (a release may drop them): its runs' `worktreePath` and the folders of its agent sessions whose process
+  is gone (an open session, idle at its prompt, keeps its folder, and so does one whose status hasn't been read yet), only those inside its worktrees folder, never a
+  project's checkout. Each goes through `removeWorktree` with the Autopilot and session branch prefixes: one with
+  uncommitted changes is kept (`dirty`), and one whose branch has commits on no branch of `origin` too (`unpushed`),
+  so a Won't do task's unpushed work is never lost, unless its tip is one of `mergedHeads` or behind one: a squash
+  merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged, so
+  such a worktree's branch is deleted by force (`mergedBranch`), which git's own merge check would refuse. Then it checks
+  again that nothing started meanwhile, and logs `released` with `handBack {reason, kept}`.
+- **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
+  done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.
+
+### Where a task ran
+
+A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
+written at each hand-over (`holds.confirm`) and for a task made on the machine, and never cleared by a release. The
+card's number keeps the machine's letter as history once nothing holds it (the web's `ran` placement: the letter in a
+softer violet, no pill), unless it is about to start on a machine, and the panel's chip reads "Ran on devbox" as plain
+text while the task can't be pointed elsewhere. The name and prefix are copied, so the history reads the same after
+the machine is removed; a backup leaves out only the machine's id, which means nothing on another board.
 
 ### Taking a task back
 
@@ -1413,6 +1463,56 @@ that board's Settings instead. This board's own runner says the same under **Let
 A session that can't open in a terminal on the machine offers this too ([agent sessions](agent-sessions.md#on-a-machine)):
 a T3 Code thread there when its T3 Code is connected, else connecting it, which opens this part.
 
+#### Its project in T3 Code
+
+A thread started on the machine goes in the project its T3 Code has for the project's checkout there, so it shows
+in T3 Code like any thread the user started: same project, same worktrees. The runner finds that project, and adds
+one only when the user asks (`integrations/machines/t3Projects.ts`):
+
+1. **By folder**: a T3 project whose folder is the checkout (symlinks resolved).
+2. **By the one stored**: the runner keeps its match in its copy of the project's `t3ProjectId`
+   (`projects.setT3Project`, kept out of the API's project update), and uses it while T3 Code still has it.
+3. **By repository**: a T3 project whose folder's `origin` (as configured, as the checkout was checked) names the same
+   `host/owner/repo`, another clone of it there. The thread then works in that clone.
+
+Nothing else matches, so a project is never made twice. Choosing another folder for the checkout forgets the stored
+match.
+
+| State           | Means                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `in-t3`         | Found, with the T3 project's title and folder, and whether by folder or by repository       |
+| `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                    |
+| `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                         |
+| `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
+| `unavailable`   | The board can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
+
+`GET /machine/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
+the checkout under the board's title with T3's `projects.mutate` (`project.create`, `T3Integration.createProject`),
+which the `orchestration:operate` scope the board already pairs with allows. It matches first, so a project made in
+T3 Code meanwhile is found, not doubled. Both are a normal runner's only, under the `t3Projects` capability; a board's
+own runner refuses them like the rest of `/machine/projects`. On the board they are
+`GET`/`POST /api/machines/:id/projects/:projectId/t3` (`machineProjects.t3`, `addToT3`), and `t3` never throws: an
+older runner or a failed call reads as `unavailable` with the reason.
+
+**A launch** on the runner asks the same matcher first, in the same order (`createT3Integration`'s `findProject`), so
+a thread goes where the card says even before anyone opens it; a project of the runner's own falls back to the
+stored id and folder, as on a board. With none it is refused with where to add it ("App isn't a project in T3 Code
+here yet; add it under Settings › Machines, in this machine's Projects", or "was removed; add it again" for a stored
+one), which the board shows as "On engine: …". The sentence names no machine: the board may call it something else. A
+board's own runner has neither, and says what any board does.
+
+**On the board**, each set-up checkout on the machine's card and on the project's settings has a line under its folder
+(`CheckoutT3Line`): "In T3 Code on engine." (with the project and folder when matched by repository), "Not in T3 Code
+on engine. Add", "Its project in T3 Code on engine was removed. Add again", or T3 Code's own state with Connect…,
+which brings the card's T3 Code part into view. Its query is apart from the machines key, which a clone's progress
+refetches every second, since each read lists T3's projects and runs git on the machine; it is read again when the
+machine's T3 state changes.
+
+**The hand-off menu** on a task a machine holds offers "New T3 Code thread on engine…" whatever the board's own T3
+Code, off with the reason (`heldT3Entry`, `handoff/machineT3.logic.ts`) while the machine or its T3 Code can't be
+reached or the project isn't in T3 Code there; the T3 launch window shows the same reason and keeps Start off. A state
+not known yet leaves it on, and the window then shows what the machine answers.
+
 #### Terminals on the machine
 
 A CLI session of a held task, and any session whose link names a machine, opens in a terminal on the board that runs
@@ -1723,14 +1823,16 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/holds.ts`     | A board's holds: preparing a hand-over, applying log entries, settling edits |
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
-| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
+| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
+| `apps/server/src/integrations/machines/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
 | `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
 | `apps/server/src/integrations/machines/checkouts.ts` | A board's own runner's clones of the board's projects      |
 | `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
 | `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
 | `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
-| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`) |
+| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
+| `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
@@ -1738,6 +1840,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
+| `apps/server/src/integrations/machines/t3Projects.ts` | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code)) |
 | `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: ssh route, tmux script, quoting, preflight (tested) |
 | `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
 | `apps/server/src/integrations/machines/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
