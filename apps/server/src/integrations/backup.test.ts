@@ -5,6 +5,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, machineNameFrom } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { testEnv } from "../test/gitEnv.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { writeDumpDir } from "../services/backup/files.ts";
@@ -38,7 +39,7 @@ afterAll(() => {
 });
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: testEnv() });
 const log = (repo: string) => git(repo, "log", "--format=%s", "--all").trim().split("\n").filter(Boolean);
 
 /** A board, an empty bare repo as the remote and an empty folder for the clone. Uses the machine's real git. */

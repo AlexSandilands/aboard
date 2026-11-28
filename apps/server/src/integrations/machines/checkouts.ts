@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { CopiedProject } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { GitResult } from "../backup.ts";
+import { childEnvironment } from "../childEnv.ts";
 import { remoteRepo } from "../gitRemote.ts";
 
 // A runner's checkouts of the board's projects (docs/features/remote-machines.md#projects-on-a-machine). A project
@@ -24,7 +25,7 @@ const defaultClone: CloneRepo = (url, dir) =>
       // repository is cloned over are allowed: the URL came from another machine, and `ext::` runs a command.
       {
         timeout: CLONE_TIMEOUT_MS,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https:http:ssh:git" },
+        env: childEnvironment({ GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "https:http:ssh:git" }),
         maxBuffer: 16 * 1024 * 1024,
       },
       (error, stdout, stderr) => {

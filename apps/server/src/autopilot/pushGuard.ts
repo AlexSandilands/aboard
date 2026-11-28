@@ -111,9 +111,9 @@ export async function installPushGuard(
  * (`GIT_CONFIG_PARAMETERS`), so every git the agent starts gets it and nothing is written to any config. Not
  * `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`: a shell that drops variables with `KEY` in their name (Codex 0.166.0 kept them,
  * in a read-only run) would leave git failing outright on a counted key that is missing. One quoted `'key=value'` entry, the form every git reads (the
- * `'key'='value'` form needs git 2.31). Kept after any parameters already set, which they would otherwise override.
+ * `'key'='value'` form needs git 2.31). The server's own GIT_CONFIG_PARAMETERS isn't chained in: an agent doesn't
+ * inherit it (childEnvironment), so only the guard's reaches it.
  */
-export function pushGuardEnv(hooks: string, existing: string | undefined): { GIT_CONFIG_PARAMETERS: string } {
-  const own = `'core.hooksPath=${hooks.replace(/'/g, `'\\''`)}'`;
-  return { GIT_CONFIG_PARAMETERS: existing?.trim() ? `${existing.trim()} ${own}` : own };
+export function pushGuardEnv(hooks: string): { GIT_CONFIG_PARAMETERS: string } {
+  return { GIT_CONFIG_PARAMETERS: `'core.hooksPath=${hooks.replace(/'/g, `'\\''`)}'` };
 }

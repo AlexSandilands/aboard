@@ -7,6 +7,7 @@ const limitWorkers = process.platform === "win32";
 
 export default defineConfig({
   test: {
+    setupFiles: ["src/test/inheritedEnv.ts"],
     // The default 5s is too tight for a test that opens a database and runs every migration when the machine is busy.
     // Tests that run real processes set their own limit (src/test/timeouts.ts).
     testTimeout: 15_000,

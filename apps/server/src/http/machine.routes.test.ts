@@ -6,7 +6,16 @@ import { createTestHarness } from "../test/harness.ts";
 const TAILNET_HOST = "100.101.102.103:4318";
 
 function runner(overrides: Parameters<typeof createTestHarness>[0] = {}) {
-  const h = createTestHarness({ role: "runner", ...overrides });
+  // An empty environment for the self-updater, so a runner service's SERVICE and LAUNCHER don't reach it.
+  const runnerHost = overrides.integrations?.runnerHost;
+  const h = createTestHarness({
+    role: "runner",
+    ...overrides,
+    integrations: {
+      ...overrides.integrations,
+      runnerHost: { ...runnerHost, update: { env: {}, ...runnerHost?.update } },
+    },
+  });
   const bridge = { instanceId: randomUUID(), name: "bridge" };
   /** A request as a board on the tailnet sends it: the runner's address as Host, no Origin. */
   const remote = (path: string, init: Parameters<typeof h.request>[1] = {}) =>

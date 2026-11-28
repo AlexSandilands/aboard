@@ -7,6 +7,7 @@ import {
   type CliEffort,
   type DriverCapabilities,
 } from "@repo/contracts";
+import { childEnvironment } from "./childEnv.ts";
 import { claudeFailure, readClaudeResult, runClaude } from "./claudeCli.ts";
 import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 
@@ -321,7 +322,7 @@ export interface AgentJob {
   timeoutMs: number;
   /** Each line of stdout as it comes. */
   onStdoutLine?: (line: string) => void;
-  /** Added to the server's environment, e.g. the push guard's (pushGuardEnv). */
+  /** Added to the server's environment once the board's own variables are out, e.g. the push guard's (pushGuardEnv). */
   env?: Record<string, string>;
 }
 
@@ -363,4 +364,4 @@ export type RunAgent = (job: AgentJob) => Promise<string>;
 
 export const runHeadlessAgent: RunAgent = (job) =>
   // A missing credential must fail the push instead of waiting for input nobody will type.
-  runClaude({ ...job, env: { ...process.env, ...job.env, GIT_TERMINAL_PROMPT: "0" } });
+  runClaude({ ...job, env: childEnvironment({ ...job.env, GIT_TERMINAL_PROMPT: "0" }) });

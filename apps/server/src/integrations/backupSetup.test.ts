@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, type GitHostStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { testEnv } from "../test/gitEnv.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { defaultRunGit } from "./backup.ts";
@@ -143,7 +144,7 @@ describe("creating a GitHub repo", () => {
 
 describe("checking a remote", () => {
   const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe", env: testEnv() });
 
   /** A bare repo, filled from a work tree holding `files` (none leaves it empty). */
   function remote(files: Record<string, string>) {

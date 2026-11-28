@@ -37,6 +37,8 @@ function setup(options: { releaseUrl?: string } = {}) {
       // gh is installed and logged in; nothing else is on the PATH.
       runnerHost: {
         logins: { find: (command) => (command === "gh" ? "/usr/bin/gh" : null), run: () => Promise.resolve(loggedIn) },
+        // Not the test process's environment, which under a runner service says it can update itself.
+        update: { env: {} },
       },
     },
   });
