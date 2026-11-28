@@ -1,4 +1,11 @@
-import { inQuietHours, type AutopilotEngineSettings, type AutopilotLimits } from "@repo/contracts";
+import {
+  AUTOPILOT_START_PLANNED,
+  AUTOPILOT_TASK_SESSIONS,
+  inQuietHours,
+  t3RunWorking,
+  type AutopilotEngineSettings,
+  type AutopilotLimits,
+} from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
 /** Why an agent run can't start, as the engine holds candidates back. */
@@ -35,12 +42,41 @@ export function agentHold(s: Services, engine: AutopilotEngineSettings, at: Date
   return holdOf(engine, usageAt(s, at), at);
 }
 
+/** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */
+export const STARTS_AGENTS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS]);
+
+/**
+ * On a board: the agents a machine's Autopilot started in T3 threads that are still at work, by the runs of its the
+ * board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
+ * it (startPlanned.ts' workingAgents) as long as its thread works.
+ */
+function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
+  return s.holds.forMachine(machineId).filter((hold) => {
+    let task;
+    try {
+      task = s.tasks.summary(hold.taskId);
+    } catch {
+      return false;
+    }
+    if (task.kind === "epic" || task.archivedAt !== null) return false;
+    const run = s.autopilot
+      .runsForTask(task.id, 20)
+      .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
+    return run?.machine?.id === machineId && t3RunWorking(task, run, at.getTime());
+  }).length;
+}
+
 /**
  * On a board: why a connected machine's own Autopilot can't start an agent at `at`, as far as the board knows (the
- * machine's limits, and its runs the board has read), or null when it can.
+ * machine's limits, its runs the board has read and its agents still at work in T3 threads), or null when it can.
  */
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
-  return holdOf(s.autopilot.machineLimits(machineId).limits, usageAt(s, at, machineId), at);
+  const usage = usageAt(s, at, machineId);
+  return holdOf(
+    s.autopilot.machineLimits(machineId).limits,
+    { ...usage, active: usage.active + machineWorkingAgents(s, machineId, at) },
+    at,
+  );
 }
 
 /**

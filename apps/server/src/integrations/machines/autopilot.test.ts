@@ -675,6 +675,60 @@ describe("Starting a task set to run on a machine", () => {
     expect(board.services.tasks.summary(second.id).attentionRequest?.message).toMatch(/hasn't started #2/);
   });
 
+  it("doesn't flag a task while the machine's one slot is taken by an agent still working in a T3 thread", async () => {
+    const { board, project, machine, first, sync, clock } = await setup();
+    clock.now = new Date();
+    await board.integrations.machineSync.handOver(first.id, machine.id, "user");
+    // The machine started the first in T3: its run ended once the thread was up, and the agent works on.
+    const threadUrl = board.services.links.add(
+      first.id,
+      { t3Thread: { environmentId: "env-1", threadId: "thread-1" } },
+      "autopilot",
+    ).url;
+    const started = new Date().toISOString();
+    board.services.autopilot.keepFromMachine(
+      {
+        ...board.services.autopilot.record({
+          automation: AUTOPILOT_START_PLANNED,
+          candidate: { dedupeKey: `start:${first.id}:x`, summary: "start", taskId: first.id },
+          dryRun: true,
+        })!,
+        id: "machine-start",
+        dedupeKey: `start:${first.id}:machine`,
+        dryRun: false,
+        status: "succeeded",
+        runner: "t3",
+        threadUrl,
+        startedAt: started,
+        finishedAt: started,
+        updatedAt: started,
+      },
+      { id: machine.id, name: "engine" },
+    );
+    const link = board.services.tasks.detail(first.id).links.find((l) => l.kind === "t3_thread")!;
+    board.services.links.setSnapshot(link.id, { title: "T", status: "working", lastActivityAt: started });
+
+    const next = board.services.tasks.create({
+      projectId: project.id,
+      title: "Next",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    });
+    board.services.tasks.move(next.id, { status: "planned" }, "user");
+    board.services.tasks.update(next.id, { autopilot: true }, "user");
+    await board.integrations.machineSync.handOver(next.id, machine.id, "user");
+    await sync();
+    for (let minutes = 0; minutes < 16; minutes += 4) {
+      clock.now = new Date(clock.now.getTime() + 4 * 60_000);
+      board.services.links.setSnapshot(link.id, {
+        title: "T",
+        status: "working",
+        lastActivityAt: clock.now.toISOString(),
+      });
+      await sync();
+    }
+    expect(board.services.tasks.summary(next.id).attentionRequest).toBeNull();
+  });
+
   it("doesn't flag a task the machine's quiet hours hold back", async () => {
     const { board, machine, first, boardPass, sync, clock } = await setup();
     clock.now = new Date();

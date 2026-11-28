@@ -1,7 +1,6 @@
 import {
   taskLabel,
   AUTOPILOT_START_PLANNED,
-  AUTOPILOT_TASK_SESSIONS,
   ReviewSkillRef,
   t3RunWorking,
   taskHandoffPrompt,
@@ -12,7 +11,7 @@ import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, type AgentHold } from "../limits.ts";
+import { machineAgentHold, STARTS_AGENTS, type AgentHold } from "../limits.ts";
 import {
   defineAutomation,
   HandedOverError,
@@ -108,9 +107,6 @@ function unattendedNote(skill: ReviewSkillRef): string {
   }
   return lines.join("\n");
 }
-
-/** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */
-const STARTS_AGENTS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS]);
 
 /**
  * How many agents Start planned and Task sessions started are still working. A headless run is a running run, which the engine counts

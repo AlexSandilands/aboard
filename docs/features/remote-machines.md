@@ -720,7 +720,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
     only one with that key and nothing retires either. Until then the key keeps the board from starting the task again
     while the hand-over goes on. The board's run then ends **skipped** with no job (`HandedOverError`): "Handed #N to
     devbox; its Autopilot starts it there", plus when it won't be at once (the machine's quiet hours, a full
-    concurrency slot, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
+    concurrency slot, counting its agents still at work in T3 threads, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
     (`startedSince`). Such candidates are `startsNoAgent` (`Placement.handsOver`), so the board's quiet hours and caps
     don't hold them back: the machine's apply there. Once held, the task takes none of the board's Start planned room
     either, even before the machine's run reaches the board (`CheckContext.ownsTask`).
