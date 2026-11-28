@@ -1,4 +1,4 @@
-import { BRAND, type PlanInput, type PrReviewThreadInfo, type PrSnapshot } from "@repo/contracts";
+import { BRAND, ORCHESTRATE_ACTOR, type PlanInput, type PrReviewThreadInfo, type PrSnapshot } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
@@ -124,8 +124,11 @@ describe("Orchestrate", () => {
     expect(request.prompt).toContain("Run each `gh` command on its own, one per Bash call");
     expect(request.prompt).toContain("not that Bash is off");
 
-    // The next slot runs again; the one after a long gap catches up once.
+    // The next slot has nothing new to look at; the one after the task has been quiet 30 minutes looks again, and the
+    // one after a long gap catches up once.
     await pass(15 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    await pass(30 * MINUTE);
     expect(agentRuns).toHaveLength(2);
     await pass(4 * 60 * MINUTE);
     await pass(4 * 60 * MINUTE);
@@ -142,6 +145,7 @@ describe("Orchestrate", () => {
       kind: "scheduled_agent",
       summary: "pass 1",
       handover: "holding #1",
+      fingerprint: [expect.stringMatching(/\|in_progress\|.*quiet:0$/)],
     });
     await pass(30 * MINUTE);
     expect(agentRuns[1]!.prompt).toContain("<handover>\nholding #1\n</handover>");
@@ -253,6 +257,116 @@ describe("Orchestrate", () => {
     expect(request.prompt).toContain("Merge ready PRs");
     expect(request.prompt).not.toContain("merge_task_pr");
     expect(request.prompt).toContain("Hold anything touching the editor.");
+  });
+});
+
+describe("Orchestrate skipping slots with nothing new", () => {
+  it("skips a slot while nothing has changed, and looks again once something has", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    await pass(5 * MINUTE);
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(orchestrateState(s, project.id, new Date(Date.now() + 10 * MINUTE)).hold).toBe("unchanged");
+    // A new flag on the task is something new.
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    s.tasks.update(task.id, { autoMerge: true }, "user");
+    await pass(15 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    // A task that drops out (now waiting on the user) needs no look.
+    s.attention.request(task.id, "Look", "agent");
+    busyTask();
+    await pass(20 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+    s.tasks.move(task.id, { status: "done" }, "agent");
+    await pass(25 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+  });
+
+  it("looks again in the next slot after a run that failed", async () => {
+    let fail = true;
+    const { busyTask, pass, on, agentRuns } = setup({
+      agent: () =>
+        fail
+          ? Promise.reject(new Error("boom"))
+          : Promise.resolve({ runner: "headless", result: null, output: { summary: "ok", handover: "" } }),
+    });
+    busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    fail = false;
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+  });
+
+  it("looks at a quiet task again as it crosses each stall step, and Orchestrate's own notes don't count as activity", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 30 });
+    await pass();
+    await pass(30 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    s.tasks.addNote(task.id, "Nudged its thread", ORCHESTRATE_ACTOR);
+    await pass(60 * MINUTE);
+    await pass(90 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(120 * MINUTE);
+    await pass(150 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+    // Anyone else's activity starts its quiet over, which is something new.
+    // The board's clock doesn't follow the engine's offset, so move it to when the note is written.
+    const start = Date.now();
+    vi.setSystemTime(start + 170 * MINUTE);
+    s.tasks.addNote(task.id, "Picked it back up", "claude-code");
+    vi.setSystemTime(start);
+    await pass(180 * MINUTE);
+    expect(agentRuns).toHaveLength(4);
+  });
+
+  it("asks the user itself once a task has been stuck a day, then leaves it alone until someone answers", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(24 * 60 * MINUTE);
+    // The check asked, not an agent: the task now waits on the user, so there is nothing for a run to look at.
+    expect(agentRuns).toHaveLength(2);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+    expect(s.tasks.summary(task.id).attentionRequest!.message).toContain("stuck for a day");
+    await pass(25 * 60 * MINUTE);
+    await pass(30 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(s.attention.clear(task.id, "user").cleared).toBe(true);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("doesn't ask the user in Preview", async () => {
+    const { s, busyTask, pass, on } = setup();
+    const task = busyTask();
+    on();
+    s.autopilot.updateEngine({ dryRun: true });
+    await pass(25 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("runs on Run now even when nothing has changed", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    requestOrchestrateRun(s, project.id, new Date());
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(agentRuns[1]!.run.dedupeKey).toContain(":manual:");
   });
 });
 

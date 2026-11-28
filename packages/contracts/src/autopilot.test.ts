@@ -7,6 +7,9 @@ import {
   inQuietHours,
   isAutopilotSessionName,
   isSupersededRun,
+  orchestrateChanged,
+  orchestrateQuietSince,
+  orchestrateStallBucket,
   resolveAutopilot,
   unretiredKey,
   type AutopilotRun,
@@ -209,5 +212,34 @@ describe("canRetryRun", () => {
     const later = run("b", at, { status: "succeeded" });
     expect(canRetryRun(failed, [later, failed])).toBe(false);
     expect(isSupersededRun(later, [later, failed])).toBe(false);
+  });
+});
+
+describe("Orchestrate's fingerprint", () => {
+  const now = new Date("2026-01-02T00:00:00.000Z");
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+
+  it("puts quiet time in steps of 30 minutes, 2, 8 and 24 hours", () => {
+    expect([0, 29, 30, 119, 120, 480, 1439, 1440, 10_000].map((m) => orchestrateStallBucket(ago(m), now))).toEqual([
+      0, 0, 1, 1, 2, 3, 3, 4, 4,
+    ]);
+  });
+
+  it("counts a thread's activity and a session at work, not only the board's", () => {
+    const thread = (status: "working" | "idle", lastActivityAt: string) =>
+      ({ kind: "t3_thread", role: null, snapshot: { title: "x", status, lastActivityAt } }) as never;
+    const createdAt = ago(600);
+    expect(orchestrateQuietSince({ createdAt, links: [] }, null, now)).toBe(createdAt);
+    expect(orchestrateQuietSince({ createdAt, links: [thread("idle", ago(10))] }, ago(90), now)).toBe(ago(10));
+    expect(orchestrateQuietSince({ createdAt, links: [thread("working", ago(300))] }, ago(90), now)).toBe(
+      now.toISOString(),
+    );
+  });
+
+  it("is changed by a new entry, not by one dropping out, and always without a last one", () => {
+    expect(orchestrateChanged(["a", "b"], null)).toBe(true);
+    expect(orchestrateChanged(["a"], ["a", "b"])).toBe(false);
+    expect(orchestrateChanged(["a", "c"], ["a", "b"])).toBe(true);
+    expect(orchestrateChanged([], [])).toBe(false);
   });
 });

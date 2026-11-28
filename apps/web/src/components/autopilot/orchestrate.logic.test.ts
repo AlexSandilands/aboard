@@ -59,6 +59,9 @@ describe("orchestrateLine", () => {
 
   it("says why no check is coming instead of counting down", () => {
     expect(orchestrateLine(state({ hold: "idle" }), quiet, now).text).toBe("Idle: nothing to check");
+    expect(orchestrateLine(state({ hold: "unchanged" }), quiet, now).text).toBe(
+      "Waiting: nothing has changed since the last check",
+    );
     expect(orchestrateLine(state({ hold: "paused" }), quiet, now).text).toContain("Paused");
     expect(orchestrateLine(state({ hold: "quiet_hours" }), quiet, now).text).toBe("Quiet hours: no checks until 07:00");
     expect(orchestrateLine(state({ hold: "daily_cap" }), quiet, now).text).toContain("until tomorrow");

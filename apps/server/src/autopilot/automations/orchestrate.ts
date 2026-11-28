@@ -8,7 +8,14 @@ import {
   latestMinutesSlot,
   localStamp,
   nextMinutesSlot,
+  ORCHESTRATE_ACTOR,
+  ORCHESTRATE_ESCALATE_BUCKET,
+  orchestrateChanged,
+  orchestrateFingerprint,
   orchestrateNeedsLooking,
+  orchestrateQuietSince,
+  orchestrateStallBucket,
+  taskLabel,
   ScheduledAgentAnswer,
   scheduledHandoverParts,
   SCHEDULED_AGENT_OUTPUT_SCHEMA,
@@ -93,6 +100,56 @@ function ranManuallySince(services: Services, projectId: string, since: Date, dr
   return services.autopilot
     .automationRunsForProject(AUTOPILOT_ORCHESTRATE, projectId, 20)
     .some((r) => r.dryRun === dryRun && r.dedupeKey.startsWith(prefix) && new Date(r.createdAt) >= since);
+}
+
+/**
+ * The fingerprint (`orchestrateFingerprint`) the project's latest Orchestrate run left, scheduled or Run now. Null
+ * when there is none to go by: no run, a run from before fingerprints, or one that failed or was cut short, so the
+ * next slot looks again.
+ */
+function lastFingerprint(services: Services, projectId: string, dryRun: boolean): string[] | null {
+  const last = services.autopilot
+    .automationRunsForProject(AUTOPILOT_ORCHESTRATE, projectId, 20)
+    .find((r) => r.dryRun === dryRun && !isRetried(r.dedupeKey));
+  // A dry run is recorded as skipped; a real one counts only once it has done its look.
+  if (!last || last.status !== (dryRun ? "skipped" : "succeeded")) return null;
+  const parsed = z.array(z.string()).safeParse(last.output?.fingerprint);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The project's tasks with when each went quiet, for `orchestrateFingerprint`. */
+function fingerprintTasks(services: Services, projectId: string, now: Date) {
+  return services.tasks
+    .summaries({ projectId })
+    .filter(orchestrateNeedsLooking)
+    .map((t) => ({
+      ...t,
+      quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, ORCHESTRATE_ACTOR), now),
+    }));
+}
+
+/**
+ * A task quiet for the last stall bucket (24 hours) has outlived every look Orchestrate gave it, and a skipped slot
+ * runs no agent to ask the user, so the check asks them itself, once: the request makes the task wait on the user, so
+ * it drops out of the fingerprint until someone answers it, which is activity and starts its quiet over.
+ */
+function escalateStuck(services: Services, tasks: ReturnType<typeof fingerprintTasks>, now: Date): string[] {
+  const asked: string[] = [];
+  for (const t of tasks) {
+    if (orchestrateStallBucket(t.quietSince, now) < ORCHESTRATE_ESCALATE_BUCKET) continue;
+    try {
+      services.attention.request(
+        t.id,
+        `${taskLabel(t)} has been stuck for a day: nothing has happened on it since ${t.quietSince.slice(0, 16).replace("T", " ")} UTC, ` +
+          "through Orchestrate's looks. Check its thread, its PR and its last notes.",
+        ORCHESTRATE_ACTOR,
+      );
+      asked.push(t.id);
+    } catch {
+      // Done or gone meanwhile: nothing to ask about.
+    }
+  }
+  return asked;
 }
 
 /**
@@ -292,6 +349,13 @@ export const orchestrate = defineAutomation({
     }
     return projects.flatMap(({ project, config, dryRun }): Candidate[] => {
       if (busy.has(project.id)) return [];
+      const tasks = fingerprintTasks(services, project.id, now);
+      // Asking the user changes the board, so not in Preview, nor while Autopilot is paused.
+      const asked = dryRun || services.autopilot.status().paused ? [] : escalateStuck(services, tasks, now);
+      const fingerprint = orchestrateFingerprint(
+        tasks.filter((t) => !asked.includes(t.id)),
+        now,
+      );
       const preview = () =>
         orchestratePrompt({
           project,
@@ -305,16 +369,24 @@ export const orchestrate = defineAutomation({
         const dedupeKey = manualKey(project.id, requested);
         if (!services.autopilot.hasRun(AUTOPILOT_ORCHESTRATE, dedupeKey, dryRun)) {
           return [
-            { dedupeKey, summary: `look over ${project.title} (run now)`, projectId: project.id, preview: preview() },
+            {
+              dedupeKey,
+              summary: `look over ${project.title} (run now)`,
+              projectId: project.id,
+              preview: preview(),
+              output: { fingerprint },
+            },
           ];
         }
         services.autopilot.clearRunRequest(AUTOPILOT_ORCHESTRATE, project.id);
       }
       // Nothing going on is nothing to orchestrate: no run, no spend.
-      if (!services.tasks.summaries({ projectId: project.id }).some(orchestrateNeedsLooking)) return [];
+      if (fingerprint.length === 0) return [];
       const slot = latestMinutesSlot(config.everyMinutes, now);
       // A Run now since the slot began has looked already; the next slot is the next look.
       if (ranManuallySince(services, project.id, slot, dryRun)) return [];
+      // Nothing new since the last look: the user may be away for days, and each look over the same flags costs a run.
+      if (!orchestrateChanged(fingerprint, lastFingerprint(services, project.id, dryRun))) return [];
       const stamp = localStamp(slot);
       return [
         {
@@ -322,6 +394,7 @@ export const orchestrate = defineAutomation({
           summary: `look over ${project.title} (${stamp.replace("T", " ").slice(0, 16)})`,
           projectId: project.id,
           preview: preview(),
+          output: { fingerprint },
         },
       ];
     });
@@ -350,6 +423,8 @@ export const orchestrate = defineAutomation({
       // start_task_session, served to this run only and bound to its project (mcp/runTools.ts), so no other agent
       // sees it and this one can't start sessions elsewhere.
       runTools: { toolSet: "orchestrate", target: { kind: "project", projectId: project.id } },
+      // Its notes and requests are its own, so they don't count as a task's activity (orchestrateQuietSince).
+      boardActor: ORCHESTRATE_ACTOR,
       outputSchema: SCHEDULED_AGENT_OUTPUT_SCHEMA,
     });
     const { result: _final, output, ...patch } = result;
@@ -360,10 +435,14 @@ export const orchestrate = defineAutomation({
       ...(answer.success
         ? {
             output: {
-              kind: "scheduled_agent",
-              summary: answer.data.summary.trim(),
-              handover: capHandover(answer.data.handover),
-            } satisfies ScheduledAgentRunOutput,
+              ...({
+                kind: "scheduled_agent",
+                summary: answer.data.summary.trim(),
+                handover: capHandover(answer.data.handover),
+              } satisfies ScheduledAgentRunOutput),
+              // What this look saw, which the next slot compares with (lastFingerprint).
+              ...(candidate.output?.fingerprint ? { fingerprint: candidate.output.fingerprint } : {}),
+            },
           }
         : {}),
     };
@@ -382,6 +461,7 @@ function holdAt(
   services: Services,
   projectId: string,
   enabled: boolean,
+  dryRun: boolean,
   slot: Date,
   now: Date,
 ): OrchestrateHold | null {
@@ -391,7 +471,9 @@ function holdAt(
   if (inQuietHours(engine.quietHours, slot.getHours() * 60 + slot.getMinutes())) return "quiet_hours";
   // The caps as they stand now; a slot after midnight starts a new day, so they don't hold it.
   if (slot.getDate() === now.getDate() && dailyCapHold(services, engine, now)) return "daily_cap";
-  if (!services.tasks.summaries({ projectId }).some(orchestrateNeedsLooking)) return "idle";
+  const fingerprint = orchestrateFingerprint(fingerprintTasks(services, projectId, now), slot);
+  if (fingerprint.length === 0) return "idle";
+  if (!orchestrateChanged(fingerprint, lastFingerprint(services, projectId, dryRun))) return "unchanged";
   return null;
 }
 
@@ -412,7 +494,7 @@ export function orchestrateState(services: Services, projectId: string, now: Dat
     enabled: resolved.enabled,
     everyMinutes,
     nextSlotAt: next.toISOString(),
-    hold: holdAt(services, project.id, resolved.enabled, next, now),
+    hold: holdAt(services, project.id, resolved.enabled, dryRun, next, now),
     running: services.autopilot
       .status()
       .active.some((r) => r.automation === AUTOPILOT_ORCHESTRATE && r.projectId === project.id),

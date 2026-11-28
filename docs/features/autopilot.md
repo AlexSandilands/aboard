@@ -1079,6 +1079,22 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   `orchestrateNeedsLooking` in contracts, so the board's lane pill reads it the same way. `nextMinutesSlot` gives the
   next slot (local midnight when the step doesn't fit in what is left of the day; it steps past wall times a DST change
   repeats).
+- **Nothing new, no run** (#241). The user may be away for days, so a slot whose board looks as it did at the last
+  look is skipped. `orchestrateFingerprint` in contracts gives one entry per task `orchestrateNeedsLooking` counts: its
+  status, its attention kinds, each PR's state, head, checks and mergeability, each thread's or session's status, and
+  a **stall bucket** (`orchestrateStallBucket`: under 30 minutes, 30 minutes, 2, 8 or 24 hours) of how long it has been
+  quiet. Quiet (`orchestrateQuietSince`) runs from the task's last activity by anyone but Orchestrate (its runs write
+  as `ORCHESTRATE_ACTOR` through `boardActor`, so their notes and requests don't count) or its thread's last activity;
+  a thread or session at work is activity now. The candidate carries the entries as `Candidate.output`, which
+  `record` writes to the run from the start (dry runs too), and the run's scheduled-agent answer keeps them as
+  `fingerprint`. A slot runs only when an entry is new since the latest run (`orchestrateChanged`, against
+  `lastFingerprint`): a task dropping out (done, or now waiting on the user) needs no look, and a latest run that
+  failed, was cut short or has no fingerprint (from before #241) leaves nothing to go by, so the slot runs. Crossing a
+  bucket is new, so a stall that outlives a look is looked at again, less and less often. Run now always runs.
+- **A day stuck.** A task the check finds in the 24-hour bucket has outlived every look, and a skipped slot runs no
+  agent to tell the user, so the check asks them itself: `attention.request` as `ORCHESTRATE_ACTOR` ("… has been
+  stuck for a day"), not in Preview nor while paused (`escalateStuck`). The request makes the task wait on the user, so
+  it drops out of the fingerprint; whoever clears it does so as themselves, which starts its quiet over.
 - **Run now.** The first run-now path in Autopilot. `POST /api/autopilot/orchestrate/:projectId/run`
   (`requestOrchestrateRun`) puts a request for the project in `AutopilotService.requestRun`, an in-memory map (a
   restart drops it), publishes `autopilot.changed` and starts a pass at once (`Integrations.autopilotPass`, when the
@@ -1093,7 +1109,8 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   of the blue later.
 - **State.** `GET /api/autopilot/orchestrate/:projectId` (`orchestrateState`, `OrchestrateState`) gives the switch,
   `everyMinutes`, `nextSlotAt`, `hold` (why that slot won't run, the first that applies: `off`, `paused`,
-  `quiet_hours` at the slot, `daily_cap`, `idle`), `running`, `requestedAt` and `lastRun` (the latest real run,
+  `quiet_hours` at the slot, `daily_cap`, `idle`, `unchanged`: nothing new since the last look, by the fingerprint at
+  the slot), `running`, `requestedAt` and `lastRun` (the latest real run,
   retried ones left out). Its section of the lane popover reads it (see
   [board-layout.md](board-layout.md#autopilot-on-the-board)). The quiet-hours and cap checks are the engine's
   (`agentHold` in `autopilot/limits.ts`).

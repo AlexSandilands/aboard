@@ -627,9 +627,10 @@ export type AutopilotOverview = z.infer<typeof AutopilotOverview>;
 
 /**
  * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause all,
- * quiet hours at the slot, a daily cap reached, or nothing to look at.
+ * quiet hours at the slot, a daily cap reached, nothing to look at, or nothing new since its last look
+ * (`orchestrateChanged`).
  */
-export const OrchestrateHold = z.enum(["off", "paused", "quiet_hours", "daily_cap", "idle"]);
+export const OrchestrateHold = z.enum(["off", "paused", "quiet_hours", "daily_cap", "idle", "unchanged"]);
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
@@ -668,6 +669,93 @@ export const orchestrateNeedsLooking = (
       (t.autoMerge === true ||
         (t.links.some((l) => l.kind === "pr" && isStalledPr(l.snapshot)) && !agentAtWork(t.links)))) ||
     t.attention.length > 0);
+
+/**
+ * The actor the board records an Orchestrate run's writes under (its notes, its requests for attention), and the
+ * engine's own request at the last stall bucket. They are Orchestrate's, so they don't count as the task's activity.
+ */
+export const ORCHESTRATE_ACTOR = "orchestrate";
+
+/**
+ * How long a task Orchestrate looks at has been quiet, in steps: under 30 minutes, then 30 minutes, 2 hours, 8 hours
+ * and 24 hours. Crossing one changes the task's fingerprint, so a stall that outlives a look is looked at again, less
+ * and less often. At the last one the engine asks the user instead (`ORCHESTRATE_ESCALATE_BUCKET`).
+ */
+export const ORCHESTRATE_STALL_MINUTES = [30, 120, 480, 1440] as const;
+export const ORCHESTRATE_ESCALATE_BUCKET = ORCHESTRATE_STALL_MINUTES.length;
+
+/** Which stall bucket `quietSince` falls in at `now`: 0 is under the first step. */
+export function orchestrateStallBucket(quietSince: string, now: Date): number {
+  const minutes = (now.getTime() - new Date(quietSince).getTime()) / 60_000;
+  return ORCHESTRATE_STALL_MINUTES.filter((m) => minutes >= m).length;
+}
+
+export type OrchestrateFingerprintTask = Pick<
+  TaskSummary,
+  "id" | "archivedAt" | "status" | "attention" | "autoMerge" | "manual" | "links"
+> & {
+  /** The task's last activity that isn't Orchestrate's own (see `orchestrateQuietSince`). */
+  quietSince: string;
+};
+
+/**
+ * When the task last showed signs of life: the later of its last board activity by anyone but Orchestrate, and its
+ * threads' last activity. A session or thread at work now is activity now (a reviewer can run for 40+ minutes and
+ * write nothing to the board).
+ */
+export function orchestrateQuietSince(
+  t: Pick<TaskSummary, "links" | "createdAt">,
+  lastBoardActivity: string | null,
+  now: Date,
+): string {
+  if (agentAtWork(t.links)) return now.toISOString();
+  const times = [lastBoardActivity ?? t.createdAt];
+  for (const l of t.links) {
+    if (l.kind === "t3_thread" && l.role !== "followup" && l.snapshot?.lastActivityAt) {
+      times.push(l.snapshot.lastActivityAt);
+    }
+  }
+  return times.reduce((a, b) => (new Date(b) > new Date(a) ? b : a));
+}
+
+/**
+ * What Orchestrate would find in a project, one entry per task it has a reason to look at (`orchestrateNeedsLooking`):
+ * the task's status, its attention kinds, each PR's state, head, checks and mergeability, each session's state, and
+ * its stall bucket. Sorted, so the same board gives the same entries.
+ */
+export function orchestrateFingerprint(tasks: readonly OrchestrateFingerprintTask[], now: Date): string[] {
+  return tasks
+    .filter(orchestrateNeedsLooking)
+    .map((t) => {
+      const parts = [
+        t.id,
+        t.status,
+        [...new Set(t.attention.map((a) => a.kind))].sort().join(","),
+        ...t.links.flatMap((l) => {
+          if (l.kind === "pr") {
+            const s = l.snapshot;
+            return [`pr:${l.id}:${s ? `${s.state}/${s.headOid ?? ""}/${s.checks}/${s.mergeable}` : "-"}`];
+          }
+          if (l.kind === "t3_thread" && l.role !== "followup") {
+            return [`t3:${l.id}:${l.snapshot ? `${l.snapshot.status}/${l.snapshot.settled ? "settled" : ""}` : "-"}`];
+          }
+          if (l.kind === "agent_session") return [`session:${l.id}:${l.snapshot?.status ?? "-"}`];
+          return [];
+        }),
+        `quiet:${orchestrateStallBucket(t.quietSince, now)}`,
+      ];
+      return parts.join("|");
+    })
+    .sort();
+}
+
+/**
+ * Whether a scheduled slot has something new to look at since the run that left `last`: an entry that run didn't
+ * see. A task that has dropped out (done, or now waiting on the user) needs no look, so it doesn't count. No
+ * fingerprint (a run from before them, or one that failed) always counts as changed.
+ */
+export const orchestrateChanged = (current: readonly string[], last: readonly string[] | null): boolean =>
+  last === null || current.some((entry) => !last.includes(entry));
 
 /** `GET /api/autopilot/orchestrate/:projectId`: Orchestrate in one project, for its section of the lane popover. */
 export const OrchestrateState = z.object({
