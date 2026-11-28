@@ -219,8 +219,10 @@ hide work it only previewed.
 `runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. Starting a run records `checkout_path`
 (`AutopilotRun.checkoutPath`, migration 062): its project's folder as it is then, found through its task when the run
 names no project, null with none. On a runner that folder is the checkout the user chose there
-([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so a machine's run says which checkout it used;
-the run's details show it as **Folder**, and it stays right after the project moves. An action can leave a structured result in
+([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so a machine's run says which checkout it used.
+A board run sent to the machine holding its task (`remoteWork`) starts with the board's folder, so the board replaces
+it with the machine's reported checkout as it sends the job, and the machine then sends its own (`runnerWork`, also
+on the copy it adopts). The run's details show it as **Folder**, and it stays right after the project moves. An action can leave a structured result in
 `output_json` (`ActionResult.output`, `AutopilotRun.output`) for a later automation to read; Review PRs leaves its
 verdict there. A custom automation's shell or script action fills in `exit_code` and `detail` (the output's tail); a dry run
 of a custom automation keeps in `detail` what it would have run (`Candidate.preview`). The UI labels a dry run

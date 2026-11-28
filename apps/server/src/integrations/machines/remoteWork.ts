@@ -151,7 +151,8 @@ export type JobEnding =
 
 export function createRemoteWork(deps: {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "can"> & Partial<Pick<MachinesIntegration, "check" | "comingUp">>;
+  machines: Pick<MachinesIntegration, "request" | "can"> &
+    Partial<Pick<MachinesIntegration, "check" | "comingUp" | "checkouts">>;
   runGit: RunGit;
   /**
    * One round of a machine's log (MachineSync.pump), read through once a run's job ends there before it is judged.
@@ -578,6 +579,10 @@ export function createRemoteWork(deps: {
         ? { ...patch, detail: [...notes, patch.detail].filter(Boolean).join("\n") }
         : patch;
     if (notes.length > 0) update({ detail: notes.join("\n") });
+    // The run started here, so it named the board's folder: it works in the machine's checkout, as the machine last
+    // reported it. The machine says the folder itself once it has the job (runnerWork); one too old to leaves this.
+    const reported = deps.machines.checkouts?.(machine.id)?.find((c) => c.projectId === task.projectId);
+    update({ checkoutPath: reported?.path ?? null });
     await syncSettings(machine.id).catch(() => {
       // The job's own request says what is wrong with the machine.
     });
