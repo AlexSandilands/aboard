@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
+import { childEnvironment } from "./childEnv.ts";
 import { killTree, liveGroups, POSIX_GROUPS } from "./processTree.ts";
 import { claudeRunUsage, type RunModelUsage } from "./runUsage.ts";
 
@@ -63,21 +64,22 @@ interface RunResult {
 /**
  * Spawns a CLI with piped stdio: through cmd.exe for a .cmd/.bat shim (an npm-installed CLI), which needs its own
  * quoting, else directly in its own process group on POSIX. The group is registered in `liveGroups`; the caller
- * removes it once the process has exited.
+ * removes it once the process has exited. Without an env it gets the server's, less the board's own variables.
  */
 export function spawnCli(
   exe: string,
   args: readonly string[],
   opts: { cwd?: string; env?: NodeJS.ProcessEnv },
 ): { child: ChildProcessWithoutNullStreams; group: number | undefined } {
+  const env = opts.env ?? childEnvironment();
   const child = /\.(cmd|bat)$/i.test(exe)
     ? spawn(process.env.ComSpec ?? "cmd.exe", cmdShimArgs(exe, args), {
         cwd: opts.cwd,
-        env: opts.env,
+        env,
         windowsHide: true,
         windowsVerbatimArguments: true,
       })
-    : spawn(exe, args, { cwd: opts.cwd, env: opts.env, windowsHide: true, detached: POSIX_GROUPS });
+    : spawn(exe, args, { cwd: opts.cwd, env, windowsHide: true, detached: POSIX_GROUPS });
   const group = POSIX_GROUPS ? child.pid : undefined;
   if (group !== undefined) liveGroups.add(group);
   return { child, group };
@@ -224,7 +226,7 @@ export interface ClaudeJob {
   prompt: string;
   args: string[];
   timeoutMs: number;
-  /** Replaces the environment; defaults to the server's. */
+  /** Replaces the environment (build it with childEnvironment); defaults to the server's, less the board's own. */
   env?: NodeJS.ProcessEnv;
 }
 

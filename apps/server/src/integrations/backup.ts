@@ -30,6 +30,7 @@ import {
   type RestoreTasksResult,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
+import { childEnvironment } from "./childEnv.ts";
 import {
   DUMP_ENTRIES,
   MACHINE_INFO_FILE,
@@ -69,7 +70,8 @@ export type RunGit = (args: string[], cwd: string) => Promise<GitResult>;
 
 // The machine's own git does the work, so pushing uses whatever credentials it already has (Git Credential
 // Manager, SSH keys) and the board never stores a token. GIT_TERMINAL_PROMPT=0 makes a missing credential fail
-// instead of waiting for input nobody will type.
+// instead of waiting for input nobody will type. A parent's git config by environment (an Autopilot push guard, when
+// the board runs inside an agent's run) stays out of it, as it does for agents (childEnvironment).
 export const defaultRunGit: RunGit = (args, cwd) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -81,7 +83,7 @@ export const defaultRunGit: RunGit = (args, cwd) =>
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
         encoding: "utf8",
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        env: childEnvironment({ GIT_TERMINAL_PROMPT: "0" }),
       },
       (error, stdout, stderr) => {
         if (!error) return resolve({ code: 0, stdout, stderr });

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { childEnvironment } from "./childEnv.ts";
 import {
   isTaskWindowName,
   type TerminalOpenIn,
@@ -544,6 +545,8 @@ export const spawnTerminal: SpawnTerminal = (spec) =>
   new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
+      // Agents in the terminal reach the board through their MCP config, not the server's variables.
+      env: childEnvironment(),
       detached: true,
       stdio: "ignore",
       windowsVerbatimArguments: spec.verbatim ?? false,

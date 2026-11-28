@@ -4,9 +4,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterAll } from "vitest";
+import { GIT_REDIRECTS, testEnv } from "./gitEnv.ts";
 
 export const git = (cwd: string, ...args: string[]): string =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: testEnv() }).trim();
+
+/**
+ * Sets `own` in process.env and takes the inherited git redirects out of it, so the code under test, which runs git
+ * with the server's environment, sees only the fixture's config. The board's own variables stay: a test may set
+ * them. Returns the restore. A test that passes its own env still gets it.
+ */
+function isolateGitEnv(own: Record<string, string>): () => void {
+  const saved: Record<string, string | undefined> = {};
+  const inherited = Object.keys(process.env).filter((name) => GIT_REDIRECTS.test(name.toUpperCase()));
+  for (const key of [...inherited, ...Object.keys(own)]) saved[key] = process.env[key];
+  for (const key of Object.keys(saved)) delete process.env[key];
+  Object.assign(process.env, own);
+  return () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
 
 /** The repositories as built once per test file, and copied for each fixture. */
 let template: string | null = null;
@@ -22,14 +42,9 @@ const pathSpellings = (path: string) => [path, path.replaceAll("\\", "\\\\"), pa
 
 function buildTemplate(): string {
   const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-worktrees-template-`));
-  const saved = {
-    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
-    GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
-  };
   const config = join(root, ".gitconfig");
   writeFileSync(config, "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
-  process.env.GIT_CONFIG_GLOBAL = config;
-  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  const restore = isolateGitEnv({ GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" });
   try {
     const origin = join(root, "origin.git");
     const checkout = join(root, "app");
@@ -53,10 +68,7 @@ function buildTemplate(): string {
     rmSync(root, { recursive: true, force: true });
     throw error;
   } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    restore();
   }
   return root;
 }
@@ -91,12 +103,7 @@ export function createGitFixture() {
     throw error;
   }
 
-  const saved = {
-    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
-    GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
-  };
-  process.env.GIT_CONFIG_GLOBAL = join(root, ".gitconfig");
-  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  const restore = isolateGitEnv({ GIT_CONFIG_GLOBAL: join(root, ".gitconfig"), GIT_CONFIG_NOSYSTEM: "1" });
 
   return {
     root,
@@ -104,10 +111,7 @@ export function createGitFixture() {
     checkout,
     worktrees: join(root, "worktrees"),
     cleanup() {
-      for (const [key, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
+      restore();
       rmSync(root, { recursive: true, force: true });
     },
   };
