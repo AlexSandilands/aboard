@@ -22,6 +22,7 @@ import {
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
+  prWaitsForAgent,
   prWaitsForLocalReview,
   type PrReviewBasis,
   type PrReviewHandoff,
@@ -46,6 +47,7 @@ import type { Services } from "../../services/types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
 import { classifyHeadMove, fetchForHeadMove, type HeadMove } from "../headMove.ts";
+import { headSeenSince, isPrLink } from "../mergeGate.ts";
 import {
   WorktreeHeadError,
   defineAutomation,
@@ -545,7 +547,7 @@ const basisOf = (output: Record<string, unknown> | null | undefined): PrReviewBa
   output?.basis === "carried" || output?.basis === "conflict_review" ? output.basis : undefined;
 
 /** Task PRs to review: the first source. */
-function taskPrCandidates({ services, projects }: CheckContext<ReviewPrsConfig>): Candidate[] {
+function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsConfig>): Candidate[] {
   return projects.flatMap(({ project, config }): Candidate[] =>
     services.tasks.summaries({ projectId: project.id }).flatMap((task): Candidate[] => {
       if (
@@ -555,22 +557,35 @@ function taskPrCandidates({ services, projects }: CheckContext<ReviewPrsConfig>)
         return [];
       }
       if (task.kind === "epic" || task.manual || task.archivedAt !== null || task.status === "done") return [];
-      // The local review comes first: a PR opened before it ended would be reviewed twice, and on a head the loop
-      // is about to change. A task not yet in Review hasn't started its loop (the move to Review opens round 1), so
-      // it waits too; in Review it waits while the loop runs. Without auto-review there is no loop to wait for.
-      if (prWaitsForLocalReview(task.status, task.review, services.reviews.effectiveAutoReview(task.id))) return [];
-      const links = task.links.flatMap((link) => {
-        if (link.kind !== "pr" || !link.ref || !link.snapshot) return [];
+      const reviewable = task.links.filter(isPrLink).flatMap((link) => {
+        if (!link.snapshot) return [];
         const { state, headOid, headRef, isCrossRepository } = link.snapshot;
         // Merged and closed PRs are never reviewed; a draft only when asked for. A fork's branch isn't on origin.
         if (state === "merged" || state === "closed" || (state === "draft" && !config.reviewDrafts)) return [];
         if (isCrossRepository) return [];
         return headOid && headRef ? [{ link, ref: link.ref, snapshot: link.snapshot, headOid, headRef }] : [];
       });
+      if (reviewable.length === 0) return [];
+      // The head is about to move: the local loop is still going (a PR opened before it ended would be reviewed
+      // twice), the task's agent is still at work (fixing the minors a round left open, say), or the head moved a
+      // moment ago. Without auto-review there is no loop to wait for, but the agent is waited for all the same.
+      const autoReview = services.reviews.effectiveAutoReview(task.id);
+      if (prWaitsForLocalReview(task.status, task.review, autoReview)) return [];
+      const allRuns = services.autopilot.runsForTask(task.id, 500);
+      const changes = services.links.prChanges(reviewable.map((r) => r.link.id));
+      const at = now.getTime();
+      const links = reviewable.filter(
+        ({ link }) =>
+          !prWaitsForAgent({
+            task,
+            autoReview,
+            runs: allRuns,
+            headSince: headSeenSince(link, changes.get(link.id)),
+            now: at,
+          }),
+      );
       if (links.length === 0) return [];
-      const runs = services.autopilot
-        .runsForTask(task.id, 500)
-        .filter((r) => r.automation === AUTOPILOT_REVIEW_PRS && !r.dryRun);
+      const runs = allRuns.filter((r) => r.automation === AUTOPILOT_REVIEW_PRS && !r.dryRun);
       return links.flatMap(({ link, ref, snapshot, headOid, headRef }): Candidate[] => {
         const headKey = prReviewDedupeKey(link.id, headOid);
         const atHead = runs.filter((r) => r.dedupeKey === headKey || r.dedupeKey.startsWith(`${headKey}:`));

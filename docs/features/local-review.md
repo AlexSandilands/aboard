@@ -56,7 +56,10 @@ the watchdog below (its grace, the nudge of the task's [implementing T3 thread](
 when auto-review is on for the task and the task is in Review (not Done or archived, where nothing would run the
 round). A PR opened before the loop ends would be reviewed on GitHub too, so
 Autopilot's [Review PRs](autopilot.md) waits for the loop (`reviewIsInProgress`), and
-`move_task` to Review with a PR already linked says to finish the loop first and push fixes to that PR.
+`move_task` to Review with a PR already linked says to finish the loop first and push fixes to that PR. A loop that
+ended with minors open still has the agent fixing them, so Review PRs also waits while the task's agent is at work,
+up to 45 minutes after the round's submission or the last push, and for two minutes after each push
+([Review PRs](autopilot.md), `prWaitsForAgent`).
 
 ### Findings
 

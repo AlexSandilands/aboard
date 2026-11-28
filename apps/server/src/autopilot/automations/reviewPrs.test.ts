@@ -79,6 +79,8 @@ function setup() {
   /** The PR's head on GitHub right now: what the snapshot says, as in the real integration. */
   let live: () => string = () => SHA_A;
   let liveOverride: string | null = null;
+  // The engine's clock runs ahead of the board's, past the settle window after a head move, unless a test sets it.
+  let clockOffset = 3 * 60_000;
   const runner: Runner = {
     start: async (request, update = () => {}): Promise<RunnerResult> => {
       requests.push(request);
@@ -119,6 +121,7 @@ function setup() {
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
+    now: () => new Date(Date.now() + clockOffset),
   });
   engines.push(engine);
   const s = h.services;
@@ -173,6 +176,8 @@ function setup() {
     setPr,
     pass,
     turnOn,
+    /** How far ahead of the board's clock the engine's runs. */
+    setClockOffset: (ms: number) => (clockOffset = ms),
     engineSettings: (patch: Partial<AutopilotEngineSettings>) => s.autopilot.updateEngine(patch),
     /** Review PRs' board-scope config (rounds) and Fix PRs' (the fix threshold the review applies). */
     prSettings: ({ rounds, fixThreshold }: { rounds?: number; fixThreshold?: string }) => {
@@ -608,6 +613,112 @@ describe("review PRs: triggers", () => {
   });
 });
 
+describe("review PRs: waiting for the task's agent", () => {
+  it("holds the PR while the agent fixes a minor the round left open, then reviews the final head once", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    s.settings.update({ autoReview: true });
+    turnOn();
+    setPr();
+    const thread = s.links.add(task.id, { value: "t3code://threads/env/impl" }, "agent");
+    s.links.setSnapshot(thread.id, { title: "Implementing", status: "working", settled: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    // The loop has ended: only a minor is open. The agent is still fixing it, so its push is on the way.
+    s.reviews.submit(task.id, { findings: [{ severity: "minor", title: "Rename x" }] }, "reviewer");
+    expect(s.tasks.summary(task.id).review?.state).toBe("clean");
+    await pass();
+    expect(requests).toHaveLength(0);
+    // The agent pushes the fix and finishes.
+    setPr({ headOid: SHA_B });
+    s.links.setSnapshot(thread.id, { title: "Implementing", status: "done", settled: false });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.prompt).toContain(`head commit ${SHA_B}`);
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("holds the PR while an agent session of the task's is busy, with auto-review off", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    s.tasks.update(task.id, { autoReview: false }, "agent");
+    turnOn();
+    setPr();
+    const session = s.links.add(
+      task.id,
+      {
+        agentSession: { harness: "claude-code", sessionId: "11111111-1111-4111-8111-111111111111", cwd: "/work/alpha" },
+      },
+      "agent",
+    );
+    s.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(0);
+    s.links.setSnapshot(session.id, { status: "idle", inApp: false });
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("isn't held by a thread waiting on CI or the user", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    turnOn();
+    setPr();
+    const thread = s.links.add(task.id, { value: "t3code://threads/env/impl" }, "agent");
+    s.links.setSnapshot(thread.id, { title: "Implementing", status: "waiting", settled: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("isn't held by a busy follow-up thread", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    turnOn();
+    setPr();
+    const ask = s.links.add(task.id, { value: "t3code://threads/env/ask" }, "user", { role: "followup" });
+    s.links.setSnapshot(ask.id, { title: "Questions", status: "working", settled: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("waits two minutes after the head moves", async () => {
+    const { s, task, setPr, pass, turnOn, requests, setClockOffset } = setup();
+    turnOn();
+    setPr();
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr({ headOid: SHA_B });
+    setClockOffset(30_000);
+    await pass();
+    expect(requests).toHaveLength(0);
+    setClockOffset(3 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.prompt).toContain(`head commit ${SHA_B}`);
+  });
+
+  it("stops waiting on a busy agent 45 minutes after the head moved", async () => {
+    const { s, task, setPr, pass, turnOn, requests, setClockOffset } = setup();
+    turnOn();
+    setPr();
+    // A session the board keeps reading as busy (a T3 thread's snapshot would go stale long before the ceiling).
+    const session = s.links.add(
+      task.id,
+      {
+        agentSession: { harness: "claude-code", sessionId: "22222222-2222-4222-8222-222222222222", cwd: "/work/alpha" },
+      },
+      "agent",
+    );
+    s.links.setSnapshot(session.id, { status: "busy", inApp: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    setPr({ headOid: SHA_B });
+    setClockOffset(44 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(0);
+    setClockOffset(46 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+});
+
 describe("review PRs: the agent", () => {
   it("runs read-only on the PR's branch, away from the board, and answers in the verdict's shape", async () => {
     const { requests, setPr, pass, turnOn } = setup();
@@ -759,7 +870,8 @@ describe("review PRs: the agent", () => {
     const [candidate] = await reviewPrs.check({
       services: s,
       engine: s.autopilot.engine(),
-      now: new Date(),
+      // Past the settle window after the PR was linked.
+      now: new Date(Date.now() + 3 * 60_000),
       projects: s.projects.list().map((project) => ({ project, config: reviewPrs.defaults, dryRun: false })),
       board: null,
     });

@@ -539,7 +539,20 @@ approves, asks for changes or hands them to the user.
   holds it. An agent that opens its PR early would otherwise get it reviewed on GitHub while the loop is still
   changing the code. A task sent back to In Progress after feedback waits for its next loop the same way. Once the
   loop ends (clean, or the round limit, stuck included) the PR's current head is reviewed as usual; a failed round
-  isn't waited on, and tasks with auto-review off are never held back.
+  isn't waited on, and tasks with auto-review off are never held back by the loop.
+- **While the task's agent works.** A round that ends with only minors open counts as a finished loop, but the agent is
+  told to fix them, so its push is on the way. So, with auto-review on or off, a PR also waits while the task's agent
+  is at work (`prWaitsForAgent` in `runThreads.ts`): a T3 thread of the task's `working` (or linked under two minutes ago
+  with no status read yet; not a follow-up, settled or archived thread, nor one whose snapshot the live poll stopped
+  refreshing ten minutes ago), an agent session the board reads as `busy`, or a Start planned, Fix PRs, Task sessions
+  or custom automation run on the task that is queued, running, or whose T3 thread is still `working`
+  (`t3RunWorking`). A thread waiting on subagents, a monitor or the user doesn't hold the PR: an agent watching CI, or
+  waiting for this review to merge, would otherwise wait on Review PRs while Review PRs waits on it. That wait ends 45 minutes
+  (`AGENT_WAIT_CEILING_MS`) after the later of the latest round's submission and the head's move (`headSeenSince`), so
+  a session left busy can't hold reviews for ever. And after every head move the PR waits two minutes
+  (`PR_SETTLE_MS`), so a run of pushes settles first. A waiting PR yields no candidate, so nothing is recorded; the
+  next pass looks again. Only Review PRs waits this way: Merge ready PRs already waits for its verdict at the current
+  head, and `merge_task_pr` and the `link` note keep the loop's gate alone.
 - **One at a time, and rounds.** While a review of the PR is queued or running, a new head commit waits; the next
   pass reviews the latest head with the earlier review in view. A PR gets at most **Rounds per PR** reviews (`rounds`,
   default 3): the rounds used are its real review runs, a failed one included and a skipped one (which
@@ -1130,7 +1143,9 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   working on the task, retry a failed run instead of pushing an empty commit, re-run a flaky CI job once,
   `request_attention` for what only the user can decide). Stalls are judged by the thread's status and the work's
   state, never by the age of the task's last board activity: a working thread or a pending or running local review
-  round is activity (a reviewer can run for 40+ minutes and write nothing to the board). A Review task with no PR
+  round is activity (a reviewer can run for 40+ minutes and write nothing to the board). A PR that Review PRs hasn't
+  reviewed yet while the task's agent is at work, or in the two minutes after a push, is waiting, not stalled; past
+  the 45-minute ceiling with nothing at work on it, it is. A Review task with no PR
   is asked for one only when `get_task` says the loop has ended, since with auto-review the PR is opened after the
   local loop; a stalled or failed round is sent back to its review loop instead. A PR left red or conflicting by a
   merge into the default branch is a stall like any other. A **green PR stuck on review threads** is one too: a Review

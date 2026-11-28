@@ -148,6 +148,8 @@ export const TaskReviewSummary = z.object({
   byBoard: z.boolean(),
   /** A clean Autopilot PR review after the last fix stood in for the re-review that no round was left to run. */
   verifiedOnPr: z.boolean(),
+  /** When the latest round was submitted (or failed); absent while it is open, and from servers before it was sent. */
+  completedAt: z.string().nullish(),
 });
 export type TaskReviewSummary = z.infer<typeof TaskReviewSummary>;
 
@@ -159,6 +161,7 @@ interface RoundLike {
   cycle: number;
   status: ReviewRoundStatus;
   reviewer: string | null;
+  completedAt?: string | null;
 }
 interface FindingLike {
   /** The round that raised it. */
@@ -191,6 +194,7 @@ export function deriveReviewSummary(
     open,
     byBoard: latest.reviewer === BOARD_REVIEWER,
     verifiedOnPr: false,
+    ...(latest.completedAt ? { completedAt: latest.completedAt } : {}),
   };
   if (latest.status !== "submitted") return { ...base, state: latest.status };
   if (open.blocking + open.major > 0) {
@@ -239,7 +243,8 @@ export const reviewIsInProgress = (summary: TaskReviewSummary | null, autoReview
 
 /**
  * Whether a task's PR has to wait for the local loop: with auto-review on, until the task is in Review (the move opens
- * round 1) and the loop has ended. Shared by Review PRs and the `link` note, so they can't drift apart.
+ * round 1) and the loop has ended. Shared by Review PRs and the `link` note, so they can't drift apart. Review PRs
+ * also waits for the task's agent to finish (`prWaitsForAgent` in runThreads.ts, which reads this first).
  */
 export const prWaitsForLocalReview = (status: string, review: TaskReviewSummary | null, autoReview: boolean): boolean =>
   autoReview && (status !== "review" || reviewIsInProgress(review, autoReview));
