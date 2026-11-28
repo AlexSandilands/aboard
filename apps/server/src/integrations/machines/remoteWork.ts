@@ -808,7 +808,8 @@ export function createRemoteWork(deps: {
     runner: (local) => ({
       start(request, update = () => {}) {
         const machine = holderOf(request.run.taskId);
-        // A nudge goes into a thread, which is on the board's machine whoever holds the task.
+        // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
+        // holding machine's T3 Code through that machine (withMachineThreads).
         if (!machine || request.kind === "nudge") return local.start(request, update);
         return startThere(machine, services().tasks.summary(request.run.taskId!), request, update);
       },
