@@ -73,14 +73,20 @@ export interface MachineSyncDeps {
   log?: Logger;
 }
 
+export interface HandOverOptions {
+  forRun?: string;
+  /** Called once the board holds the task, before anything else is awaited. */
+  onHeld?: () => void;
+}
+
 export interface MachineSync {
   /**
    * Hands a task to a connected machine, which then orders every change to it. A task flagged for Autopilot takes
    * the tasks it blocks (and theirs) that resolve to the same machine along, so the machine can start each when its
    * blockers finish while the board is off. Refused while a board Autopilot run on the task is going, except
-   * `forRun`: the Start planned run doing this hand-over.
+   * `forRun`: the Start planned run doing this hand-over. `onHeld` runs in the same step that records the hold.
    */
-  handOver(taskId: string, machineId: string, actor: string, opts?: { forRun?: string }): Promise<TaskDetail>;
+  handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
   /**
    * Takes a task back. The machine gives it up and its last changes are applied first; with `force` the board
    * doesn't wait for a machine it can't reach, and what that machine changed since is lost.
@@ -389,12 +395,17 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     taskId: string,
     machineId: string,
     actor: string,
-    opts: { forRun?: string } = {},
+    opts: HandOverOptions = {},
   ): Promise<TaskDetail> {
     const task = services().tasks.summary(taskId);
     const project = services().projects.get(task.projectId);
     const machine = services().machines.get(machineId);
-    const request = services().holds.prepare(taskId, machineId, await remoteOf(project.workspaceRoot), opts);
+    const request = services().holds.prepare(
+      taskId,
+      machineId,
+      await remoteOf(project.workspaceRoot),
+      opts.forRun ? { forRun: opts.forRun } : {},
+    );
     handing.add(taskId);
     try {
       await deps.work?.syncSettings(machineId);
@@ -407,6 +418,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       try {
         const { head } = LogPosition.parse(await res.json());
         const detail = services().holds.confirm(taskId, machineId, request.state, head, actor);
+        try {
+          opts.onHeld?.();
+        } catch (error) {
+          log.warn(`[machines] after handing ${taskLabel(task)} over: ${messageOf(error)}`);
+        }
         await afterHandOver(taskId, machine.id, machine.name);
         return detail;
       } catch (error) {

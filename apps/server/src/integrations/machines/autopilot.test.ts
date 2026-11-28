@@ -106,6 +106,7 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     onBoard,
     runnerPass,
     boardPass,
+    boardEngine,
     fail,
     machineRuns,
   };
@@ -565,6 +566,29 @@ describe("Starting a task set to run on a machine", () => {
     expect(runs.some((r) => r.dedupeKey.startsWith("retried:"))).toBe(false);
   });
 
+  it("doesn't start the task again while the hand-over is still going", async () => {
+    const { board, machine, first, onBoard, boardEngine, net } = await setup();
+    board.services.tasks.setRunOn(first.id, machine.id, "user");
+    // The machine takes its time answering the hand-over (a first clone, say).
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    net.rewrite = async (path, res) => {
+      if (path === "/machine/tasks") await answered;
+      return res;
+    };
+    await boardEngine.pass();
+    await vi.waitFor(() => expect(net.sent.some((r) => r.path === "/machine/tasks")).toBe(true));
+    // Its key is still the start's: another pass meanwhile finds it taken.
+    expect(board.services.autopilot.runsForTask(first.id)[0]?.dedupeKey).toMatch(/^start:/);
+    await boardEngine.pass();
+    answer();
+    await boardEngine.idle();
+    expect(onBoard).toEqual([]);
+    expect(board.services.autopilot.runsForTask(first.id)).toMatchObject([
+      { status: "skipped", dedupeKey: expect.stringMatching(/^handover:/) as unknown },
+    ]);
+  });
+
   it("gives the machine's run as it ended once the board is back, with no flag", async () => {
     const { board, machine, first, onRunner, runnerPass, boardPass, sync, link, clock } = await setup();
     // On the board's own clock, so the check for a start that never came looks too.
@@ -609,6 +633,26 @@ describe("Starting a task set to run on a machine", () => {
     expect(board.services.tasks.summary(first.id).attentionRequest?.message).toMatch(
       /^engine hasn't started #1 15 minutes after taking it/,
     );
+  });
+
+  it("gives a held task that only now can start the full wait before flagging it", async () => {
+    const { board, machine, first, second, sync, clock } = await setup();
+    clock.now = new Date();
+    // The second waits on the machine for the first, which the board keeps.
+    await board.integrations.machineSync.handOver(second.id, machine.id, "user");
+    await sync();
+    clock.now = new Date(clock.now.getTime() + 30 * 60_000);
+    await sync();
+
+    board.services.tasks.move(first.id, { status: "done" }, "user");
+    await sync();
+    await sync();
+    expect(board.services.tasks.summary(second.id).attentionRequest).toBeNull();
+
+    clock.now = new Date(clock.now.getTime() + 16 * 60_000);
+    await sync();
+    await sync();
+    expect(board.services.tasks.summary(second.id).attentionRequest?.message).toMatch(/hasn't started #2/);
   });
 
   it("doesn't flag a task the machine's quiet hours hold back", async () => {

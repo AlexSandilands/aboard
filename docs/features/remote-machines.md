@@ -639,10 +639,11 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:
-  - **A machine that runs Autopilot** (`machines.can(id, "autopilot") !== false`) starts it itself. Before the
-    hand-over the board's run gives up its `start:<task>:<statusChangedAt>` key for `handover:<task>:<runId>`
-    (`autopilot.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the only one with that key and
-    nothing retires either. The board's run then ends **skipped** with no job (`HandedOverError`): "Handed #N to
+  - **A machine that runs Autopilot** (`machines.can(id, "autopilot") !== false`) starts it itself. In the step that
+    records the hold (`handOver`'s `onHeld`), the board's run gives up its `start:<task>:<statusChangedAt>` key for
+    `handover:<task>:<runId>` (`autopilot.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the
+    only one with that key and nothing retires either. Until then the key keeps the board from starting the task again
+    while the hand-over goes on. The board's run then ends **skipped** with no job (`HandedOverError`): "Handed #N to
     devbox; its Autopilot starts it there", plus when it won't be at once (the machine's quiet hours, a full
     concurrency slot, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
     (`startedSince`). Such candidates are `startsNoAgent` (`Placement.handsOver`), so the board's quiet hours and caps
@@ -651,12 +652,13 @@ machine), then this machine. A machine the board no longer has counts as no choi
     held task, and the run keeps its `start:` key, so the board doesn't start the task again.
 
   A hand-over that fails (the machine can't be reached, can't clone the repository) fails the run with that reason,
-  with its `start:` key back; nothing starts here instead. After a pull-back before the machine started it, the board
+  under its `start:` key; nothing starts here instead. After a pull-back before the machine started it, the board
   starts the task itself. A hand-over by hand (`holds.prepare`) is refused while a board Autopilot run on the task is
   queued or running, except the start doing it (`forRun`): that run's key would no longer keep the machine's engine
-  off the same work. A held, flagged Planned task the machine hasn't started 15 minutes after the board caught up
-  with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as `autopilot`,
-  once per hold and entry into Planned; Pause all and the machine's quiet hours and caps are waits, not stuck. Start planned is the one way
+  off the same work. A held, flagged Planned task the machine hasn't started for 15 minutes of reads that each
+  caught up with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as
+  `autopilot`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
+  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. Start planned is the one way
   a task starts on a machine for now: before the hand-over, a thread or session from the hand-off window runs on this
   machine, so the window refuses one that would start the work of a task set to run elsewhere. Planning it is allowed
   (the task stays in Backlog or Planned). Once a machine holds the task, its threads and sessions start there

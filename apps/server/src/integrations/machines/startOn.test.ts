@@ -88,7 +88,7 @@ describe("where a task runs, on the board", () => {
     expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
   });
 
-  it("gives the run its key back when the hand-over fails", async () => {
+  it("leaves the run's key as it was when the hand-over fails", async () => {
     const { board, machine, task, link } = await setup();
     board.services.tasks.setRunOn(task.id, machine.id, "user");
     await link(false);

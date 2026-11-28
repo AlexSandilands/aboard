@@ -28,10 +28,11 @@ export interface HandedOver {
  * repository), so the run fails with that reason and nothing starts here instead. Null when nothing was handed over.
  *
  * To a machine that runs Autopilot itself, one engine starts the task: the machine's. The board's run gives up its
- * `start:` key for a hand-over one before the task goes, so the machine's own run of the start is the only one with
- * it, and the board's run is never mistaken for an earlier try of the same work (keepFromMachine). The key comes back
- * when the hand-over fails, so the board doesn't start the task again by itself. A machine without Autopilot gets the
- * board's run as a job, under its own key, as before.
+ * `start:` key for a hand-over one in the step that records the hold, so the machine's own run of the start is the only
+ * one with it, and the board's run is never mistaken for an earlier try of the same work (keepFromMachine). Until then
+ * the key keeps the board from starting the task again while the hand-over goes on (a clone can take minutes), and a
+ * hand-over that fails leaves it where it was. A machine without Autopilot gets the board's run as a job, under its own
+ * key, as before.
  */
 export async function handOverAtStart(
   services: Services,
@@ -46,19 +47,11 @@ export async function handOverAtStart(
   if (!where.machineId) return null;
   const machineName = where.machineName ?? services.machines.get(where.machineId).name;
   const autopilot = runsAutopilot(where.machineId) !== false;
-  if (autopilot) services.autopilot.rekey(run.id, `${HANDOVER_KEY_PREFIX}${run.taskId}:${run.id}`);
-  try {
-    await sync.handOver(run.taskId, where.machineId, START_ACTOR, { forRun: run.id });
-  } catch (error) {
-    if (autopilot) {
-      try {
-        services.autopilot.rekey(run.id, run.dedupeKey);
-      } catch {
-        // Another run has the key meanwhile: it is that run's start.
-      }
-    }
-    throw error;
-  }
+  const handOverKey = `${HANDOVER_KEY_PREFIX}${run.taskId}:${run.id}`;
+  await sync.handOver(run.taskId, where.machineId, START_ACTOR, {
+    forRun: run.id,
+    ...(autopilot ? { onHeld: () => void services.autopilot.rekey(run.id, handOverKey) } : {}),
+  });
   return { machineId: where.machineId, machineName, autopilot };
 }
 
