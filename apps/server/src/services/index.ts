@@ -130,12 +130,23 @@ export function createServices(deps: ServiceDeps): Services {
   // Recurring rules are built after the projects they belong to; an unarchived project starts them from now.
   let restartRecurring: ((projectIds: readonly string[]) => void) | null = null;
   const readRemote = deps.readRemote ?? (() => null);
+  // Whether a folder has a repository, read with git at most once a minute per folder: the Run on check asks inside a
+  // write, and a process there holds the transaction open.
+  const hasRemote = new Map<string, { at: number; has: boolean }>();
+  const repositoryAt = (root: string): boolean => {
+    const now = Date.now();
+    const hit = hasRemote.get(root);
+    if (hit && now - hit.at < 60_000) return hit.has;
+    const has = readRemote(root) !== null;
+    hasRemote.set(root, { at: now, has });
+    return has;
+  };
   const projects = createProjectsService(core, {
     // A project with no repository needs no folder on a machine, so no machine is known to lack it.
     checkout: (machineId, project) => {
       const state = deps.machineCheckout?.(machineId, project.id) ?? "unknown";
       if (state === "ready" || state === "unknown") return state;
-      return project.workspaceRoot && readRemote(project.workspaceRoot) ? state : "unknown";
+      return project.workspaceRoot && repositoryAt(project.workspaceRoot) ? state : "unknown";
     },
     onUnarchived: (id) => restartRecurring?.([id]),
     onTasksDeleted: (ids) => ids.forEach((id) => attachments.removeFilesOf(id)),

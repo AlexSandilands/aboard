@@ -5,7 +5,7 @@ import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckou
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { useMachineProjects, useMachines } from "~/state/machines";
-import type { RunOnOption } from "./runOn.logic";
+import { pendingCloneOutcome, type RunOnOption } from "./runOn.logic";
 
 // Choosing a machine the project isn't set up on (docs/features/remote-machines.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
@@ -112,27 +112,26 @@ function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
   const remove = usePending((s) => s.remove);
   const machineName = useMachines().data?.machines.find((m) => m.id === choice.machineId)?.name ?? "the machine";
   const view = projects.data?.projects.find((p) => p.projectId === choice.projectId);
-  // Until the clone has been seen going, a view without one is the one from before it started.
-  const sawClone = useRef(false);
+  const seen = useRef(false);
   const done = useRef(false);
   useEffect(() => {
-    if (!view || done.current) return;
-    if (view.clone?.state === "running") sawClone.current = true;
+    if (done.current) return;
+    if (view?.clone?.state === "running") seen.current = true;
+    const outcome = pendingCloneOutcome(view, seen.current);
+    if (outcome === "wait") return;
+    done.current = true;
+    remove(choice);
     const where = choice.target.kind === "task" ? choice.target.label : choice.target.name;
-    if (view.state === "ready" && !view.clone) {
-      done.current = true;
-      remove(choice);
+    if (outcome === "save") {
       void save(choice).catch(failed(`Couldn't move ${where} to ${machineName}`));
-    } else if (view.clone?.state === "failed" || (sawClone.current && !view.clone)) {
-      // Failed (the machine's card says why) or cancelled: the choice stays as it was.
-      done.current = true;
-      remove(choice);
-      toastManager.add({
-        type: "error",
-        title: choice.target.kind === "task" ? `${where} stays where it was` : `${where}'s Runs on stays as it was`,
-        description: `The clone on ${machineName} didn't finish, so it wasn't moved there.`,
-      });
+      return;
     }
+    // Failed (the machine's card says why) or cancelled: the choice stays as it was.
+    toastManager.add({
+      type: "error",
+      title: choice.target.kind === "task" ? `${where} stays where it was` : `${where}'s Runs on stays as it was`,
+      description: `The clone on ${machineName} didn't finish, so it wasn't moved there.`,
+    });
   }, [view, choice, remove, machineName]);
   return null;
 }

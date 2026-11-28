@@ -293,3 +293,19 @@ export function launchElsewhere(
     "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.";
   return { blocker: `${headline} ${detail}`, status: { level: "error", headline, detail } };
 }
+
+/**
+ * What a Run on choice waiting for a clone does with the machine's latest view of the project: `save` once the folder
+ * is ready and the clone gone, `drop` once the clone it watched failed or was cancelled, `wait` otherwise. `seen` is
+ * whether this watch has seen the clone running: until it has, a failed entry is one from an earlier try (the server
+ * keeps it until dismissed), and no entry is the view from before the clone started.
+ */
+export function pendingCloneOutcome(
+  view: Pick<MachineProjectView, "state" | "clone"> | undefined,
+  seen: boolean,
+): "save" | "drop" | "wait" {
+  if (!view || view.clone?.state === "running") return "wait";
+  if (view.state === "ready" && !view.clone) return "save";
+  if (!seen) return "wait";
+  return "drop";
+}

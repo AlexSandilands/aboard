@@ -128,9 +128,10 @@ const machineProjectsQuery = (machineId: string) => ({
 export function useProjectCheckouts(
   projectId: string | undefined,
   machineIds: readonly string[],
+  enabled = true,
 ): (machineId: string) => MachineProjectView | undefined {
   const results = useQueries({
-    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: projectId !== undefined })),
+    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: enabled && projectId !== undefined })),
   });
   const byMachine = new Map<string, MachineProjectView | undefined>();
   machineIds.forEach((id, i) => {

@@ -264,8 +264,10 @@ export function createMachineProjects(deps: {
       void (async () => {
         try {
           await startClone(machineId, await copiedOf(projectId), input, tracked);
-          clones.delete(key);
+          // The report first, then the entry: a view in between reads "cloning", never "not set up, no clone", which
+          // a choice waiting on the clone would take for a cancel.
           await deps.machines.refresh(machineId);
+          clones.delete(key);
         } catch (error) {
           if (tracked.abort.signal.aborted) clones.delete(key);
           else {

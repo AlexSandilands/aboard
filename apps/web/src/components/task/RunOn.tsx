@@ -132,11 +132,16 @@ function useTaskRunOnMenu(
   task: RunOnTask,
   project: Pick<Project, "workspaceRoot" | "runOn"> | undefined,
   machines: Machine[],
+  choosable: boolean,
 ) {
   const setRunOn = useSetRunOn(task.id);
+  // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
+  // refetches on each machines.changed, and the server reads every project's remote for it.
+  const [warm, setWarm] = useState(false);
   const checkoutOf = useProjectCheckouts(
     task.projectId,
     machines.filter(machineUsable).map((m) => m.id),
+    choosable && warm,
   );
   const options = runOnOptions(project, machines, checkoutOf);
   const value = task.runOn ?? null;
@@ -150,7 +155,16 @@ function useTaskRunOnMenu(
   const onPick = (option: RunOnOption) => {
     if (!setUp.pick(option)) setRunOn.mutate(option.value);
   };
-  return { options, value, onPick, dialog: setUp.dialog, pending: setRunOn.isPending };
+  const warmUp = () => setWarm(true);
+  return {
+    options,
+    value,
+    onPick,
+    dialog: setUp.dialog,
+    pending: setRunOn.isPending,
+    triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
+    onOpenChange: (open: boolean) => open && warmUp(),
+  };
 }
 
 /**
@@ -160,14 +174,15 @@ function useTaskRunOnMenu(
  */
 export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} />;
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
     <>
-      <Menu>
+      <Menu onOpenChange={menu.onOpenChange}>
         <MenuTrigger
+          {...menu.triggerProps}
           render={
             <button
               type="button"
@@ -372,7 +387,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
  */
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable);
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -396,8 +411,11 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
     <>
-      <Menu>
-        <MenuTrigger render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}>
+      <Menu onOpenChange={menu.onOpenChange}>
+        <MenuTrigger
+          {...menu.triggerProps}
+          render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}
+        >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
           {placement.state === "will" ? placement.machine.name : "This machine"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />

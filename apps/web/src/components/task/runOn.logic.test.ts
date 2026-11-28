@@ -8,6 +8,7 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  pendingCloneOutcome,
   runOnGroups,
   runOnOptions,
   type CheckoutOf,
@@ -239,5 +240,32 @@ describe("stripShowsMachine", () => {
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
+  });
+});
+
+describe("pendingCloneOutcome", () => {
+  const clone = (state: "running" | "failed") => ({ state, path: "~/app", progress: null, error: null });
+  const notSetUp = { state: "not-set-up" as const, clone: null };
+
+  it("waits for the view, and while the clone runs", () => {
+    expect(pendingCloneOutcome(undefined, false)).toBe("wait");
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("running") }, true)).toBe("wait");
+  });
+
+  it("saves once the folder is ready and the clone has gone", () => {
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, true)).toBe("save");
+    // A clone so quick the watch never saw it running.
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, false)).toBe("save");
+  });
+
+  it("drops the choice once the clone it watched failed or was cancelled", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
+    expect(pendingCloneOutcome(notSetUp, true)).toBe("drop");
+  });
+
+  it("ignores what the view showed before this clone started", () => {
+    // An earlier try's failure, kept until dismissed, and the view from before the new clone began.
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, false)).toBe("wait");
+    expect(pendingCloneOutcome(notSetUp, false)).toBe("wait");
   });
 });
