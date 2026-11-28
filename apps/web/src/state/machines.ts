@@ -13,12 +13,13 @@ import {
   type MachineFixId,
   type MachineFolderSuggestions,
   type StartMachineFixInput,
+  type MachineProjectView,
   type MachineProjectsView,
   type MachineProjectT3,
   type MachinesResponse,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
@@ -125,11 +126,40 @@ export function useConnectMachineT3() {
  * `machines.changed` (a check, a set-up, a clone's progress) refetches it.
  */
 export function useMachineProjects(machineId: string | null) {
-  return useQuery({
-    queryKey: [...queryKeys.machines, machineId, "projects"],
-    queryFn: ({ signal }) => api<MachineProjectsView>(`/api/machines/${enc(machineId!)}/projects`, { signal }),
-    enabled: machineId !== null,
+  return useQuery({ ...machineProjectsQuery(machineId ?? ""), enabled: machineId !== null });
+}
+
+/** The cache key of a machine's Projects view. */
+export const machineProjectsKey = (machineId: string) => [...queryKeys.machines, machineId, "projects"];
+
+const machineProjectsQuery = (machineId: string) => ({
+  queryKey: machineProjectsKey(machineId),
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<MachineProjectsView>(`/api/machines/${enc(machineId)}/projects`, { signal }),
+});
+
+/**
+ * The project's checkout on each of the machines, as useMachineProjects reads it (one cache entry per machine, shared
+ * with the machine's card): undefined for a machine still loading, or one that can't say.
+ */
+export function useProjectCheckouts(
+  projectId: string | undefined,
+  machineIds: readonly string[],
+  enabled = true,
+): { checkoutOf: (machineId: string) => MachineProjectView | undefined; loading: (machineId: string) => boolean } {
+  const on = enabled && projectId !== undefined;
+  const results = useQueries({
+    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: on })),
   });
+  const byMachine = new Map<string, MachineProjectView | undefined>();
+  const pending = new Set<string>();
+  machineIds.forEach((id, i) => {
+    const result = results[i];
+    const view = result?.data;
+    if (on && !view && result?.isPending) pending.add(id);
+    byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
+  });
+  return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
 }
 
 /**

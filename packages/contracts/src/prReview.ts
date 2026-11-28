@@ -18,6 +18,13 @@ export const AUTOPILOT_REVIEW_PRS = "review_prs";
 export const reviewsTaskPrs = (resolved: { source: string; config: Record<string, unknown> | null }): boolean =>
   resolved.source === "epic" || resolved.config?.ownPrs !== false;
 
+/**
+ * What a Review PRs run that stopped for the user leaves on its output (`output[key] === true`), so a retry of it grants
+ * one more review round, or one more conflict resolution review. The panel reads them to say so on Retry.
+ */
+export const REVIEW_ROUNDS_USED_UP = "roundsUsedUp";
+export const CONFLICT_REVIEWS_USED_UP = "conflictReviewsUsedUp";
+
 /** The fix automation's key (docs/features/autopilot.md#fix-prs), which acts on the reviews' hand-off. */
 export const AUTOPILOT_FIX_PRS = "fix_prs";
 

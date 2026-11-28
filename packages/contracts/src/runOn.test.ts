@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RUN_HERE, resolveRunOn, runOnLocked } from "./runOn.ts";
+import { RUN_HERE, handsOverAtLaunch, resolveRunOn, runOnLocked } from "./runOn.ts";
 
 const known = (id: string) => id === "engine" || id === "mini";
 
@@ -33,5 +33,17 @@ describe("runOnLocked", () => {
   it("locks a task once it has started, or while a machine holds it", () => {
     expect(runOnLocked({ status: "in_progress" })).toBe(true);
     expect(runOnLocked({ status: "planned", hold: { machineId: "engine" } })).toBe(true);
+  });
+});
+
+describe("handsOverAtLaunch", () => {
+  it("is a code task in Backlog that no machine holds", () => {
+    expect(handsOverAtLaunch({ status: "backlog" })).toBe(true);
+    expect(handsOverAtLaunch({ status: "planned" })).toBe(false);
+    expect(handsOverAtLaunch({ status: "in_progress" })).toBe(false);
+    expect(handsOverAtLaunch({ status: "backlog", hold: { machineId: "engine" } })).toBe(false);
+    expect(handsOverAtLaunch({ status: "backlog", kind: "epic" })).toBe(false);
+    expect(handsOverAtLaunch({ status: "backlog", manual: true })).toBe(false);
+    expect(handsOverAtLaunch({ status: "backlog", archivedAt: "2026-11-01T00:00:00.000Z" })).toBe(false);
   });
 });

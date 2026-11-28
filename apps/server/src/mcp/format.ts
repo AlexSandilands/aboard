@@ -922,9 +922,12 @@ export function renderTaskDetail(
     );
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
-    lines.push(
-      `Machine: ${opts.startsOn.machineName} (${whose}; Autopilot hands the task to it when it starts the task. Only the user changes where a task runs)`,
-    );
+    // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
+    const goes =
+      task.status === "backlog"
+        ? "a session the user starts on it from the board hands the task to it first, and Autopilot starts it there"
+        : "Autopilot hands the task to it when it starts the task";
+    lines.push(`Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Only the user changes where a task runs)`);
   } else if (task.ranOn) {
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }

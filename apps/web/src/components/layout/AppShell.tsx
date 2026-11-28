@@ -26,6 +26,7 @@ import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
 import { IS_MAC, isEditableTarget, isInsidePopup, isRecordingShortcut } from "./keyboard";
 import { resolveCommand, runsImmediately } from "./keyboard.logic";
+import { PendingRunOn } from "~/components/task/RunOnSetUp";
 import { useResolvedKeybindings } from "./useKeybindings";
 
 const SIDEBAR_WIDTH_STORAGE_KEY = storageKey("sidebar-width");
@@ -81,6 +82,7 @@ export function AppShell({
       <ThemeEditorHost />
       <UpdatePill />
       <ReleaseNotesHost />
+      <PendingRunOn />
     </SidebarProvider>
   );
 }

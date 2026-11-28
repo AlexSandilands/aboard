@@ -4,13 +4,18 @@ import {
   canChooseRunOn,
   heldLabel,
   launchElsewhere,
+  sessionMachine,
   stripShowsMachine,
   machineNumberParts,
   placementOf,
   placementTitle,
+  pendingCloneOutcome,
   ranLabel,
+  runOnGroups,
   runOnOptions,
   withFolder,
+  withoutPlace,
+  type CheckoutOf,
   type Placement,
 } from "./runOn.logic";
 
@@ -83,8 +88,13 @@ describe("placementOf", () => {
     expect(placementOf(task({ runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
+      atLaunch: false,
     });
-    expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({ state: "will", machine: engine });
+    expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({
+      state: "will",
+      machine: engine,
+      atLaunch: false,
+    });
     expect(placementOf(task({ runOn: "here" }), { ...project, runOn: "engine" }, machines)).toEqual({ state: "here" });
   });
 
@@ -165,6 +175,76 @@ describe("choosing the machine", () => {
       { value: "studio", detail: "Can't be reached", disabled: true },
     ]);
   });
+
+  it("hands a Backlog task over when a session starts on it, and a Planned one only when Autopilot starts it", () => {
+    expect(placementOf(task({ status: "backlog", runOn: "engine" }), project, machines)).toEqual({
+      state: "will",
+      machine: engine,
+      atLaunch: true,
+    });
+    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: false });
+  });
+});
+
+describe("runOnOptions with each machine's checkout", () => {
+  const box = machine("box");
+  const nas = machine("nas", "unreachable");
+  const all = [engine, machine("studio"), box, nas];
+  const checkouts: CheckoutOf = (id) =>
+    ({
+      engine: { state: "ready", path: "~/code/app" },
+      studio: { state: "not-set-up", path: null },
+      nas: { state: "ready", path: "~/src/app" },
+    })[id] as ReturnType<CheckoutOf>;
+
+  it("shows the folder where the project is set up, and Set up where it isn't", () => {
+    expect(runOnOptions(project, all, checkouts).slice(2)).toMatchObject([
+      { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
+      { value: "studio", detail: "Not set up · Set up…", group: "set-up", needsSetUp: true, disabled: false },
+      // An older runner, or one not heard from yet, can't say: it can be chosen as it is.
+      { value: "box", detail: "Connected", group: "ready", needsSetUp: false, state: { state: "unknown" } },
+      { value: "nas", detail: "Can't be reached", group: "offline", needsSetUp: false, disabled: true },
+    ]);
+  });
+
+  it("holds a machine back while its projects are still being read", () => {
+    const [, , option] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      (id) => id === "engine",
+    );
+    expect(option).toMatchObject({ detail: "Checking…", disabled: true, needsSetUp: false });
+    // Once read, an older runner that can't say is a choice like any other.
+    const [, , known] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      () => false,
+    );
+    expect(known).toMatchObject({ detail: "Connected", disabled: false });
+  });
+
+  it("asks for Set up again when the chosen folder is gone", () => {
+    const [, , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
+    expect(option).toMatchObject({
+      detail: "~/old/app isn't there any more · Set up…",
+      group: "set-up",
+      needsSetUp: true,
+      state: { state: "not-set-up", folder: "~/old/app" },
+    });
+  });
+
+  it("groups the machines under Ready, Needs setting up and Can't be reached, leaving out empty groups", () => {
+    const groups = runOnGroups(runOnOptions(project, all, checkouts));
+    expect(groups.map((g) => [g.label, g.options.map((o) => o.value)])).toEqual([
+      [null, [null, "here"]],
+      ["Ready", ["engine", "box"]],
+      ["Needs setting up", ["studio"]],
+      ["Can't be reached", ["nas"]],
+    ]);
+    expect(runOnGroups(runOnOptions(project, [engine], checkouts)).map((g) => g.label)).toEqual([null, "Ready"]);
+  });
 });
 
 describe("a machine that can't open CLI sessions", () => {
@@ -182,7 +262,7 @@ describe("a machine that can't open CLI sessions", () => {
 });
 
 describe("machineNumberParts", () => {
-  const will = { state: "will", machine: engine } as const;
+  const will = { state: "will", machine: engine, atLaunch: false } as const;
   const heldBy = (machineId: string) =>
     ({
       state: "held",
@@ -207,7 +287,8 @@ describe("machineNumberParts", () => {
 });
 
 describe("launchElsewhere", () => {
-  const will = { state: "will", machine: engine } as const;
+  const will = { state: "will", machine: engine, atLaunch: false } as const;
+  const atLaunch = { state: "will", machine: engine, atLaunch: true } as const;
   const held = {
     state: "held",
     machineId: "engine",
@@ -217,13 +298,29 @@ describe("launchElsewhere", () => {
     offline: false,
   } as const;
 
-  it("lets a planning thread run here for a task that will start on a machine, with a warning that it runs here", () => {
+  it("hands a Backlog task to its machine for any session, saying so as a warning", () => {
+    for (const planning of [true, false]) {
+      expect(launchElsewhere(atLaunch, planning)).toEqual({
+        blocker: null,
+        status: {
+          level: "warning",
+          headline: "This hands the task to engine.",
+          detail: "The session runs on engine, and the task stays there until you pull it back.",
+        },
+      });
+    }
+    expect(launchElsewhere(atLaunch, true, "t3").status?.detail).toBe(
+      "The thread runs on engine, and the task stays there until you pull it back.",
+    );
+  });
+
+  it("lets a planning thread on a Planned task run here, with a warning that it runs here", () => {
     const { blocker, status } = launchElsewhere(will, true);
     expect(blocker).toBeNull();
     expect(status).toEqual({
       level: "warning",
-      headline: "This runs on this machine.",
-      detail: "engine is where the task starts when Autopilot starts it.",
+      headline: "This runs on this machine, not engine.",
+      detail: "A Planned task goes to engine when Autopilot's Start planned starts it.",
     });
   });
 
@@ -245,6 +342,30 @@ describe("launchElsewhere", () => {
   });
 });
 
+describe("sessionMachine", () => {
+  it("is the machine holding the task, or the one a Backlog task is handed to at launch", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: true })).toEqual({
+      machineId: "engine",
+      machineName: "engine",
+    });
+    expect(
+      sessionMachine({
+        state: "held",
+        machineId: "studio",
+        machineName: "studio",
+        machine: studio,
+        waiting: 0,
+        offline: true,
+      }),
+    ).toEqual({ machineId: "studio", machineName: "studio" });
+  });
+
+  it("is null for a Planned task, which starts here until Autopilot hands it over, and for one that runs here", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
+    expect(sessionMachine({ state: "here" })).toBeNull();
+  });
+});
+
 describe("stripShowsMachine", () => {
   it("shows the machine while the task can be pointed elsewhere, or once a machine holds it", () => {
     expect(stripShowsMachine({ state: "here" }, true)).toBe(true);
@@ -258,5 +379,66 @@ describe("stripShowsMachine", () => {
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
+  });
+});
+
+describe("pendingCloneOutcome", () => {
+  const clone = (state: "running" | "failed") => ({ state, path: "~/app", progress: null, error: null });
+  const notSetUp = { state: "not-set-up" as const, clone: null };
+
+  it("waits for the view, and while the clone runs", () => {
+    expect(pendingCloneOutcome(undefined, false)).toBe("wait");
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("running") }, true)).toBe("wait");
+  });
+
+  it("saves once the folder is ready and the clone has gone", () => {
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, true)).toBe("save");
+    // A clone so quick the watch never saw it running.
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, false)).toBe("save");
+  });
+
+  it("drops the choice once the clone it watched failed or was cancelled", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
+    expect(pendingCloneOutcome(notSetUp, true)).toBe("drop");
+  });
+
+  it("drops a clone that failed before it was ever seen running, once the view is read after it started", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
+  });
+
+  it("ignores what the view showed before this clone started", () => {
+    // An earlier try's failure, kept until dismissed, and the view from before the new clone began.
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, false)).toBe("wait");
+    expect(pendingCloneOutcome(notSetUp, false)).toBe("wait");
+  });
+});
+
+describe("withoutPlace", () => {
+  const taskChoice = (taskId: string, machineId: string) => ({
+    projectId: "p1",
+    machineId,
+    target: { kind: "task" as const, taskId },
+  });
+  const projectChoice = (projectId: string) => ({
+    projectId,
+    machineId: "studio",
+    target: { kind: "project" as const },
+  });
+
+  it("drops the waiting choice for the task a later choice is made for, and nothing else", () => {
+    const waiting = [taskChoice("t1", "studio"), taskChoice("t2", "studio"), projectChoice("p1")];
+    // The user picks This machine for t1 while its clone on studio still runs.
+    expect(withoutPlace(waiting, { projectId: "p1", target: { kind: "task", taskId: "t1" } })).toEqual([
+      taskChoice("t2", "studio"),
+      projectChoice("p1"),
+    ]);
+  });
+
+  it("drops the waiting choice for a project's Runs on, not its tasks' or another project's", () => {
+    const waiting = [taskChoice("t1", "studio"), projectChoice("p1"), projectChoice("p2")];
+    expect(withoutPlace(waiting, { projectId: "p1", target: { kind: "project" } })).toEqual([
+      taskChoice("t1", "studio"),
+      projectChoice("p2"),
+    ]);
   });
 });

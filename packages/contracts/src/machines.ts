@@ -60,6 +60,11 @@ export const MachineCapability = z.enum([
    * `sudo` in its status.
    */
   "prerequisiteFixes",
+  /**
+   * `POST /machine/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
+   * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
+   */
+  "launchHandOver",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -169,6 +174,28 @@ export const MachineT3Status = z.object({
   detail: z.string().nullable(),
 });
 export type MachineT3Status = z.infer<typeof MachineT3Status>;
+
+/**
+ * Why a machine's T3 Code can't start a thread now, as a sentence; null when it can (connected), or when that isn't
+ * known (not reached since the board started, or a runner from before it reported its T3 Code): the launch then says.
+ */
+export function machineT3Unavailable(machineName: string, t3: MachineT3Status | null | undefined): string | null {
+  const settings = `Settings › Machines › ${machineName}`;
+  switch (t3?.state) {
+    case "connected":
+      return null;
+    case "read-only":
+      return `${machineName}'s T3 Code is connected read-only, so it can't start threads: connect it again under ${settings}`;
+    case "not-connected":
+      return `${machineName}'s T3 Code isn't connected: connect it under ${settings}`;
+    case "not-running":
+      return `T3 Code isn't running on ${machineName}`;
+    case "error":
+      return `${machineName}'s T3 Code refused its connection: connect it again under ${settings}`;
+    case undefined:
+      return null;
+  }
+}
 
 /**
  * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run

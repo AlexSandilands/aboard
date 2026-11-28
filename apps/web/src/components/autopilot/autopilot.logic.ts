@@ -1,9 +1,16 @@
 import {
+  AUTOPILOT_FIX_PRS,
+  AUTOPILOT_REVIEW_PRS,
   automationTitleOf,
+  canRetryRun,
+  CONFLICT_REVIEWS_USED_UP,
+  FIX_GAVE_UP_KEY_PREFIX,
+  REVIEW_ROUNDS_USED_UP,
   DEFERRAL_TEXT,
   isRetried,
   ScheduledAgentRunOutput,
   type AutopilotActiveRun,
+  type AutopilotAutoPause,
   type AutopilotAutomation,
   type AutopilotConfig,
   type AutopilotField,
@@ -13,6 +20,7 @@ import {
   type AutopilotScopeEntry,
   type AutopilotStatus,
 } from "@repo/contracts";
+import { pausedForRun } from "./health.logic";
 
 // ── Lane pill and epic button ────────────────────────────────────────────
 
@@ -303,6 +311,36 @@ export function dismissableRun<T extends Pick<AutopilotRun, "needsAttention" | "
 ): T | null {
   if (!attention.some((a) => a.kind === "autopilot")) return null;
   return runs.find((r) => r.needsAttention && r.dismissedAt === null && !r.dryRun) ?? null;
+}
+
+/**
+ * The flagged run (`dismissableRun`) when its flag can also offer Retry: on the same terms as its row in the run list,
+ * so not once a later run superseded it, while its automation is paused in the project, or while it is deferred (its
+ * work comes round again by itself). `runs` is newest first.
+ */
+export function flagRetryRun(
+  runs: readonly AutopilotRun[],
+  attention: ReadonlyArray<{ kind: string }>,
+  autoPaused: readonly AutopilotAutoPause[] | undefined,
+): AutopilotRun | null {
+  const run = dismissableRun(runs, attention);
+  if (!run || run.deferred !== null || pausedForRun(autoPaused, run) || !canRetryRun(run, runs)) return null;
+  return run;
+}
+
+/** What Retry does for the run's automation, as the button's tooltip. */
+export function retryTitle(run: Pick<AutopilotRun, "automation" | "dedupeKey" | "output">): string {
+  // Only the runs that stopped for a limit grant one more; Review PRs' other skips and failures are just tried again.
+  if (run.automation === AUTOPILOT_REVIEW_PRS && run.output?.[REVIEW_ROUNDS_USED_UP] === true) {
+    return "Allow one more review round";
+  }
+  if (run.automation === AUTOPILOT_REVIEW_PRS && run.output?.[CONFLICT_REVIEWS_USED_UP] === true) {
+    return "Allow one more conflict resolution review";
+  }
+  if (run.automation === AUTOPILOT_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX)) {
+    return "Give Fix PRs a fresh set of attempts on this PR";
+  }
+  return "Let Autopilot try this again on its next pass";
 }
 
 /**

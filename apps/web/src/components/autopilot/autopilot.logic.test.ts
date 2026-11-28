@@ -9,6 +9,7 @@ import {
   modeDescription,
   previewHint,
   restoreMode,
+  retryTitle,
   automationTitle,
   dismissableRun,
   entryFor,
@@ -17,6 +18,7 @@ import {
   epicActiveRuns,
   epicPillState,
   fieldText,
+  flagRetryRun,
   formatCost,
   isClockTime,
   parseLimit,
@@ -329,6 +331,86 @@ describe("dismissableRun", () => {
     ];
     expect(dismissableRun(runs, flagged)).toBeNull();
     expect(dismissableRun([...runs, flaggedRun("live")], flagged)?.id).toBe("live");
+  });
+});
+
+describe("flagRetryRun", () => {
+  const base: AutopilotRun = {
+    id: "r1",
+    automation: "review_prs",
+    taskId: "t1",
+    projectId: "p1",
+    dedupeKey: "review:pr:l1:abc",
+    status: "skipped",
+    summary: "PR #3 changed after Review PRs' last round",
+    dryRun: false,
+    runner: null,
+    sessionId: null,
+    threadUrl: null,
+    worktreePath: null,
+    costUsd: null,
+    detail: null,
+    exitCode: null,
+    error: null,
+    deferred: null,
+    needsAttention: true,
+    dismissedAt: null,
+    output: null,
+    model: null,
+    createdAt: "2026-11-28T10:00:00.000Z",
+    startedAt: null,
+    finishedAt: null,
+    updatedAt: "2026-11-28T10:00:00.000Z",
+  };
+  const flagged = [{ kind: "autopilot" }];
+  const pause = { automation: "review_prs", projectId: "p1", projectTitle: "P", reason: "", pausedAt: "" };
+
+  it("offers the flagged run when its row would offer Retry", () => {
+    expect(flagRetryRun([base], flagged, [])?.id).toBe("r1");
+  });
+
+  it("offers nothing without an Autopilot flag on the task", () => {
+    expect(flagRetryRun([base], [], [])).toBeNull();
+  });
+
+  it("offers nothing for a flag a later run of its automation superseded", () => {
+    const later = { ...base, id: "r2", needsAttention: false, status: "succeeded" as const };
+    expect(flagRetryRun([later, base], flagged, [])).toBeNull();
+  });
+
+  it("offers nothing while the automation is paused in the run's project", () => {
+    expect(flagRetryRun([base], flagged, [pause])).toBeNull();
+    expect(flagRetryRun([base], flagged, [{ ...pause, projectId: "p2" }])?.id).toBe("r1");
+  });
+
+  it("offers nothing for a deferred, dry, already retried or succeeded run", () => {
+    expect(flagRetryRun([{ ...base, deferred: "head_moved" }], flagged, [])).toBeNull();
+    expect(flagRetryRun([{ ...base, dryRun: true }], flagged, [])).toBeNull();
+    expect(flagRetryRun([{ ...base, dedupeKey: "retried:r0:review:pr:l1:abc" }], flagged, [])).toBeNull();
+    expect(flagRetryRun([{ ...base, status: "succeeded" }], flagged, [])).toBeNull();
+  });
+});
+
+describe("retryTitle", () => {
+  const review = (output: Record<string, unknown> | null) => ({
+    automation: "review_prs",
+    dedupeKey: "review:pr:l1:abc",
+    output,
+  });
+
+  it("says what Retry grants for a run that stopped at a limit", () => {
+    expect(retryTitle(review({ roundsUsedUp: true, linkId: "l1" }))).toBe("Allow one more review round");
+    expect(retryTitle(review({ conflictReviewsUsedUp: true }))).toBe("Allow one more conflict resolution review");
+    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:gave_up:l1:checks", output: null })).toBe(
+      "Give Fix PRs a fresh set of attempts on this PR",
+    );
+  });
+
+  it("falls back to the generic text, for Review PRs' other skips and failures too", () => {
+    const generic = "Let Autopilot try this again on its next pass";
+    expect(retryTitle(review(null))).toBe(generic);
+    expect(retryTitle(review({ retry: true }))).toBe(generic);
+    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:pr:l1:abc", output: null })).toBe(generic);
   });
 });
 
