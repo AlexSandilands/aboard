@@ -435,7 +435,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     open: createRouteOpener(overrides.machines),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
     releaseUrl: deps.config.releaseUrl ?? null,
-    // Runs failed while the machine couldn't be reached are read again, and corrected by how their jobs ended.
+    // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
+    // ended.
     onConnected: (machineId) => void reattacher.correct(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });

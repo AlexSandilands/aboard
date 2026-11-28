@@ -841,7 +841,8 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
   there meanwhile, and what the agent does to the task arrives through the log either way. The run's own timeout is
   kept on the machine, which stops the agent.
 - Once a run's job has ended there, done or failed, the board reads the machine's log through (`catchUp`, with the
-  same awake-time budget) before handing the outcome to the automation: what the agent did to the task (Start
+  same awake-time budget; an entry it can't read ends it at once, as asking again won't get past it) before handing
+  the outcome to the automation: what the agent did to the task (Start
   planned's move out of Planned) reaches the board only through the log, and would otherwise be judged against the
   board's copy from before it.
 - A run given up on because its machine couldn't be reached is read again once it can be
@@ -1001,15 +1002,18 @@ is flagged by its automation. The job may well have finished there. So the run i
 task's hold, which a hand-back can end meanwhile), by `remoteWork` when the run's job was given up on and by the
 reattacher when a re-attach ended unreachable.
 
-When the machine's link next comes up (the transition to connected, `MachinesDeps.onConnected`, not every check that
-finds it so), `reattacher.correct` goes through that machine's marked runs, one pass per machine at a time:
+Whenever a pass of the machine's link finds it connected (as it comes up, and on each check after, about every 30
+seconds: `MachinesDeps.onConnected`), `reattacher.correct` goes through that machine's marked runs, one pass per
+machine at a time. Every check rather than only the moment the link comes up, because a run can be given up on while
+the link still looks up (requests failing behind a route that hasn't been dropped yet), or be marked during a pass.
+With nothing marked it is one indexed lookup. For each run:
 
 1. A run retried since, or made history by a later run of the same automation on its task (`isSupersededRun`),
    loses its mark and is left as it is: a late answer mustn't rewrite what stands now.
 2. The run's job is read with `work.reattach` (GET only, never a POST), to its end if it is still going. A machine
-   still out of reach keeps the mark for the next connection; one that can't say what became of the job (`unknown`,
+   still out of reach keeps the mark for a later pass; one that can't say what became of the job (`unknown`,
    `never_started`) loses it.
-3. The machine's log is read through (`catchUp`), and the run is judged as a re-attached one is (`afterRestart`): Start
+3. The machine's log is read through (`catchUp`; an entry the board can't read ends it at once), and the run is judged as a re-attached one is (`afterRestart`): Start
    planned succeeds when its agent moved the task out of Planned.
 4. `autopilot.correctOutcome` rewrites the run: status, summary, error and what the job recorded (cost, session). The
    flag stays only when the real outcome raises it. A run that succeeded has its inbox entry marked read and lifts

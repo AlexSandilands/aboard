@@ -14,9 +14,9 @@ export interface Reattacher {
   /** Reads the run's job on the machine until it ends, then ends the run. Never throws. */
   reattach(run: AutopilotRun, machineId: string): Promise<void>;
   /**
-   * The machine is connected again: reads the job of each run that was failed because it couldn't be reached, and
-   * corrects the run by how the job really ended. One pass per machine at a time; a call during one does nothing.
-   * Never throws.
+   * The machine is connected: reads the job of each run that was failed because it couldn't be reached, and corrects
+   * the run by how the job really ended. One pass per machine at a time; a call during one does nothing (the next
+   * check calls again). Never throws.
    */
   correct(machineId: string): Promise<void>;
 }

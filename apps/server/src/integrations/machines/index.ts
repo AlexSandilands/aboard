@@ -53,7 +53,10 @@ export interface MachinesDeps {
   spawnSsh?: SpawnSsh;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
-  /** A machine's link has just come up: from any other state to connected, not on every check that finds it so. */
+  /**
+   * After each pass of a machine's link that finds it connected: as it comes up, and on every check after (about every
+   * 30 seconds), so what was given up on while it seemed up is looked at again too.
+   */
   onConnected?: (id: string) => void;
   log?: Logger;
 }
@@ -241,6 +244,13 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     }
     entry.status = status;
     if (status) entry.update = null;
+    if (found.state === "connected") {
+      try {
+        deps.onConnected?.(id);
+      } catch (error) {
+        log.warn(`[machines] ${machine.name}: after reaching it: ${messageOf(error)}`);
+      }
+    }
     machines().observe(id, {
       version: descriptor.version,
       protocolVersion: descriptor.protocolVersion,
@@ -270,7 +280,6 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
 
   function startLink(machine: MachineRecord): void {
     live.get(machine.id)?.link.close();
-    let connection: LinkState["connection"] | null = null;
     const entry: Live = {
       status: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
@@ -280,18 +289,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
         routes: machine.routes,
         open: deps.open,
         probe: (url) => probe(machine, url),
-        onChange: (state) => {
-          const was = connection;
-          connection = state.connection;
-          changed();
-          if (state.connection === "connected" && was !== "connected") {
-            try {
-              deps.onConnected?.(machine.id);
-            } catch (error) {
-              log.warn(`[machines] ${machine.name}: after connecting: ${messageOf(error)}`);
-            }
-          }
-        },
+        onChange: () => changed(),
         onReached: (found, url) => reached(machine.id, found, url),
       }),
     };

@@ -57,8 +57,8 @@ export interface CatchUpDeps {
 }
 
 /**
- * Reads the machine's log until there is nothing more, tried again while it can't be read, for CATCH_UP_MS of awake
- * silence. An agent's own moves (out of Planned) reach the board this way, and a job that has ended must be judged by
+ * Reads the machine's log until there is nothing more, tried again while it can't be reached, for CATCH_UP_MS of awake
+ * silence; an entry the board can't read ends it at once. An agent's own moves (out of Planned) reach the board this way, and a job that has ended must be judged by
  * them. Never throws: once the budget is spent, what the board has is what it judges by (`what` says what).
  */
 export async function catchUp(deps: CatchUpDeps, machineId: string, what: string): Promise<boolean> {
@@ -70,7 +70,9 @@ export async function catchUp(deps: CatchUpDeps, machineId: string, what: string
       let result = await deps.pump(machineId);
       while (result.more && !result.error) result = await deps.pump(machineId);
       if (!result.error) return true;
-      throw new Error(result.error);
+      // An entry the board can't read holds replay there until a fix: asking again won't get past it.
+      deps.log.warn(`[machines] judging ${what} without the machine's latest changes: ${result.error}`);
+      return false;
     } catch (error) {
       const connected = deps.connected?.(machineId) ?? true;
       if (silence.failed({ startedAt, capMs: ROUND_CAP_MS, waitMs: delay, connected })) {

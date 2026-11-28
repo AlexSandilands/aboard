@@ -467,6 +467,15 @@ describe("a run failed because its machine couldn't be reached", () => {
     expect(board.services.autopilot.unreachableOn(machine.id)).toEqual([]);
   });
 
+  it("is corrected though the link never seemed to drop: every check that finds the machine looks", async () => {
+    const { board, runner, task, machine, given, runOf } = await lost();
+    const { run, work } = await given();
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    await board.integrations.machines.check(machine.id);
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded", needsAttention: false }));
+  });
+
   /** A failed Start planned run in the project, on a task of the board's own. */
   const failHere = (ctx: Awaited<ReturnType<typeof lost>>, key: string) => {
     const own = ctx.board.services.tasks.create({ projectId: ctx.project.id, title: key });

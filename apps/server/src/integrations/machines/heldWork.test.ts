@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { claudeProjectSlug } from "../claudeSessionTitle.ts";
-import { AUTOPILOT_REVIEW_PRS } from "@repo/contracts";
+import { AUTOPILOT_REVIEW_PRS, AUTOPILOT_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
 import { InterpreterMissingError } from "../scriptRunner.ts";
 import { createRemoteWork } from "./remoteWork.ts";
@@ -510,6 +510,38 @@ describe("a job the board reads on a machine", () => {
     const waited = again.waits.reduce((sum, ms) => sum + ms, 0);
     expect(waited).toBeGreaterThan(2 * 60 * 60_000 - 30_000);
     expect(waited).toBeLessThanOrEqual(2 * 60 * 60_000);
+  });
+
+  it("marks a run it gave up on as unreachable on that machine, to be read again, and no other failure", async () => {
+    const { board, remote, link, task, machine } = await work();
+    const here = { start: () => Promise.reject(new Error("ran on the board")) };
+    const run = (key: string, automation = AUTOPILOT_START_PLANNED) => {
+      const recorded = board.services.autopilot.record({
+        automation,
+        candidate: { dedupeKey: key, summary: "start", taskId: task.id, projectId: task.projectId },
+        dryRun: false,
+      })!;
+      return board.services.autopilot.start(recorded.id);
+    };
+    const start = (r: ReturnType<typeof run>) =>
+      remote.runner(here).start({ run: r, prompt: "Do the task", operation: "taskRun", options: {} });
+
+    const lost = run("lost");
+    link.down = Number.POSITIVE_INFINITY;
+    await expect(start(lost)).rejects.toThrow("engine couldn't be reached, so what became of this is unknown");
+    // As the action ends it, whatever it makes of the error.
+    board.services.autopilot.finish(lost.id, { status: "failed", error: "stopped", needsAttention: true });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([lost.id]);
+
+    // A job the machine says it lost is its answer, not silence: nothing to read again. (Another automation's run:
+    // a later Start planned on the task would make the first history.)
+    const forgotten = run("forgotten", AUTOPILOT_REVIEW_PRS);
+    link.down = 0;
+    link.respond = (path, init) =>
+      !init?.method && path.startsWith("/machine/jobs/") ? answer({ id: "x", state: "unknown", updates: [] }) : null;
+    await expect(start(forgotten)).rejects.toThrow("engine restarted while this was going");
+    board.services.autopilot.finish(forgotten.id, { status: "failed", error: "cut short", needsAttention: true });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([lost.id]);
   });
 
   it("fails a job the machine no longer knows: it restarted", async () => {
