@@ -163,12 +163,12 @@ export function machineNumberParts(
 }
 
 /**
- * The machine menu's header. For a Backlog task the pick is where the session runs (a launch hands the task over to it,
+ * The machine menu's header, whichever machine is picked, this one included. For a Backlog task the pick is where the session runs (a launch hands the task over to it,
  * ADR 0020); for a Planned one it is where Autopilot starts the task, so it keeps "Run on" until the move to another
  * machine for sessions that write code lands (#234).
  */
-export function runOnMenuLabel(placement: Placement): string {
-  return placement.state === "will" && placement.atLaunch ? "This session runs on" : "Run on";
+export function runOnMenuLabel(task: RunOnTask): string {
+  return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
 }
 
 /** The chip before the task starts: "Run on engine", or "Run on this machine". */

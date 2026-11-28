@@ -266,7 +266,7 @@ A line under the chips shows only for a warning or an error, never a hint, and t
 - **Warning, a Backlog task**: any thread or session hands the task to its machine first and runs there
   ([hand-over at launch](remote-machines.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
   The session runs on engine, and the task stays there until you pull it back." For this task the machine menu's header
-  reads "This session runs on", since the pick is where the session runs (`runOnMenuLabel`). A Planned or started task
+  reads "This session runs on" (whichever machine is picked), since the pick is where the session runs (`runOnMenuLabel`). A Planned or started task
   keeps the header "Run on" and the two lines below, because for it the pick is where Autopilot starts the task.
 - **Error, a Planned task**: its work can't start in a thread or session from here, which would run on this machine;
   Autopilot's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it

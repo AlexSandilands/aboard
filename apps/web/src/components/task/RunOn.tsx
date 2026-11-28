@@ -409,7 +409,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
       </MenuTrigger>
       <MenuPopup align="start" className="min-w-64">
         <RunOnItems
-          label={runOnMenuLabel(placement)}
+          label={runOnMenuLabel(task)}
           options={runOnOptions(project, machines)}
           value={task.runOn ?? null}
           onPick={(value) => setRunOn.mutate(value)}

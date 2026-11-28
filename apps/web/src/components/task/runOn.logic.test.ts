@@ -223,13 +223,24 @@ describe("machineNumberParts", () => {
 });
 
 describe("runOnMenuLabel", () => {
-  it("says the pick is where the session runs for a Backlog task, which a launch hands over", () => {
-    expect(runOnMenuLabel({ state: "will", machine: engine, atLaunch: true })).toBe("This session runs on");
+  const backlog = {
+    kind: "task",
+    manual: false,
+    archivedAt: null,
+    status: "backlog",
+    runOn: null,
+    hold: null,
+  } as const;
+
+  it("says the pick is where the session runs for a Backlog task, whichever machine is picked", () => {
+    expect(runOnMenuLabel(backlog)).toBe("This session runs on");
+    expect(runOnMenuLabel({ ...backlog, runOn: "engine" })).toBe("This session runs on");
+    expect(runOnMenuLabel({ ...backlog, runOn: "here" })).toBe("This session runs on");
   });
 
-  it("keeps Run on for a Planned task and for a task that runs here", () => {
-    expect(runOnMenuLabel({ state: "will", machine: engine, atLaunch: false })).toBe("Run on");
-    expect(runOnMenuLabel({ state: "here" })).toBe("Run on");
+  it("keeps Run on for a Planned task, which Autopilot starts on its machine", () => {
+    expect(runOnMenuLabel({ ...backlog, status: "planned", runOn: "engine" })).toBe("Run on");
+    expect(runOnMenuLabel({ ...backlog, status: "planned" })).toBe("Run on");
   });
 });
 
