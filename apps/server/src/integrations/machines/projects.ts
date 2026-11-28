@@ -253,7 +253,8 @@ export function createMachineProjects(deps: {
     clone(machineId, projectId, input) {
       assertCan(machineId);
       const key = cloneKey(machineId, projectId);
-      if (clones.get(key)?.state === "running") {
+      const current = clones.get(key);
+      if (current?.state === "running" && !current.finished) {
         throw new AppError("CONFLICT", "That project is being cloned there already");
       }
       const entry = {
@@ -296,7 +297,8 @@ export function createMachineProjects(deps: {
       const key = cloneKey(machineId, projectId);
       const entry = clones.get(key);
       if (!entry) return;
-      if (entry.state === "running") entry.abort.abort();
+      // A finished clone waits only for the machine's report: nothing left to stop.
+      if (entry.state === "running" && !entry.finished) entry.abort.abort();
       else clones.delete(key);
       changed();
     },

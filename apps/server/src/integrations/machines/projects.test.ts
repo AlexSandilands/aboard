@@ -164,6 +164,25 @@ describe("a project's folder on a machine", () => {
     expect(board.events.some((e) => e.type === "machines.changed")).toBe(true);
   });
 
+  it("keeps a clone that worked as finishing while the machine's report can't be read, until it reads ready", async () => {
+    const { board, machine, project, projects } = await setup();
+    // The status read after the clone fails (it never throws): the report from before stays.
+    const refresh = vi.spyOn(board.integrations.machines, "refresh").mockResolvedValue();
+    projects.clone(machine.id, project.id, { path: "~/finishing/app", url: "git@github.com:acme/app.git" });
+    await vi.waitFor(async () =>
+      expect((await projects.view(machine.id)).projects[0]).toMatchObject({
+        state: "not-set-up",
+        clone: { state: "running", progress: "Finishing…" },
+      }),
+    );
+    // Not a clone still going: another can be started, and dismissing it just forgets it.
+    projects.dismissClone(machine.id, project.id);
+    expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull();
+    refresh.mockRestore();
+    await board.integrations.machines.refresh(machine.id);
+    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/finishing/app" });
+  });
+
   it("is blocked on a runner too old to set projects up, which isn't sent a hand-over either", async () => {
     const { board, machine, project, task, projects, net } = await setup();
     net.rewrite = async (path, res) => {
