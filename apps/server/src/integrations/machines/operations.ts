@@ -2,7 +2,7 @@ import type { MachineOperationSpec } from "@repo/contracts";
 import type { z } from "zod";
 import { captureProcess } from "../captureProcess.ts";
 import { redact } from "../claudeTranscript.ts";
-import { shellEnvironment } from "../shellCommand.ts";
+import { childEnvironment } from "../childEnv.ts";
 import type { JobUpdate } from "./jobs.ts";
 
 // The operations a runner does for its board without a task (docs/features/remote-machines.md#jobs-without-a-task):
@@ -36,7 +36,8 @@ export interface OperationContext<Args> {
   update: JobUpdate;
   /**
    * Runs a program (no shell) in `cwd`, or a folder of the operation's choosing, to its end. Its environment is the
-   * server's without the board's own variables; its output is capped and has secrets taken out.
+   * server's without the board's own variables and inherited git config; its output is capped and has secrets taken
+   * out.
    */
   exec: (
     exe: string,
@@ -65,7 +66,7 @@ export function operationExec(cwd: string, signal: AbortSignal, deadline: number
       exe,
       args,
       cwd: opts.cwd ?? cwd,
-      env: shellEnvironment(opts.env ?? {}),
+      env: childEnvironment(opts.env ?? {}),
       ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
       timeoutMs: Math.max(1, deadline - Date.now()),
       tail: OPERATION_OUTPUT_TAIL,
