@@ -1,7 +1,6 @@
 import {
   taskLabel,
   AUTOPILOT_START_PLANNED,
-  AUTOPILOT_TASK_SESSIONS,
   ReviewSkillRef,
   t3RunWorking,
   taskHandoffPrompt,
@@ -12,7 +11,15 @@ import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { defineAutomation, RunAbandonedError, type ActionResult, type Candidate, type RunnerResult } from "../types.ts";
+import { machineAgentHold, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import {
+  defineAutomation,
+  HandedOverError,
+  RunAbandonedError,
+  type ActionResult,
+  type Candidate,
+  type RunnerResult,
+} from "../types.ts";
 
 export { AUTOPILOT_START_PLANNED };
 
@@ -101,9 +108,6 @@ function unattendedNote(skill: ReviewSkillRef): string {
   return lines.join("\n");
 }
 
-/** The automations whose T3 runs end once their thread is up, with the agent still at work on the task. */
-const STARTS_AGENTS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS]);
-
 /**
  * How many agents Start planned and Task sessions started are still working. A headless run is a running run, which the engine counts
  * itself. A T3 run ends once its thread has started, so this counts the tasks (In Progress, In Review where the agent
@@ -165,6 +169,25 @@ async function leftPlanned(
   }
 }
 
+/** When a machine's Autopilot starts a task handed to it, by what holds it back now. */
+const WHEN_THERE: Record<AgentHold, string> = {
+  "quiet hours": "once its quiet hours end",
+  concurrency: "once one of its agents finishes",
+  "daily run cap": "tomorrow, since it reached its daily run cap",
+  "daily spend cap": "tomorrow, since it reached its daily spend cap",
+};
+
+/** The summary of a start that handed its task to a machine whose own Autopilot starts it. */
+export function handedOverSummary(services: Services, task: TaskSummary, handed: HandedOverError): string {
+  let hold: AgentHold | null = null;
+  try {
+    hold = machineAgentHold(services, handed.machineId, new Date());
+  } catch {
+    // The machine was removed meanwhile: there is nothing to say about when.
+  }
+  return `Handed ${taskLabel(task)} to ${handed.machineName}; its Autopilot starts it there${hold ? ` ${WHEN_THERE[hold]}` : ""}`;
+}
+
 const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult => ({
   ...patch,
   status: "failed",
@@ -201,7 +224,7 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now }) => {
+  check: ({ services, projects, engine, now, handsOver, ownsTask }) => {
     const self = services.autopilot.automations().find((a) => a.key === AUTOPILOT_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
@@ -231,6 +254,9 @@ export const startPlanned = defineAutomation({
               dedupeKey: `start:${task.id}:${task.statusChangedAt}`,
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
+              // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
+              // don't hold it back, and the machine's own apply there.
+              ...(handsOver?.(task.id) ? { startsNoAgent: true } : {}),
             } satisfies Candidate,
             preview: engine.dryRun || (resolved?.preview ?? false),
           },
@@ -244,8 +270,13 @@ export const startPlanned = defineAutomation({
     const fresh = candidates
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
-      .filter((c) => !services.autopilot.hasRun(AUTOPILOT_START_PLANNED, c.dedupeKey, false));
-    if (fresh.length === 0) return previewed;
+      .filter((c) => !services.autopilot.hasRun(AUTOPILOT_START_PLANNED, c.dedupeKey, false))
+      // A task a machine's own Autopilot starts takes none of this server's room, even before its run is back here.
+      .filter((c) => ownsTask?.(c.taskId) !== false);
+    // Hand-overs take none of the room below.
+    const handOvers = fresh.filter((c) => c.startsNoAgent);
+    const starts = fresh.filter((c) => !c.startsNoAgent);
+    if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
     const agents = services.autopilot
       .automations()
@@ -253,7 +284,8 @@ export const startPlanned = defineAutomation({
       .map((a) => a.key);
     const running = services.autopilot.usage(agents, new Date(0).toISOString()).active;
     return [
-      ...fresh.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
+      ...handOvers,
+      ...starts.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
       ...previewed,
     ];
   },
@@ -293,6 +325,10 @@ export const startPlanned = defineAutomation({
     } catch (error) {
       if (error instanceof RunAbandonedError) {
         return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${error.message}` };
+      }
+      // Nothing started here: the machine's own run of the start is the one that counts.
+      if (error instanceof HandedOverError) {
+        return { status: "skipped", summary: handedOverSummary(services, task, error) };
       }
       // A headless run only ends when the agent does: one that hit its budget or timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";

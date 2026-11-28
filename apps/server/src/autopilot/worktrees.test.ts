@@ -132,6 +132,35 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toContain("autopilot/7-abcdef12");
   });
 
+  it("deletes a branch with nothing of its own, even one git's merge check would keep", async () => {
+    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged.
+    const wt = await make({ baseRef: "feature" });
+    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
+  it("deletes a branch whose commits are all pushed", async () => {
+    const wt = await make({ baseRef: "feature" });
+    writeFileSync(join(wt.path, "work.txt"), "done\n");
+    git(wt.path, "add", "work.txt");
+    git(wt.path, "commit", "--quiet", "-m", "work");
+    git(wt.path, "push", "--quiet", "origin", wt.branch);
+    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
+  it("keeps a worktree with commits of its own when asked for empty ones only", async () => {
+    const wt = await make();
+    writeFileSync(join(wt.path, "work.txt"), "done\n");
+    git(wt.path, "add", "work.txt");
+    git(wt.path, "commit", "--quiet", "-m", "work");
+    expect(await removeWorktree(defaultRunGit, wt.path, { onlyEmpty: true })).toBe("has commits");
+    expect(existsSync(wt.path)).toBe(true);
+    git(wt.path, "reset", "--quiet", "--hard", "HEAD~1");
+    expect(await removeWorktree(defaultRunGit, wt.path, { onlyEmpty: true })).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
+  });
+
   describe("the push guard", () => {
     it("passes core.hooksPath on as one quoted key=value", () => {
       expect(folderGuardEnv("C:/w/.git/worktrees/x/autopilot-hooks")).toEqual({

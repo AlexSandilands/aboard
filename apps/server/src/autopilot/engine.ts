@@ -232,6 +232,12 @@ export function createAutopilotEngine(deps: {
       wake: schedule,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
+      ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
+      ...(deps.placement
+        ? {
+            ownsTask: (taskId: string) => deps.placement!.owns({ dedupeKey: "", summary: "", taskId }, automation),
+          }
+        : {}),
     });
     for (const found of candidates) {
       let candidate = found;
