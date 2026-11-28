@@ -3,38 +3,39 @@ import { messageOf, type Logger } from "../util.ts";
 // How long the board keeps asking a machine that doesn't answer (docs/features/remote-machines.md#work-on-the-machine),
 // counted in the board's own awake time: what its waits and its failed requests took, never the clock. A board that
 // slept for hours while its machine worked hasn't heard silence for hours: it hasn't listened. And while the machine's
-// routes aren't up at all (an ssh tunnel opening again after a resume, a board just booted), nothing has been asked,
-// so that time counts only towards a far longer bound, which stops a machine that is gone from holding a run forever.
+// link is still making its first try of its routes (a board just booted, a machine just added), nothing could be
+// asked yet, so that time counts only towards a longer bound. A link that has tried every route and failed
+// (`unreachable`: the machine is off, the network is down) is silence like any other, and counts towards the grace.
 
-/** How long the board waits for a machine that isn't connected, in awake time, before it gives up anyway. */
-export const UNCONNECTED_MAX_MS = 2 * 60 * 60_000;
+/** How long the board waits, in awake time, for a link still making its first try of its routes. */
+export const COMING_UP_MAX_MS = 30 * 60_000;
 
 export interface Silence {
   /**
    * Counts a failed attempt that began at `startedAt` (no more than `capMs` of it, its timeout) and the wait of
-   * `waitMs` before the next. `connected` says whether the machine's link was up for it. True once the budget for
-   * that kind of attempt is spent.
+   * `waitMs` before the next. `comingUp` says the machine's link was still making its first try of its routes. True
+   * once the budget for that kind of attempt is spent.
    */
-  failed(attempt: { startedAt: number; capMs: number; waitMs: number; connected: boolean }): boolean;
+  failed(attempt: { startedAt: number; capMs: number; waitMs: number; comingUp: boolean }): boolean;
   /** The machine answered: its silence starts again from nothing. */
   answered(): void;
 }
 
-export function createSilence(opts: { graceMs: number; now: () => number; unconnectedMaxMs?: number }): Silence {
-  const unconnectedMax = opts.unconnectedMaxMs ?? UNCONNECTED_MAX_MS;
+export function createSilence(opts: { graceMs: number; now: () => number; comingUpMaxMs?: number }): Silence {
+  const comingUpMax = opts.comingUpMaxMs ?? COMING_UP_MAX_MS;
   let silent = 0;
-  let unconnected = 0;
+  let waiting = 0;
   return {
-    failed({ startedAt, capMs, waitMs, connected }) {
+    failed({ startedAt, capMs, waitMs, comingUp }) {
       // A clock that jumped during the attempt (the board slept in it) costs no more than its timeout.
       const spent = Math.min(Math.max(0, opts.now() - startedAt), capMs) + waitMs;
-      if (connected) silent += spent;
-      else unconnected += spent;
-      return silent > opts.graceMs || unconnected > unconnectedMax;
+      if (comingUp) waiting += spent;
+      else silent += spent;
+      return silent > opts.graceMs || waiting > comingUpMax;
     },
     answered() {
       silent = 0;
-      unconnected = 0;
+      waiting = 0;
     },
   };
 }
@@ -49,8 +50,8 @@ const RETRY_MAX_MS = 30_000;
 export interface CatchUpDeps {
   /** One round of the machine's log: the board's copy of its tasks catches up with what was done there. */
   pump: (machineId: string) => Promise<{ more: boolean; error?: string | null }>;
-  /** Whether the machine's link is up; absent counts every failure. */
-  connected?: (machineId: string) => boolean;
+  /** Whether the machine's link is still making its first try of its routes; absent counts every failure as silence. */
+  comingUp?: (machineId: string) => boolean;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   log: Logger;
@@ -75,8 +76,8 @@ export async function catchUp(deps: CatchUpDeps, machineId: string, what: string
       deps.log.warn(`[machines] judging ${what} without the machine's latest changes: ${result.error}`);
       return false;
     } catch (error) {
-      const connected = deps.connected?.(machineId) ?? true;
-      if (silence.failed({ startedAt, capMs: ROUND_CAP_MS, waitMs: delay, connected })) {
+      const comingUp = deps.comingUp?.(machineId) ?? false;
+      if (silence.failed({ startedAt, capMs: ROUND_CAP_MS, waitMs: delay, comingUp })) {
         deps.log.warn(`[machines] judging ${what} without the machine's latest changes: ${messageOf(error)}`);
         return false;
       }

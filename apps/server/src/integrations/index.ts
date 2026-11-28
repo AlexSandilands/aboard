@@ -480,7 +480,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     work: remoteWork,
     pump: (machineId) => machineSync.pump(machineId),
-    connected: (machineId) => machines.connected(machineId),
+    comingUp: (machineId) => machines.comingUp(machineId),
     runEnded,
     ...(overrides.log ? { log: overrides.log } : {}),
   });

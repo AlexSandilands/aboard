@@ -349,8 +349,8 @@ describe("a job the board reads on a machine", () => {
     const link = {
       /** Requests that fail before they reach the machine. */
       down: 0,
-      /** Whether the board's link to the machine is up, as its routes say. */
-      connected: true,
+      /** Whether the board's link to the machine is still making its first try of its routes. */
+      comingUp: false,
       /** How far the clock jumps during the next request that fails: the board sleeping in it. */
       jump: 0,
       can: true as boolean | null,
@@ -360,7 +360,7 @@ describe("a job the board reads on a machine", () => {
       services: () => pair.board.services,
       machines: {
         can: () => link.can,
-        connected: () => link.connected,
+        comingUp: () => link.comingUp,
         check: (id) => {
           checks.push(id);
           return Promise.resolve(pair.board.integrations.machines.list().machines[0]!);
@@ -482,7 +482,7 @@ describe("a job the board reads on a machine", () => {
     expect(checks).toEqual([machine.id]);
   });
 
-  it("waits for a machine whose routes are coming back without counting it, up to a far longer bound", async () => {
+  it("waits for a link still making its first try of its routes without counting it, up to a longer bound", async () => {
     const ok = {
       exitCode: 0,
       output: "back\n",
@@ -492,24 +492,35 @@ describe("a job the board reads on a machine", () => {
       stdoutTruncated: false,
     };
     const { remote, link, waits, checks, task } = await work({ runner: { runScript: () => Promise.resolve(ok) } });
-    // An hour and a half of tries with the link down, far past the five minutes of grace: then it is back.
-    link.connected = false;
-    link.down = 180;
+    // Twenty minutes of tries while the board's routes come up, past the five minutes of grace: then it answers.
+    link.comingUp = true;
+    link.down = 45;
     expect(await remote.script(script(task.id))).toMatchObject({ output: "back\n" });
-    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(60 * 60_000);
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(15 * 60_000);
     // Looked at once, not on every try.
     expect(checks).toHaveLength(1);
 
-    // A machine that never comes back is given up on all the same, after two hours.
+    // Routes that never come up are given up on all the same, after half an hour.
     const again = await work();
-    again.link.connected = false;
+    again.link.comingUp = true;
     again.link.down = Number.POSITIVE_INFINITY;
     await expect(again.remote.script(script(again.task.id))).rejects.toThrow(
       "engine couldn't be reached, so what became of this is unknown",
     );
     const waited = again.waits.reduce((sum, ms) => sum + ms, 0);
-    expect(waited).toBeGreaterThan(2 * 60 * 60_000 - 30_000);
-    expect(waited).toBeLessThanOrEqual(2 * 60 * 60_000);
+    expect(waited).toBeGreaterThan(30 * 60_000 - 30_000);
+    expect(waited).toBeLessThanOrEqual(30 * 60_000);
+  });
+
+  it("gives up within the grace on a machine whose routes have all been tried and failed: it is off", async () => {
+    const { remote, link, waits, task } = await work();
+    // The link has tried every route (`unreachable`): no longer coming up, so the five minutes of grace apply.
+    link.comingUp = false;
+    link.down = Number.POSITIVE_INFINITY;
+    await expect(remote.script(script(task.id))).rejects.toThrow(
+      "engine couldn't be reached, so what became of this is unknown",
+    );
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(5 * 60_000);
   });
 
   it("marks a run it gave up on as unreachable on that machine, to be read again, and no other failure", async () => {

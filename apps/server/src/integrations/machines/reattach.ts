@@ -29,8 +29,8 @@ export function createReattacher(deps: {
   work: Pick<RemoteWork, "reattach" | "forgetJob">;
   /** One round of the machine's log: the board's copy of the task catches up with what the agent did there. */
   pump: CatchUpDeps["pump"];
-  /** Whether the machine's link is up, so a log that can't be read while it isn't costs no silence. */
-  connected?: (machineId: string) => boolean;
+  /** Whether the machine's link is still making its first try of its routes, so a failed read costs no grace. */
+  comingUp?: (machineId: string) => boolean;
   /** A run ended: as the engine's own listener, so the session's link shows it at once. */
   runEnded?: (run: AutopilotRun) => void;
   now?: () => number;
@@ -48,7 +48,7 @@ export function createReattacher(deps: {
 
   const catchUpDeps = {
     pump: deps.pump,
-    ...(deps.connected ? { connected: deps.connected } : {}),
+    ...(deps.comingUp ? { comingUp: deps.comingUp } : {}),
     now,
     sleep,
     log,

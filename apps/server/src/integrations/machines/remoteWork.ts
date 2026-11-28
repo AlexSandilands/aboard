@@ -151,7 +151,7 @@ export type JobEnding =
 
 export function createRemoteWork(deps: {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "can"> & Partial<Pick<MachinesIntegration, "check" | "connected">>;
+  machines: Pick<MachinesIntegration, "request" | "can"> & Partial<Pick<MachinesIntegration, "check" | "comingUp">>;
   runGit: RunGit;
   /**
    * One round of a machine's log (MachineSync.pump), read through once a run's job ends there before it is judged.
@@ -259,8 +259,8 @@ export function createRemoteWork(deps: {
         try {
           res = await deps.machines.request(machine.id, path, init, { timeoutMs });
         } catch (error) {
-          const connected = deps.machines.connected?.(machine.id) ?? true;
-          if (silence.failed({ startedAt, capMs: timeoutMs, waitMs: delay, connected })) {
+          const comingUp = deps.machines.comingUp?.(machine.id) ?? false;
+          if (silence.failed({ startedAt, capMs: timeoutMs, waitMs: delay, comingUp })) {
             throw new MachineUnreachableError(
               `${machine.name} couldn't be reached, so what became of this is unknown: ${messageOf(error)}`,
               { cause: error },
@@ -631,7 +631,7 @@ export function createRemoteWork(deps: {
     await catchUp(
       {
         pump: deps.pump,
-        ...(deps.machines.connected ? { connected: deps.machines.connected } : {}),
+        ...(deps.machines.comingUp ? { comingUp: deps.machines.comingUp } : {}),
         now,
         sleep,
         log,

@@ -378,7 +378,7 @@ describe("reading a job again", () => {
           return Promise.resolve(json({ id: "r", state: "done", updates: [], result: { result: "ok" } }));
         },
         can: () => true,
-        connected: () => connected.now,
+        comingUp: () => !connected.now,
       },
       runGit: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
       now: () => clock.now,
@@ -393,14 +393,14 @@ describe("reading a job again", () => {
     expect(asked.every((a) => a.startsWith("GET "))).toBe(true);
   });
 
-  it("gives up on a machine that never comes back once its far longer bound is spent", async () => {
+  it("gives up on routes that never come up once the longer bound is spent", async () => {
     const clock = { now: 0 };
     const remote = createRemoteWork({
       services: () => ({ machines: { get: () => ({ name: "engine" }) } }) as never,
       machines: {
         request: () => Promise.reject(new Error("engine isn't connected.")),
         can: () => true,
-        connected: () => false,
+        comingUp: () => true,
       },
       runGit: () => Promise.resolve({ code: 0, stdout: "", stderr: "" }),
       now: () => clock.now,
@@ -411,8 +411,8 @@ describe("reading a job again", () => {
       log: { warn: () => {} },
     });
     expect(await remote.reattach("m", "r", () => {})).toMatchObject({ kind: "unreachable" });
-    expect(clock.now).toBeGreaterThan(2 * 60 * 60_000 - 30_000);
-    expect(clock.now).toBeLessThanOrEqual(2 * 60 * 60_000);
+    expect(clock.now).toBeGreaterThan(30 * 60_000 - 30_000);
+    expect(clock.now).toBeLessThanOrEqual(30 * 60_000);
   });
 });
 

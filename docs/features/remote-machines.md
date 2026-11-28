@@ -835,10 +835,12 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
   the waits between tries plus what each failed request took, at most its timeout. A board that slept for hours
   mid-job (an idle suspend) hasn't heard hours of silence, and its first failed read after waking costs seconds. The
   first failure after an answer has the link try its routes at once (`machines.check`), since after a suspend an ssh
-  tunnel can keep its local port with nothing behind it. While the machine's link isn't connected (its routes are
-  coming back: a tunnel opening again, a board just booted) the tries don't count towards the 15 minutes, only towards
-  a bound of 2 hours (`UNCONNECTED_MAX_MS`), so a machine that is gone doesn't hold a run forever. The job goes on
-  there meanwhile, and what the agent does to the task arrives through the log either way. The run's own timeout is
+  tunnel can keep its local port with nothing behind it. While the machine's link is still making its first try of
+  its routes (`connecting`: a board just booted, a machine just added) the tries don't count towards the 15 minutes,
+  only towards a bound of 30 minutes (`COMING_UP_MAX_MS`). A link that has tried every route and failed
+  (`unreachable`: the machine is off, the network is down) counts like any other silence, so a machine that is gone
+  fails a run within its grace. A tunnel opening again after a resume usually takes a minute or two of that grace,
+  which counts in awake time. The job goes on there meanwhile, and what the agent does to the task arrives through the log either way. The run's own timeout is
   kept on the machine, which stops the agent.
 - Once a run's job has ended there, done or failed, the board reads the machine's log through (`catchUp`, with the
   same awake-time budget; an entry it can't read ends it at once, as asking again won't get past it) before handing
@@ -908,7 +910,7 @@ own T3) running, with the detail "Re-attaching to <machine> after a board restar
 and is flagged as before. Each run's job is read again by the run's id with `GET /machine/jobs/:id?after=0`, never a
 `POST`: a POST of an id the machine forgot would start a second agent. Everything the job recorded is applied again
 from the start, and a machine that can't be reached is asked again as above: its silence counts from nothing, and the
-tries while its routes come up after `recover()` count only towards the longer bound.
+tries while its link makes its first try of its routes after `recover()` count only towards the longer bound.
 
 A job that is gone from the runner's memory (the runner restarted or updated since, or the 6 hours a finished job is
 kept are out) is answered from the runner's record of the run (`autopilot.adopted`, the row `runnerWork` keeps under
@@ -995,8 +997,8 @@ runs once per project), so it runs on the board.
 
 #### A machine that couldn't be reached
 
-A run whose job the board gave up on, because the machine stayed silent past the grace period or its routes stayed
-down past the longer bound, fails as before ("<machine> couldn't be reached, so what became of this is unknown"), and
+A run whose job the board gave up on, because the machine stayed silent past the grace period (or its link never
+finished its first try of its routes), fails as before ("<machine> couldn't be reached, so what became of this is unknown"), and
 is flagged by its automation. The job may well have finished there. So the run is marked with the machine's id
 (`autopilot_runs.unreachable_machine_id`, migration 060: a fact on the run, not its text, and not found through the
 task's hold, which a hand-back can end meanwhile), by `remoteWork` when the run's job was given up on and by the

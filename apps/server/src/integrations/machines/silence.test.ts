@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATCH_UP_MS, catchUp, createSilence, UNCONNECTED_MAX_MS } from "./silence.ts";
+import { CATCH_UP_MS, catchUp, COMING_UP_MAX_MS, createSilence } from "./silence.ts";
 
 describe("a machine's silence", () => {
   it("counts each failed attempt up to its timeout, and the wait after it, never the clock between", () => {
@@ -7,18 +7,18 @@ describe("a machine's silence", () => {
     const silence = createSilence({ graceMs: 60_000, now: () => clock.now });
     // The board slept for a day in this attempt: it counts for its ten-second timeout.
     clock.now = 24 * 60 * 60_000;
-    expect(silence.failed({ startedAt: 0, capMs: 10_000, waitMs: 2_000, connected: true })).toBe(false);
-    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 40_000, connected: true })).toBe(false);
-    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 9_000, connected: true })).toBe(true);
+    expect(silence.failed({ startedAt: 0, capMs: 10_000, waitMs: 2_000, comingUp: false })).toBe(false);
+    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 40_000, comingUp: false })).toBe(false);
+    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 9_000, comingUp: false })).toBe(true);
     // An answer starts it again.
     silence.answered();
-    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 2_000, connected: true })).toBe(false);
+    expect(silence.failed({ startedAt: clock.now, capMs: 10_000, waitMs: 2_000, comingUp: false })).toBe(false);
   });
 
-  it("counts attempts while the link is down only towards the far longer bound", () => {
+  it("counts attempts while the link makes its first try of its routes only towards the longer bound", () => {
     const silence = createSilence({ graceMs: 60_000, now: () => 0 });
-    expect(silence.failed({ startedAt: 0, capMs: 0, waitMs: UNCONNECTED_MAX_MS - 1, connected: false })).toBe(false);
-    expect(silence.failed({ startedAt: 0, capMs: 0, waitMs: 2, connected: false })).toBe(true);
+    expect(silence.failed({ startedAt: 0, capMs: 0, waitMs: COMING_UP_MAX_MS - 1, comingUp: true })).toBe(false);
+    expect(silence.failed({ startedAt: 0, capMs: 0, waitMs: 2, comingUp: true })).toBe(true);
   });
 });
 

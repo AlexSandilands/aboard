@@ -91,8 +91,12 @@ export interface MachinesIntegration {
    * since the board started), so a caller can leave the machine itself to refuse.
    */
   can(id: string, capability: MachineCapability): boolean | null;
-  /** Whether the machine's link is up now, so that `request` sends anything; false for one this board doesn't know. */
-  connected(id: string): boolean;
+  /**
+   * Whether the machine's link is still making its first try of its routes (a board just booted, a machine just
+   * added), so a request fails only because the board hasn't got that far yet. False once every route has been tried,
+   * whatever came of it.
+   */
+  comingUp(id: string): boolean;
   start(): void;
   stop(): void;
 }
@@ -621,7 +625,8 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     },
 
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
-    connected: (id) => live.get(id)?.link.state().connection === "connected",
+    // A machine with no link yet gets one with its first request.
+    comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
 
     request,
 

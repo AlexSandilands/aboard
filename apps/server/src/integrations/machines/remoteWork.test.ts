@@ -151,7 +151,7 @@ describe("a run for a task a machine holds", () => {
         services: () => board.services,
         machines: {
           can: (id, capability) => board.integrations.machines.can(id, capability),
-          connected: () => true,
+          comingUp: () => false,
           check: (id) => {
             checks.push(id);
             return board.integrations.machines.check(id);
