@@ -183,28 +183,44 @@ export function sinceText(lastSeenAt: string | null, now = Date.now()): string {
   return `hasn't answered since ${when}`;
 }
 
+/** Whether the hand-off strip shows a machine chip: a choice while the task can still be pointed elsewhere, or the machine that holds it. */
+export function stripShowsMachine(placement: Placement, choosable: boolean): boolean {
+  return placement.state === "held" || choosable;
+}
+
+/** The line under the hand-off strip's chips: only for a warning or an error, never a hint. */
+export interface LaunchStatus {
+  level: "warning" | "error";
+  /** The first sentence, set in bold. */
+  headline: string;
+  detail: string;
+}
+
 /**
  * What the hand-off windows say about a task that runs on another machine: `blocker` when a thread or session from
- * here would do its work on this machine (the window's Send is off), else a `note` to show. Planning doesn't start the
- * task (it stays in Backlog or Planned), so a planning launch goes ahead for a task that will start on a machine. A
- * task a machine already holds gets its threads and sessions there, so they go ahead too.
+ * here would do its work on this machine (the window's Send is off), and the `status` line under the strip. Planning
+ * doesn't start the task (it stays in Backlog or Planned), so a planning launch goes ahead for a task that will start on
+ * a machine, with a warning that it runs here, not there. A task a machine already holds gets its threads and sessions
+ * there, so they go ahead with nothing to say: the strip's machine chip names the machine.
  */
 export function launchElsewhere(
   placement: Placement,
   planning: boolean,
-): { blocker: string | null; note: string | null } {
-  if (placement.state === "held") {
-    // Its threads and sessions start on the machine (remote-machines.md#interactive-work), so they go ahead.
-    return { blocker: null, note: `${placement.machineName} holds this task: the thread or session starts there.` };
-  }
-  if (placement.state !== "will") return { blocker: null, note: null };
+): { blocker: string | null; status: LaunchStatus | null } {
+  if (placement.state !== "will") return { blocker: null, status: null };
   const name = placement.machine.name;
   if (planning) {
     return {
       blocker: null,
-      note: `Planning here is fine: the task stays where it is. It starts on ${name} when Autopilot's Start planned starts it.`,
+      status: {
+        level: "warning",
+        headline: "This runs on this machine.",
+        detail: `${name} is where the task starts when Autopilot starts it.`,
+      },
     };
   }
-  const text = `This task runs on ${name}. Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.`;
-  return { blocker: text, note: text };
+  const headline = `This task runs on ${name}.`;
+  const detail =
+    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.";
+  return { blocker: `${headline} ${detail}`, status: { level: "error", headline, detail } };
 }

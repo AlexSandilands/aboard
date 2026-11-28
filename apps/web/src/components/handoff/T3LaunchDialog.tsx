@@ -19,7 +19,7 @@ import {
   type T3ThreadRef,
   type TaskSummary,
 } from "@repo/contracts";
-import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon, ServerIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
@@ -57,9 +57,10 @@ import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchIma
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { usePlanPrompt } from "./PlanTasksDialog";
 import { RefPicker } from "./BranchPicker";
-import { AccessPicker, ComposerControl, ComposerStrip, WorkspaceMenu } from "./T3LaunchPickers";
+import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
+import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
-import { RunOnStripControl, useRunOn } from "~/components/task/RunOn";
+import { useRunOn } from "~/components/task/RunOn";
 import { launchElsewhere, type Placement } from "~/components/task/runOn.logic";
 
 /**
@@ -434,7 +435,9 @@ function Composer({
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // A planning thread doesn't start the task, so it may run here whatever machine the task will start on.
-  const elsewhere = subject.placement ? launchElsewhere(subject.placement, planWithMe) : { blocker: null, note: null };
+  const elsewhere = subject.placement
+    ? launchElsewhere(subject.placement, planWithMe)
+    : { blocker: null, status: null };
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
@@ -589,20 +592,21 @@ function Composer({
           </div>
         </div>
       </div>
-      <ComposerStrip className="justify-between">
+      <HandoffWhereStrip runOnTask={subject.runOnTask} status={elsewhere.status}>
         {ready ? (
           <>
-            {subject.runOnTask ? <RunOnStripControl task={subject.runOnTask} /> : null}
             <WorkspaceMenu options={ready.options} choice={ready.choice} onChange={(choice) => pick({ choice })} />
+            <WhereStripSeparator />
             <RefPicker options={ready.options} choice={ready.choice} onChange={(choice) => pick({ choice })} />
           </>
         ) : failure ? null : (
           <>
             <Skeleton className="my-1 h-4 w-28" />
+            <WhereStripSeparator />
             <Skeleton className="my-1 h-4 w-36" />
           </>
         )}
-      </ComposerStrip>
+      </HandoffWhereStrip>
       {failure && !options ? (
         // Copies what is in the box, edits included.
         <LaunchUnavailable
@@ -620,7 +624,6 @@ function Composer({
       {options?.suggestion ? (
         <SuggestionNote suggestion={options.suggestion} planWithMe={planWithMe} handoffName={subject.handoffName} />
       ) : null}
-      {elsewhere.note ? <ElsewhereNote text={elsewhere.note} /> : null}
       {subject.handoffName ? <HandoffNote name={subject.handoffName} /> : null}
     </form>
   );
@@ -678,16 +681,6 @@ function SuggestionNote({
       {status ? (
         <span className={cn("block", !planWithMe && suggestion.unavailable && "text-warning")}>{status}</span>
       ) : null}
-    </p>
-  );
-}
-
-/** Under the composer when the task runs on another machine: why Start is off here, and how to start it there. */
-function ElsewhereNote({ text }: { text: string }) {
-  return (
-    <p className="mt-2 flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
-      <ServerIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <span>{text}</span>
     </p>
   );
 }

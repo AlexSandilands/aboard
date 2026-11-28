@@ -406,6 +406,11 @@ the board's layout for me to check"): they're added to its prompt and win where 
 handover for the next, so it remembers what it's waiting on. Switch it on per project or for the board; it counts
 against the agent limits below.
 
+It also skips a check when nothing has changed since its last look, so flags you haven't got to yet don't cost a run
+every half hour while you're away. A task that just sits there is looked at again after 30 minutes, 2 hours and
+8 hours of quiet; after a day, Orchestrate asks you to look at it under **Needs attention** and leaves it alone until
+you answer.
+
 Orchestrate is in **Settings → Autopilot** like the others, under Ship work: its switch, **Every** and **Extra
 instructions**, and **All runs**, which opens its [run history](#run-history). What is per project is set in the
 lane's popover, or under **Where it runs** in its detail; its next check and **Run now** are in the lane's
@@ -413,7 +418,8 @@ popover (below).
 
 Orchestrate sits at the top of the lane's Autopilot popover, in a card of its own. It shows when the next check
 is ("Next check in 12:34"). A check is a look, not a promise of a run: when the next one won't
-run, the section says why instead (idle with nothing to check, paused, quiet hours, today's cap reached). **▶ Run
+run, the section says why instead (idle with nothing to check, nothing changed since the last check, paused, quiet
+hours, today's cap reached). **▶ Run
 now** runs it for the project straight away, even when it's idle, unless it is already running, Autopilot is paused,
 it's quiet hours or a daily cap is reached; then a message says so. While it's on, the lane's pill shows the time to
 the next check too (`Autopilot · 12m`). Switch that off under **Settings → Appearance → Autopilot countdown on

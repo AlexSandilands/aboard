@@ -52,6 +52,7 @@ describe("machine descriptor", () => {
         "autopilot",
         "t3Connect",
         "launchTokens",
+        "taskSessions",
       ],
       paired: false,
     });

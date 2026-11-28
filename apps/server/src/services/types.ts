@@ -174,8 +174,8 @@ export interface TasksService {
   summaries(query?: TaskQuery): TaskSummary[];
   summary(id: string): TaskSummary;
   detail(id: string): TaskDetail;
-  /** When the latest activity entry not written by `actor` happened, or null when there is none. */
-  lastActivityAt(id: string, exceptActor: string): string | null;
+  /** When the latest activity entry written by none of `exceptActors` happened, or null when there is none. */
+  lastActivityAt(id: string, exceptActors: string | readonly string[]): string | null;
   /** Accepts a uuid, "#42" or "42", and a machine-numbered task's "#E7" or "E7" in any case. */
   resolveId(ref: string): string;
   /**

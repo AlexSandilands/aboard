@@ -165,6 +165,36 @@ answers; it exits 0 only when the service is installed and the runner answers.
 
 Windows has no service; `service` says to run `<id>-server --runner` by hand.
 
+### Logs
+
+A running server, board or runner, starts each line it writes with the time in ISO UTC
+(`2026-11-29T08:15:30.123Z [git] …`), then a tag naming the part that wrote it (`[machines]`, `[autopilot]`, `[git]`).
+Where each one goes:
+
+| Server                                   | Its log                                                                                   |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The desktop app's board                  | `server.log` in the app's logs folder (`~/.config/<Name>/logs` on Linux), appended per boot |
+| A runner the desktop board hosts         | the same `server.log`, its lines marked `[runner]` after the time                         |
+| A runner as a service, Linux             | `journalctl --user -u <id>-runner.service` (journald adds its own time too)              |
+| A runner as a service, macOS             | `<data dir>/logs/runner.log`                                                              |
+| Started by hand (`<id>-server`, `--runner`) | the terminal                                                                           |
+
+`installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `main.ts` starts a server, and only then:
+`--version` (which self-update compares exactly), `pair --json` (which the SSH install parses) and the other one-shot
+commands print as they did. A hosted runner's server is started inside `withLogPrefix("[runner]", …)`, an
+`AsyncLocalStorage` scope that its timers, pollers and requests inherit. A call the board routes into the runner's
+store runs in the board's scope, so it isn't marked.
+
+Secrets are kept out of the log as far as patterns can. Every string or error a stamped line carries goes through `scrub`, as does `logInfo(log, tag, msg)`
+(`integrations/util.ts`), which modules use for their info lines: credentials in a URL (`https://***@host`), a token
+in a link (`#token=***`, a T3 pairing link), bearer tokens, JWTs and GitHub or API keys are masked. An object passed to the console is printed as it is, so log
+strings, not request or config objects. Prompt text is never
+passed to a log. `info` is optional on a module's `Logger`, so a fake that only warns still fits.
+
+The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written only when the number of PRs it polls
+(M) changes: an idle
+runner polling the same PR every 20 seconds used to fill its journal with it.
+
 ### Identity
 
 A machine is its `instanceId`: the random id in `<data dir>/instance-id` that every data dir gets on first start
@@ -398,7 +428,18 @@ While a machine is connected the board reads `GET /machine/status` on every chec
   ],
   "update": { "state": "idle", "targetVersion": null, "error": null },
   "selfUpdate": true,
-  "t3": { "state": "connected", "detail": null }
+  "t3": { "state": "connected", "detail": null },
+  "pushes": [
+    {
+      "projectId": "<the board's id>",
+      "title": "aboard",
+      "transport": "https",
+      "host": "github.com",
+      "state": "failing",
+      "detail": "HTTPS push to github.com has no credentials. Run `gh auth setup-git` on engine (gh is logged in), or use an SSH remote.",
+      "command": "gh auth setup-git"
+    }
+  ]
 }
 ```
 
@@ -410,7 +451,7 @@ them on the runner, with the service's `PATH`, at most once a minute:
 | `claude` | `claude auth status` exits 0                                                                    |
 | `codex`  | `codex login status` exits 0                                                                    |
 | `gh`     | `gh auth status` exits 0                                                                        |
-| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted |
+| `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted; replaced on the card by [each project's push](#pushing-from-each-project) once there are projects |
 
 Each is `ok`, `logged-out`, `missing` (not on the `PATH`) or `unknown` (the check didn't finish), with a sentence
 saying what to run. The git check is about GitHub only, where the board's pull requests are. The checks start
@@ -419,6 +460,37 @@ with what was last known (`unknown` the first time); the check carries on for th
 
 `t3` is the machine's own T3 Code ([below](#connecting-it-from-the-board)); a runner from before `t3Connect` leaves
 it out, and a state this board doesn't know drops only that part, as an unknown login does.
+
+#### Pushing from each project
+
+The `git` login above passes on any credential helper or SSH key, which says nothing about the URL an agent actually
+pushes to: Engine had an SSH key GitHub accepted, but its checkout of the project pushes over HTTPS, where it had no
+credentials. So once the runner has projects, `pushes` checks each one in its own checkout
+([projects on a machine](#projects-on-a-machine)):
+
+- The transport and host come from `git remote get-url --push origin`.
+- The check is `git push --dry-run --no-verify origin HEAD:refs/heads/<brand id>-push-probe`: it asks the host for
+  write access and sends nothing, and `--no-verify` keeps the project's pre-push hook out of it. `ls-remote` wouldn't
+  do: reading a public repository needs no credentials.
+- It runs in the agents' environment (`childEnvironment`) with every way of asking for a password off, since nobody
+  sits at a runner: `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=true` (so `core.askpass` or `SSH_ASKPASS` never opens a
+  window), `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, and `-o BatchMode=yes -o ConnectTimeout=10` appended
+  to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
+  does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
+- `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
+  checkout there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
+  with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result; only the
+  `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed. Other failures quote git's last line.
+- It never slows the status: `/machine/status` answers with the last result (`unknown` "Being checked." at first)
+  and starts a check in the background when one is due. A pass is checked again after 10 minutes, anything else after
+  a minute, so a fix the user makes shows within a minute. gh's login is read only when a push fails, for the fix text.
+- Nothing is fixed: credentials on a machine are its user's. The `command` is what the card offers to copy (and what
+  a "Fix with agent" can run).
+
+`pushes` is null when the runner has no projects, and from a runner before this check; the board keeps it in memory
+like `t3`. The card shows a row per project, and once one of them was actually tried (`ok` or `failing`) they
+replace the `git` login, which until then is all there is, and a failing one puts
+"Can't push N projects" on the machine's closed row and opens it.
 
 ### Updates
 
@@ -622,7 +694,10 @@ What is the board's alone isn't sent: a card's place in its lane, and its epic.
 
 The methods passed on are the ones that change a task, its plan, its links, a request for attention and its review
 rounds (`reviews.openRound`, `submit`, `resolveFinding`): Run review or a finding resolved on the board happens on
-the machine, under the ids the board gave.
+the machine, under the ids the board gave. So is a session Orchestrate asks for (`taskSessions.request`) when the
+machine runs Autopilot, with the time it was asked ([Task sessions](autopilot.md#task-sessions)): the machine's own
+Task sessions starts it. A machine that answered without the `taskSessions` capability is refused it up front; one not
+heard from yet gets it queued, and refuses it on reconnect if its version can't read it.
 
 ### Choosing the machine
 
@@ -881,9 +956,10 @@ on what happened when it is back.
 **One engine per candidate** (`autopilot/placement.ts`). The board's engine leaves out every candidate whose task a
 machine holds when that machine runs Autopilot (`machines.can(id, "autopilot")`, unknown counting as yes), and every
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
-PRs and custom automations (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned
-to it. Everything else is the board's: Recurring tasks, the digest, Orchestrate, Auto-archive, other people's PRs and
-the reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
+PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
+(`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
+the board's: Recurring tasks, the digest, Orchestrate's look over a project, Auto-archive, other people's PRs and the
+reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
 **What the board sends** (`PUT /machine/autopilot`, `MachineAutopilotConfig`): every Autopilot switch and its config,
 by the board's project ids, which the runner maps to its own and keeps for projects it adopts later (a hand-over
@@ -1304,6 +1380,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | File                                    | What it does                                                         |
 | --------------------------------------- | -------------------------------------------------------------------- |
 | `apps/server/src/main.ts`               | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`   |
+| `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
 | `apps/server/src/app.ts`                | `/api/health` with the role                                           |
 | `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`                              |

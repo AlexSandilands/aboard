@@ -129,6 +129,8 @@ export function createHoldsService(
     endMachineRuns?: (machineId: string, error: string) => void;
     /** An automation's title, for saying which run stops a hand-over. */
     automationTitle?: (key: string) => string;
+    /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
+    takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
   },
 ): HoldsService {
   const { repos } = core;
@@ -167,6 +169,7 @@ export function createHoldsService(
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
     if (!holds.delete(taskId)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
+    deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
   };
 
   /** Removes an edit whose outcome the board now has, with the activity it wrote when it showed the edit early. */
@@ -434,6 +437,9 @@ export function createHoldsService(
           finishEdit(edit);
           // A retry is the run's key, which no entry carries back: the run is put as it was.
           if (edit.op === "autopilot.retry") unretire(String(edit.args[0]));
+          // A session the machine wouldn't start: the board's copy of the request goes, so it doesn't hold the
+          // one-per-hour rule here for a session that never came.
+          if (edit.op === "taskSessions.request" && edit.ids[0]) repos.taskSessionRequests.delete(edit.ids[0]);
           fx.log(edit.taskId, BOARD_ACTOR, "edit_refused", { edit: edit.op, reason: result.error ?? "" });
           return;
         }

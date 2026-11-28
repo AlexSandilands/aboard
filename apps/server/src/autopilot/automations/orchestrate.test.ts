@@ -1,4 +1,11 @@
-import { BRAND, type PlanInput, type PrReviewThreadInfo, type PrSnapshot } from "@repo/contracts";
+import {
+  AUTOPILOT_ACTOR,
+  BRAND,
+  ORCHESTRATE_ACTOR,
+  type PlanInput,
+  type PrReviewThreadInfo,
+  type PrSnapshot,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
@@ -119,13 +126,18 @@ describe("Orchestrate", () => {
     // It starts sessions only through its own run tool, bound to its project, which goes through Autopilot's limits.
     expect(request.deniedTools).toContain(`mcp__${BRAND.id}__start_task_thread`);
     expect(request.runTools).toEqual({ toolSet: "orchestrate", target: { kind: "project", projectId: project.id } });
+    // What it writes is recorded as Orchestrate's, so its notes don't end a task's quiet.
+    expect(request.boardActor).toBe(ORCHESTRATE_ACTOR);
     expect(request.outputSchema).toMatchObject({ required: ["summary", "handover"] });
     // The allow list takes plain commands only, so the prompt says so rather than leaving a refusal to read as "Bash is off".
     expect(request.prompt).toContain("Run each `gh` command on its own, one per Bash call");
     expect(request.prompt).toContain("not that Bash is off");
 
-    // The next slot runs again; the one after a long gap catches up once.
+    // The next slot has nothing new to look at; the one after the task has been quiet 30 minutes looks again, and the
+    // one after a long gap catches up once.
     await pass(15 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    await pass(30 * MINUTE);
     expect(agentRuns).toHaveLength(2);
     await pass(4 * 60 * MINUTE);
     await pass(4 * 60 * MINUTE);
@@ -142,6 +154,7 @@ describe("Orchestrate", () => {
       kind: "scheduled_agent",
       summary: "pass 1",
       handover: "holding #1",
+      fingerprint: [expect.stringMatching(/\|in_progress\|.*quiet:0$/)],
     });
     await pass(30 * MINUTE);
     expect(agentRuns[1]!.prompt).toContain("<handover>\nholding #1\n</handover>");
@@ -253,6 +266,236 @@ describe("Orchestrate", () => {
     expect(request.prompt).toContain("Merge ready PRs");
     expect(request.prompt).not.toContain("merge_task_pr");
     expect(request.prompt).toContain("Hold anything touching the editor.");
+  });
+});
+
+describe("Orchestrate skipping slots with nothing new", () => {
+  it("skips a slot while nothing has changed, and looks again once something has", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    await pass(5 * MINUTE);
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(orchestrateState(s, project.id, new Date(Date.now() + 10 * MINUTE)).hold).toBe("unchanged");
+    // A new flag on the task is something new.
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    s.tasks.update(task.id, { autoMerge: true }, "user");
+    await pass(15 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    // A task that drops out (now waiting on the user) needs no look.
+    s.attention.request(task.id, "Look", "agent");
+    busyTask();
+    await pass(20 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+    s.tasks.move(task.id, { status: "done" }, "agent");
+    await pass(25 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+  });
+
+  it("says the next slot won't run while an agent at work keeps a task from going quiet", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    const work = s.links.add(task.id, { value: "t3code://threads/env/thread-1" }, "agent");
+    s.links.setSnapshot(work.id, { title: "T", status: "working", settled: false });
+    on({ everyMinutes: 90 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    // The next slot (15:00) is over an hour away; the session will still be at work then, so nothing will be new.
+    expect(orchestrateState(s, project.id, new Date()).hold).toBe("unchanged");
+  });
+
+  it("looks again when an Autopilot run on a task fails again, with the same message", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    const fail = (key: string) => {
+      const run = s.autopilot.record({
+        automation: "fix_prs",
+        candidate: { dedupeKey: key, summary: "fix PR #7", taskId: task.id },
+        dryRun: false,
+      })!;
+      s.autopilot.finish(run.id, { status: "failed", error: "Push refused", needsAttention: true });
+    };
+    fail("fix:1");
+    on({ everyMinutes: 5 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    // Orchestrate retried it, and it failed the same way: the same kind and message, but a new failure.
+    fail("fix:2");
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+  });
+
+  it("looks again in the next slot after a run that failed", async () => {
+    let fail = true;
+    const { busyTask, pass, on, agentRuns } = setup({
+      agent: () =>
+        fail
+          ? Promise.reject(new Error("boom"))
+          : Promise.resolve({ runner: "headless", result: null, output: { summary: "ok", handover: "" } }),
+    });
+    busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    fail = false;
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+  });
+
+  it("looks at a quiet task again as it crosses each stall step, and Orchestrate's own notes don't count as activity", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 30 });
+    await pass();
+    await pass(30 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    s.tasks.addNote(task.id, "Nudged its thread", ORCHESTRATE_ACTOR);
+    await pass(60 * MINUTE);
+    await pass(90 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(120 * MINUTE);
+    await pass(150 * MINUTE);
+    expect(agentRuns).toHaveLength(3);
+    // Anyone else's activity starts its quiet over, which is something new.
+    // The board's clock doesn't follow the engine's offset, so move it to when the note is written.
+    const start = Date.now();
+    vi.setSystemTime(start + 170 * MINUTE);
+    s.tasks.addNote(task.id, "Picked it back up", "claude-code");
+    vi.setSystemTime(start);
+    await pass(180 * MINUTE);
+    expect(agentRuns).toHaveLength(4);
+  });
+
+  it("asks the user itself once a task has been stuck a day, then leaves it alone until someone answers", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    await pass(24 * 60 * MINUTE);
+    // The check asked, not an agent: the task now waits on the user, so there is nothing for a run to look at.
+    expect(agentRuns).toHaveLength(2);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+    expect(s.tasks.summary(task.id).attentionRequest!.message).toContain("stuck for a day");
+    await pass(25 * 60 * MINUTE);
+    await pass(30 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(s.attention.clear(task.id, "user").cleared).toBe(true);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("looks first at a task it finds already a day quiet, and asks only after that look", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass(25 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    await pass(26 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+  });
+
+  it("looks at a fix pushed after a day of quiet instead of asking the user", async () => {
+    const { s, project, pass, on, agentRuns } = setup();
+    const task = s.tasks.create({
+      projectId: project.id,
+      title: "Fixing",
+      plan,
+      links: [{ value: "https://github.com/acme/app/pull/9" }],
+    });
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    const linkId = s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
+    const pr = (head: string, committedAt: string): PrSnapshot => ({
+      state: "open",
+      title: "Fix",
+      checks: "failing",
+      reviewDecision: null,
+      mergeable: "mergeable",
+      headRef: "fix",
+      updatedAt: null,
+      headOid: head,
+      headCommittedAt: committedAt,
+    });
+    const start = Date.now();
+    s.links.setSnapshot(linkId, pr("a".repeat(40), new Date(start).toISOString()));
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    // Fix PRs pushed a minute before the day was up: it writes nothing to the board, but the head is new.
+    s.links.setSnapshot(linkId, pr("b".repeat(40), new Date(start + (24 * 60 - 1) * MINUTE).toISOString()));
+    await pass(24 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    expect(agentRuns).toHaveLength(3);
+  });
+
+  it("doesn't count the quiet-task reminder's note as activity", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    const start = Date.now();
+    vi.setSystemTime(start + 24 * 60 * MINUTE);
+    s.tasks.addNote(task.id, "Gone quiet for 1 day", AUTOPILOT_ACTOR);
+    vi.setSystemTime(start);
+    await pass(24 * 60 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(s.tasks.summary(task.id).attentionRequest).toMatchObject({ actor: ORCHESTRATE_ACTOR });
+  });
+
+  it("doesn't ask while Orchestrate is auto-paused in the project or in quiet hours", async () => {
+    const { s, project, busyTask, pass, on } = setup();
+    const task = busyTask();
+    on({ everyMinutes: 60 });
+    await pass();
+    await pass(8 * 60 * MINUTE);
+    const at = new Date(Date.now() + 24 * 60 * MINUTE);
+    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    s.autopilot.updateEngine({
+      quietHours: {
+        enabled: true,
+        start: hhmm(new Date(at.getTime() - 60 * MINUTE)),
+        end: hhmm(new Date(at.getTime() + 60 * MINUTE)),
+      },
+    });
+    await pass(24 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+    s.autopilot.updateEngine({ quietHours: { enabled: false } });
+    vi.spyOn(s.autopilot, "isAutoPaused").mockImplementation((_a, projectId) => projectId === project.id);
+    await pass(25 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("doesn't ask the user in Preview", async () => {
+    const { s, busyTask, pass, on } = setup();
+    const task = busyTask();
+    on();
+    s.autopilot.updateEngine({ dryRun: true });
+    await pass(25 * 60 * MINUTE);
+    expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
+  });
+
+  it("runs on Run now even when nothing has changed", async () => {
+    const { s, project, busyTask, pass, on, agentRuns } = setup();
+    busyTask();
+    on({ everyMinutes: 5 });
+    await pass();
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    requestOrchestrateRun(s, project.id, new Date());
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+    expect(agentRuns[1]!.run.dedupeKey).toContain(":manual:");
   });
 });
 

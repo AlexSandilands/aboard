@@ -65,6 +65,8 @@ export function orchestrateLine(
       return { kind: "held", text: "Today's cap is reached: no checks until tomorrow" };
     case "idle":
       return { kind: "held", text: "Idle: nothing to check" };
+    case "unchanged":
+      return { kind: "held", text: "Waiting: nothing has changed since the last check" };
     case null: {
       const nextAt = nextMinutesSlot(state.everyMinutes, now);
       return { kind: "countdown", text: `Next check in ${formatCountdown(nextAt.getTime() - now.getTime())}`, nextAt };

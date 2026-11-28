@@ -3,6 +3,7 @@ import {
   AUTOPILOT_MERGE_EPIC_PRS,
   AUTOPILOT_REVIEW_PRS,
   AUTOPILOT_START_PLANNED,
+  AUTOPILOT_TASK_SESSIONS,
   customAutomationId,
   type CustomAutomation,
 } from "@repo/contracts";
@@ -15,14 +16,17 @@ import type { Automation, Candidate } from "./types.ts";
 // everything else. Each candidate has exactly one server that acts on it, so nothing runs twice.
 
 /**
- * The built-in automations a runner runs over the tasks it holds: the ones that carry a task from Planned to merged.
- * The rest are about the board (its lanes, digests, recurring tasks, other people's PRs) and stay there.
+ * The built-in automations a runner runs over the tasks it holds: the ones that carry a task from Planned to merged,
+ * and Task sessions for the sessions the board's Orchestrate asked for on them (passed on as held edits). The rest are
+ * about the board (its lanes, digests, recurring tasks, other people's PRs, Orchestrate's look over a project) and
+ * stay there.
  */
 export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([
   AUTOPILOT_START_PLANNED,
   AUTOPILOT_REVIEW_PRS,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_MERGE_EPIC_PRS,
+  AUTOPILOT_TASK_SESSIONS,
 ]);
 
 /** Decides, for one server's engine, which automations it runs and which of their candidates are its own. */

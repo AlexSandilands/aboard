@@ -6,6 +6,9 @@ import {
   machineSummary,
   moveRoute,
   nameFromTarget,
+  pushName,
+  pushWords,
+  shownLogins,
   t3Line,
   untilLabel,
   versionLine,
@@ -38,6 +41,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   runsInFlight: 0,
   selfUpdate: true,
   t3: { state: "connected", detail: null },
+  pushes: null,
   updatesWithApp: false,
   update: null,
   versionState: "same",
@@ -232,5 +236,58 @@ describe("the machine's T3 Code", () => {
     expect(line.connect).toBe(false);
     expect(line.badge?.label).toBe("Connected");
     expect(line.text).toMatch(/^engine runs tasks inside .+ there, which shares its T3 Code connection/);
+  });
+});
+
+describe("each project's push on a machine", () => {
+  const push = (over: Partial<NonNullable<Machine["pushes"]>[number]> = {}) => ({
+    projectId: "p1",
+    title: "aboard",
+    transport: "https" as const,
+    host: "github.com",
+    state: "ok" as const,
+    detail: null,
+    command: null,
+    ...over,
+  });
+  const withGit = machine({
+    logins: [
+      { name: "gh", state: "ok", detail: null },
+      { name: "git", state: "logged-out", detail: "No way to push." },
+    ],
+  });
+
+  it("stand for git once one was tried, dropping the machine-wide git check", () => {
+    expect(shownLogins(withGit).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(shownLogins({ ...withGit, pushes: [] }).map((l) => l.name)).toEqual(["gh", "git"]);
+    // Not cloned or still being checked: the machine-wide check is all there is, and still counts.
+    const untried = { ...withGit, pushes: [push({ state: "not-cloned" }), push({ state: "unknown" })] };
+    expect(shownLogins(untried).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(machineSummary(untried).badges).toEqual([{ tone: "warning", label: "1 login missing" }]);
+    expect(shownLogins({ ...withGit, pushes: [push()] }).map((l) => l.name)).toEqual(["gh"]);
+    expect(shownLogins({ ...withGit, pushes: [push({ state: "failing" })] }).map((l) => l.name)).toEqual(["gh"]);
+    expect(machineSummary({ ...withGit, pushes: [push()] })).toMatchObject({ badges: [], attention: false });
+  });
+
+  it("count a failing one on the closed row and open it, but not one being checked or not cloned", () => {
+    const summary = machineSummary(machine({ pushes: [push({ state: "failing" }), push({ projectId: "p2" })] }));
+    expect(summary.badges).toEqual([{ tone: "warning", label: "Can't push 1 project" }]);
+    expect(summary.attention).toBe(true);
+    const quiet = machineSummary(machine({ pushes: [push({ state: "unknown" }), push({ state: "not-cloned" })] }));
+    expect(quiet).toMatchObject({ badges: [], attention: false });
+  });
+
+  it("say a first check is running rather than that it couldn't be made", () => {
+    expect(pushWords(push({ state: "unknown", detail: "Being checked." }))).toBe("Checking");
+    expect(pushWords(push({ state: "unknown", detail: "A dry-run push didn't finish within 20s." }))).toBe(
+      "Couldn't check",
+    );
+    expect(pushWords(push({ state: "failing" }))).toBe("Can't push");
+  });
+
+  it("are named by project and transport", () => {
+    expect(pushName(push())).toBe("git push · aboard (https)");
+    expect(pushName(push({ transport: "other" }))).toBe("git push · aboard");
+    expect(pushName(push({ transport: null }))).toBe("git push · aboard");
   });
 });

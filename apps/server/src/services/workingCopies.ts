@@ -30,6 +30,7 @@ import {
   writeTaskState,
 } from "./taskState.ts";
 import type { ResolveMatch } from "./notifications.ts";
+import type { RequestTaskSessionInput } from "./taskSessions.ts";
 import type { ProjectsService, Services } from "./types.ts";
 
 // A runner's side of held tasks (docs/features/remote-machines.md#held-tasks): the working copies it holds for its
@@ -57,6 +58,8 @@ export interface WorkingCopiesService {
   projectFor(project: CopiedProject): Project | null;
   /** The board's id for one of this runner's projects; null for one the board hasn't named. */
   boardProjectId(projectId: string): string | null;
+  /** Every project the board has given this runner, with the board's id for it and the URL it was cloned from. */
+  boardProjects(): Array<{ boardId: string; project: Project; remoteUrl: string | null }>;
   /** Makes the runner's project for one of the board's, at the folder it was cloned to (none for a project with no repository). */
   adoptProject(project: CopiedProject, workspaceRoot: string | null): Project;
   /** Takes a task from the board: its working copy, with the tasks it points at as references. Sending it again refreshes it. */
@@ -261,7 +264,7 @@ export function createWorkingCopiesService(
 
   /** The service call an edit names, with its arguments as the board made it. */
   const dispatch = (request: HeldEditRequest): void => {
-    const { tasks, plans, links, attention, reviews, autopilot } = deps.services();
+    const { tasks, plans, links, attention, reviews, autopilot, taskSessions } = deps.services();
     // The arguments were this version's own on the board; an edit this runner can't make sense of throws and is
     // refused like any other.
     const call = (fn: (...args: never[]) => unknown): void => void fn(...(request.args as never[]));
@@ -312,6 +315,16 @@ export function createWorkingCopiesService(
         return call(autopilot.retry.bind(autopilot));
       case "autopilot.dismiss":
         return call(autopilot.dismiss.bind(autopilot));
+      case "taskSessions.request": {
+        // The board named its own project; here the task is in this machine's copy of it.
+        const [input] = request.args as [RequestTaskSessionInput];
+        const projectId = repos.tasks.getAny(request.taskId)!.projectId;
+        const boardId = copies.project(projectId)?.boardId;
+        if (boardId && boardId !== input.projectId) {
+          throw new AppError("CONFLICT", "The task is in another project on this machine");
+        }
+        return void taskSessions.request({ ...input, taskId: request.taskId, projectId });
+      }
     }
   };
 
@@ -353,6 +366,18 @@ export function createWorkingCopiesService(
     },
 
     boardProjectId: (projectId) => copies.project(projectId)?.boardId ?? null,
+
+    boardProjects() {
+      return copies.allProjects().flatMap((mapping) => {
+        if (!mapping.boardId) return [];
+        try {
+          const project = deps.projects.get(mapping.projectId);
+          return [{ boardId: mapping.boardId, project, remoteUrl: mapping.remoteUrl }];
+        } catch {
+          return [];
+        }
+      });
+    },
 
     adoptProject(project, workspaceRoot) {
       return core.write(() => {
@@ -435,6 +460,8 @@ export function createWorkingCopiesService(
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
         copies.upsert({ ...copy, role: "reference", loggedState: null });
+        // A session asked for here that hasn't run is the board's again (taskSessions.takeBack).
+        repos.taskSessionRequests.dropWaiting(taskId, core.now().toISOString(), "the task went back to the board");
         dropLooseReferences(fx);
         if (repos.tasks.getAny(taskId)) fx.task(taskId);
       });

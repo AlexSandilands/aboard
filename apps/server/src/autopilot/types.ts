@@ -33,6 +33,8 @@ export interface Candidate {
   preview?: string;
   /** The action starts no agent (Fix PRs giving up), so an agent automation's quiet hours and caps don't hold it. */
   startsNoAgent?: boolean;
+  /** Kept on the run's record from the start, a dry run's included; an output the action returns replaces it. */
+  output?: Record<string, unknown>;
 }
 
 /** One project where the automation is on, with its effective config there. */

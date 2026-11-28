@@ -58,6 +58,10 @@ missing, with the command to run there:
 - `gh`, for pull requests
 - `git push`, which needs a credential helper (`gh auth setup-git`) or an SSH key on GitHub
 
+Once the machine has a project, `git push` is checked for each project, with a dry run to the URL its checkout
+pushes to: an `https` remote needs a credential helper there even when an SSH key works. A failing row says why and
+what to run, with a button to copy the command. The board never changes the machine's credentials itself.
+
 Log in on the machine yourself; the board checks again within a minute.
 
 ### Routes
@@ -91,8 +95,9 @@ Once a machine is connected, a task that hasn't started can be set to run on it:
 
 - **In the task's panel**, the chip beside its status reads **Run on this machine**. Click it and pick a machine,
   this machine, or **Project default**.
-- **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is in the strip under the
-  message box. It saves onto the task.
+- **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is the outlined first chip
+  in the strip under the message box, before the folder and branch. It saves onto the task; the folder and branch
+  are for that launch only.
 - **For a whole project**, Settings › Projects › General › **Runs on** sets where its tasks run unless a task picks
   another machine.
 
