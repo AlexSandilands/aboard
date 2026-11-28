@@ -5,6 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp, type AppContext } from "./app.ts";
 import type { Config } from "./config.ts";
 import { createContext } from "./context.ts";
+import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createHostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { removeServerFile, writeServerFile } from "./serverFile.ts";
@@ -30,17 +31,18 @@ export interface RunningServer {
  * Starts the full server: API, SSE, MCP, pollers and the built web app. Shared by the CLI (main.ts) and
  * the desktop shell, which runs the bundled server in a child process.
  */
-export async function startServer(config: Config): Promise<RunningServer> {
+export async function startServer(config: Config, overrides?: IntegrationOverrides): Promise<RunningServer> {
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
-  const ctx: ReturnType<typeof createContext> = createContext(runtime);
+  const ctx: ReturnType<typeof createContext> = createContext(runtime, overrides);
   // A board may also run tasks for another board, in a second server in this process; off unless the user lets it.
   if (runtime.role !== "runner") {
     ctx.hostedRunner = createHostedRunner({
       board: runtime,
       boardInstanceId: ctx.instanceId,
       boardServices: () => ctx.services,
-      start: (runner) => startServer(runner),
+      // A hosted runner gets the same fakes, so a test's board and its runner reach nothing real.
+      start: (runner) => startServer(runner, overrides),
       changed: () => ctx.bus.publish({ type: "runner.changed" }),
     });
     // Nothing is published when a setting changes; the runner's copy of the T3 token follows the board's from here.

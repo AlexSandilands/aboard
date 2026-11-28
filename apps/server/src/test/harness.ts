@@ -7,6 +7,7 @@ import { BRAND, type BoardEvent } from "@repo/contracts";
 import { GhError } from "../integrations/gh.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { SpawnSsh } from "../integrations/machines/ssh.ts";
 import type { Config } from "../config.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
@@ -20,6 +21,34 @@ const NO_PROCESSES: IntegrationOverrides = {
   listMcpServers: () => Promise.resolve([]),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
 };
+
+/**
+ * A runner's login checks find none of the CLIs, so each reads `missing` and nothing starts. The real ones run
+ * `gh auth status` and `ssh -T git@github.com`, which spent the account's GitHub rate limit and made the tests depend
+ * on the developer's own logins.
+ */
+const NO_LOGINS = { find: () => null } satisfies NonNullable<IntegrationOverrides["runnerHost"]>["logins"];
+
+/** An `ssh` that never starts: it exits the way one does for a host it can't reach. */
+const NO_SSH: SpawnSsh = () => ({
+  onStdout: () => {},
+  onStderr: (listener) => queueMicrotask(() => listener("ssh: tests don't reach other machines\n")),
+  exit: Promise.resolve({ code: 255 }),
+  kill: () => {},
+});
+
+/**
+ * The defaults with a test's own overrides on top. `runnerHost` and `machines` merge key by key, so a test that sets
+ * `runnerHost.update` or `machines.fetch` still gets the fake logins and ssh. For a test that starts a whole server.
+ */
+export function withoutProcesses(integrations: IntegrationOverrides = {}): IntegrationOverrides {
+  return {
+    ...NO_PROCESSES,
+    ...integrations,
+    runnerHost: { ...integrations.runnerHost, logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins } },
+    machines: { spawn: NO_SSH, ...integrations.machines },
+  };
+}
 
 export function createTestHarness(
   overrides: {
@@ -62,7 +91,7 @@ export function createTestHarness(
       attachmentsDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-test-attachments-`)),
       ...config,
     },
-    { ...NO_PROCESSES, ...integrations },
+    withoutProcesses(integrations),
   );
   const app = createApp(ctx);
   const events: BoardEvent[] = [];

@@ -10,6 +10,7 @@ import { createHostedRunner, type CallNames, type HostedServer } from "./hostedR
 import { startServer, type RunningServer } from "./server.ts";
 import type { Services } from "./services/types.ts";
 import { harnessHomesFrom } from "./services/skillSync.ts";
+import { withoutProcesses } from "./test/harness.ts";
 
 // A board that also runs tasks for another board (docs/features/remote-machines.md#a-board-that-is-also-a-runner),
 // with real servers: board A hosts the runner, board B pairs with it and hands it a task.
@@ -56,7 +57,7 @@ async function startBoard(overrides: Partial<Config> = {}): Promise<RunningServe
     hostedRunnerPort: await freePort(),
     ...overrides,
   };
-  const server = await startServer(config);
+  const server = await startServer(config, withoutProcesses());
   configs.set(server, config);
   servers.push(server);
   return server;
@@ -169,7 +170,7 @@ describe("a board that also runs tasks for another board", { timeout: 30_000 }, 
     const config = configs.get(a)!;
     await a.close();
     servers.splice(servers.indexOf(a), 1);
-    const again = await startServer(config);
+    const again = await startServer(config, withoutProcesses());
     servers.push(again);
     await expect
       .poll(async () => (await json<HostedRunnerStatus>(fetch(`${again.url}/api/runner`))).state)
