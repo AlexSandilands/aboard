@@ -1,7 +1,16 @@
 import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { randomUUID } from "node:crypto";
-import { taskLabel, epicBranchName, planningSessionLabel, type AutopilotRun, type T3ThreadRef } from "@repo/contracts";
+import {
+  cliSessionAvailability,
+  taskLabel,
+  epicBranchName,
+  planningSessionLabel,
+  type AutopilotRun,
+  type StartSessionInput,
+  type Project,
+  type T3ThreadRef,
+} from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
 import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
 import { createDigestGenerator } from "../autopilot/digest.ts";
@@ -45,6 +54,7 @@ import { createAutopilotSync } from "./machines/autopilotSync.ts";
 import { createRunnerRelease } from "./machines/runnerRelease.ts";
 import { createStuckStarts } from "./machines/stuckStarts.ts";
 import { handOverFirst } from "./machines/startOn.ts";
+import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./machines/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
@@ -59,6 +69,7 @@ import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./machines/logins.ts";
+import { createReadinessDetector, type ReadinessProbes } from "./machines/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./machines/selfUpdate.ts";
 import { createRouteOpener, type TunnelDeps } from "./machines/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
@@ -68,7 +79,8 @@ import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
 import { createSettingsAsker } from "./settingsAsk.ts";
-import { createT3Integration, type FetchFn } from "./t3.ts";
+import { createT3Integration, type FetchFn, type T3ShellProject } from "./t3.ts";
+import { createRunnerT3Projects } from "./machines/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
@@ -136,10 +148,16 @@ export interface IntegrationOverrides {
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
   /** Reaching connected machines: `ssh`, the tunnel's ports, the network and name lookups. */
-  machines?: TunnelDeps & { fetch?: typeof fetch; resolve?: (hostname: string) => Promise<string[]> };
+  machines?: TunnelDeps & {
+    fetch?: typeof fetch;
+    resolve?: (hostname: string) => Promise<string[]>;
+    /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
+    backgroundSshChecks?: boolean;
+  };
   /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
   runnerHost?: {
     logins?: Partial<LoginProbes>;
+    readiness?: Partial<ReadinessProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
     /** The operations task-less jobs may name, instead of machineOperations'. */
@@ -192,6 +210,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
     ...(isRunner ? { always: true, machine: thisMachine } : {}),
+    // A board's own runner keeps its own clones and offers no Add (remote-machines.md#its-project-in-t3-code).
+    ...(isRunner && !deps.config.hostedBy
+      ? {
+          // Built with the runner host below; only called once a launch is under way.
+          findProject: (project: Project, projects: readonly T3ShellProject[]) =>
+            runnerHost.t3Projects.findForLaunch(project, projects),
+          missingProject: (project: Project) => runnerHost.t3Projects.missingSentence(project),
+        }
+      : {}),
   });
   // On a board, the threads of a task a machine holds are in that machine's T3 Code: everything here reaches them
   // through it. Built before the machines are (below), and only called after.
@@ -274,8 +301,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.autopilotGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
-    ...(isRunner ? {} : { remote: () => remoteWork }),
+    ...(isRunner ? {} : { remote: () => remoteWork, launchTarget: (taskId: string) => launchOn.target(taskId) }),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    sessionAvailability: (machineId, harness) => {
+      const machine = machines.list().machines.find((m) => m.id === machineId);
+      return machine ? cliSessionAvailability(machine, harness) : { state: "unknown", reason: null };
+    },
     linked: (linkId) => {
       sessions.refresh(deps.services().links.get(linkId)).catch((error: unknown) => {
         (overrides.log ?? console).warn(`[sessions] couldn't refresh ${linkId}: ${messageOf(error)}`);
@@ -283,14 +314,31 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  /**
+   * A CLI session, on the machine a Backlog task is handed to first when it is set to run on one (ADR 0020); its input
+   * is checked before the hand-over, so a launch refused anyway hands nothing over.
+   */
+  const startSessionThere = (taskId: string, input: StartSessionInput, actor: string) =>
+    launchOn.around(
+      taskId,
+      "session",
+      actor,
+      () => sessionLaunch.start(taskId, input, actor),
+      () => {
+        const machine = launchOn.target(taskId);
+        if (machine) sessionLaunch.checkOnMachine(taskId, input, machine);
+      },
+    );
+  // A custom hand-off on a Backlog task set to run on a machine hands it there first (ADR 0020), as the dialogs do.
   const customHandoffs = createCustomHandoffLauncher({
     services: deps.services,
     boardUrl: () => boardUrlOf(deps.config),
     // Through the object, so tests can stand in for T3 Code here.
-    launchThread: (taskId, input, actor) => integrations.launchT3TaskThread(taskId, input, actor),
+    launchThread: (taskId, input, actor) =>
+      launchOn.around(taskId, "t3", actor, () => integrations.launchT3TaskThread(taskId, input, actor)),
     taskBranches: (taskId) => sessionLaunch.taskBranches(taskId),
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
-    startSession: (taskId, input, actor) => sessionLaunch.start(taskId, input, actor),
+    startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
   });
   const agentModels = createAgentModels({
     services: deps.services,
@@ -440,6 +488,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
     open: createRouteOpener(overrides.machines),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
+    backgroundSshChecks: deps.config.pollers || overrides.machines?.backgroundSshChecks === true,
     releaseUrl: deps.config.releaseUrl ?? null,
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
@@ -489,6 +539,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  // A session from the hand-off window on a Backlog task set to run on a machine hands the task there first (ADR 0020).
+  const launchOn: LaunchHandOver = isRunner
+    ? noLaunchHandOver
+    : createLaunchHandOver({
+        services: deps.services,
+        machines: () => machines,
+        sync: () => machineSync,
+        remote: () => remoteWork,
+        ...(overrides.log ? { log: overrides.log } : {}),
+      });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
   const reattacher = createReattacher({
     services: deps.services,
@@ -560,6 +620,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
           })),
     }),
+    readiness: createReadinessDetector(
+      {
+        enabledProviders: () =>
+          deps
+            .services()
+            .settings.get()
+            .providers.filter((p) => p.enabled)
+            .map((p) => p.id),
+      },
+      overrides.runnerHost?.readiness,
+    ),
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
       ...(deps.config.hostedBy ? { withApp: true } : {}),
@@ -570,6 +641,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     onRestart: (restart) => {
       restartRunner = restart;
     },
+    t3Projects: createRunnerT3Projects({
+      services: deps.services,
+      t3: ownT3,
+      t3Status: () => runnerHost.interactive.t3Status(),
+      runGit: overrides.autopilotGit ?? defaultRunGit,
+      home: folders.home,
+    }),
     interactive: createRunnerInteractive({
       services: deps.services,
       t3: ownT3,
@@ -703,6 +781,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     async t3LaunchOptions(taskId, handoffId) {
       const choice = handoffId ? customHandoffs.get(handoffId).model : undefined;
       // The task's branches come from git, beside T3's options; a git failure only leaves the pinned group out.
+      // A Backlog task handed to a machine when the thread starts: that machine's T3 Code, and none of the branches here.
+      if (launchOn.target(taskId)) return { ...(await launchOn.t3Options(taskId, choice)), taskBranches: [] };
       const [options, taskBranches] = await Promise.all([
         t3.launchOptions(taskId, choice),
         sessionLaunch.taskBranches(taskId).catch(() => []),
@@ -711,7 +791,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     t3ProjectLaunchOptions: (projectId) => t3.projectLaunchOptions(projectId),
     t3ModelCatalog: () => t3.modelCatalog(),
-    startT3Thread: (taskId, input, actor) => t3.startThread(taskId, input, actor),
+    startT3Thread: (taskId, input, actor) =>
+      launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor)),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
       const s = deps.services();
@@ -748,7 +829,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sessionLaunchOptions: (taskId, handoffId) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),
-    startSession: (taskId, input, actor) => sessionLaunch.start(taskId, input, actor),
+    startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
     autopilotPass() {
       if (started) void autopilot.pass();

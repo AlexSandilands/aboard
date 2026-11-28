@@ -118,5 +118,6 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 - Step icons: done `text-success`, in progress `text-primary`, pending `text-muted-foreground/40`; text done `text-muted-foreground/55`, active `text-foreground/90`, pending `text-muted-foreground/70`.
 - Segments: wrapper `flex w-10 shrink-0 items-center gap-0.5`, segment `h-[3px] min-w-0 flex-1 rounded-full` + `bg-success | bg-primary | bg-muted-foreground/25`.
 - Soft status chip: `bg-{tone}/8 text-{tone}-foreground dark:bg-{tone}/16` (Badge success/warning/error/info).
+- Connected machine: fill `bg-violet-500/14`, ink `text-violet-700 dark:text-violet-300` (`MACHINE_FILL`, `MACHINE_INK` in `components/sessions/machineTone.ts`), shared by a card's machine number and the "on Engine" `MachineLabel`.
 - PR states: open `text-emerald-600 dark:text-emerald-300/90`, draft `text-zinc-500 dark:text-zinc-400/80`, closed `text-red-600 dark:text-red-300/90`, merged `text-violet-600 dark:text-violet-300/90`.
 - Kbd: `pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded bg-muted px-1 font-medium font-sans text-muted-foreground text-xs`.

@@ -216,7 +216,13 @@ hide work it only previewed.
 ### Runs
 
 `autopilot_runs` holds one row per run: `queued → running → succeeded | failed | skipped`. The runner fills in
-`runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. An action can leave a structured result in
+`runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. Starting a run records `checkout_path`
+(`AutopilotRun.checkoutPath`, migration 063): its project's folder as it is then, found through its task when the run
+names no project, null with none. On a runner that folder is the checkout the user chose there
+([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so a machine's run says which checkout it used.
+A board run sent to the machine holding its task (`remoteWork`) starts with the board's folder, so the board replaces
+it with the machine's reported checkout as it sends the job, and the machine then sends its own (`runnerWork`, also
+on the copy it adopts). The run's details show it as **Folder**, and it stays right after the project moves. An action can leave a structured result in
 `output_json` (`ActionResult.output`, `AutopilotRun.output`) for a later automation to read; Review PRs leaves its
 verdict there. A custom automation's shell or script action fills in `exit_code` and `detail` (the output's tail); a dry run
 of a custom automation keeps in `detail` what it would have run (`Candidate.preview`). The UI labels a dry run
@@ -233,7 +239,7 @@ leave them out.
   once for a dry-run preview.
 - A run a connected machine's own Autopilot made is kept on the board under its id with `machine` set (`machine_id`,
   `machine_name`, migration 057), replayed from that machine's log; the run history and the task's Autopilot section
-  show it as "on <machine>". The board doesn't recover such a run after its own restart, clean up its worktree, or
+  show it as "on <machine> · <folder>". The board doesn't recover such a run after its own restart, clean up its worktree, or
   count it against its limits.
 - Every change to a run publishes `autopilot.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `autopilot` object, so lanes, epic bands and cards can show what's running. Each run
@@ -383,6 +389,16 @@ one's place; a run flagged afterwards raises the flag again. It refuses a run th
 longer stands (`CONFLICT`), does nothing for one already dismissed, logs an `autopilot_run` entry with status `dismissed` under the user's actor, and publishes
 `autopilot.changed` and the task so open boards refresh. REST only, no MCP tool: it is the user saying they dealt with it.
 Backups leave runs out, so the column is not in the dump.
+
+**Retry on the flag.** The flag offers **Retry** beside Dismiss, both on its row at the top of the task panel
+(`AttentionFlags`) and on the Autopilot section's notice, since its message often says to retry and the run's own Retry is
+further down. Both use `FlagRetryButton`, which shows it only when the run's row would (`flagRetryRun` in
+`autopilot.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
+`canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
+retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
+run row): one more review round, or one more conflict resolution review, for a Review PRs run that stopped at that
+limit (its output's `REVIEW_ROUNDS_USED_UP` or `CONFLICT_REVIEWS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
+notice, otherwise "Let Autopilot try this again on its next pass". UI only: the server and MCP are unchanged.
 
 "After" is decided by stored times, so a status change never ties with a flag: `statusChangeTime` in
 `services/tasks.ts` stores a time a millisecond past the task's latest flagged run when the move would otherwise

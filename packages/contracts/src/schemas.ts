@@ -1100,6 +1100,11 @@ export const CustomHandoff = z.object({
   /** `inherit` runs on the model a plain launch of the task would (the board's Launch setting, else the task's own). */
   model: ModelChoice,
   workspace: CustomHandoffWorkspace,
+  /**
+   * Whether its session writes the task's code (ADR 0020); absent follows the workspace (customHandoffWritesCode): a
+   * worktree yes, the project's checkout no.
+   */
+  writesCode: z.boolean().optional(),
   /** The projects whose tasks offer it; null offers it everywhere. */
   projectIds: z.array(z.string().min(1)).max(200).nullable(),
 });

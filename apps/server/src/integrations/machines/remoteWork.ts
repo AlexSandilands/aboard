@@ -21,6 +21,7 @@ import {
   type MachineOperationTarget,
   type MachineSessionRequest,
   type MachineT3Request,
+  type ProviderId,
   type TaskSummary,
   taskLabel,
 } from "@repo/contracts";
@@ -38,6 +39,7 @@ import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { MachinesIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
+import { providersInUse } from "./providersInUse.ts";
 import { machineSettingsOf } from "./runnerWork.ts";
 import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
@@ -71,6 +73,15 @@ export interface RemoteWork {
    * task the board holds. Throws an AppError with the machine's own sentence when it refuses.
    */
   t3(taskId: string, request: MachineT3Request): Promise<unknown> | null;
+  /**
+   * The launch dialog's T3 options from a machine for a task it doesn't hold yet (`projectOptions`, ADR 0020): the
+   * board hands the task over only once a thread is started from them. Throws an AppError saying so for a machine too
+   * old to answer, one that can't be reached, and with the machine's own sentence for a refusal.
+   */
+  t3Before(
+    machine: { id: string; name: string },
+    request: Extract<MachineT3Request, { op: "projectOptions" }>,
+  ): Promise<unknown>;
   /** Has the machine holding the task make a CLI session's folder and link it; null for a task the board holds. */
   prepareSession(
     taskId: string,
@@ -152,8 +163,11 @@ export type JobEnding =
 
 export function createRemoteWork(deps: {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "can"> & Partial<Pick<MachinesIntegration, "check" | "comingUp">>;
+  machines: Pick<MachinesIntegration, "request" | "can"> &
+    Partial<Pick<MachinesIntegration, "check" | "comingUp" | "checkouts">>;
   runGit: RunGit;
+  /** The providers worth checking on a machine, sent with the settings; the board's own by default (providersInUse). */
+  providersInUse?: () => ProviderId[];
   /**
    * One round of a machine's log (MachineSync.pump), read through once a run's job ends there before it is judged.
    * Absent, it isn't read first.
@@ -216,6 +230,8 @@ export function createRemoteWork(deps: {
     what: string,
     path: string,
     body: unknown,
+    /** Said when the machine can't be reached, before the error. */
+    unreachable = `${machine.name} holds this task and can't be reached`,
   ): Promise<unknown> => {
     if (deps.machines.can(machine.id, capability) === false) {
       throw new AppError("CONFLICT", `${machine.name} runs a version that can't ${what}; update it first`);
@@ -225,7 +241,7 @@ export function createRemoteWork(deps: {
       // Long enough for T3 Code to make a worktree, or git to fetch before one.
       res = await deps.machines.request(machine.id, path, json("POST", body), { timeoutMs: 90_000 });
     } catch (error) {
-      throw new AppError("CONFLICT", `${machine.name} holds this task and can't be reached: ${messageOf(error)}`);
+      throw new AppError("CONFLICT", `${unreachable}: ${messageOf(error)}`);
     }
     if (!res.ok) {
       const refused = ApiErrorBody.safeParse(
@@ -517,13 +533,20 @@ export function createRemoteWork(deps: {
     const settings = machineSettingsOf(services().settings.get());
     // Of what is sent, not of what the machine ends up with: it keeps its own CLI paths and skips what it can't read.
     const revision = createHash("sha256").update(JSON.stringify(settings)).digest("base64url").slice(0, 16);
+    // Beside the settings, not in them (no setting holds it), and kept out of the revision: the machine forgets it on a
+    // restart and checks every provider until it is sent again, which a change of it or of the version does.
+    const configuredProviders = deps.providersInUse?.() ?? providersInUse(services());
     // With the version the machine was last seen on: one that was updated since (or reinstalled) is sent them again,
     // whatever it was sent before.
-    const text = `${services().machines.get(machineId).version ?? ""}\n${JSON.stringify(settings)}`;
+    const text = `${services().machines.get(machineId).version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
-    const res = await deps.machines.request(machineId, MACHINE_SETTINGS_PATH, json("PUT", { settings, revision }));
+    const res = await deps.machines.request(
+      machineId,
+      MACHINE_SETTINGS_PATH,
+      json("PUT", { settings, revision, configuredProviders }),
+    );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
       const name = services().machines.get(machineId).name;
@@ -662,6 +685,10 @@ export function createRemoteWork(deps: {
         ? { ...patch, detail: [...notes, patch.detail].filter(Boolean).join("\n") }
         : patch;
     if (notes.length > 0) update({ detail: notes.join("\n") });
+    // The run started here, so it named the board's folder: it works in the machine's checkout, as the machine last
+    // reported it. The machine says the folder itself once it has the job (runnerWork); one too old to leaves this.
+    const reported = deps.machines.checkouts?.(machine.id)?.find((c) => c.projectId === task.projectId);
+    update({ checkoutPath: reported?.path ?? null });
     await syncSettings(machine.id).catch(() => {
       // The job's own request says what is wrong with the machine.
     });
@@ -749,6 +776,16 @@ export function createRemoteWork(deps: {
         return askNow(machine, "t3", "start T3 Code threads", MACHINE_T3_PATH, request);
       })();
     },
+
+    t3Before: (machine, request) =>
+      askNow(
+        machine,
+        "launchHandOver",
+        "start a T3 Code thread for a task it doesn't hold yet",
+        MACHINE_T3_PATH,
+        request,
+        `${machine.name} can't be reached`,
+      ),
 
     prepareSession(taskId, request) {
       const machine = holderOf(taskId);

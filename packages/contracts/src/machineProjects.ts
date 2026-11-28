@@ -145,3 +145,45 @@ export type CloneMachineProjectInput = z.infer<typeof CloneMachineProjectInput>;
 /** `GET /api/machines/:id/projects/:projectId/suggestions`. */
 export const MachineFolderSuggestions = z.object({ suggestions: z.array(z.string()) });
 export type MachineFolderSuggestions = z.infer<typeof MachineFolderSuggestions>;
+
+// --- The project in the machine's own T3 Code (docs/features/remote-machines.md#its-project-in-t3-code) ---
+
+/**
+ * `GET /machine/projects/:id/t3?remote=…`: whether the machine's T3 Code has a project for the checkout there, matched
+ * by folder, then by the project the runner stored, then by repository. `POST` adds one when it has none.
+ */
+export const machineProjectT3Path = (projectId: string): string => `${machineProjectPath(projectId)}/t3`;
+
+export const MachineProjectT3Query = z.object({
+  remote: z.string().trim().min(1).max(300),
+  machineName: z.string().max(100).optional(),
+});
+export type MachineProjectT3Query = z.infer<typeof MachineProjectT3Query>;
+
+/** `POST /machine/projects/:id/t3`: add the checkout to the machine's T3 Code, as the board's project is called. */
+export const AddMachineProjectT3Request = z.object({
+  project: CopiedProject,
+  machineName: z.string().max(100).optional(),
+});
+export type AddMachineProjectT3Request = z.infer<typeof AddMachineProjectT3Request>;
+
+/**
+ * `in-t3`: T3 Code there has a project for the checkout. `not-in-t3`: it has none. `gone`: the one it had was removed
+ * there. `not-connected`: the machine's T3 Code isn't running or connected, so nothing can be told. `unavailable`:
+ * anything else that keeps the board from knowing (an older runner, the folder not set up, the machine away).
+ */
+export const MachineProjectT3State = z.enum(["in-t3", "not-in-t3", "gone", "not-connected", "unavailable"]);
+export type MachineProjectT3State = z.infer<typeof MachineProjectT3State>;
+
+export const MachineProjectT3 = z.object({
+  state: MachineProjectT3State,
+  /** The T3 Code project when `in-t3`: its folder with the home folder written `~`. */
+  t3Project: z.object({ id: z.string(), title: z.string(), path: z.string() }).nullable(),
+  /** How it was found: the checkout's own folder, or another clone of the same repository. */
+  via: z.enum(["folder", "repository"]).nullable(),
+  /** Whether Add can make one now (not when the connection is read-only). */
+  canAdd: z.boolean(),
+  /** Why, in a sentence, for the states that need one; null otherwise. */
+  detail: z.string().nullable(),
+});
+export type MachineProjectT3 = z.infer<typeof MachineProjectT3>;

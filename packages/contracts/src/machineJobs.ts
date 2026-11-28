@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
 import { ModelChoice } from "./modelProfiles.ts";
+import { ProviderId } from "./providers.ts";
+import { SuggestedModel } from "./modelTiers.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch.ts";
 
 // Work a board has a connected machine do for a task it holds (docs/features/remote-machines.md#work-on-the-machine):
@@ -131,6 +133,15 @@ export const MachineSettingsInput = z.object({
    * machine that lost them (its database replaced) is sent them again. Absent from an older board.
    */
   revision: z.string().optional(),
+  /**
+   * The providers something would run on the machine (configuredProviders), which its readiness checks look at; a
+   * provider this machine doesn't know is dropped. Absent from an older board: the machine then checks every provider
+   * added and on.
+   */
+  configuredProviders: z
+    .array(z.unknown())
+    .optional()
+    .transform((list) => list?.flatMap((id) => ProviderId.safeParse(id).data ?? [])),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 
@@ -152,6 +163,16 @@ export const MACHINE_T3_PATH = "/machine/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
   /** The launch dialog's models, projects and branches, from the machine's T3. */
   z.object({ op: z.literal("options"), taskId: z.string().min(1), choice: ModelChoice.optional() }),
+  /**
+   * The same for a task the machine doesn't hold yet, by the board's id for its project (`launchHandOver`): the board
+   * hands the task over only once a session is started from them (ADR 0020). `task` is what of it picks the model.
+   */
+  z.object({
+    op: z.literal("projectOptions"),
+    projectId: z.string().min(1),
+    task: z.object({ labels: z.array(z.string()), suggestedModel: SuggestedModel.nullable() }),
+    choice: ModelChoice.optional(),
+  }),
   /** Starts a thread from the dialog and links it. Answers the link. */
   z.object({ op: z.literal("start"), taskId: z.string().min(1), input: StartT3ThreadInput, actor: z.string() }),
   /**

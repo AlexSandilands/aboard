@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
+import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { ServerRole } from "./schemas.ts";
 
@@ -52,6 +53,13 @@ export const MachineCapability = z.enum([
    * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
    */
   "releaseIfIdle",
+  /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
+  "t3Projects",
+  /**
+   * `POST /machine/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
+   * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
+   */
+  "launchHandOver",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -163,6 +171,28 @@ export const MachineT3Status = z.object({
 export type MachineT3Status = z.infer<typeof MachineT3Status>;
 
 /**
+ * Why a machine's T3 Code can't start a thread now, as a sentence; null when it can (connected), or when that isn't
+ * known (not reached since the board started, or a runner from before it reported its T3 Code): the launch then says.
+ */
+export function machineT3Unavailable(machineName: string, t3: MachineT3Status | null | undefined): string | null {
+  const settings = `Settings › Machines › ${machineName}`;
+  switch (t3?.state) {
+    case "connected":
+      return null;
+    case "read-only":
+      return `${machineName}'s T3 Code is connected read-only, so it can't start threads: connect it again under ${settings}`;
+    case "not-connected":
+      return `${machineName}'s T3 Code isn't connected: connect it under ${settings}`;
+    case "not-running":
+      return `T3 Code isn't running on ${machineName}`;
+    case "error":
+      return `${machineName}'s T3 Code refused its connection: connect it again under ${settings}`;
+    case undefined:
+      return null;
+  }
+}
+
+/**
  * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run
  * push got through. `failing`: it was refused, with why and the fix in `detail`. `not-cloned`: the runner has no
  * checkout of it (yet). `unknown`: being checked, or the check didn't finish.
@@ -188,6 +218,69 @@ export const MachinePush = z.object({
   command: z.string().nullable(),
 });
 export type MachinePush = z.infer<typeof MachinePush>;
+
+// --- What a machine is ready for (docs/features/remote-machines.md#ready-for) ---
+
+/** The package managers a fix command can be written for. */
+export const PackageManager = z.enum(["pacman", "apt", "dnf", "zypper", "apk", "brew"]);
+export type PackageManager = z.infer<typeof PackageManager>;
+
+/**
+ * The machine's operating system, as far as the runner could tell: `id` is os-release's `ID` (`arch`, `ubuntu`) or
+ * `macos`, `name` what to call it, `packageManager` the first one found on a login shell's PATH. Each null when unknown.
+ */
+export const MachineOs = z.object({
+  id: z.string().max(64).nullable(),
+  name: z.string().max(200).nullable(),
+  packageManager: PackageManager.nullable().catch(null),
+});
+export type MachineOs = z.infer<typeof MachineOs>;
+
+/**
+ * What a check is for: headless runs (logins, pushes), T3 Code threads, or CLI sessions in a terminal (ssh, tmux, each
+ * CLI on a login shell's PATH).
+ */
+export const MachineReadinessGroup = z.enum(["headless", "t3", "cli"]);
+export type MachineReadinessGroup = z.infer<typeof MachineReadinessGroup>;
+
+/** `ok`; `missing`: not installed; `failing`: there but refused or not set up; `unknown`: couldn't tell. */
+export const MachineCheckState = z.enum(["ok", "missing", "failing", "unknown"]);
+export type MachineCheckState = z.infer<typeof MachineCheckState>;
+
+/** A command that fixes a check, and where to run it: on the machine, or on the board's own machine (`ssh-copy-id`). */
+export const MachineFix = z.object({
+  command: z.string().min(1).max(500),
+  where: z.enum(["machine", "here"]),
+});
+export type MachineFix = z.infer<typeof MachineFix>;
+
+/**
+ * One thing the runner checked for a group, beyond its logins: `tmux`, or `cli:<harness>` for a CLI on a login
+ * shell's PATH (what an ssh session there finds).
+ */
+export const MachineReadinessItem = z.object({
+  id: z.string().min(1).max(64),
+  group: MachineReadinessGroup,
+  state: MachineCheckState,
+  /** Why, or what to do; null when there is nothing to add. */
+  detail: z.string().max(1000).nullable(),
+  fix: MachineFix.nullable(),
+});
+export type MachineReadinessItem = z.infer<typeof MachineReadinessItem>;
+
+/**
+ * Whether the board can open an ssh session on the machine's way in for terminals (sshRouteOf) without a prompt.
+ * `none`: it has no such route. Checked by the board, never by the machine.
+ */
+export const MachineSshCheck = z.object({
+  /** `ssh engine` or `ssh riv@engine:2222`, as the route reads. Null when there is no route. */
+  target: z.string().nullable(),
+  state: z.enum(["ok", "failing", "unknown", "none"]),
+  detail: z.string().nullable(),
+  fix: MachineFix.nullable(),
+  checkedAt: z.string().nullable(),
+});
+export type MachineSshCheck = z.infer<typeof MachineSshCheck>;
 
 /** `GET /machine/status`: what the board shows about a connected machine. */
 export const MachineStatus = z.object({
@@ -219,6 +312,21 @@ export const MachineStatus = z.object({
     .unknown()
     .optional()
     .transform((value) => (Array.isArray(value) ? value.flatMap((p) => MachinePush.safeParse(p).data ?? []) : null)),
+  /** Its operating system; null from a runner before readiness checks, or one that couldn't tell. */
+  os: z
+    .unknown()
+    .optional()
+    .transform((value) => MachineOs.safeParse(value).data ?? null),
+  /**
+   * What it checked beyond logins (tmux, each CLI on a login shell's PATH); null from a runner before readiness
+   * checks. An item this board can't read (a group or state it doesn't know) is dropped.
+   */
+  readiness: z
+    .unknown()
+    .optional()
+    .transform((value) =>
+      Array.isArray(value) ? value.flatMap((item) => MachineReadinessItem.safeParse(item).data ?? []) : null,
+    ),
   /** Each project's checkout there (ADR 0019); null from a runner without `checkouts`. Unreadable entries are dropped. */
   checkouts: z
     .unknown()
@@ -393,6 +501,12 @@ export const Machine = z.object({
    * before per-project checks). Kept in memory only.
    */
   pushes: z.array(MachinePush).nullable(),
+  /** Its operating system, as it last reported it; null when not known. Kept in memory only. */
+  os: MachineOs.nullable(),
+  /** What it last reported checking beyond logins; null when not known (not reached yet, or an older runner). */
+  readiness: z.array(MachineReadinessItem).nullable(),
+  /** Whether the board can open an ssh session there, as last checked; null before the first check. */
+  ssh: MachineSshCheck.nullable(),
   /** Part of the board install on that machine, which updates it (MachineDescriptor.updatesWithApp); never asked to. */
   updatesWithApp: z.boolean(),
   /** The update this board asked for, as the runner last reported it; null when none was asked. */
@@ -502,6 +616,11 @@ export const MachinesResponse = z.object({
   installCommandTailscale: z.string(),
   /** Whether this board's version has a release a machine can install: false for one run from source. */
   releaseAvailable: z.boolean(),
+  /**
+   * The providers something would run on a machine (configuredProviders): the card checks only these. Absent from an
+   * older server, which reads as every provider added and on.
+   */
+  providersInUse: z.array(ProviderId).optional(),
 });
 export type MachinesResponse = z.infer<typeof MachinesResponse>;
 

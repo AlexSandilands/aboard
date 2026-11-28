@@ -22,6 +22,11 @@ const NO_PROCESSES: IntegrationOverrides = {
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
 };
 
+/** A runner's readiness check that ran and found nothing it could tell: every item unknown. */
+const NO_READINESS = {
+  run: () => Promise.resolve({ code: 0, stdout: "checked\n", stderr: "" }),
+};
+
 /**
  * A runner's login checks find none of the CLIs, so each reads `missing` and nothing starts. The real ones run
  * `gh auth status` and `ssh -T git@github.com`, which spent the account's GitHub rate limit and made the tests depend
@@ -45,7 +50,11 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
   return {
     ...NO_PROCESSES,
     ...integrations,
-    runnerHost: { ...integrations.runnerHost, logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins } },
+    runnerHost: {
+      readiness: NO_READINESS,
+      ...integrations.runnerHost,
+      logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins },
+    },
     machines: { spawn: NO_SSH, ...integrations.machines },
   };
 }

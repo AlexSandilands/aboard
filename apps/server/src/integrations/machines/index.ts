@@ -24,6 +24,7 @@ import {
   type MachineCheckout,
   type MachineInstallStepKey,
   type MachineRoute,
+  type MachineSshCheck,
   type MachinesResponse,
   type SshMachineRoute,
   type UpdateMachineInput,
@@ -36,9 +37,11 @@ import type { Services } from "../../services/types.ts";
 import { MachineClientError, type MachineClient, type MachineTarget } from "../machineClient.ts";
 import type { MachineSecrets } from "../machineSecrets.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
+import { remoteSh, sshRouteOf } from "../remoteTerminal.ts";
 import { SshInstallError, runSshInstall } from "./bootstrap.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
-import type { SpawnSsh } from "./ssh.ts";
+import { providersInUse } from "./providersInUse.ts";
+import { spawnSsh as defaultSpawnSsh, sshArgs, sshFailure, type SpawnSsh } from "./ssh.ts";
 import type { OpenRoute } from "./tunnel.ts";
 
 // The machines a board is connected to, live (docs/features/remote-machines.md#connecting-a-machine): installing a
@@ -52,6 +55,11 @@ export interface MachinesDeps {
   secrets: MachineSecrets;
   open: OpenRoute;
   spawnSsh?: SpawnSsh;
+  /**
+   * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
+   * sandbox): the card and the hand-off menu still ask for one when they open.
+   */
+  backgroundSshChecks?: boolean;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
   /**
@@ -73,6 +81,11 @@ export interface MachinesIntegration {
   remove(id: string): Promise<void>;
   /** Tries every route now, whatever their waits. */
   check(id: string): Promise<Machine>;
+  /**
+   * Checks again now what the machine is ready for: the ssh login sessions there need, and its status. A check made in
+   * the last few seconds is reused, so opening the card and a menu together asks once.
+   */
+  checkReadiness(id: string): Promise<Machine>;
   /** Pairs again with a machine that dropped this board, by a new code from it. */
   repair(id: string, code: string): Promise<Machine>;
   /** Asks the machine to update to this board's version; `now` doesn't wait for its runs. */
@@ -107,9 +120,17 @@ export interface MachinesIntegration {
    * whatever came of it.
    */
   comingUp(id: string): boolean;
+  /**
+   * Sandbox only (`/api/demo`): lays what a machine reports over what it last said, so the card's states can be shown
+   * without a machine in each. Null clears it.
+   */
+  demoReport(id: string, report: DemoMachineReport | null): Machine;
   start(): void;
   stop(): void;
 }
+
+/** What `/api/demo` may stand in for: what a machine reports, and the board's own ssh check. */
+export type DemoMachineReport = Partial<Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh">>;
 
 interface Live {
   link: MachineLink;
@@ -120,9 +141,70 @@ interface Live {
   capabilities: readonly string[] | null;
   /** Whether it said it updates with the app it is part of, when it last answered. */
   updatesWithApp: boolean;
+  /** Whether the board can log in over ssh for a session there, as last checked; null before the first check. */
+  ssh: MachineSshCheck | null;
+  /** The ssh check going on now, which a second asker waits for. */
+  sshRunning: Promise<void> | null;
+  /** Ends that check's ssh when the link closes. */
+  sshAbort: AbortController | null;
 }
 
 const MAX_INSTALLS = 10;
+/** How often the ssh login sessions need is checked while the machine is connected. */
+export const SSH_CHECK_EVERY_MS = 5 * 60_000;
+/** A check this recent is reused when the card or a menu asks for one. */
+const SSH_CHECK_REUSE_MS = 15_000;
+const SSH_CHECK_TIMEOUT_MS = 20_000;
+
+/**
+ * Whether the board can open an ssh session on the machine's way in for terminals, with no prompt (BatchMode): a
+ * login that runs `echo checked` there and nothing else. What fixes a refusal is run on this machine, not that one.
+ */
+export async function checkSsh(
+  spawn: SpawnSsh,
+  machine: Pick<MachineRecord, "id" | "name" | "routes">,
+  now: () => number = Date.now,
+  signal?: AbortSignal,
+): Promise<MachineSshCheck> {
+  const checkedAt = new Date(now()).toISOString();
+  const route = sshRouteOf(machine.routes);
+  if (!route) {
+    // The card says what to do (add a route there); the launch's own refusal is noSshRoute's.
+    return { target: null, state: "none", detail: null, fix: null, checkedAt };
+  }
+  const target = `${route.target}${route.port ? `:${route.port}` : ""}`;
+  const child = spawn([...sshArgs(route), remoteSh("echo checked")]);
+  let out = "";
+  let err = "";
+  child.onStdout((text) => (out += text));
+  child.onStderr((text) => (err += text));
+  const timer = setTimeout(() => child.kill(), SSH_CHECK_TIMEOUT_MS);
+  const stop = () => child.kill();
+  signal?.addEventListener("abort", stop, { once: true });
+  const exit = await child.exit.finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  });
+  if (/^checked$/m.test(out)) return { target, state: "ok", detail: null, fix: null, checkedAt };
+  if (exit.error)
+    return { target, state: "unknown", detail: sshFailure(route.target, err, exit.error), fix: null, checkedAt };
+  const port = route.port ? `-p ${route.port} ` : "";
+  const fix = /Permission denied/i.test(err)
+    ? { command: `ssh-copy-id ${port}${route.target}`, where: "here" as const }
+    : /Host key verification failed/i.test(err) && !/HAS CHANGED/i.test(err)
+      ? { command: `ssh ${port}${route.target}`, where: "here" as const }
+      : null;
+  return {
+    target,
+    state: "failing",
+    detail:
+      exit.code === null && !err.trim()
+        ? `ssh ${route.target} didn't answer within ${SSH_CHECK_TIMEOUT_MS / 1000}s.`
+        : sshFailure(route.target, err),
+    fix,
+    checkedAt,
+  };
+}
 const LOG_TAIL = 4_000;
 
 const snapshot = (job: MachineInstall): MachineInstall => ({ ...job, steps: job.steps.map((s) => ({ ...s })) });
@@ -137,6 +219,7 @@ function asAppError(error: unknown): unknown {
 export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegration {
   const log = deps.log ?? console;
   const live = new Map<string, Live>();
+  const demoReports = new Map<string, DemoMachineReport>();
   const installs: MachineInstall[] = [];
   let started = false;
   // A board run from source has version 0.0.0, which no release carries.
@@ -176,11 +259,15 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       selfUpdate: entry?.status?.selfUpdate ?? null,
       t3: entry?.status?.t3 ?? null,
       pushes: entry?.status?.pushes ?? null,
+      os: entry?.status?.os ?? null,
+      readiness: entry?.status?.readiness ?? null,
+      ssh: entry?.ssh ?? null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
+      ...demoReports.get(record.id),
     };
   };
 
@@ -270,6 +357,11 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
         log.warn(`[machines] ${machine.name}: after reaching it: ${messageOf(error)}`);
       }
     }
+    // Sessions there need an ssh login of the board's own; checked in the background, every few minutes.
+    const sshAt = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
+    if (deps.backgroundSshChecks && found.state === "connected" && Date.now() - sshAt > SSH_CHECK_EVERY_MS) {
+      void refreshSsh(id);
+    }
     if (machine.version !== descriptor.version) {
       logInfo(
         log,
@@ -304,10 +396,45 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     changed();
   }
 
+  /** Checks the ssh login again, once at a time, and tells the page. */
+  function refreshSsh(id: string): Promise<void> {
+    const entry = live.get(id);
+    if (!entry) return Promise.resolve();
+    if (entry.sshRunning) return entry.sshRunning;
+    const machine = machines().get(id);
+    const abort = new AbortController();
+    entry.sshAbort = abort;
+    const running = (async () => {
+      try {
+        const ssh = await checkSsh(deps.spawnSsh ?? defaultSpawnSsh, machine, Date.now, abort.signal);
+        if (abort.signal.aborted) return;
+        // A link restarted meanwhile (its routes changed) checks for itself.
+        if (live.get(id) === entry) entry.ssh = ssh;
+      } catch (error) {
+        log.warn(`[machines] ${machine.name}: ssh check failed: ${messageOf(error)}`);
+      } finally {
+        entry.sshRunning = null;
+        entry.sshAbort = null;
+        if (!abort.signal.aborted) changed();
+      }
+    })();
+    entry.sshRunning = running;
+    return running;
+  }
+
+  /** Closes a machine's link and ends its ssh check, if one is going. */
+  function closeLink(entry: Live | undefined): void {
+    entry?.link.close();
+    entry?.sshAbort?.abort();
+  }
+
   function startLink(machine: MachineRecord): void {
-    live.get(machine.id)?.link.close();
+    closeLink(live.get(machine.id));
     const entry: Live = {
       status: null,
+      ssh: null,
+      sshRunning: null,
+      sshAbort: null,
       capabilities: live.get(machine.id)?.capabilities ?? null,
       updatesWithApp: live.get(machine.id)?.updatesWithApp ?? false,
       update: live.get(machine.id)?.update ?? null,
@@ -526,6 +653,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
       installCommandTailscale: runnerInstallCommand(BRAND.version, { tailscale: true, baseUrl: deps.releaseUrl }),
       releaseAvailable,
+      providersInUse: providersInUse(deps.services()),
     }),
 
     async connect(input) {
@@ -554,7 +682,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       // Told while its route is still open; a machine that can't be reached is unpaired there with `pair revoke`.
       if (url) await deps.client.unpair(targetOf(machine, url));
       else deps.secrets.remove(machine.instanceId);
-      entry?.link.close();
+      closeLink(entry);
       live.delete(id);
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
@@ -569,6 +697,13 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     async check(id) {
       const { entry } = entryOf(id);
       await entry.link.check();
+      return compose(machines().get(id));
+    },
+
+    async checkReadiness(id) {
+      const { entry } = entryOf(id);
+      const at = entry.ssh?.checkedAt ? Date.parse(entry.ssh.checkedAt) : 0;
+      await Promise.all([Date.now() - at > SSH_CHECK_REUSE_MS ? refreshSsh(id) : entry.sshRunning, entry.link.check()]);
       return compose(machines().get(id));
     },
 
@@ -650,6 +785,13 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       return { machine: compose(machines().get(id)), warning: result.success ? result.data.warning : null };
     },
 
+    demoReport(id, report) {
+      if (report) demoReports.set(id, report);
+      else demoReports.delete(id);
+      changed();
+      return compose(machines().get(id));
+    },
+
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
     // A machine with no link yet gets one with its first request.
     comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
@@ -675,7 +817,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
 
     stop() {
       started = false;
-      for (const entry of live.values()) entry.link.close();
+      for (const entry of live.values()) closeLink(entry);
       live.clear();
     },
   };

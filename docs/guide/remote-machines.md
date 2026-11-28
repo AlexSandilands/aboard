@@ -76,20 +76,27 @@ here. If the folder is later moved or deleted, the row says **Folder missing**; 
 > already holds keeps working in the old clone until you pull it back, and so does a scheduled automation pinned to
 > the machine until its project is set up there.
 
-### Logins
+### Ready for
 
-Agents on the other machine use **that machine's** logins, not this one's. The board checks four and shows what is
-missing, with the command to run there:
+A machine's card has a **Ready for** part: a tile for each kind of work the board starts there, ticked when it can run
+and saying what's missing when it can't, then a list of just what needs you, each with the command that fixes it and a
+button to copy it. **Show all checks** lists everything that was checked.
 
-- `claude` and `codex`, the agent CLIs
-- `gh`, for pull requests
-- `git push`, which needs a credential helper (`gh auth setup-git`) or an SSH key on GitHub
+- **Headless runs** (Autopilot and automations) need the machine's own logins, not this one's: `claude` and `codex`,
+  `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each project with a
+  dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there (`gh auth setup-git`)
+  even when an SSH key works.
+- **T3 Code threads** need T3 Code running on the machine and connected to it (see below).
+- **CLI sessions** need this board to log in over SSH without a password prompt, `tmux`, and each CLI you use there.
+  A missing one comes with the command for that machine's system, such as `sudo pacman -S tmux`, `sudo apt install
+  tmux` or `brew install tmux`, and `ssh-copy-id` (run on this machine) for a login that asks for a password.
 
-Once the machine has a project, `git push` is checked for each project, with a dry run to the URL its checkout
-pushes to: an `https` remote needs a credential helper there even when an SSH key works. A failing row says why and
-what to run, with a button to copy the command. The board never changes the machine's credentials itself.
+Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
+menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
+opens with what it can do so far.
 
-Log in on the machine yourself; the board checks again within a minute.
+Fix things on the machine yourself; the board never changes its credentials or installs anything. It checks again
+within a minute, or now with **Check now**.
 
 ### Routes
 
@@ -132,12 +139,20 @@ The choice is shown only for a project with a folder, and only while the task is
 run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts on the
 machine whose prefix is E.
 
-**Autopilot starts it there.** When Start planned tasks starts the task, it hands it to the machine first, and the
-work happens there. A thread or a session from the hand-off window would run on this machine, so the window won't
-start the work of a task set to another machine: pick **This machine** in its strip to start it here instead. Planning
-it from the window (Plan with me) is fine, since that doesn't start the task. If the
-machine can't be reached, or the project isn't [set up](#projects) there, when Autopilot starts the task, the run
-fails with the reason and nothing starts here.
+**A Backlog task goes there with its first session.** Start a thread or a session on a Backlog task from the
+hand-off window (Plan with me, say) with a machine picked, and the board hands the task to that machine first, then
+starts the session there. The line under the strip says so before you send. The task then stays on that machine, in
+Backlog or Planned, until you pull it back, and its Autopilot starts it there. The window checks first that the
+machine can take it: connected, the project [set up](#projects) there, an SSH route for a terminal session, and its
+T3 Code connected for a T3 Code thread. If the session still can't start once the task is there, the board takes the
+task back and tells you why.
+
+**Autopilot starts a Planned task there.** When Start planned tasks starts the task, it hands it to the machine first,
+and the work happens there. A thread or a session from the hand-off window on a Planned task would run on this machine,
+so the window won't start its work: pick **This machine** in its strip to start it here instead. Planning it from the
+window (Plan with me) is fine, since that doesn't start the task, and runs on this machine. If the machine can't be
+reached, or the project isn't set up there, when Autopilot starts the task, the run fails with the reason and nothing
+starts here.
 
 **Once a task has started it stays where it started.** A task that started here stays here; one that started on a
 machine stays there until it is finished, or until you pull it back.
@@ -180,14 +195,20 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   terminal** for a session there, Autopilot's included. Your terminal connects with `ssh` and the session runs in
   `tmux` on the machine, so it keeps going when you close the terminal; opening it again picks it up where it is. This
   needs an SSH route to the machine (or Tailscale, where `ssh <its tailnet name>` works for you), key login without
-  a password prompt, and `tmux` and the CLI installed there. The board tells you which one is missing, and offers a
-  T3 Code thread on the machine instead (or, when its T3 Code isn't connected yet, takes you to connect it). Pasted
-  images can't go with such a session yet.
+  a password prompt, and `tmux` and the CLI installed there. The hand-off menu shows a session that can't open there
+  greyed, with what's missing and a link to the machine's card; if something is found missing only on launch, the
+  board says which one, and offers a T3 Code thread on the machine instead (or, when its T3 Code isn't connected yet,
+  takes you to connect it). Pasted images can't go with such a session yet.
 - **T3 Code threads** for the task start in the machine's own T3 Code, and open in your T3 Code app when that
   machine is connected to it. Run T3 Code on the machine, then connect it from **Settings → Integrations →
   Machines**: open the machine, and under **T3 Code on the machine** paste a pairing link made in T3 Code there under
   Settings → Connections (allow "Operate tasks", or threads can't be started). A machine that runs the board app
-  itself uses that app's T3 Code connection: connect it there.
+  itself uses that app's T3 Code connection: connect it there. Threads go in the project T3 Code there has for the
+  project's folder, so they sit with the threads you start yourself. Under each set-up folder in **Projects on
+  <machine>**, a line says whether T3 Code there has it: **In T3 Code on <machine>** (it finds the folder itself, or
+  another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes
+  the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
+  on <machine>** is off and says why.
 - **Archiving, deleting and moving it to another project wait for the machine.** Do them as on any task: the card
   stays where it is with an **Archiving**, **Deleting** or **Moving** badge, and the board takes the task back once
   nothing works on it there, then does it. While the machine is offline they wait until it is back; a delete can

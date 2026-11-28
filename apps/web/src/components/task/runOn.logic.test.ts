@@ -4,6 +4,7 @@ import {
   canChooseRunOn,
   heldLabel,
   launchElsewhere,
+  sessionMachine,
   stripShowsMachine,
   machineNumberParts,
   placementOf,
@@ -14,6 +15,7 @@ import {
   waitingOnHeldText,
   ranLabel,
   runOnOptions,
+  withFolder,
   type Placement,
 } from "./runOn.logic";
 
@@ -86,8 +88,13 @@ describe("placementOf", () => {
     expect(placementOf(task({ runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
+      atLaunch: false,
     });
-    expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({ state: "will", machine: engine });
+    expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({
+      state: "will",
+      machine: engine,
+      atLaunch: false,
+    });
     expect(placementOf(task({ runOn: "here" }), { ...project, runOn: "engine" }, machines)).toEqual({ state: "here" });
   });
 
@@ -193,6 +200,18 @@ describe("the chip's words", () => {
     expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
     expect(placementTitle({ state: "here" })).toBeNull();
   });
+
+  it("names the folder the task works in where it runs, once it is known", () => {
+    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+      "Held there. Its folder there: ~/Projects/aboard.",
+    );
+    expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
+    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    // Back from its machine, it runs here again: the folder is this board's.
+    expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
+      "Runs here. Folder: /home/me/aboard.",
+    );
+  });
 });
 
 describe("choosing the machine", () => {
@@ -221,10 +240,33 @@ describe("choosing the machine", () => {
       { value: "studio", detail: "Can't be reached", disabled: true },
     ]);
   });
+
+  it("hands a Backlog task over when a session starts on it, and a Planned one only when Autopilot starts it", () => {
+    expect(placementOf(task({ status: "backlog", runOn: "engine" }), project, machines)).toEqual({
+      state: "will",
+      machine: engine,
+      atLaunch: true,
+    });
+    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: false });
+  });
+});
+
+describe("a machine that can't open CLI sessions", () => {
+  it("stays a choice, saying so, since its runs and threads still work", () => {
+    const noTmux = {
+      ...engine,
+      readiness: [{ id: "tmux", group: "cli" as const, state: "missing" as const, detail: null, fix: null }],
+    };
+    expect(runOnOptions(project, [noTmux])[2]).toMatchObject({
+      value: "engine",
+      detail: "Connected · no CLI sessions until it's fixed",
+      disabled: false,
+    });
+  });
 });
 
 describe("machineNumberParts", () => {
-  const will = { state: "will", machine: engine } as const;
+  const will = { state: "will", machine: engine, atLaunch: false } as const;
   const heldBy = (machineId: string) =>
     ({
       state: "held",
@@ -250,7 +292,8 @@ describe("machineNumberParts", () => {
 });
 
 describe("launchElsewhere", () => {
-  const will = { state: "will", machine: engine } as const;
+  const will = { state: "will", machine: engine, atLaunch: false } as const;
+  const atLaunch = { state: "will", machine: engine, atLaunch: true } as const;
   const held = {
     state: "held",
     machineId: "engine",
@@ -261,13 +304,29 @@ describe("launchElsewhere", () => {
     offline: false,
   } as const;
 
-  it("lets a planning thread run here for a task that will start on a machine, with a warning that it runs here", () => {
+  it("hands a Backlog task to its machine for any session, saying so as a warning", () => {
+    for (const planning of [true, false]) {
+      expect(launchElsewhere(atLaunch, planning)).toEqual({
+        blocker: null,
+        status: {
+          level: "warning",
+          headline: "This hands the task to engine.",
+          detail: "The session runs on engine, and the task stays there until you pull it back.",
+        },
+      });
+    }
+    expect(launchElsewhere(atLaunch, true, "t3").status?.detail).toBe(
+      "The thread runs on engine, and the task stays there until you pull it back.",
+    );
+  });
+
+  it("lets a planning thread on a Planned task run here, with a warning that it runs here", () => {
     const { blocker, status } = launchElsewhere(will, true);
     expect(blocker).toBeNull();
     expect(status).toEqual({
       level: "warning",
-      headline: "This runs on this machine.",
-      detail: "engine is where the task starts when Autopilot starts it.",
+      headline: "This runs on this machine, not engine.",
+      detail: "A Planned task goes to engine when Autopilot's Start planned starts it.",
     });
   });
 
@@ -286,6 +345,31 @@ describe("launchElsewhere", () => {
   it("says nothing for a task that runs here", () => {
     expect(launchElsewhere({ state: "here" }, false)).toEqual({ blocker: null, status: null });
     expect(launchElsewhere({ state: "here" }, true)).toEqual({ blocker: null, status: null });
+  });
+});
+
+describe("sessionMachine", () => {
+  it("is the machine holding the task, or the one a Backlog task is handed to at launch", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: true })).toEqual({
+      machineId: "engine",
+      machineName: "engine",
+    });
+    expect(
+      sessionMachine({
+        state: "held",
+        machineId: "studio",
+        machineName: "studio",
+        machine: studio,
+        waiting: 0,
+        intents: [],
+        offline: true,
+      }),
+    ).toEqual({ machineId: "studio", machineName: "studio" });
+  });
+
+  it("is null for a Planned task, which starts here until Autopilot hands it over, and for one that runs here", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
+    expect(sessionMachine({ state: "here" })).toBeNull();
   });
 });
 

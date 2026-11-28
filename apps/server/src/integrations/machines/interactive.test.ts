@@ -197,7 +197,8 @@ describe("terminals for sessions on a machine", () => {
     const body = (await res.json()) as StartSessionResult;
     expect(res.status).toBe(201);
     expect(body).toMatchObject({ launched: true, error: null });
-    expect(sshCalls).toHaveLength(1);
+    // One preflight; the other ssh is the board's own login check for the card (`echo checked` alone).
+    expect(sshCalls.filter((args) => args.at(-1)?.includes("tmux"))).toHaveLength(1);
     const run = JSON.stringify(spawned[0]);
     expect(run).toContain("ssh");
     expect(run).toContain("tmux new-session -A");
@@ -284,7 +285,7 @@ describe("terminals for sessions on a machine", () => {
   });
 
   it("name the board's machine when they can't open there, so the web can offer a T3 Code thread", async () => {
-    const { board, runner, task, machine, sync } = await withTerminal("no-tmux\nchecked\n");
+    const { board, runner, task, machine, sync } = await withTerminal("tmux=no\nchecked\n");
     const res = await board.request(`/api/tasks/${task.id}/sessions`, {
       method: "POST",
       json: { harness: "claude-code", mode: "work", prompt: "Go", model: null, workspace: { mode: "current" } },

@@ -22,6 +22,33 @@ export type HandoffMode = "work" | "plan" | "orchestrate" | "followup";
 /** Every hand-off mode, for the MCP tools' enums. */
 export const HANDOFF_MODES = ["work", "plan", "orchestrate", "followup"] as const satisfies readonly HandoffMode[];
 
+/** What a session started on a task is for: a hand-off mode, or fixing a pull request's branch. */
+export type SessionKind = HandoffMode | "fix";
+
+/**
+ * Whether a kind of session writes the task's code (its branch, worktree and commits) (ADR 0020). One that does runs
+ * where the task's code is; one that doesn't may in time run anywhere (#235). An epic's session orchestrates: it starts
+ * other sessions, which write the code, and writes none itself.
+ */
+const WRITES_CODE: Record<SessionKind, boolean> = {
+  work: true,
+  fix: true,
+  plan: false,
+  followup: false,
+  orchestrate: false,
+};
+
+export const sessionWritesCode = (kind: SessionKind): boolean => WRITES_CODE[kind];
+
+/**
+ * Whether a custom hand-off's session writes code: its own `writesCode`, else by where it starts. A worktree (new, or
+ * the task's) is somewhere to write code; the project's checkout is the user's own tree, where a hand-off reads.
+ */
+export const customHandoffWritesCode = (handoff: {
+  writesCode?: boolean | undefined;
+  workspace: "new_worktree" | "task_worktree" | "current";
+}): boolean => handoff.writesCode ?? handoff.workspace !== "current";
+
 export interface HandoffPromptInput {
   task: Pick<TaskSummary, "id" | "number" | "title"> &
     Partial<

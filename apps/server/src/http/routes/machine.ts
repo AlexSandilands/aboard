@@ -29,6 +29,9 @@ import {
   MACHINE_PROJECTS_PATH,
   MachineAutopilotConfig,
   MachineProjectsQuery,
+  MachineProjectT3Query,
+  AddMachineProjectT3Request,
+  type MachineProjectT3,
   SetMachineCheckoutRequest,
   type MachineCheckout,
   type MachineProjectsResponse,
@@ -83,6 +86,7 @@ const CAPABILITIES: MachineCapability[] = [
   "taskSessions",
   "tasklessJobs",
   "releaseIfIdle",
+  "launchHandOver",
 ];
 
 /**
@@ -101,7 +105,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
     // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
-    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts"]) : [],
+    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
     paired: services.machineAuth.paired(),
     updatesWithApp: Boolean(config.hostedBy),
   });
@@ -142,7 +146,7 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
-  const { logins, updater, folders } = integrations.runnerHost;
+  const { logins, readiness, updater, folders } = integrations.runnerHost;
   /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
   const checkouts = (): MachineCheckout[] =>
     services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
@@ -154,21 +158,27 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     MACHINE_STATUS_PATH,
-    handle(async (c) =>
-      c.json({
+    handle(async (c) => {
+      // Well inside the board's request timeout, both at once: a slow check answers with what was last known.
+      const [found, ready] = await Promise.all([
+        logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        readiness.within(STATUS_LOGINS_WAIT_MS),
+      ]);
+      return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
         runsInFlight: integrations.runnerHost.workInFlight(),
-        // Well inside the board's request timeout: a slow check answers with what was last known.
-        logins: await logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
+        logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),
         t3: integrations.runnerHost.interactive.t3Status(),
         // Never waits: each project's dry-run push is checked in the background.
         pushes: logins.pushes(),
+        os: ready?.os ?? null,
+        readiness: ready?.items ?? null,
         ...(hosted ? {} : { checkouts: checkouts() }),
-      } satisfies MachineStatusInput),
-    ),
+      } satisfies MachineStatusInput);
+    }),
   );
   // The board asking this runner to move to its version. A runner never updates by itself. The request and its
   // answer keep their shape across protocol versions (UpdateMachineRequest): a board on another one still sends it.
@@ -384,6 +394,31 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
     }),
   );
 
+  // The checkout as a project in this machine's T3 Code (remote-machines.md#its-project-in-t3-code): its state, and
+  // adding it when the user asks.
+  const { t3Projects } = integrations.runnerHost;
+  const namedAs = (machineName: string | undefined) => machineName || services.settings.get().machineName;
+  app.get(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { remote, machineName } = parseQuery(c, MachineProjectT3Query);
+      return c.json(
+        (await t3Projects.state({ id: idParam(c), remote }, namedAs(machineName))) satisfies MachineProjectT3,
+      );
+    }),
+  );
+  app.post(
+    `${MACHINE_PROJECTS_PATH}/:id/t3`,
+    handle(async (c) => {
+      refuseHosted();
+      const { project, machineName } = await parseBody(c, AddMachineProjectT3Request);
+      if (project.id !== idParam(c))
+        throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
+      return c.json((await t3Projects.add(project, namedAs(machineName))) satisfies MachineProjectT3);
+    }),
+  );
+
   // The board's Autopilot, which this machine runs over the tasks it holds (remote-machines.md#autopilot-on-the-machine).
   const cloning = new Set<string>();
   /** Clones a project a pinned automation runs in, in the background, then gives it its switches. */
@@ -423,8 +458,9 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.put(
     MACHINE_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision } = await parseBody(c, MachineSettingsInput);
+      const { settings, revision, configuredProviders } = await parseBody(c, MachineSettingsInput);
       work.applySettings(settings);
+      readiness.setConfiguredProviders(configuredProviders);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(
         console,
