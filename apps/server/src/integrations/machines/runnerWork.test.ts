@@ -1,0 +1,268 @@
+import { randomUUID } from "node:crypto";
+import type { AutopilotRun, MachineT3Status, TaskLink } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import type { RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { asRunnerRequest, createMachineRunner, createT3Blocker, t3StateBlocker } from "./runnerWork.ts";
+
+// The runner every run on a machine goes through (docs/features/remote-machines.md#work-on-the-machine): a run set to
+// T3 Code starts a thread in the machine's own T3 Code when it can, else runs headless and says why; a nudge reaches
+// the task's thread only when it is in this machine's T3 Code.
+
+const runOf = (taskId: string, projectId: string): AutopilotRun => ({
+  id: randomUUID(),
+  automation: "test",
+  taskId,
+  projectId,
+  dedupeKey: "k",
+  status: "running",
+  summary: "work",
+  dryRun: false,
+  runner: null,
+  sessionId: null,
+  threadUrl: null,
+  worktreePath: null,
+  costUsd: null,
+  detail: null,
+  exitCode: null,
+  error: null,
+  deferred: null,
+  needsAttention: false,
+  dismissedAt: null,
+  output: null,
+  model: null,
+  createdAt: "2026-10-17T00:00:00.000Z",
+  startedAt: "2026-10-17T00:00:00.000Z",
+  finishedAt: null,
+  updatedAt: "2026-10-17T00:00:00.000Z",
+});
+
+function setup(blocker: string | null = null) {
+  const s = createTestHarness().services;
+  s.settings.update({ machineName: "engine" });
+  const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+  const task = s.tasks.create({
+    projectId: project.id,
+    title: "Build it",
+    plan: { phases: [{ title: "P", steps: [{ title: "S" }] }] },
+  });
+  const sent: RunnerRequest[] = [];
+  const asked: string[] = [];
+  const t3 = { blocker };
+  const runner = createMachineRunner({
+    services: () => s,
+    local: {
+      start(request, update = () => {}) {
+        sent.push(request);
+        if (request.kind === "nudge") return Promise.resolve({ runner: "t3", threadUrl: "nudged", result: null });
+        const t3Run = request.options.runner !== "headless";
+        update({ detail: "Model: haiku" });
+        return Promise.resolve(
+          (t3Run
+            ? { runner: "t3", threadUrl: "t3code://threads/engine-env/new", result: null }
+            : { runner: "headless", detail: "Model: haiku", result: "Done" }) satisfies RunnerResult,
+        );
+      },
+    },
+    t3Blocker: (t) => {
+      asked.push(t.id);
+      return Promise.resolve(t3.blocker);
+    },
+    ownThread: (link) => link.ref.environmentId === "engine-env",
+  });
+  const start = async (request: Partial<RunnerRequest> = {}) => {
+    const patches: RunPatch[] = [];
+    const result = await runner.start(
+      {
+        run: runOf(task.id, project.id),
+        prompt: "Do it",
+        operation: "taskRun",
+        options: { runner: "t3" },
+        ...request,
+      },
+      (patch) => patches.push(patch),
+    );
+    return { result, patches };
+  };
+  const thread = (environmentId: string): TaskLink => {
+    const link = s.links.add(task.id, { value: `t3code://threads/${environmentId}/thread-1` }, "agent");
+    s.links.setSnapshot(link.id, { title: "T", status: "working", settled: false });
+    return link;
+  };
+  return { s, task, sent, asked, t3, start, thread };
+}
+
+describe("a run on a machine", () => {
+  it("keeps T3 Code (or Auto) when this machine's T3 Code can take it, from origin", async () => {
+    const { sent, start } = setup();
+    const { result, patches } = await start();
+    expect(result).toMatchObject({ runner: "t3", threadUrl: "t3code://threads/engine-env/new" });
+    expect(sent[0]).toMatchObject({ kind: "start", options: { runner: "t3" }, workspace: { fromOrigin: true } });
+    // Nothing to say about it: it ran where the automation said.
+    expect(patches.some((p) => p.detail?.includes("Ran headless"))).toBe(false);
+
+    await start({ options: { runner: "auto" } });
+    expect(sent[1]).toMatchObject({ options: { runner: "auto" } });
+  });
+
+  it("runs headless and says why when this machine's T3 Code can't take it", async () => {
+    const { sent, start } = setup("its T3 Code isn't connected");
+    const { result, patches } = await start();
+    expect(sent[0]).toMatchObject({ options: { runner: "headless" }, workspace: { fromOrigin: true } });
+    // On top of everything the run records as its detail, and of its result's.
+    const note = "Ran headless on engine: its T3 Code isn't connected.";
+    expect(patches.map((p) => p.detail)).toEqual([note, `${note}\nModel: haiku`]);
+    expect(result).toMatchObject({ runner: "headless", detail: `${note}\nModel: haiku` });
+  });
+
+  it("doesn't ask T3 Code about a run that is headless anyway", async () => {
+    const { sent, asked, start } = setup("its T3 Code isn't connected");
+    const headless = await start({ options: { runner: "headless" } });
+    // A read-only run (a review) can't be a T3 thread whatever its automation's runner.
+    const readOnly = await start({ access: "read-only" });
+    expect(asked).toEqual([]);
+    expect(sent.map((r) => r.options.runner)).toEqual(["headless", "headless"]);
+    for (const { patches } of [headless, readOnly]) {
+      expect(patches.some((p) => p.detail?.includes("Ran headless"))).toBe(false);
+    }
+  });
+
+  it("nudges the task's thread when it is in this machine's T3 Code", async () => {
+    const { sent, start, thread } = setup();
+    thread("engine-env");
+    const { result } = await start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
+    expect(sent[0]).toMatchObject({ kind: "nudge" });
+    expect(result).toMatchObject({ runner: "t3", threadUrl: "nudged" });
+  });
+
+  it("starts afresh from the PR's branch when the task's thread is in another T3 Code", async () => {
+    const { sent, start, thread } = setup();
+    // The board's own T3 Code, where the task's thread was started before it was handed over.
+    thread("board-env");
+    const { result, patches } = await start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
+    expect(sent[0]).toMatchObject({
+      kind: "start",
+      options: { runner: "t3" },
+      workspace: { branch: "feat/x", fromOrigin: true },
+      expectHead: "abc",
+    });
+    expect(result.threadUrl).toBe("t3code://threads/engine-env/new");
+    expect(patches[0]?.detail).toBe("Started afresh on engine: the task's T3 Code thread is in another T3 Code.");
+  });
+
+  it("starts afresh headless when its own T3 Code can't be reached to nudge", async () => {
+    const { sent, start, thread } = setup("T3 Code isn't running there");
+    thread("engine-env");
+    const { result, patches } = await start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
+    expect(sent[0]).toMatchObject({ kind: "start", options: { runner: "headless" } });
+    expect(result.runner).toBe("headless");
+    expect(patches[0]?.detail).toBe(
+      "Started afresh on engine: the task's T3 Code thread can't be reached.\nRan headless on engine: T3 Code isn't running there.",
+    );
+  });
+
+  it("refuses a nudge it can't deliver that names no branch to start afresh on", async () => {
+    const { sent, start } = setup();
+    await expect(start({ kind: "nudge" })).rejects.toThrow("nothing names a branch");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("asRunnerRequest", () => {
+  it("starts from origin, and headless unless told to keep the runner", () => {
+    const request: RunnerRequest = {
+      run: runOf("t", "p"),
+      prompt: "Fix it",
+      operation: "prFix",
+      kind: "nudge",
+      options: { runner: "t3" },
+      workspace: { baseRef: "main" },
+    };
+    expect(asRunnerRequest(request)).toMatchObject({
+      kind: "start",
+      options: { runner: "headless" },
+      workspace: { baseRef: "main", fromOrigin: true },
+    });
+    expect(asRunnerRequest(request, true)).toMatchObject({ options: { runner: "t3" } });
+  });
+});
+
+describe("t3StateBlocker", () => {
+  it("says why each state of this machine's T3 Code can't take a run", () => {
+    expect(t3StateBlocker({ state: "connected", detail: null })).toBeNull();
+    expect(t3StateBlocker({ state: "read-only", detail: null })).toBe(
+      "its T3 Code connection can only read, so it can't start threads",
+    );
+    expect(t3StateBlocker({ state: "not-connected", detail: null })).toBe("its T3 Code isn't connected");
+    expect(t3StateBlocker({ state: "not-running", detail: null })).toBe("T3 Code isn't running there");
+    expect(t3StateBlocker({ state: "not-running", detail: "fetch failed" })).toBe(
+      "T3 Code isn't answering there (fetch failed)",
+    );
+    expect(t3StateBlocker({ state: "error", detail: "token expired" })).toBe(
+      "its T3 Code refused the connection (token expired)",
+    );
+  });
+});
+
+describe("createT3Blocker", () => {
+  const blockerFor = (opts: {
+    states: MachineT3Status["state"][];
+    project?: "found" | "none" | "unreachable";
+    hosted?: boolean;
+  }) => {
+    const s = createTestHarness().services;
+    const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const states = [...opts.states];
+    const looked: string[] = [];
+    const blocker = createT3Blocker({
+      services: () => s,
+      t3: {
+        test: () => {
+          looked.push("test");
+          states.shift();
+          return Promise.resolve({} as never);
+        },
+        projectFor: (id) => {
+          looked.push(`project ${id === project.id ? "App" : id}`);
+          if (opts.project === "unreachable") return Promise.reject(new Error("T3 Code is not running"));
+          return Promise.resolve(
+            opts.project === "none" ? null : { id: "t3-app", title: "App", workspaceRoot: "/work/app" },
+          );
+        },
+      },
+      status: () => ({ state: states[0]!, detail: null }),
+      ...(opts.hosted ? { hosted: true } : {}),
+    });
+    return { blocker: () => blocker({ projectId: project.id }), looked };
+  };
+
+  it("lets a run be a T3 thread when T3 Code is connected and has the project", async () => {
+    const { blocker, looked } = blockerFor({ states: ["connected"] });
+    expect(await blocker()).toBeNull();
+    // Connected already: no fresh look.
+    expect(looked).toEqual(["project App"]);
+  });
+
+  it("looks again at a T3 Code that isn't connected before saying so", async () => {
+    const back = blockerFor({ states: ["not-running", "connected"] });
+    expect(await back.blocker()).toBeNull();
+    expect(back.looked).toEqual(["test", "project App"]);
+
+    const off = blockerFor({ states: ["not-connected", "not-connected"] });
+    expect(await off.blocker()).toBe("its T3 Code isn't connected");
+    expect(off.looked).toEqual(["test"]);
+  });
+
+  it("says when T3 Code has no project for the task's, and where to add it", async () => {
+    expect(await blockerFor({ states: ["connected"], project: "none" }).blocker()).toBe(
+      "its T3 Code has no project for App; add it under Settings › Machines, in its Projects",
+    );
+    // A board's own runner shares that board's T3 Code: there is no Projects card to add it from.
+    expect(await blockerFor({ states: ["connected"], project: "none", hosted: true }).blocker()).toBe(
+      "its T3 Code has no project for App",
+    );
+    expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
+      "its T3 Code couldn't say whether it has App (T3 Code is not running)",
+    );
+  });
+});

@@ -60,6 +60,11 @@ export const MachineCapability = z.enum([
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
   "launchHandOver",
+  /**
+   * An Autopilot run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
+   * and has the project, else runs headless and says why; the board sends a job's runner as the automation has it.
+   */
+  "t3Runs",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
