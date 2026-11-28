@@ -86,9 +86,9 @@ const isRegex = (source: string): boolean => {
 export const CheckExpect = z.object({
   /** The exit code it must end with; 0 for most. */
   exitCode: z.number().int().min(0).max(255),
-  /** A regular expression the start of its stdout must match; null for none. */
+  /** A regular expression what it printed must match (the start of stdout, else the end of stdout and stderr); null for none. */
   stdoutMatches: z.string().min(1).max(200).refine(isRegex, "isn't a regular expression").nullable(),
-  /** The lowest version the first `x.y.z` in its stdout may be ("24", "11.2"); null for none. */
+  /** The lowest version the first `x.y.z` it printed may be (on stdout, else stderr: `java -version`); null for none. */
   minVersion: z
     .string()
     .regex(/^\d+(?:\.\d+){0,2}$/, "is a version like 24 or 11.2")
@@ -283,9 +283,12 @@ export function evaluateCheck(
       detail: `\`${command}\` exited ${observed.exitCode}${why ? `: ${why}` : "."}`,
     };
   }
-  const printed = firstLine(observed.stdout);
+  // Some tools report on stderr (`java -version`, Python 2's `--version`): what it printed there counts when stdout
+  // doesn't say. `output` is the end of both, interleaved.
+  const stdout = observed.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX);
+  const printed = firstLine(stdout) || firstLine(observed.output);
   if (check.expect.minVersion) {
-    const version = firstVersion(observed.stdout);
+    const version = firstVersion(stdout) ?? firstVersion(observed.output);
     if (!version) {
       return { state: "failing", detail: `\`${command}\` printed no version${printed ? ` (${printed})` : ""}.` };
     }
@@ -299,7 +302,8 @@ export function evaluateCheck(
   if (check.expect.stdoutMatches) {
     let matches = false;
     try {
-      matches = new RegExp(check.expect.stdoutMatches).test(observed.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX));
+      const pattern = new RegExp(check.expect.stdoutMatches);
+      matches = pattern.test(stdout) || pattern.test(observed.output);
     } catch {
       return { state: "unknown", detail: `/${check.expect.stdoutMatches}/ isn't a regular expression.` };
     }

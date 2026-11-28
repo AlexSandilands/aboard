@@ -44,6 +44,7 @@ beforeAll(() => {
   tool("pnpm", "echo 10.2.0");
   tool("node", "echo v24.1.0");
   tool("slow", "sleep 5");
+  tool("java", `echo 'openjdk version "21.0.2" 2024-01-16' >&2`);
   tool(
     "npm",
     `printf '%s|' "$@"; echo; echo "network=$COREPACK_ENABLE_NETWORK prompt=$COREPACK_ENABLE_DOWNLOAD_PROMPT"`,
@@ -111,6 +112,13 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
           expect: { exitCode: 0, stdoutMatches: null, minVersion: "24" },
           fix: null,
         }),
+        check({
+          label: "Java 17",
+          program: "java",
+          args: ["-version"],
+          expect: { exitCode: 0, stdoutMatches: null, minVersion: "17" },
+          fix: null,
+        }),
         check({ label: "Cargo", program: "nosuchtool-228", fix: "Install Rust with rustup" }),
         check({
           label: "Slow",
@@ -134,6 +142,7 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(rows?.map((r) => [r.label, r.state, r.detail])).toEqual([
       ["pnpm 11", "failing", "`pnpm --version` printed 10.2.0; this project needs 11 or later."],
       ["Node 24", "ok", null],
+      ["Java 17", "ok", null],
       ["Cargo", "missing", "`nosuchtool-228` isn't on the PATH of a login shell on engine."],
       ["Slow", "unknown", "`slow --version` didn't answer within 15 seconds."],
       ["Arguments", "ok", null],
@@ -143,13 +152,14 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(rows?.map((r) => r.fix)).toEqual([
       "corepack enable pnpm",
       null,
+      null,
       "Install Rust with rustup",
       "corepack enable pnpm",
       null,
     ]);
     // The machine card's row for the project carries them too.
     const view = await board.integrations.machineProjects.view(machine.id);
-    expect(view.projects[0]?.checks?.rows).toHaveLength(5);
+    expect(view.projects[0]?.checks?.rows).toHaveLength(6);
     expect(checks.view(project.id).machines).toMatchObject([{ machineId: machine.id, name: "engine" }]);
   });
 

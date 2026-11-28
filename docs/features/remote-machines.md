@@ -1120,7 +1120,7 @@ repository and the board then runs on every machine the project is set up on, wi
 | `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ + , -`, so no path)    |
 | `expect.exitCode`      | The exit code it must end with                                                              |
 | `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none         |
-| `expect.stdoutMatches` | A regular expression the start of its stdout must match; null for none                      |
+| `expect.stdoutMatches` | A regular expression what it printed must match (stdout, else stderr); null for none        |
 | `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
 | `accepted`             | False for the agent's drafts, which never run                                               |
 
@@ -1161,7 +1161,9 @@ answer: that pnpm isn't there.
 **Judging** happens on the board (`evaluateCheck`), against the checklist as it is now: `missing` (not on the PATH),
 `failing` (another exit code, a lower version, output that doesn't match), `unknown` (no answer within 15 seconds,
 or not run since it was accepted or its program or arguments changed), else `ok`, each with a sentence. A changed
-expectation reads at once; a changed program reads "Not checked yet" until it runs again, which a save starts.
+expectation reads at once; a changed program reads "Not checked yet" until it runs again, which a save starts. The
+version and the regular expression are looked for in stdout first, then in the end of what it printed, stderr
+included, since some tools report there (`java -version`).
 
 **The schedule** (`integrations/machines/projectChecks.ts`) looks every minute, with background work on, for a
 project with accepted checks and a machine where its folder is `ready`, connected and not a board's own runner, last

@@ -163,7 +163,28 @@ describe("judging a run", () => {
       evaluateCheck(check, ran({ exitCode: 1, output: "Internal Error: corepack can't download pnpm\n" }), "engine"),
     ).toEqual({ state: "failing", detail: "`pnpm --version` exited 1: Internal Error: corepack can't download pnpm" });
     expect(evaluateCheck(check, ran({ exitCode: null, timedOut: true }), "engine").state).toBe("unknown");
-    expect(evaluateCheck(check, ran({ stdout: "no digits here" }), "engine")).toMatchObject({ state: "failing" });
+    expect(evaluateCheck(check, ran({ stdout: "no digits here", output: "no digits here" }), "engine")).toMatchObject({
+      state: "failing",
+    });
+  });
+
+  it("reads a version a tool prints on stderr, as java -version does", () => {
+    const java = fields({
+      label: "Java 17",
+      program: "java",
+      args: ["-version"],
+      expect: { exitCode: 0, stdoutMatches: null, minVersion: "17" },
+    });
+    const stderr = 'openjdk version "21.0.2" 2024-01-16\nOpenJDK Runtime Environment (build 21.0.2+13)\n';
+    expect(evaluateCheck(java, ran({ stdout: "", output: stderr }), "engine")).toEqual({ state: "ok", detail: null });
+    expect(evaluateCheck(java, ran({ stdout: "", output: 'openjdk version "11.0.22"\n' }), "engine")).toEqual({
+      state: "failing",
+      detail: "`java -version` printed 11.0.22; this project needs 17 or later.",
+    });
+    const re = { ...java, expect: { exitCode: 0, stdoutMatches: "openjdk", minVersion: null } };
+    expect(evaluateCheck(re, ran({ stdout: "", output: stderr }), "engine").state).toBe("ok");
+    // stdout still comes first when it has a version.
+    expect(evaluateCheck(java, ran({ stdout: "17.0.1", output: "warning 9.9\n17.0.1" }), "engine").state).toBe("ok");
   });
 
   it("matches a regular expression against what it printed", () => {
