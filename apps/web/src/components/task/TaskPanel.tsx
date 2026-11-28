@@ -1,5 +1,5 @@
 import { storageKey, type Project, type TaskDetail } from "@repo/contracts";
-import { FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
+import { ClockIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -50,6 +50,8 @@ import { useEpicFilter, useSetEpicFilter } from "~/components/board/boardNavigat
 import { splitsIntoColumns, type SectionId, type TaskPanelLayout } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
 import { MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
+import { waitingOnHeldText } from "./runOn.logic";
+import { useCancelWaiting } from "~/state/mutations";
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
@@ -283,6 +285,7 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
+      <WaitingOnHeldCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>
           <WaitingStepsProvider task={task}>
@@ -473,6 +476,39 @@ function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: 
           <Skeleton key={i} className="h-6 w-full" />
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Under the header of an epic whose archive, delete or move waits for tasks of it a machine holds: what waits, with
+ * Cancel (the held tasks' own chips list it too).
+ */
+function WaitingOnHeldCallout({ task }: { task: TaskDetail }) {
+  const cancel = useCancelWaiting();
+  if (!task.waitingOnHeld?.length) return null;
+  return (
+    <div className="shrink-0 space-y-1.5 px-3 pt-2">
+      {task.waitingOnHeld.map((waiting) => (
+        <div
+          key={`${waiting.action}:${waiting.tasks.join(",")}`}
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground dark:bg-warning/16"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <ClockIcon aria-hidden className="size-3.5 shrink-0" />
+            {waitingOnHeldText(waiting)}
+          </span>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate({ taskId: task.id, action: waiting.action })}
+          >
+            Cancel
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

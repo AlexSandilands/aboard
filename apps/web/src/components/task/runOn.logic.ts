@@ -6,6 +6,7 @@ import {
   taskNumberText,
   type HeldIntent,
   type Machine,
+  type WaitingOnHeld,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -211,15 +212,35 @@ export function waitingAfterUpdate(
   return null;
 }
 
+const INTENT_LABEL: Record<HeldIntent["action"], string> = {
+  delete: "Deleting",
+  archive: "Archiving",
+  move_project: "Moving",
+};
+
+/** "Archived once #3 is back from engine": an epic's action waiting for held tasks of it. */
+export function waitingOnHeldText(waiting: WaitingOnHeld): string {
+  const done = { archive: "Archived", delete: "Deleted", move_project: "Moves to another project" }[waiting.action];
+  const which = listText(waiting.tasks);
+  const from = waiting.machines.length > 0 ? ` from ${listText(waiting.machines)}` : "";
+  return `${done} once ${which} ${waiting.tasks.length === 1 ? "is" : "are"} back${from}`;
+}
+
 /**
  * The card's badge while an action waits for the machine: "Archiving", "Moving" or "Deleting", with its hover text;
  * null with none.
  */
-export function intentBadge(task: Pick<TaskSummary, "id" | "hold">): { label: string; title: string } | null {
+export function intentBadge(
+  task: Pick<TaskSummary, "id" | "hold" | "waitingOnHeld">,
+): { label: string; title: string } | null {
   const intents = task.hold?.intents ?? [];
   // A delete outranks the rest: the task is going either way.
   const intent = intents.find((i) => i.action === "delete") ?? intents[0];
-  if (!intent || !task.hold) return null;
+  if (!intent || !task.hold) {
+    // An epic, which no machine holds, waiting for tasks of it that one does.
+    const waiting = task.waitingOnHeld?.find((w) => w.action === "delete") ?? task.waitingOnHeld?.[0];
+    return waiting ? { label: INTENT_LABEL[waiting.action], title: waitingOnHeldText(waiting) } : null;
+  }
   const once = `once ${task.hold.machineName} gives it back`;
   const epic = intent.targetId === task.id ? "" : "With its epic: ";
   const what = {

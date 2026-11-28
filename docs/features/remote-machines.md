@@ -865,8 +865,11 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
 - **Recording.** The call records an intent in `held_intents` (the held task it waits for, the task it is done to,
   the action and its arguments, who asked and when; one `group_id` for rows recorded together), logs `intent_waiting`
   on the target, and returns at once: an update returns the task's detail with what it asked still undone, and a
-  delete returns `{deleted, waiting}`. The rest of an update goes to the machine as any edit does. An epic with open
-  tasks is still refused, as for any epic. Asking again for what already waits changes nothing; a new move replaces
+  delete returns `{deleted, waiting}`. The rest of an update goes to the machine as any edit does, in the same write:
+  an update whose other fields are refused leaves nothing waiting. What would be refused once the task is back is
+  refused now: an epic with open tasks, a move into an epic of another project or an archived one. So is any of them
+  on a machine without the `releaseIfIdle` capability ("<machine> runs a version that can't give #N back by itself;
+  update it, or take #N back first"), since nothing would take the task back for it. Asking again for what already waits changes nothing; a new move replaces
   the one waiting; unarchiving, or moving back to the task's own project, takes the waiting one back
   (`intent_cancelled`).
 - **Carrying out.** Whenever a hold ends, whatever ended it, `heldIntents.applyDue` does what waited for tasks no
@@ -881,7 +884,10 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
   unsent changes are lost).
 - **Not carried out.** A task moved to another board while held drops its intents with its hold
   (`transfers.applyTransfer`). Like `task_holds`, `held_intents` isn't in a backup, and a restore clears it.
-- **Seeing and cancelling.** `TaskHold.intents` lists them. The card shows the number's warning dot and an
+- **Seeing and cancelling.** `TaskHold.intents` lists them on the held task; an epic waiting for held tasks of it
+  has `TaskSummary.waitingOnHeld` (the action, the held tasks, their machines), shown as the same badge on its card,
+  a line with **Cancel** under its panel's header, and "Waiting for #3 to come back from engine: archive" in
+  `get_task`. The card shows the number's warning dot and an
   **Archiving**, **Moving** or **Deleting** badge where **Archived** goes; the hover and the panel's chip count them
   with the edits waiting; the chip's popover lists each with **Cancel**
   (`DELETE /api/tasks/:id/held-intents/:intentId`, or `?action=` on `/held-intents` for the toast's Cancel).

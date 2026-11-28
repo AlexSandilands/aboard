@@ -9,8 +9,10 @@ import {
   epicBranchMerge,
   type PlanPhase,
   type PlanStep,
+  taskLabel,
   type HeldIntent,
   type TaskHold,
+  type WaitingOnHeld,
   type TaskRef,
   type TaskImport,
   type TaskRelation,
@@ -130,6 +132,22 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.machines.all().map((m) => [m.id, m]) : []);
+  // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
+  const waitingOn = new Map<string, WaitingOnHeld[]>();
+  const onTargets = repos.holds.intentsOn(ids).filter((row) => row.taskId !== row.targetId);
+  const groups = new Map<string, typeof onTargets>();
+  for (const row of onTargets) groups.set(row.groupId, [...(groups.get(row.groupId) ?? []), row]);
+  for (const rows of groups.values()) {
+    const first = rows[0]!;
+    const heldHere = repos.holds.forTasks(rows.map((r) => r.taskId));
+    const entry: WaitingOnHeld = {
+      action: first.action,
+      ...(first.args.projectId ? { projectId: first.args.projectId } : {}),
+      tasks: repos.tasks.getMany(rows.map((r) => r.taskId)).map((t) => taskLabel(t)),
+      machines: [...new Set([...heldHere.values()].map((h) => repos.machines.get(h.machineId)?.name ?? "a machine"))],
+    };
+    waitingOn.set(first.targetId, [...(waitingOn.get(first.targetId) ?? []), entry]);
+  }
   const intents = new Map<string, HeldIntent[]>();
   for (const row of holds.size > 0 ? repos.holds.intentsFor([...holds.keys()]) : []) {
     intents.set(row.taskId, [...(intents.get(row.taskId) ?? []), heldIntentOf(row)]);
@@ -185,6 +203,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       number: record.number,
       numberPrefix: record.numberPrefix,
       hold: holdOf(record.id),
+      ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
       runOn: record.runOn,
       ranOn: record.ranOn
         ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }

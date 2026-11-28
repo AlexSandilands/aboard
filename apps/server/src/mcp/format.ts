@@ -947,6 +947,14 @@ export function renderTaskDetail(
           "The board takes the task back once nothing works on it there, then does it; the user can cancel it from the task",
       );
     }
+  } else if (task.waitingOnHeld?.length) {
+    const what = { archive: "archive", delete: "delete", move_project: "move to another project" };
+    for (const waiting of task.waitingOnHeld) {
+      lines.push(
+        `Waiting for ${waiting.tasks.join(", ")} to come back from ${waiting.machines.join(", ") || "its machine"}: ` +
+          `${what[waiting.action]}. The board takes them back once nothing works on them there, then does it; the user can cancel it from this task`,
+      );
+    }
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
     lines.push(

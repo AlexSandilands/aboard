@@ -622,6 +622,20 @@ export const HeldIntent = z.object({
 });
 export type HeldIntent = z.infer<typeof HeldIntent>;
 
+/**
+ * An archive, delete or move of this task (an epic) that waits for tasks of it a machine holds to come back: shown on
+ * the epic, which no machine holds itself.
+ */
+export const WaitingOnHeld = z.object({
+  action: HeldIntentAction,
+  /** For a move: the project it goes to. */
+  projectId: z.string().optional(),
+  /** The held tasks it waits for ("#3", "#E5"), and the machines holding them. */
+  tasks: z.array(z.string()),
+  machines: z.array(z.string()),
+});
+export type WaitingOnHeld = z.infer<typeof WaitingOnHeld>;
+
 /** `DELETE /api/tasks/:id/held-intents`: takes back what waits to be done to the task, of one action or all. */
 export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
 export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
@@ -660,6 +674,8 @@ export const TaskSummary = z.object({
   numberPrefix: z.string().optional(),
   /** The connected machine that holds the task and orders its changes; null for a task the board holds itself. */
   hold: TaskHold.nullable().optional(),
+  /** What waits to be done to this task (an epic) for held tasks of it to come back; absent when nothing does. */
+  waitingOnHeld: z.array(WaitingOnHeld).optional(),
   /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
   runOn: z.string().nullable().optional(),
   /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */

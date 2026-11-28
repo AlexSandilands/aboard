@@ -248,6 +248,58 @@ describe("through the API", () => {
   });
 });
 
+describe("an epic waiting for a held task, as an agent and the board see it", () => {
+  it("says on the epic what waits and for which task", async () => {
+    const { board, runner, project, task, sync } = await setup();
+    const epic = board.services.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
+    board.services.tasks.update(task.id, { epicId: epic.id }, "user");
+    runner.services.tasks.move(task.id, { status: "done" }, "claude");
+    await sync();
+    const client = await connect(board);
+    const result = await client.callTool({ name: "update_task", arguments: { task: epic.id, archived: true } });
+    expect(text(result)).toContain(`Waiting for #${task.number} to come back from engine: archive.`);
+    expect(board.services.tasks.summary(epic.id).waitingOnHeld).toEqual([
+      { action: "archive", tasks: [`#${task.number}`], machines: ["engine"] },
+    ]);
+    // Cancelled from the epic: nothing waits on the held task either.
+    board.services.heldIntents.cancelOn(epic.id, "archive", "user");
+    expect(board.services.tasks.summary(epic.id).waitingOnHeld).toBeUndefined();
+    expect(board.services.tasks.summary(task.id).hold?.intents).toEqual([]);
+  });
+});
+
+describe("what is refused at once", () => {
+  it("refuses a move into an epic of another project, and leaves nothing waiting", async () => {
+    const { board, task, project, elsewhere, held } = await setup();
+    const epic = board.services.tasks.create({ projectId: project.id, title: "Epic here", kind: "epic" });
+    expect(() => board.services.tasks.update(task.id, { projectId: elsewhere.id, epicId: epic.id }, "user")).toThrow(
+      /is in another project/,
+    );
+    expect(held()?.intents).toEqual([]);
+  });
+
+  it("leaves nothing waiting when the rest of the update is refused", async () => {
+    const { board, task, held } = await setup();
+    expect(() => board.services.tasks.update(task.id, { archived: true, epicId: "nope" }, "user")).toThrow(/nope/);
+    expect(held()?.intents).toEqual([]);
+  });
+
+  it("refuses on a machine too old to give the task back by itself", async () => {
+    const { board, machine, task, net, held } = await setup();
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const body = (await res.json()) as { capabilities: string[] };
+      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "releaseIfIdle") });
+    };
+    await board.integrations.machines.check(machine.id);
+    expect(() => board.services.tasks.update(task.id, { archived: true }, "user")).toThrow(
+      /engine runs a version that can't give #\d+ back by itself; update it, or take #\d+ back first/,
+    );
+    expect(() => board.services.tasks.delete([task.id], {}, "user")).toThrow(/can't give/);
+    expect(held()?.intents).toEqual([]);
+  });
+});
+
 describe("moving a held task to another board", () => {
   it("is refused by the other board, naming the machine that holds it", async () => {
     const { board, project, task } = await setup();

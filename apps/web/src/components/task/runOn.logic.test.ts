@@ -11,6 +11,7 @@ import {
   intentBadge,
   intentText,
   waitingAfterUpdate,
+  waitingOnHeldText,
   ranLabel,
   runOnOptions,
   type Placement,
@@ -153,6 +154,18 @@ describe("the chip's words", () => {
     );
     expect(intentText(intent("archive"), "t1")).toBe("Archive");
     expect(intentText(intent("archive", "epic"), "t1")).toBe("Archive its epic");
+  });
+
+  it("shows an epic's action waiting for held tasks of it on the epic", () => {
+    const waiting = { action: "archive" as const, tasks: ["#3"], machines: ["engine"] };
+    expect(intentBadge({ id: "epic", hold: null, waitingOnHeld: [waiting] })).toEqual({
+      label: "Archiving",
+      title: "Archived once #3 is back from engine",
+    });
+    expect(waitingOnHeldText({ action: "delete", tasks: ["#3", "#E5"], machines: ["engine", "studio"] })).toBe(
+      "Deleted once #3 and #E5 are back from engine and studio",
+    );
+    expect(intentBadge({ id: "epic", hold: null })).toBeNull();
   });
 
   it("tells an archive or move that waits from one that happened", () => {

@@ -338,6 +338,7 @@ export function createServices(deps: ServiceDeps): Services {
     role,
     onQueued: (machineId) => deps.onHeldEdit?.(machineId),
     ...(deps.machineRunsAutopilot ? { runsAutopilot: deps.machineRunsAutopilot } : {}),
+    ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
   });
   return all;
 }
