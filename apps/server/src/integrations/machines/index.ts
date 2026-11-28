@@ -53,6 +53,11 @@ export interface MachinesDeps {
   spawnSsh?: SpawnSsh;
   /** Where release files are, instead of GitHub: lets a board run from source install and update a machine. */
   releaseUrl: string | null;
+  /**
+   * After each pass of a machine's link that finds it connected: as it comes up, and on every check after (about every
+   * 30 seconds), so what was given up on while it seemed up is looked at again too.
+   */
+  onConnected?: (id: string) => void;
   log?: Logger;
 }
 
@@ -86,6 +91,12 @@ export interface MachinesIntegration {
    * since the board started), so a caller can leave the machine itself to refuse.
    */
   can(id: string, capability: MachineCapability): boolean | null;
+  /**
+   * Whether the machine's link is still making its first try of its routes (a board just booted, a machine just
+   * added), so a request fails only because the board hasn't got that far yet. False once every route has been tried,
+   * whatever came of it.
+   */
+  comingUp(id: string): boolean;
   start(): void;
   stop(): void;
 }
@@ -237,6 +248,13 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     }
     entry.status = status;
     if (status) entry.update = null;
+    if (found.state === "connected") {
+      try {
+        deps.onConnected?.(id);
+      } catch (error) {
+        log.warn(`[machines] ${machine.name}: after reaching it: ${messageOf(error)}`);
+      }
+    }
     machines().observe(id, {
       version: descriptor.version,
       protocolVersion: descriptor.protocolVersion,
@@ -607,6 +625,8 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
     },
 
     can: (id, capability) => live.get(id)?.capabilities?.includes(capability) ?? null,
+    // A machine with no link yet gets one with its first request.
+    comingUp: (id) => (live.get(id)?.link.state().connection ?? "connecting") === "connecting",
 
     request,
 
