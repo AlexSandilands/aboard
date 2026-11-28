@@ -392,22 +392,25 @@ describe("flagRetryRun", () => {
 });
 
 describe("retryTitle", () => {
-  it("says what Retry does for the run's automation", () => {
-    expect(retryTitle({ automation: "review_prs", dedupeKey: "review:pr:l1:abc", status: "skipped" })).toBe(
-      "Allow one more review round",
-    );
-    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:gave_up:l1:checks", status: "skipped" })).toBe(
+  const review = (output: Record<string, unknown> | null) => ({
+    automation: "review_prs",
+    dedupeKey: "review:pr:l1:abc",
+    output,
+  });
+
+  it("says what Retry grants for a run that stopped at a limit", () => {
+    expect(retryTitle(review({ roundsUsedUp: true, linkId: "l1" }))).toBe("Allow one more review round");
+    expect(retryTitle(review({ conflictReviewsUsedUp: true }))).toBe("Allow one more conflict resolution review");
+    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:gave_up:l1:checks", output: null })).toBe(
       "Give Fix PRs a fresh set of attempts on this PR",
     );
   });
 
-  it("falls back to the generic text", () => {
-    expect(retryTitle({ automation: "review_prs", dedupeKey: "review:pr:l1:abc", status: "failed" })).toBe(
-      "Let Autopilot try this again on its next pass",
-    );
-    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:pr:l1:abc", status: "failed" })).toBe(
-      "Let Autopilot try this again on its next pass",
-    );
+  it("falls back to the generic text, for Review PRs' other skips and failures too", () => {
+    const generic = "Let Autopilot try this again on its next pass";
+    expect(retryTitle(review(null))).toBe(generic);
+    expect(retryTitle(review({ retry: true }))).toBe(generic);
+    expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:pr:l1:abc", output: null })).toBe(generic);
   });
 });
 

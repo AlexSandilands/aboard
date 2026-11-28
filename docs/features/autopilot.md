@@ -396,7 +396,8 @@ further down. Both use `FlagRetryButton`, which shows it only when the run's row
 `autopilot.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
 `canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
 retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
-run row): "Allow one more review round" for a skipped Review PRs run, a fresh set of attempts for Fix PRs' gave-up
+run row): one more review round, or one more conflict resolution review, for a Review PRs run that stopped at that
+limit (its output's `REVIEW_ROUNDS_USED_UP` or `CONFLICT_REVIEWS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
 notice, otherwise "Let Autopilot try this again on its next pass". UI only: the server and MCP are unchanged.
 
 "After" is decided by stored times, so a status change never ties with a flag: `statusChangeTime` in

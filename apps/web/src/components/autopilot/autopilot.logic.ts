@@ -3,7 +3,9 @@ import {
   AUTOPILOT_REVIEW_PRS,
   automationTitleOf,
   canRetryRun,
+  CONFLICT_REVIEWS_USED_UP,
   FIX_GAVE_UP_KEY_PREFIX,
+  REVIEW_ROUNDS_USED_UP,
   DEFERRAL_TEXT,
   isRetried,
   ScheduledAgentRunOutput,
@@ -327,9 +329,14 @@ export function flagRetryRun(
 }
 
 /** What Retry does for the run's automation, as the button's tooltip. */
-export function retryTitle(run: Pick<AutopilotRun, "automation" | "dedupeKey" | "status">): string {
-  // Review PRs flags a skip when its rounds ran out; a failed review is just tried again.
-  if (run.automation === AUTOPILOT_REVIEW_PRS && run.status === "skipped") return "Allow one more review round";
+export function retryTitle(run: Pick<AutopilotRun, "automation" | "dedupeKey" | "output">): string {
+  // Only the runs that stopped for a limit grant one more; Review PRs' other skips and failures are just tried again.
+  if (run.automation === AUTOPILOT_REVIEW_PRS && run.output?.[REVIEW_ROUNDS_USED_UP] === true) {
+    return "Allow one more review round";
+  }
+  if (run.automation === AUTOPILOT_REVIEW_PRS && run.output?.[CONFLICT_REVIEWS_USED_UP] === true) {
+    return "Allow one more conflict resolution review";
+  }
   if (run.automation === AUTOPILOT_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX)) {
     return "Give Fix PRs a fresh set of attempts on this PR";
   }
