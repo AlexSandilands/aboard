@@ -1007,6 +1007,91 @@ blocked; a runner refuses a hand-over without `checkouts: true` from an older bo
 A task made on the runner names its project the same way (the board's id, else its repository), which is how the
 board finds its own.
 
+### A project's checklist
+
+What a project needs on a machine beyond the machine's own tools ([Ready for](#ready-for)) depends on its stack: a
+pnpm version, a Node version, a Rust toolchain. Engine had no pnpm, and the agent on #198 fell back to
+`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent proposes once from the
+repository and the board then runs on every machine the project is set up on, with no agent
+([ADR 0020](../decisions/0020-project-checks-are-typed-and-accepted.md)).
+
+```text
+ board                                                          runner
+ the user sets the project's folder up on a machine
+   └─ no checklist yet: the Project checklists operation reads the board's checkout ─► drafts on the project
+ the user accepts each draft (PUT /api/projects/:id/checklist)
+ every 10 minutes, on demand, after an edit, when a folder is set
+   └─ remoteWork.taskless(project.checks, accepted checks) ──────► each program found on a login shell's PATH,
+        ◄── what each run showed, and the checkout's stack        run without a shell, 15 seconds each
+   judged against the checklist as it is now (evaluateCheck)
+```
+
+**A check** (`ProjectCheck` in `packages/contracts/src/projectChecks.ts`) is typed, never a command line:
+
+| Field                  | Means                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `label`                | What it checks, in a few words ("pnpm 11")                                                  |
+| `program`              | A bare name on the PATH (`CHECK_PROGRAM`): no folder, so nothing from the checkout runs      |
+| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ / + , -`)              |
+| `expect.exitCode`      | The exit code it must end with                                                              |
+| `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none         |
+| `expect.stdoutMatches` | A regular expression the start of its stdout must match; null for none                      |
+| `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
+| `accepted`             | False for the agent's drafts, which never run                                               |
+
+The checklist (`projects.checklist_json`, migration 064) holds up to 20 checks, whether it is on, when an agent last
+proposed checks and the **stack fingerprint** it read then. It is written only through the board's REST routes;
+`projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
+
+**Proposing checks** (`integrations/projectChecklist.ts`) is the `projectChecklist` operation (Settings → Agents →
+Models → Board tools, light tier by default): read-only, isolated and under the untrusted lockdown, since a
+repository's files are text anyone with commit access wrote; in the board's checkout of the project; with a $0.25
+budget and four minutes; ephemeral, its cost recorded as the board run `checklist` (Usage and Stats show it as
+Project checklists). It starts by itself the first time a project with no checklist is set up on a machine
+(`projectChecks.checkoutSet`, from Set up and after a clone), and again only on Regenerate. Its answer is read row by
+row against the same rules as the user's checks: a row that breaks them is dropped and counted (`generation.dropped`),
+and a run whose every row broke them fails with that. What is kept goes in as drafts (`proposeChecks`): the user's
+accepted checks stay, the drafts from before go, and a proposal that repeats an accepted check is left out.
+
+**Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
+the project, so it runs in its checkout there. The runner finds each program on the PATH a login shell has (the
+readiness check's shell, with `EXTRA_PATH` in front; `createLoginPath`, read at most once a minute; the server's own
+on Windows, with `PATHEXT`), runs it with no shell and 15 seconds at most, one after another, and sends back whether it
+was found, its exit code, the start of its stdout (2,000 characters) and the end of what it printed. A Windows `.cmd`
+or `.bat` (npm's and corepack's shims) runs through `cmd.exe /d /c`, which the argument rules keep from reading
+anything as syntax. Nothing a check runs may install: corepack's download, its prompt and its auto-pin are off
+(`COREPACK_ENABLE_NETWORK=0`, `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`, `COREPACK_ENABLE_AUTO_PIN=0`), and so are update
+notifiers. With them off, `pnpm --version` in a project that pins a pnpm corepack hasn't got fails, which is the
+answer: that pnpm isn't there.
+
+**Judging** happens on the board (`evaluateCheck`), against the checklist as it is now: `missing` (not on the PATH),
+`failing` (another exit code, a lower version, output that doesn't match), `unknown` (no answer within 15 seconds,
+or not run since it was accepted or its program or arguments changed), else `ok`, each with a sentence. A changed
+expectation reads at once; a changed program reads "Not checked yet" until it runs again, which a save starts.
+
+**The schedule** (`integrations/machines/projectChecks.ts`) looks every minute, with background work on, for a
+project with accepted checks and a machine where its folder is `ready`, connected and not a board's own runner, last
+tried over 10 minutes ago. `POST /api/projects/:id/checklist/run` runs them now, and so does every save and a folder
+just set. Results are kept in memory on the board, like the checkouts, and each run publishes `machines.changed`. A
+runner from before #228 refuses the operation ("doesn't know the operation \"project.checks\"; update it"), which
+shows as the machine's `error` for the project.
+
+**Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
+(by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
+`.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
+`engines` and `volta`. When the board's checkout or a machine's (sent with each run) no longer matches the one the
+checklist was proposed from, the view says it may be out of date (`stale`). Nothing proposes checks again by itself.
+
+| Route                                       | Does                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /api/projects/:id/checklist`           | `ProjectChecklistView`: the checklist, the agent's run, `stale`, each machine's rows |
+| `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new |
+| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                     |
+| `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                             |
+
+`GET /api/machines/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
+off or has no accepted check, or the folder isn't set up there).
+
 ### Work on the machine
 
 A task a machine holds is worked on there, with the code a board runs locally. A machine that runs Autopilot itself
@@ -1831,6 +1916,10 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
 | `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
 | `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
+| `packages/contracts/src/projectChecks.ts` | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the board's view |
+| `apps/server/src/integrations/projectChecklist.ts` | The agent that proposes a project's checks from its repository |
+| `apps/server/src/integrations/machines/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
+| `apps/server/src/integrations/stackFingerprint.ts` | What a checklist was made from: lockfiles, version files, CI workflows |
 | `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |

@@ -1,4 +1,12 @@
-import { normalizeWorkspaceKey, overrideValue, RUN_HERE, workspaceBasename, type Project } from "@repo/contracts";
+import {
+  editChecklist,
+  normalizeWorkspaceKey,
+  overrideValue,
+  proposeChecks,
+  RUN_HERE,
+  workspaceBasename,
+  type Project,
+} from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -231,6 +239,7 @@ export function createProjectsService(
           planSkill: null,
           variables: [],
           runOn: null,
+          checklist: null,
           position: nextPosition(),
           collapsed: false,
           archivedAt: null,
@@ -282,6 +291,37 @@ export function createProjectsService(
         const current = get(id);
         if (current.t3ProjectId === t3ProjectId) return current;
         const next: Project = { ...current, t3ProjectId, updatedAt: nowIso() };
+        repos.projects.update(next);
+        fx.project(id);
+        return next;
+      });
+    },
+
+    setChecklist(id, input) {
+      return core.write((fx) => {
+        const current = get(id);
+        const next: Project = {
+          ...current,
+          checklist: editChecklist(current.checklist ?? null, input, () => randomUUID().slice(0, 8)),
+          updatedAt: nowIso(),
+        };
+        repos.projects.update(next);
+        fx.project(id);
+        return next;
+      });
+    },
+
+    proposeChecks(id, proposed, fingerprint) {
+      return core.write((fx) => {
+        const current = get(id);
+        const now = nowIso();
+        const next: Project = {
+          ...current,
+          checklist: proposeChecks(current.checklist ?? null, proposed, now, fingerprint, () =>
+            randomUUID().slice(0, 8),
+          ),
+          updatedAt: now,
+        };
         repos.projects.update(next);
         fx.project(id);
         return next;

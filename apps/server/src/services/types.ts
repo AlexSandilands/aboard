@@ -20,6 +20,8 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ProjectCheckFields,
+  SetProjectChecklistInput,
   PrChanges,
   PrSnapshot,
   ResolveFindingInput,
@@ -147,6 +149,13 @@ export interface ProjectsService {
    * it from T3 Code's own folder match, and a runner stores what it matched (integrations/machines/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
+  /**
+   * The user's edit of the project's checklist (docs/features/remote-machines.md#a-projects-checklist). Not part of
+   * `update`, so nothing an agent can call writes it: only the board's own REST route does.
+   */
+  setChecklist(id: string, input: SetProjectChecklistInput): Project;
+  /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
+  proposeChecks(id: string, proposed: readonly ProjectCheckFields[], fingerprint: string | null): Project;
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).

@@ -1,0 +1,263 @@
+import {
+  evaluateCheck,
+  PROJECT_CHECKS_INTERVAL_MS,
+  PROJECT_CHECKS_OPERATION,
+  ProjectChecksResult,
+  runnableChecks,
+  sameCheck,
+  type MachineProjectChecks,
+  type ObservedCheck,
+  type Project,
+  type ProjectCheckRow,
+  type ProjectChecklistView,
+} from "@repo/contracts";
+import type { EventBus } from "../../bus.ts";
+import type { Services } from "../../services/types.ts";
+import type { ChecklistGenerator } from "../projectChecklist.ts";
+import { stackFingerprint } from "../stackFingerprint.ts";
+import { messageOf, type Logger } from "../util.ts";
+import type { MachinesIntegration } from "./index.ts";
+import type { RemoteWork } from "./remoteWork.ts";
+
+// The board's side of each project's checklist (docs/features/remote-machines.md#a-projects-checklist): it runs the
+// accepted checks on every machine the project is set up on (every 10 minutes, and on demand), as the task-less
+// `project.checks` job, keeps what each run showed in memory, and judges it against the checklist as it is now. It
+// also says when the stack the checklist was made from has changed, here or on a machine.
+
+/** How often the schedule looks for checks that are due. */
+const TICK_MS = 60_000;
+
+export interface ProjectChecks {
+  /** The project's checklist, how its agent run stands, and each machine's last results. */
+  view(projectId: string): ProjectChecklistView;
+  /** The project's checks on one machine; null while there is nothing to show (off, empty, not set up there). */
+  forMachine(machineId: string, projectId: string): MachineProjectChecks | null;
+  /** Has an agent read the repository again (Regenerate). Throws for a project with no folder here. */
+  generate(projectId: string): void;
+  /** Runs the project's checks now on each machine it is set up on, or only on `machineId`. */
+  runNow(projectId: string, machineId?: string): void;
+  /**
+   * The project's folder on a machine was just set: an agent proposes a checklist the first time a project is set up
+   * anywhere, and the checks run there at once.
+   */
+  checkoutSet(machineId: string, projectId: string): void;
+  start(): void;
+  stop(): void;
+  /** Settles once every run going has ended; for tests. */
+  idle(): Promise<void>;
+}
+
+interface Ran {
+  program: string;
+  args: string[];
+  observed: ObservedCheck;
+}
+
+interface Entry {
+  checkedAt: string | null;
+  /** When a run was last started, done or not, so a failing machine isn't asked every tick. */
+  triedAt: number;
+  ran: Map<string, Ran>;
+  fingerprint: string | null;
+  error: string | null;
+  running: Promise<void> | null;
+}
+
+export function createProjectChecks(deps: {
+  services: () => Services;
+  machines: Pick<MachinesIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+  work: Pick<RemoteWork, "taskless">;
+  generator: ChecklistGenerator;
+  bus: EventBus;
+  log?: Logger;
+  now?: () => number;
+}): ProjectChecks {
+  const log = deps.log ?? console;
+  const now = deps.now ?? Date.now;
+  const entries = new Map<string, Entry>();
+  const key = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
+  const changed = () => deps.bus.publish({ type: "machines.changed" });
+  let timer: NodeJS.Timeout | null = null;
+
+  const entryOf = (machineId: string, projectId: string): Entry => {
+    const k = key(machineId, projectId);
+    let entry = entries.get(k);
+    if (!entry) {
+      entry = { checkedAt: null, triedAt: 0, ran: new Map(), fingerprint: null, error: null, running: null };
+      entries.set(k, entry);
+    }
+    return entry;
+  };
+
+  /** Machines the project's folder is set up on, as each last reported; a board's own runner has none to check. */
+  const setUpOn = (projectId: string) =>
+    deps.machines
+      .list()
+      .machines.filter(
+        (m) =>
+          !deps.machines.updatesWithApp(m.id) &&
+          deps.machines.checkouts(m.id)?.some((c) => c.projectId === projectId && c.state === "ready"),
+      );
+
+  /** Of those, the ones a run can reach now. */
+  const reachable = (projectId: string) =>
+    setUpOn(projectId).filter((m) => m.connection === "connected" && deps.machines.can(m.id, "tasklessJobs") !== false);
+
+  const run = (machineId: string, project: Project): Promise<void> => {
+    const entry = entryOf(machineId, project.id);
+    if (entry.running) return entry.running;
+    const checks = runnableChecks(project.checklist);
+    if (checks.length === 0) return Promise.resolve();
+    entry.triedAt = now();
+    const sent = checks.map((c) => ({ id: c.id, program: c.program, args: c.args }));
+    const machineName = deps.services().machines.get(machineId).name;
+    entry.running = (async () => {
+      try {
+        const raw = await deps.work.taskless(
+          machineId,
+          { scope: "project", projectId: project.id },
+          PROJECT_CHECKS_OPERATION,
+          { checks: sent },
+        );
+        const result = ProjectChecksResult.parse(raw);
+        const observed = new Map(result.results.map((r) => [r.id, r]));
+        entry.ran = new Map(
+          sent.flatMap((c) => {
+            const o = observed.get(c.id);
+            return o ? [[c.id, { program: c.program, args: c.args, observed: o }] as const] : [];
+          }),
+        );
+        entry.fingerprint = result.fingerprint;
+        entry.checkedAt = new Date(now()).toISOString();
+        entry.error = null;
+      } catch (error) {
+        entry.error = `Couldn't run the checks on ${machineName}: ${messageOf(error).replace(/[.\s]+$/, "")}.`;
+        log.warn(`[checklist] ${project.title} on ${machineName}: ${entry.error}`);
+      } finally {
+        entry.running = null;
+        changed();
+      }
+    })();
+    changed();
+    return entry.running;
+  };
+
+  const rowsOf = (project: Project, machineId: string, machineName: string): ProjectCheckRow[] => {
+    const entry = entries.get(key(machineId, project.id));
+    return runnableChecks(project.checklist).map((check) => {
+      const ran = entry?.ran.get(check.id);
+      // Edited since it last ran there: what it showed then says nothing of the check as it is now.
+      const verdict =
+        ran && sameCheck(ran, check)
+          ? evaluateCheck(check, ran.observed, machineName)
+          : { state: "unknown" as const, detail: entry?.running ? "Checking…" : "Not checked yet." };
+      return {
+        id: check.id,
+        label: check.label,
+        command: [check.program, ...check.args].join(" "),
+        state: verdict.state,
+        detail: verdict.detail,
+        fix: verdict.state === "ok" ? null : check.fix,
+      };
+    });
+  };
+
+  const checksOn = (project: Project, machineId: string, machineName: string): MachineProjectChecks => {
+    const entry = entries.get(key(machineId, project.id));
+    return {
+      rows: rowsOf(project, machineId, machineName),
+      checkedAt: entry?.checkedAt ?? null,
+      running: Boolean(entry?.running),
+      error: entry?.error ?? null,
+    };
+  };
+
+  /** The stack in the board's checkout, or on a machine at its last run, differs from what the checklist was made from. */
+  const staleOf = (project: Project): boolean => {
+    const made = project.checklist?.fingerprint;
+    if (!made) return false;
+    if (project.workspaceRoot) {
+      const here = stackFingerprint(project.workspaceRoot);
+      if (here && here !== made) return true;
+    }
+    for (const [k, entry] of entries) {
+      if (k.endsWith(`\0${project.id}`) && entry.fingerprint && entry.fingerprint !== made) return true;
+    }
+    return false;
+  };
+
+  const tick = () => {
+    const at = now();
+    for (const project of deps.services().projects.list()) {
+      if (runnableChecks(project.checklist).length === 0) continue;
+      for (const machine of reachable(project.id)) {
+        const entry = entries.get(key(machine.id, project.id));
+        if (entry?.running || (entry && at - entry.triedAt < PROJECT_CHECKS_INTERVAL_MS)) continue;
+        void run(machine.id, project);
+      }
+    }
+  };
+
+  return {
+    view(projectId) {
+      const project = deps.services().projects.get(projectId);
+      const runs = runnableChecks(project.checklist).length > 0;
+      return {
+        projectId,
+        checklist: project.checklist ?? null,
+        generation: deps.generator.state(projectId),
+        stale: staleOf(project),
+        machines: runs
+          ? setUpOn(projectId).map((m) => ({ machineId: m.id, name: m.name, checks: checksOn(project, m.id, m.name) }))
+          : [],
+      };
+    },
+
+    forMachine(machineId, projectId) {
+      const project = deps.services().projects.get(projectId);
+      if (runnableChecks(project.checklist).length === 0) return null;
+      if (!deps.machines.checkouts(machineId)?.some((c) => c.projectId === projectId && c.state === "ready"))
+        return null;
+      return checksOn(project, machineId, deps.services().machines.get(machineId).name);
+    },
+
+    generate(projectId) {
+      deps.generator.start(projectId);
+    },
+
+    runNow(projectId, machineId) {
+      const project = deps.services().projects.get(projectId);
+      for (const machine of reachable(projectId)) {
+        if (!machineId || machine.id === machineId) void run(machine.id, project);
+      }
+    },
+
+    checkoutSet(machineId, projectId) {
+      const project = deps.services().projects.get(projectId);
+      if (!project.checklist && deps.generator.state(projectId).state !== "running") {
+        try {
+          deps.generator.start(projectId);
+        } catch (error) {
+          log.warn(`[checklist] ${project.title}: ${messageOf(error)}`);
+        }
+      }
+      if (reachable(projectId).some((m) => m.id === machineId)) void run(machineId, project);
+    },
+
+    start() {
+      if (timer) return;
+      timer = setInterval(tick, TICK_MS);
+      timer.unref?.();
+      tick();
+    },
+
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+
+    async idle() {
+      await Promise.all([...entries.values()].flatMap((e) => (e.running ? [e.running] : [])));
+    },
+  };
+}

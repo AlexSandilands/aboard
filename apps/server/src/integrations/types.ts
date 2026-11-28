@@ -59,6 +59,7 @@ import type { Checkouts } from "./machines/checkouts.ts";
 import type { MachineJobs } from "./machines/jobs.ts";
 import type { LoginDetector } from "./machines/logins.ts";
 import type { MachineProjects } from "./machines/projects.ts";
+import type { ProjectChecks } from "./machines/projectChecks.ts";
 import type { ReadinessDetector } from "./machines/readiness.ts";
 import type { RunnerT3Projects } from "./machines/t3Projects.ts";
 import type { RemoteWork } from "./machines/remoteWork.ts";
@@ -128,6 +129,8 @@ export interface Integrations {
   readonly remoteWork: RemoteWork;
   /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
   readonly machineProjects: MachineProjects;
+  /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/remote-machines.md#a-projects-checklist). */
+  readonly projectChecks: ProjectChecks;
   /**
    * Reads again the jobs of the runs a restart left going on machines (`AutopilotService.recover`'s `reattach`) and
    * ends each run by how its job ended. Resolves once all have ended; never throws.

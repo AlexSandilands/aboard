@@ -9,7 +9,7 @@ import {
   type ProviderId,
 } from "@repo/contracts";
 import { remoteSh } from "../remoteTerminal.ts";
-import { machineCheckScript, parseMachineCheck } from "./checkScript.ts";
+import { EXTRA_PATH, machineCheckScript, parseMachineCheck } from "./checkScript.ts";
 import type { ProbeResult } from "./logins.ts";
 
 // What a CLI session on this runner's machine would find (docs/features/remote-machines.md#ready-for): tmux and each
@@ -231,5 +231,39 @@ export function createReadinessDetector(
     setConfiguredProviders(ids) {
       configured = ids;
     },
+  };
+}
+
+export interface LoginPathOptions {
+  run?: ReadinessProbes["run"];
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+}
+
+/**
+ * The PATH a CLI session there would have (#228's checks find their programs on it): a login shell's, started the way
+ * the readiness check starts one, with the folders installers use in front as the check script puts them. Read at
+ * most once a minute. On Windows, and when the shell can't say, the server's own PATH.
+ */
+export function createLoginPath(options: LoginPathOptions = {}): () => Promise<string> {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const now = options.now ?? Date.now;
+  const run = options.run ?? loginShellRunner(userShell(env), env);
+  const own = env.PATH ?? env.Path ?? "";
+  let cached: { at: number; value: Promise<string> } | null = null;
+  const read = async (): Promise<string> => {
+    if (platform === "win32") return own;
+    const result = await run(`PATH=${EXTRA_PATH}:$PATH; export PATH; echo path=$PATH`, CHECK_TIMEOUT_MS);
+    const line = result.stdout.split("\n").findLast((l) => l.startsWith("path="));
+    const path = line?.slice("path=".length).trim();
+    if (path) return path;
+    const home = env.HOME ?? "";
+    return [EXTRA_PATH.replaceAll("$HOME", home), own].filter(Boolean).join(":");
+  };
+  return () => {
+    if (!cached || now() - cached.at > CACHE_MS) cached = { at: now(), value: read() };
+    return cached.value;
   };
 }

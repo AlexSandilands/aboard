@@ -539,7 +539,14 @@ describe("restore", () => {
       session_usage_cursor: [],
       session_usage_thread: [],
       projects: dump.projects.map(
-        ({ plan_skill_json: _ps, variables_json: _v, review_model_json: _rm, run_on: _ro, ...project }) => project,
+        ({
+          plan_skill_json: _ps,
+          variables_json: _v,
+          review_model_json: _rm,
+          run_on: _ro,
+          checklist_json: _cl,
+          ...project
+        }) => project,
       ),
       tasks: dump.tasks.map((bundle) => {
         const {

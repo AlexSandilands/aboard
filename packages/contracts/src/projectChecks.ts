@@ -1,0 +1,361 @@
+import { z } from "zod";
+import { defineMachineOperation } from "./machineJobs.ts";
+
+// Each project's checklist on a machine (docs/features/remote-machines.md#a-projects-checklist, ADR 0020): checks of
+// what the project needs there beyond the machine's own tools (pnpm, a Node version). An agent reads the repository
+// once and proposes them as drafts; the user accepts each one; the board then runs the accepted ones on every machine
+// the project is set up on, with no agent and no shell, and shows what is missing with how to fix it.
+
+/**
+ * How a check stands on a machine, as the machine's own checks do (MachineCheckState): passed, its program isn't
+ * there, it ran and didn't show what it must, or it can't be told (not run yet, no answer).
+ */
+export const ProjectCheckState = z.enum(["ok", "missing", "failing", "unknown"]);
+export type ProjectCheckState = z.infer<typeof ProjectCheckState>;
+
+/** The most checks a project keeps, and the most one run on a machine runs. */
+export const PROJECT_CHECKS_MAX = 20;
+/** How long one check may run on a machine before it is stopped and reads as not answered. */
+export const PROJECT_CHECK_TIMEOUT_MS = 15_000;
+/** How much of a check's stdout the machine sends back: the start, which is where a version is. */
+export const PROJECT_CHECK_STDOUT_MAX = 2_000;
+/** How often the board runs a project's checks on each machine it is set up on. */
+export const PROJECT_CHECKS_INTERVAL_MS = 10 * 60_000;
+
+/**
+ * A program as a check names it: a bare name found on the PATH of a login shell on the machine (`node`, `pnpm`), never
+ * a path, so a check can't run a file from the checkout.
+ */
+export const CHECK_PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+/**
+ * One argument: letters, digits and `. _ : = @ / + , -`. Nothing a shell or cmd.exe would read as anything but text,
+ * so the same check runs the same way through a Windows `.cmd` shim.
+ */
+export const CHECK_ARG = /^[A-Za-z0-9._:=@/+,-]+$/;
+
+const isRegex = (source: string): boolean => {
+  try {
+    return new RegExp(source) instanceof RegExp;
+  } catch {
+    return false;
+  }
+};
+
+/** What a check's run must show to pass. Every part given must hold. */
+export const CheckExpect = z.object({
+  /** The exit code it must end with; 0 for most. */
+  exitCode: z.number().int().min(0).max(255),
+  /** A regular expression the start of its stdout must match; null for none. */
+  stdoutMatches: z.string().min(1).max(200).refine(isRegex, "isn't a regular expression").nullable(),
+  /** The lowest version the first `x.y.z` in its stdout may be ("24", "11.2"); null for none. */
+  minVersion: z
+    .string()
+    .regex(/^\d+(?:\.\d+){0,2}$/, "is a version like 24 or 11.2")
+    .nullable(),
+});
+export type CheckExpect = z.infer<typeof CheckExpect>;
+
+/** What a check is, as the agent proposes it and the user edits it. */
+export const ProjectCheckFields = z.object({
+  /** What it checks, in a few words: "pnpm 11", "Node 24 or later". */
+  label: z.string().trim().min(1).max(80),
+  program: z.string().regex(CHECK_PROGRAM, "is a program's name, found on the PATH (no folder, no spaces)").max(64),
+  args: z
+    .array(z.string().regex(CHECK_ARG, "is a plain argument: letters, digits and . _ : = @ / + , -").max(100))
+    .max(8),
+  expect: CheckExpect,
+  /** How to fix it when it fails, for the user to copy and run themselves; the board never runs it. */
+  fix: z.string().trim().max(300).nullable(),
+});
+export type ProjectCheckFields = z.infer<typeof ProjectCheckFields>;
+
+export const ProjectCheck = ProjectCheckFields.extend({
+  id: z.string().min(1).max(40),
+  /** A draft (the agent's, not yet accepted) never runs. */
+  accepted: z.boolean(),
+});
+export type ProjectCheck = z.infer<typeof ProjectCheck>;
+
+/** A project's checklist, stored on the project. */
+export const ProjectChecklist = z.object({
+  /** Off: no check runs, and machine cards show none of the project's. */
+  enabled: z.boolean(),
+  checks: z.array(ProjectCheck).max(PROJECT_CHECKS_MAX),
+  /** When an agent last proposed checks; null when none ever did. */
+  generatedAt: z.string().nullable(),
+  /** The stack the agent read (stackFingerprint), to tell when it has changed since; null when none did. */
+  fingerprint: z.string().nullable(),
+});
+export type ProjectChecklist = z.infer<typeof ProjectChecklist>;
+
+/** `PUT /api/projects/:id/checklist`: the user's edit of the whole list. A check without an id is a new one. */
+export const SetProjectChecklistInput = z.object({
+  enabled: z.boolean(),
+  checks: z
+    .array(ProjectCheckFields.extend({ id: z.string().min(1).max(40).optional(), accepted: z.boolean() }))
+    .max(PROJECT_CHECKS_MAX),
+});
+export type SetProjectChecklistInput = z.infer<typeof SetProjectChecklistInput>;
+
+/** The command line a check runs, as the user reads it. Nothing runs it as one: the program gets its arguments. */
+export const checkCommand = (check: Pick<ProjectCheckFields, "program" | "args">): string =>
+  [check.program, ...check.args].join(" ");
+
+/** Checks that run the same program with the same arguments are one check. */
+export const sameCheck = (
+  a: Pick<ProjectCheckFields, "program" | "args">,
+  b: Pick<ProjectCheckFields, "program" | "args">,
+) => checkCommand(a) === checkCommand(b);
+
+// --- On the machine ---
+
+/**
+ * `project.checks`: runs a project's accepted checks in its checkout on the machine, one after another, each found
+ * on a login shell's PATH and run without a shell, with corepack kept from downloading. The machine answers what
+ * each run showed; the board judges it against the check (evaluateCheck).
+ */
+export const PROJECT_CHECKS_OPERATION = defineMachineOperation({
+  id: "project.checks",
+  scopes: ["project"],
+  args: z.object({
+    checks: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(40),
+          program: ProjectCheckFields.shape.program,
+          args: ProjectCheckFields.shape.args,
+        }),
+      )
+      .min(1)
+      .max(PROJECT_CHECKS_MAX),
+  }),
+  // Every check at its longest, and time to find the PATH.
+  timeoutMs: PROJECT_CHECKS_MAX * PROJECT_CHECK_TIMEOUT_MS + 30_000,
+});
+
+/** What one check's run showed on the machine. */
+export const ObservedCheck = z.object({
+  id: z.string(),
+  /** The program was found on the PATH. */
+  found: z.boolean(),
+  /** Null when it didn't end by itself (stopped at its timeout) or wasn't run. */
+  exitCode: z.number().int().nullable(),
+  timedOut: z.boolean(),
+  /** The start of its stdout, with secrets taken out. */
+  stdout: z.string(),
+  /** The end of what it printed, stderr included, for a failure's reason. */
+  output: z.string(),
+});
+export type ObservedCheck = z.infer<typeof ObservedCheck>;
+
+/** `project.checks`'s result. */
+export const ProjectChecksResult = z.object({
+  results: z.array(ObservedCheck),
+  /** The stack in the checkout there (stackFingerprint); null when it couldn't be read. */
+  fingerprint: z.string().nullable(),
+});
+export type ProjectChecksResult = z.infer<typeof ProjectChecksResult>;
+
+// --- Judging a run ---
+
+/** The first `x.y.z` (or `x.y`, or `x`) in some text, as numbers. */
+export function firstVersion(text: string): number[] | null {
+  const match = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(text);
+  if (!match) return null;
+  return match.slice(1).flatMap((part) => (part === undefined ? [] : [Number(part)]));
+}
+
+/** Whether `found` is at least `min`, part by part; a part either leaves out counts as 0. */
+export function versionAtLeast(found: readonly number[], min: string): boolean {
+  const want = min.split(".").map(Number);
+  for (let i = 0; i < Math.max(found.length, want.length); i++) {
+    const a = found[i] ?? 0;
+    const b = want[i] ?? 0;
+    if (a !== b) return a > b;
+  }
+  return true;
+}
+
+/** The last line of something printed, trimmed, for a reason; null when it printed nothing. */
+const lastLine = (text: string): string | null =>
+  text
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .findLast(Boolean)
+    ?.slice(0, 200) ?? null;
+
+const firstLine = (text: string): string =>
+  text
+    .trim()
+    .split(/\r?\n/)
+    .find((line) => line.trim())
+    ?.trim()
+    .slice(0, 120) ?? "";
+
+export interface CheckVerdict {
+  state: ProjectCheckState;
+  /** Why, in a sentence; null when it passed. */
+  detail: string | null;
+}
+
+/** Judges what a check's run showed against the check. */
+export function evaluateCheck(
+  check: Pick<ProjectCheck, "program" | "args" | "expect">,
+  observed: ObservedCheck,
+  machineName: string,
+): CheckVerdict {
+  const command = checkCommand(check);
+  if (!observed.found) {
+    return { state: "missing", detail: `\`${check.program}\` isn't on the PATH of a login shell on ${machineName}.` };
+  }
+  if (observed.timedOut || observed.exitCode === null) {
+    return {
+      state: "unknown",
+      detail: `\`${command}\` didn't answer within ${PROJECT_CHECK_TIMEOUT_MS / 1000} seconds.`,
+    };
+  }
+  if (observed.exitCode !== check.expect.exitCode) {
+    const why = lastLine(observed.output);
+    return {
+      state: "failing",
+      detail: `\`${command}\` exited ${observed.exitCode}${why ? `: ${why}` : "."}`,
+    };
+  }
+  const printed = firstLine(observed.stdout);
+  if (check.expect.minVersion) {
+    const version = firstVersion(observed.stdout);
+    if (!version) {
+      return { state: "failing", detail: `\`${command}\` printed no version${printed ? ` (${printed})` : ""}.` };
+    }
+    if (!versionAtLeast(version, check.expect.minVersion)) {
+      return {
+        state: "failing",
+        detail: `\`${command}\` printed ${version.join(".")}; this project needs ${check.expect.minVersion} or later.`,
+      };
+    }
+  }
+  if (check.expect.stdoutMatches) {
+    let matches = false;
+    try {
+      matches = new RegExp(check.expect.stdoutMatches).test(observed.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX));
+    } catch {
+      return { state: "unknown", detail: `/${check.expect.stdoutMatches}/ isn't a regular expression.` };
+    }
+    if (!matches) {
+      return {
+        state: "failing",
+        detail: `\`${command}\` printed ${printed ? `"${printed}"` : "nothing"}, which doesn't match /${check.expect.stdoutMatches}/.`,
+      };
+    }
+  }
+  return { state: "ok", detail: null };
+}
+
+// --- The board's API ---
+
+/** One accepted check as it stands on one machine. */
+export const ProjectCheckRow = z.object({
+  id: z.string(),
+  label: z.string(),
+  /** checkCommand's. */
+  command: z.string(),
+  state: ProjectCheckState,
+  detail: z.string().nullable(),
+  /** Text to copy, shown only when the check doesn't pass. */
+  fix: z.string().nullable(),
+});
+export type ProjectCheckRow = z.infer<typeof ProjectCheckRow>;
+
+/** A project's checks on one machine, as last run there. Kept in memory on the board. */
+export const MachineProjectChecks = z.object({
+  /** One row per accepted check, in the checklist's order. */
+  rows: z.array(ProjectCheckRow),
+  /** When they last ran there; null before the first run since the board started. */
+  checkedAt: z.string().nullable(),
+  running: z.boolean(),
+  /** Why the last run couldn't be made (an older runner, the machine away); null when it was. */
+  error: z.string().nullable(),
+});
+export type MachineProjectChecks = z.infer<typeof MachineProjectChecks>;
+
+/** The agent reading the repository for a checklist. */
+export const ChecklistGeneration = z.object({
+  state: z.enum(["idle", "running", "failed"]),
+  /** Why it failed, in a sentence; null otherwise. */
+  error: z.string().nullable(),
+  /** How many of the checks it proposed broke the rules and were dropped, the last time it ran. */
+  dropped: z.number().int().nonnegative(),
+});
+export type ChecklistGeneration = z.infer<typeof ChecklistGeneration>;
+
+/** `GET /api/projects/:id/checklist`. */
+export const ProjectChecklistView = z.object({
+  projectId: z.string(),
+  /** Null until an agent proposed checks or the user added one. */
+  checklist: ProjectChecklist.nullable(),
+  generation: ChecklistGeneration,
+  /**
+   * The project's lockfiles, version files or CI workflows changed since the checklist was made, here or on a
+   * machine: it may be out of date. It is never made again by itself.
+   */
+  stale: z.boolean(),
+  /** Each machine the project is set up on, with its last results; none while the checklist is off or empty. */
+  machines: z.array(z.object({ machineId: z.string(), name: z.string(), checks: MachineProjectChecks })),
+});
+export type ProjectChecklistView = z.infer<typeof ProjectChecklistView>;
+
+// --- Changing a checklist ---
+
+/**
+ * The user's edit applied to what is stored: their list, in their order, each new check given an id; when the agent
+ * last proposed checks, and from what, is kept.
+ */
+export function editChecklist(
+  current: ProjectChecklist | null,
+  input: SetProjectChecklistInput,
+  newId: () => string,
+): ProjectChecklist {
+  const ids = new Set<string>();
+  const checks = input.checks.map((check): ProjectCheck => {
+    // An id given twice (a copied row) would make two checks one on every machine.
+    const id = check.id && !ids.has(check.id) ? check.id : newId();
+    ids.add(id);
+    return { ...check, id };
+  });
+  return {
+    enabled: input.enabled,
+    checks,
+    generatedAt: current?.generatedAt ?? null,
+    fingerprint: current?.fingerprint ?? null,
+  };
+}
+
+/**
+ * What the agent proposed, added as drafts: the user's accepted checks stay as they are, the drafts from before go,
+ * and a proposal that repeats an accepted check is left out. A first checklist starts on.
+ */
+export function proposeChecks(
+  current: ProjectChecklist | null,
+  proposed: readonly ProjectCheckFields[],
+  at: string,
+  fingerprint: string | null,
+  newId: () => string,
+): ProjectChecklist {
+  const accepted = (current?.checks ?? []).filter((c) => c.accepted);
+  const drafts: ProjectCheck[] = [];
+  for (const check of proposed) {
+    if ([...accepted, ...drafts].some((c) => sameCheck(c, check))) continue;
+    drafts.push({ ...check, id: newId(), accepted: false });
+  }
+  return {
+    enabled: current?.enabled ?? true,
+    checks: [...accepted, ...drafts].slice(0, PROJECT_CHECKS_MAX),
+    generatedAt: at,
+    fingerprint,
+  };
+}
+
+/** The checks that run: accepted ones, and none while the checklist is off. */
+export const runnableChecks = (checklist: ProjectChecklist | null | undefined): ProjectCheck[] =>
+  checklist?.enabled ? checklist.checks.filter((c) => c.accepted) : [];

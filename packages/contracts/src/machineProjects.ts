@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineMachineOperation } from "./machineJobs.ts";
+import { MachineProjectChecks } from "./projectChecks.ts";
 import { CopiedProject } from "./workingCopies.ts";
 
 // Each project's checkout on a machine (docs/features/remote-machines.md#projects-on-a-machine, ADR 0019): the folder
@@ -123,6 +124,11 @@ export const MachineProjectView = z.object({
   /** The URLs to offer for a clone, the one to choose first at the top. */
   cloneUrls: z.array(MachineCloneUrl),
   clone: MachineCloneProgress.nullable(),
+  /**
+   * The project's checklist as last run there (projectChecks.ts); null while it is off or has no accepted check, or the
+   * folder isn't set up there.
+   */
+  checks: MachineProjectChecks.nullable().optional(),
 });
 export type MachineProjectView = z.infer<typeof MachineProjectView>;
 

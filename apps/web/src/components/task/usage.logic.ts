@@ -131,6 +131,7 @@ const PURPOSES: Record<string, string> = {
   review: "Board review",
   import: "Issue import",
   ask: "Settings question",
+  checklist: "Project checklist",
   digest: "Digest",
 };
 

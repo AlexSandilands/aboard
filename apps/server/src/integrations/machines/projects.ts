@@ -25,6 +25,7 @@ import { remoteRepo } from "../gitRemote.ts";
 import { messageOf, type Logger } from "../util.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { MachinesIntegration } from "./index.ts";
+import type { ProjectChecks } from "./projectChecks.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
 // The board's side of each project's folder on a machine (docs/features/remote-machines.md#projects-on-a-machine,
@@ -54,6 +55,8 @@ export function createMachineProjects(deps: {
   services: () => Services;
   machines: Pick<MachinesIntegration, "request" | "can" | "checkouts" | "updatesWithApp" | "refresh" | "list">;
   work: Pick<RemoteWork, "taskless">;
+  /** The project's checklist on the machine, shown on its row, and what a folder just set starts (#228). */
+  checks?: Pick<ProjectChecks, "forMachine" | "checkoutSet">;
   bus: EventBus;
   runGit: RunGit;
   log?: Logger;
@@ -204,6 +207,7 @@ export function createMachineProjects(deps: {
           path: checkout?.path ?? null,
           cloneUrls: cloneUrlsOf(machineId, found.remoteUrl),
           clone: clone ? { state: clone.state, path: clone.path, progress: clone.progress, error: clone.error } : null,
+          checks: deps.checks?.forMachine(machineId, project.id) ?? null,
         });
       }
       return { blocked, projects };
@@ -234,6 +238,7 @@ export function createMachineProjects(deps: {
       const check = await put(machineId, { project: await copiedOf(projectId), path, dryRun: false });
       // Shown at once, not after the next half-minute check.
       await deps.machines.refresh(machineId);
+      deps.checks?.checkoutSet(machineId, projectId);
       changed();
       return check;
     },
@@ -259,6 +264,7 @@ export function createMachineProjects(deps: {
           await startClone(machineId, await copiedOf(projectId), input, tracked);
           clones.delete(key);
           await deps.machines.refresh(machineId);
+          deps.checks?.checkoutSet(machineId, projectId);
         } catch (error) {
           if (tracked.abort.signal.aborted) clones.delete(key);
           else {
