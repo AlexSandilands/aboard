@@ -108,14 +108,10 @@ describe("a check's Fix menu", () => {
 });
 
 describe("how a fix reads on its row", () => {
-  it("says it is running, how it ended, and a check that still fails", () => {
+  it("says it is running, and how it ended", () => {
     expect(fixStatus(progress({}))).toEqual({ tone: "running", text: "Fixing…" });
     expect(fixStatus(progress({ mode: "agent" })).text).toBe("Claude Code is working on it…");
     expect(fixStatus(progress({ state: "done", verified: true }))).toEqual({ tone: "done", text: "Fixed" });
-    expect(fixStatus(progress({ state: "done", verified: false }))).toEqual({
-      tone: "failed",
-      text: "Fix ran, but the check still fails",
-    });
     expect(fixStatus(progress({ state: "failed", error: "It exited 243" })).text).toBe("Fix failed: it exited 243");
   });
 

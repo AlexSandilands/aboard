@@ -110,11 +110,9 @@ export function fixStatus(progress: MachineFixProgress): FixStatusView {
       text: progress.mode === "agent" ? "Claude Code is working on it…" : "Fixing…",
     };
   }
-  if (progress.state === "done") {
-    return progress.verified === false
-      ? { tone: "failed", text: `${who} ran, but the check still fails` }
-      : { tone: "done", text: progress.mode === "agent" ? "Claude Code fixed it" : "Fixed" };
-  }
+  // The board counts a fix whose check still fails as failed, so done means the check passes.
+  if (progress.state === "done")
+    return { tone: "done", text: progress.mode === "agent" ? "Claude Code fixed it" : "Fixed" };
   const why = progress.error ? `: ${progress.error.charAt(0).toLowerCase()}${progress.error.slice(1)}` : "";
   return { tone: "failed", text: `${who} failed${why}` };
 }

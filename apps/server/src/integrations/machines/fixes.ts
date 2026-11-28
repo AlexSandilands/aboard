@@ -147,7 +147,11 @@ export function createMachineFixes(deps: {
           await run(machineId, machine.name, entry, failedOutput);
         } catch (error) {
           if (entry.abort.signal.aborted) {
-            if (entries.get(entry.fix) === entry) entries.delete(entry.fix);
+            // Stopped is forgotten, as a dismissed one is: the board and the card then offer the same.
+            if (entries.get(entry.fix) === entry) {
+              entries.delete(entry.fix);
+              commandFailures.delete(failureKey(machineId, entry.fix));
+            }
           } else {
             entry.state = "failed";
             entry.error = messageOf(error);
