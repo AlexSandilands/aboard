@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
@@ -63,6 +63,15 @@ describe("handing a finished task back", () => {
     expect(back.events.some((e) => e.type === "run_on")).toBe(false);
     expect(back.attentionRequest).toBeNull();
     expect(runner.services.workingCopies.role(task.id)).toBeNull();
+  });
+
+  it("is started by the board's own read of the machine's log", async () => {
+    const pair = await setup();
+    const { board, runner, task } = pair;
+    runner.services.tasks.move(task.id, { status: "done" }, "claude");
+    board.integrations.machineSync.start();
+    await vi.waitFor(() => expect(board.services.tasks.summary(task.id).hold).toBeNull(), { timeout: 10_000 });
+    expect(board.services.tasks.detail(task.id).events.some((e) => e.type === "released")).toBe(true);
   });
 
   it("says won't do for a task closed as won't do", async () => {
