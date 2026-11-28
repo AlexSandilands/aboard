@@ -12,6 +12,7 @@ import {
   automationTitleOf,
   autoPauseReason,
   engineHints,
+  AUTOPILOT_ORCHESTRATE,
   failureStreak,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
@@ -900,10 +901,16 @@ export function createAutopilotService(
     if (deps.autoPause === false || run.dryRun || !run.projectId) return;
     // A part has no switch to resume it from; each failure is flagged on its task instead.
     if (find(run.automation)?.partOf) return;
+    // A machine's Orchestrate is its standby while the board was away: its failures say something about that machine,
+    // not about the board's own looks, which they mustn't pause just as the board takes over again (orchestrate.ts).
+    const standbyRun = (r: AutopilotRun) => r.automation === AUTOPILOT_ORCHESTRATE && r.machine !== null;
+    if (standbyRun(run)) return;
     const current = repos.autopilotAutoPauses.get(run.automation, run.projectId);
     if (current?.pausedAt) return;
     const streak = failureStreak(
-      repos.autopilotRuns.finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20),
+      repos.autopilotRuns
+        .finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20)
+        .filter((r) => !standbyRun(r)),
     );
     if (streak.count < AUTOPILOT_AUTO_PAUSE_FAILURES) return;
     const project = repos.projects.get(run.projectId);

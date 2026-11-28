@@ -1054,6 +1054,11 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
   with the same fingerprint, so a night with nothing new costs nothing. Its slot key is
   `orchestrate:<project>:standby:<stamp>`: run keys reach the board in its project ids, and the board's own key would
   make the board retire its run of that slot as the machine's (`keepFromMachine`) and run it again. Run now stays the board's.
+- **Failing.** Nothing pauses Orchestrate on a runner (it takes auto-pauses only from the board's config, which can't
+  arrive while the board is away), so a standby that has failed three times in a row since the board was last seen
+  (`AUTOPILOT_AUTO_PAUSE_FAILURES`, `standbyFailing`) stops until the board is back, rather than failing every slot all
+  night. On the board those failures don't count toward its own Orchestrate's auto-pause in the project
+  (`autoPauseAfter` leaves a machine's Orchestrate runs out), since they were the machine's.
 - **Tools and prompt.** `message_task_thread` and `retry_autopilot_run` are board-only here (`BOARD_ONLY_TOOLS`), so
   the standby is denied them as well (`STANDBY_DENIED_TOOLS`). Its prompt says it runs on this machine while the board
   is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with

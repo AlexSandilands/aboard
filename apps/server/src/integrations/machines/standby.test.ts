@@ -334,4 +334,33 @@ describe("Orchestrate on a machine while the board is away", () => {
     await boardPass();
     expect(looks(onBoard)).toHaveLength(1);
   });
+
+  it("stops after failing three times in a row this time away, and doesn't pause the board's own Orchestrate", async () => {
+    const { board, project, agents, onRunner, onBoard, runnerPass, boardPass, later, looks, sync } = await setup();
+    agents.runner = () => Promise.reject(new Error("Claude Code isn't logged in on engine"));
+    later(91 * MINUTE);
+    for (let i = 0; i < 3; i++) {
+      await runnerPass();
+      later(30 * MINUTE);
+    }
+    expect(looks(onRunner)).toHaveLength(3);
+    // Nothing on the machine pauses it, and the board can't while it is away: the standby stops itself.
+    await runnerPass();
+    later(30 * MINUTE);
+    await runnerPass();
+    expect(looks(onRunner)).toHaveLength(3);
+
+    // The board, back, keeps its Orchestrate on: the failures were the machine's.
+    await sync();
+    expect(
+      board.services.autopilot
+        .automationRunsForProject(AUTOPILOT_ORCHESTRATE, project.id)
+        .filter((r) => r.status === "failed" && r.machine),
+    ).toHaveLength(3);
+    expect(board.services.autopilot.isAutoPaused(AUTOPILOT_ORCHESTRATE, project.id)).toBe(false);
+    later(31 * MINUTE);
+    await sync();
+    await boardPass();
+    expect(looks(onBoard)).toHaveLength(1);
+  });
 });

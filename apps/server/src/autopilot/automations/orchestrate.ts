@@ -1,6 +1,8 @@
 import {
   AUTOPILOT_ACTIVE_STATUSES,
   AUTOPILOT_ACTOR,
+  AUTOPILOT_AUTO_PAUSE_FAILURES,
+  failureStreak,
   AUTOPILOT_ORCHESTRATE,
   BRAND,
   capHandover,
@@ -164,6 +166,14 @@ function fingerprintTasks(services: Services, projectId: string, now: Date, held
           null)
         : null,
     }));
+}
+
+/** Whether this runner's standby has failed in a row in the project since the board was last seen (`sinceMs`). */
+function standbyFailing(services: Services, projectId: string, sinceMs: number): boolean {
+  const runs = ownRuns(services, projectId).filter(
+    (r) => !isRetried(r.dedupeKey) && new Date(r.createdAt).getTime() >= sinceMs,
+  );
+  return failureStreak(runs).count >= AUTOPILOT_AUTO_PAUSE_FAILURES;
 }
 
 /**
@@ -487,6 +497,10 @@ export const orchestrate = defineAutomation({
       if (busy.has(project.id)) return [];
       // A runner stands in only once the board has been away for a few of the project's intervals.
       if (standby && standby.awayMs < STANDBY_AWAY_SLOTS * config.everyMinutes * 60_000) return [];
+      // Nothing pauses Orchestrate on a runner (the board's auto-pause can't reach it while it is away), so a standby
+      // that failed AUTOPILOT_AUTO_PAUSE_FAILURES times in a row this time away (a login gone, a budget too small)
+      // stops until the board is back, instead of failing every slot all night.
+      if (standby && standbyFailing(services, project.id, now.getTime() - standby.awayMs)) return [];
       const tasks = fingerprintTasks(services, project.id, now, Boolean(standby));
       const last = lastFingerprint(services, project.id, dryRun);
       // Asking the user changes the board, so not in Preview, and not while Orchestrate would be held here: paused,
