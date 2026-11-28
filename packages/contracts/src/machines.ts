@@ -148,6 +148,33 @@ export const MachineT3Status = z.object({
 });
 export type MachineT3Status = z.infer<typeof MachineT3Status>;
 
+/**
+ * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run
+ * push got through. `failing`: it was refused, with why and the fix in `detail`. `not-cloned`: the runner has no
+ * checkout of it (yet). `unknown`: being checked, or the check didn't finish.
+ */
+export const MachinePushState = z.enum(["ok", "failing", "not-cloned", "unknown"]);
+export type MachinePushState = z.infer<typeof MachinePushState>;
+
+/** The `detail` of an `unknown` push whose first check is still running, so the card can say so rather than "Couldn't check". */
+export const MACHINE_PUSH_CHECKING = "Being checked.";
+
+export const MachinePush = z.object({
+  /** The board's id for the project. */
+  projectId: z.string(),
+  title: z.string(),
+  /** How the checkout's `origin` pushes; null when not known (not cloned, or no push URL). */
+  transport: z.enum(["https", "ssh", "other"]).nullable(),
+  /** The host it pushes to, `github.com` say; null when not known. */
+  host: z.string().nullable(),
+  state: MachinePushState,
+  /** Why it fails and how to fix it, or what is going on; null when there is nothing to add. */
+  detail: z.string().nullable(),
+  /** A command that fixes it on the machine (`gh auth setup-git`), for the user or an agent to run; null when none. */
+  command: z.string().nullable(),
+});
+export type MachinePush = z.infer<typeof MachinePush>;
+
 /** `GET /machine/status`: what the board shows about a connected machine. */
 export const MachineStatus = z.object({
   version: z.string(),
@@ -170,6 +197,14 @@ export const MachineStatus = z.object({
     .unknown()
     .optional()
     .transform((value) => MachineT3Status.safeParse(value).data ?? null),
+  /**
+   * Whether each of its projects can push; null from a runner before per-project checks. An entry this board can't
+   * read is dropped, as with logins.
+   */
+  pushes: z
+    .unknown()
+    .optional()
+    .transform((value) => (Array.isArray(value) ? value.flatMap((p) => MachinePush.safeParse(p).data ?? []) : null)),
 });
 export type MachineStatus = z.infer<typeof MachineStatus>;
 /** What a runner sends, before the board's tolerant parse. */
@@ -332,6 +367,11 @@ export const Machine = z.object({
   selfUpdate: z.boolean().nullable(),
   /** Its own T3 Code, as it last reported it; null when not known (not reached yet, or a runner before `t3Connect`). */
   t3: MachineT3Status.nullable(),
+  /**
+   * Whether each project it has can push, as it last reported; null when not known (not reached yet, or a runner
+   * before per-project checks). Kept in memory only.
+   */
+  pushes: z.array(MachinePush).nullable(),
   /** Part of the board install on that machine, which updates it (MachineDescriptor.updatesWithApp); never asked to. */
   updatesWithApp: z.boolean(),
   /** The update this board asked for, as the runner last reported it; null when none was asked. */

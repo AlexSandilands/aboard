@@ -1,5 +1,13 @@
 // Pure helpers for Settings › Integrations › Machines: what a machine's closed row says, and the sentences in it.
-import { BRAND, type Machine, type MachineLogin, type MachineRoute, type MachineT3State } from "@repo/contracts";
+import {
+  BRAND,
+  MACHINE_PUSH_CHECKING,
+  type Machine,
+  type MachineLogin,
+  type MachinePush,
+  type MachineRoute,
+  type MachineT3State,
+} from "@repo/contracts";
 import type { StatusTone } from "../settingsLayout";
 
 export type BadgeTone = "success" | "warning" | "error" | "info";
@@ -18,6 +26,37 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A login the machine doesn't have. `unknown` isn't counted: the check failed, which says nothing of the login. */
 export const loginMissing = (login: MachineLogin): boolean => login.state === "logged-out" || login.state === "missing";
+
+/**
+ * The logins the card shows. Once the machine checks each project's push, those rows stand for git, and the
+ * machine-wide git check (which passes on any helper or key) is dropped: it said "logged in" where a push failed.
+ */
+export function shownLogins(machine: Machine): MachineLogin[] {
+  const logins = machine.logins ?? [];
+  // Only a push that was actually tried says more than the git login; until then (not cloned, still being checked)
+  // the machine-wide check is all there is.
+  const tried = machine.pushes?.some((push) => push.state === "ok" || push.state === "failing");
+  return tried ? logins.filter((login) => login.name !== "git") : logins;
+}
+
+/** A project the machine can't push from. `unknown` and `not-cloned` aren't counted: nothing was refused. */
+export const pushFailing = (push: MachinePush): boolean => push.state === "failing";
+
+/** How a project's push reads beside its name. */
+export const PUSH_WORDS: Record<MachinePush["state"], string> = {
+  ok: "Can push",
+  failing: "Can't push",
+  "not-cloned": "Not cloned yet",
+  unknown: "Couldn't check",
+};
+
+/** How a project's push reads, telling a first check still running from one that couldn't be made. */
+export const pushWords = (push: MachinePush): string =>
+  push.state === "unknown" && push.detail === MACHINE_PUSH_CHECKING ? "Checking" : PUSH_WORDS[push.state];
+
+/** "git push · aboard (https)": the project, and the transport when known. */
+export const pushName = (push: MachinePush): string =>
+  `git push · ${push.title}${push.transport && push.transport !== "other" ? ` (${push.transport})` : ""}`;
 
 /** Whether a route's URL is a Tailscale address (100.64.0.0/10) or MagicDNS name. */
 function onTailnet(url: string): boolean {
@@ -40,10 +79,14 @@ export function machineSummary(machine: Machine): MachineSummary {
         ? " over Tailscale"
         : " directly"
     : "";
-  const missing = (machine.logins ?? []).filter(loginMissing).length;
+  const missing = shownLogins(machine).filter(loginMissing).length;
+  const failingPushes = (machine.pushes ?? []).filter(pushFailing).length;
   const badges: MachineSummary["badges"] = [];
   if (machine.connection === "connected" && missing > 0) {
     badges.push({ tone: "warning", label: `${plural(missing, "login")} missing` });
+  }
+  if (machine.connection === "connected" && failingPushes > 0) {
+    badges.push({ tone: "warning", label: `Can't push ${plural(failingPushes, "project")}` });
   }
   const update = machine.update?.state;
   if (update === "waiting") badges.push({ tone: "info", label: "Update waiting" });
@@ -68,6 +111,7 @@ export function machineSummary(machine: Machine): MachineSummary {
       machine.connection === "needs-update" ||
       machine.connection === "unpaired" ||
       missing > 0 ||
+      failingPushes > 0 ||
       update === "failed",
   };
 }

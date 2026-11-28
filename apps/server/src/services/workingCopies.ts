@@ -58,6 +58,8 @@ export interface WorkingCopiesService {
   projectFor(project: CopiedProject): Project | null;
   /** The board's id for one of this runner's projects; null for one the board hasn't named. */
   boardProjectId(projectId: string): string | null;
+  /** Every project the board has given this runner, with the board's id for it and the URL it was cloned from. */
+  boardProjects(): Array<{ boardId: string; project: Project; remoteUrl: string | null }>;
   /** Makes the runner's project for one of the board's, at the folder it was cloned to (none for a project with no repository). */
   adoptProject(project: CopiedProject, workspaceRoot: string | null): Project;
   /** Takes a task from the board: its working copy, with the tasks it points at as references. Sending it again refreshes it. */
@@ -364,6 +366,18 @@ export function createWorkingCopiesService(
     },
 
     boardProjectId: (projectId) => copies.project(projectId)?.boardId ?? null,
+
+    boardProjects() {
+      return copies.allProjects().flatMap((mapping) => {
+        if (!mapping.boardId) return [];
+        try {
+          const project = deps.projects.get(mapping.projectId);
+          return [{ boardId: mapping.boardId, project, remoteUrl: mapping.remoteUrl }];
+        } catch {
+          return [];
+        }
+      });
+    },
 
     adoptProject(project, workspaceRoot) {
       return core.write(() => {

@@ -136,6 +136,8 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
         update: updater.state(),
         selfUpdate: updater.available(),
         t3: integrations.runnerHost.interactive.t3Status(),
+        // Never waits: each project's dry-run push is checked in the background.
+        pushes: logins.pushes(),
       } satisfies MachineStatusInput),
     ),
   );
