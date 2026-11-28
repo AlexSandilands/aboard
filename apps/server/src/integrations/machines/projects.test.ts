@@ -35,7 +35,7 @@ function repo(dir: string, url: string): string {
 
 let home: string;
 beforeAll(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "machine-projects-")));
+  home = realpathSync.native(mkdtempSync(join(tmpdir(), "machine-projects-")));
   repo(join(home, "Projects", "app"), "git@github.com:acme/app.git");
   repo(join(home, "Projects", "app-next"), "https://github.com/acme/app.git");
   repo(join(home, "Projects", "other"), "https://github.com/acme/other.git");

@@ -33,7 +33,20 @@ export function shortenHome(path: string, home: string): string {
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? `~/${rel.split(sep).join("/")}` : path;
 }
 
-const within = (path: string, folder: string): boolean => path === folder || path.startsWith(folder + sep);
+/**
+ * A folder with every symlink resolved, and on Windows its long name: git reports `C:/Users/runneradmin/…` where the
+ * temp folder may read `C:\Users\RUNNER~1\…`, and only the native call expands that.
+ */
+const realPath = (path: string): string => realpathSync.native(path);
+
+/** Whether two resolved paths name the same folder; Windows paths ignore case. */
+const samePath = (a: string, b: string): boolean =>
+  process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+
+const within = (path: string, folder: string): boolean => {
+  const [p, f] = process.platform === "win32" ? [path.toLowerCase(), folder.toLowerCase()] : [path, folder];
+  return p === f || p.startsWith(f + sep);
+};
 
 /** A folder with its symlinks resolved, as far as it exists: a destination that doesn't yet keeps its last parts. */
 function realOrNearest(path: string): string {
@@ -46,7 +59,7 @@ function realOrNearest(path: string): string {
     existing = parent;
   }
   try {
-    return join(realpathSync(existing), ...rest);
+    return join(realPath(existing), ...rest);
   } catch {
     return path;
   }
@@ -89,7 +102,7 @@ export async function checkCheckout(
   const shown = shortenHome(typed, rules.home);
   let folder: string;
   try {
-    folder = realpathSync(typed);
+    folder = realPath(typed);
   } catch {
     return { check: refused(`There's no folder ${shown} on ${machine}`), folder: null };
   }
@@ -109,13 +122,13 @@ export async function checkCheckout(
   }
   const real = (path: string) => {
     try {
-      return realpathSync(resolve(folder, path.trim()));
+      return realPath(resolve(folder, path.trim()));
     } catch {
       return resolve(folder, path.trim());
     }
   };
   const commonDir = real(common);
-  if (real(gitDir) !== commonDir) {
+  if (!samePath(real(gitDir), commonDir)) {
     const main = shortenHome(dirname(commonDir), rules.home);
     return {
       check: refused(`${display} is a worktree of ${main}; choose the main checkout, ${main}`, display),
@@ -123,7 +136,7 @@ export async function checkCheckout(
     };
   }
   const topLevel = real(top);
-  if (topLevel !== folder) {
+  if (!samePath(topLevel, folder)) {
     const root = shortenHome(topLevel, rules.home);
     return {
       check: refused(`${display} is inside the repository at ${root}; choose ${root} itself`, display),

@@ -59,7 +59,7 @@ let home: string;
 let rules: FolderRules;
 
 beforeAll(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "folders-")));
+  home = realpathSync.native(mkdtempSync(join(tmpdir(), "folders-")));
   repo(join(home, "Projects", "app"), "git@github.com:Acme/App.git");
   repo(join(home, "Projects", "other"), "https://github.com/acme/other.git");
   repo(join(home, "Projects", "nameless"), null);
