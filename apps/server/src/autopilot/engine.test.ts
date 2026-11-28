@@ -753,6 +753,19 @@ describe("failures and attention", () => {
     });
   });
 
+  it("keeps a flag its runner raised while the run went on, however the action ends", () => {
+    const { s, task } = setup();
+    const run = s.autopilot.record({
+      automation: "agent",
+      candidate: { dedupeKey: "agent:guard", summary: "start it", taskId: task.id, projectId: task.projectId },
+      dryRun: false,
+    })!;
+    s.autopilot.start(run.id);
+    // A replaced push guard (runner.ts guardReplaced).
+    s.autopilot.update(run.id, { needsAttention: true });
+    expect(s.autopilot.finish(run.id, { summary: "Started", needsAttention: false }).needsAttention).toBe(true);
+  });
+
   it("clears the flag when a later run of the same automation succeeds, not another automation's", async () => {
     const { s, engine, task, started } = setup();
     s.autopilot.setScope("board", null, "agent", { mode: "on" });

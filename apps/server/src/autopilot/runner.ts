@@ -44,7 +44,14 @@ import {
 import type { Logger } from "../integrations/util.ts";
 import { RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
-import { pushGuardEnv } from "./pushGuard.ts";
+import {
+  armPushGuard,
+  checkPushGuard,
+  GUARD_REPLACED_NOTE,
+  probeHooksWithGit,
+  type ProbeHooks,
+  type PushGuard,
+} from "./pushGuard.ts";
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
 import { readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
@@ -189,6 +196,8 @@ export function createAutopilotRunner(deps: {
   runTools?: {
     mint: (runId: string, scope: RunToolScope, ttlMs: number) => { url: string; token: string; revoke: () => void };
   };
+  /** How the push guard asks the agent's git whether it runs config-based hooks (armPushGuard). */
+  probeHooks?: ProbeHooks;
   log?: Logger;
 }): Runner {
   // One `git fetch` per repository at a time across T3 launches and headless worktrees. What the user asks for (an epic's
@@ -198,6 +207,23 @@ export function createAutopilotRunner(deps: {
   const runAgent = deps.runAgent ?? runHeadlessAgent;
   const newSessionId = deps.newSessionId ?? randomUUID;
   const log = deps.log ?? console;
+  const probeHooks = deps.probeHooks ?? probeHooksWithGit;
+
+  /**
+   * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),
+   * and checkPushGuard put it back: the run is flagged, and the task says why, since its pushes may not have been
+   * guarded meanwhile.
+   */
+  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void) => {
+    update({ needsAttention: true });
+    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run"}: ${GUARD_REPLACED_NOTE}`);
+    if (!task) return;
+    try {
+      deps.services().tasks.addNote(task.id, GUARD_REPLACED_NOTE, AUTOPILOT_ACTOR);
+    } catch (error) {
+      log.warn(`[autopilot] couldn't note the replaced push guard on ${taskLabel(task)}: ${messageOf(error)}`);
+    }
+  };
 
   const holdMs = deps.t3HoldMs ?? T3_HOLD_MS;
   const retryMs = deps.t3RetryMs ?? T3_RETRY_MS;
@@ -417,8 +443,8 @@ export function createAutopilotRunner(deps: {
     where: Pick<AgentArgsInput, "defaultBranch" | "boardMcpConfig" | "ownMcp"> & {
       cwd: string;
       prompt: string;
-      /** The push guard's hooks folder, for the agent's git. */
-      hooksPath?: string | null;
+      /** The worktree's push guard, which the agent's git is pointed at (armPushGuard). */
+      pushGuard?: PushGuard | null;
     },
     /** The run's first patch, which a preset session id joins. */
     started: RunPatch,
@@ -432,7 +458,7 @@ export function createAutopilotRunner(deps: {
       untrusted: request.untrustedInput,
       tools: request.tools,
       deniedTools: request.deniedTools,
-      unguarded: !where.hooksPath,
+      unguarded: !where.pushGuard,
       runTools: Boolean(request.runTools),
     });
     const { driver, resolved } = plan;
@@ -447,10 +473,14 @@ export function createAutopilotRunner(deps: {
       update({ sessionId: id });
       link(driver.harness, id);
     };
+    const guard = where.pushGuard ?? null;
+    // Before the agent starts: the guard as written, and the way the agent's own git will run it.
+    const armed = guard ? await armPushGuard(guard, process.env, probeHooks) : null;
+    if (armed?.replaced) guardReplaced(task, update);
     const tools = request.runTools ? await mintRunTools(request.run.id, request.runTools, options) : null;
     try {
       const env = {
-        ...(where.hooksPath ? pushGuardEnv(where.hooksPath, process.env.GIT_CONFIG_PARAMETERS) : {}),
+        ...(armed ? armed.env : {}),
         ...mcpWaitEnv({ access, untrusted: request.untrustedInput, tools: request.tools, runTools: Boolean(tools) }),
         ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
       };
@@ -515,6 +545,14 @@ export function createAutopilotRunner(deps: {
       return { outcome, sessionId };
     } finally {
       await tools?.release();
+      // However the run ended: a hook installer the agent ran may have written over the folder guard's pre-push.
+      if (guard) {
+        try {
+          if (checkPushGuard(guard) && !armed?.replaced) guardReplaced(task, update);
+        } catch (error) {
+          log.warn(`[autopilot] couldn't check the push guard of run ${request.run.id}: ${messageOf(error)}`);
+        }
+      }
     }
   };
 
@@ -607,7 +645,7 @@ export function createAutopilotRunner(deps: {
           cwd: worktree.path,
           prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
           defaultBranch: worktree.defaultBranch,
-          hooksPath: worktree.hooksPath,
+          pushGuard: worktree.pushGuard,
           ...(ownMcp ? { ownMcp } : {}),
         },
         { runner: "headless", worktreePath: worktree.path },
@@ -713,7 +751,7 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
           cwd,
           prompt: worktree ? `${request.prompt}\n\n${headlessWorkspaceNote(worktree, true, null)}` : prompt,
           defaultBranch: worktree?.defaultBranch ?? defaultBranch,
-          ...(worktree ? { hooksPath: worktree.hooksPath } : {}),
+          ...(worktree ? { pushGuard: worktree.pushGuard } : {}),
           ...(mcpConfig ? { boardMcpConfig: mcpConfig } : {}),
         },
         { runner: "headless" },
