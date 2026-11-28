@@ -15,6 +15,8 @@ export interface PushCheckStart {
   branch: string;
   /** Each checked branch's remote-tracking commit at the start, null when origin had none. */
   heads: Record<string, string | null>;
+  /** The worktree's HEAD at the start: what the run started from isn't the run's own. */
+  head: string | null;
   /** Each checked branch's reflog at the start, newest first, to tell the run's entries from those just before it. */
   logs: Record<string, ReflogEntry[] | null>;
 }
@@ -57,11 +59,12 @@ export async function startPushCheck(
   const logs: Record<string, ReflogEntry[] | null> = {};
   for (const branch of branchesOf(refs)) {
     heads[branch] = await headOf(runGit, cwd, branch);
-    const log = heads[branch] === null ? [] : await readReflog(runGit, cwd, branch);
+    const log = heads[branch] === null ? [] : await readReflog(runGit, cwd, trackingRef(branch));
     // Unreadable now: the end falls back to the time window.
     logs[branch] = typeof log === "string" ? null : log;
   }
-  return { at, defaultBranch: refs.defaultBranch, branch: refs.branch, heads, logs };
+  const head = (await runGit(["rev-parse", "--verify", "--quiet", "HEAD"], cwd)).stdout.trim() || null;
+  return { at, defaultBranch: refs.defaultBranch, branch: refs.branch, head, heads, logs };
 }
 
 /** A reflog entry: the commit the ref was set to, when (in seconds) and why. */
@@ -71,12 +74,9 @@ export interface ReflogEntry {
   subject: string;
 }
 
-/** The reflog of `origin/<branch>`, newest first; null with git's reason when it can't be read. */
-async function readReflog(runGit: RunGit, cwd: string, branch: string): Promise<ReflogEntry[] | string> {
-  const listed = await runGit(
-    ["reflog", "show", "--date=unix", "--format=%H%x09%gD%x09%gs", trackingRef(branch), "--"],
-    cwd,
-  );
+/** A ref's reflog, newest first; git's reason instead when it can't be read. */
+async function readReflog(runGit: RunGit, cwd: string, ref: string): Promise<ReflogEntry[] | string> {
+  const listed = await runGit(["reflog", "show", "--date=unix", "--format=%H%x09%gD%x09%gs", ref, "--"], cwd);
   if (listed.code !== 0) return listed.stderr.trim() || `exit ${listed.code}`;
   const entries: ReflogEntry[] = [];
   for (const line of listed.stdout.split("\n")) {
@@ -104,12 +104,18 @@ function entriesSince(start: ReflogEntry[] | null, now: ReflogEntry[], fromSecon
   return now.filter((e) => e.at >= fromSecond).reverse();
 }
 
+/**
+ * HEAD reflog entries that only move HEAD to a commit that already existed (a checkout, a reset, a fast-forward, the
+ * worktree's creation), so they say nothing about what the run made. Anything else counts as the run's own commit.
+ */
+const MOVED_ONLY = /^($|checkout:|reset:|branch:|clone:|.*: Fast-forward$|rebase \(start\)|rebase -i \(start\))/;
+
 const short = (oid: string | null) => (oid ? oid.slice(0, 7) : "nothing");
 
 /**
  * Closes the window: reads the reflogs of `origin/<default>` and `origin/<run branch>` for pushes made since `start`,
- * keeping only those whose commit is reachable from the worktree's HEAD, so a push the user made from the same clone
- * isn't the run's. A reflog that is turned off, missing or emptied (expired) gives `unknown` for that branch.
+ * keeping only the run's own: a default-branch push of a commit that builds on one the run made, so a push the user
+ * made from the same clone isn't the run's, and a rewrite of the run's branch to a commit its HEAD was on. A reflog that is turned off, missing or emptied (expired) gives `unknown` for that branch.
  */
 export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushCheckStart): Promise<PushCheck> {
   const flagged: FlaggedPush[] = [];
@@ -120,10 +126,37 @@ export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushChe
   if (logging.code === 0 && logging.stdout.trim() === "false") {
     return { flagged, unknown: ["the clone's reflog is turned off (core.logAllRefUpdates is false)"] };
   }
-  const head = (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).stdout.trim() || null;
   const fromSecond = Math.floor(start.at / 1000);
-  const reachable = async (oid: string) =>
-    head !== null && (await git(["merge-base", "--is-ancestor", oid, head])).code === 0;
+  if (!start.defaultBranch)
+    unknown.push("the repository's default branch isn't known, so pushes to it weren't checked");
+  // The worktree's own HEAD reflog (each worktree keeps one): the commits the run's HEAD has been on during the run.
+  const headLog = await readReflog(runGit, cwd, "HEAD");
+  const made =
+    typeof headLog === "string" ? [] : headLog.filter((e) => e.at >= fromSecond && !MOVED_ONLY.test(e.subject));
+  const ownCommits = [...new Set(made.map((e) => e.oid))];
+  const current = (await git(["rev-parse", "--verify", "--quiet", "HEAD"])).stdout.trim() || null;
+  const isAncestor = async (oid: string, of: string) =>
+    (await git(["merge-base", "--is-ancestor", oid, of])).code === 0;
+  /**
+   * Whether a pushed commit is the run's: it builds on a commit the run made (committed, merged, rebased). A commit the
+   * user pushed from the same clone isn't, even once the run merges it in. With no HEAD reflog to go by, whether the
+   * worktree's HEAD has it.
+   */
+  const runMade = async (oid: string) => {
+    if (typeof headLog === "string" || headLog.length === 0)
+      return current !== null && (await isAncestor(oid, current));
+    for (const own of ownCommits) {
+      if (own === start.head || (start.head !== null && (await isAncestor(own, start.head)))) continue;
+      if (await isAncestor(own, oid)) return true;
+    }
+    return false;
+  };
+  /** Whether the run's HEAD was on the pushed commit, or on one holding it, at any point (a reset counts). */
+  const runHad = async (oid: string) => {
+    const seen = typeof headLog === "string" ? [] : headLog.filter((e) => e.at >= fromSecond).map((e) => e.oid);
+    for (const at of new Set([...(current ? [current] : []), ...seen])) if (await isAncestor(oid, at)) return true;
+    return false;
+  };
 
   for (const branch of branchesOf(start)) {
     const before = start.heads[branch] ?? null;
@@ -133,7 +166,7 @@ export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushChe
       if (before !== null) unknown.push(`origin/${branch} is gone, and its reflog with it`);
       continue;
     }
-    const entries = await readReflog(runGit, cwd, branch);
+    const entries = await readReflog(runGit, cwd, trackingRef(branch));
     if (typeof entries === "string") {
       unknown.push(`git couldn't read the reflog of origin/${branch}: ${entries}`);
       continue;
@@ -152,10 +185,9 @@ export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushChe
       const from = previous;
       previous = entry.oid;
       if (!entry.subject.startsWith("update by push")) continue;
-      if (!(await reachable(entry.oid))) continue;
       if (branch === start.defaultBranch) {
-        flagged.push({ kind: "default_branch", branch, from, to: entry.oid });
-      } else if (from !== null && (await git(["merge-base", "--is-ancestor", from, entry.oid])).code !== 0) {
+        if (await runMade(entry.oid)) flagged.push({ kind: "default_branch", branch, from, to: entry.oid });
+      } else if (from !== null && !(await isAncestor(from, entry.oid)) && (await runHad(entry.oid))) {
         flagged.push({ kind: "rewrite", branch, from, to: entry.oid });
       }
     }

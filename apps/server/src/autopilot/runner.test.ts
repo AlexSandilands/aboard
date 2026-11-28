@@ -356,6 +356,21 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(h.services.tasks.summary(task.id).autopilot).toBe(task.autopilot);
   });
 
+  it("records on the run, without flagging it, that its pushes couldn't be checked", async () => {
+    const { start, patches } = setup({
+      agent: async (job) => {
+        const env = childEnvironment(job.env);
+        execFileSync("git", ["config", "core.logAllRefUpdates", "false"], { cwd: job.cwd, env });
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
+    expect(patches).toContainEqual({
+      detail: expect.stringMatching(/Autopilot couldn't check what this run pushed: .*core\.logAllRefUpdates/),
+    });
+    expect(patches).not.toContainEqual({ needsAttention: true });
+  });
+
   // Needs a folder its owner can't write to: not on Windows, and not as root.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "flags the run with what went wrong when the guard can't be put back",

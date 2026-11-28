@@ -62,6 +62,16 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect((await check(opened)).flagged).toEqual([{ kind: "rewrite", branch: BRANCH, from: first, to: rewritten }]);
   });
 
+  it("flags a run that reset its branch to the default branch and force-pushed it", async () => {
+    const first = commit(wt, "a.txt");
+    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    const opened = await start();
+    git(wt, "reset", "--quiet", "--hard", "origin/main");
+    git(wt, "push", "--quiet", "--no-verify", "--force", "origin", BRANCH);
+    const main = git(wt, "rev-parse", "origin/main");
+    expect((await check(opened)).flagged).toEqual([{ kind: "rewrite", branch: BRANCH, from: first, to: main }]);
+  });
+
   it("doesn't flag merging the default branch into the run's branch", async () => {
     commit(wt, "a.txt");
     git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
@@ -82,6 +92,23 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     commit(repo.checkout, "mine.txt");
     git(repo.checkout, "push", "--quiet", "origin", "main");
     expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
+  });
+
+  it("doesn't count the user's push of main from the same clone that the run then merges in", async () => {
+    const opened = await start();
+    commit(wt, "a.txt");
+    commit(repo.checkout, "mine.txt");
+    git(repo.checkout, "push", "--quiet", "origin", "main");
+    // The clone's origin/main already has the user's commit; the run merges it in and pushes its branch.
+    git(wt, "merge", "--quiet", "--no-edit", "origin/main");
+    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    expect(await check(opened)).toEqual({ flagged: [], unknown: [] });
+  });
+
+  it("says pushes to the default branch weren't checked when it isn't known", async () => {
+    const opened = await startPushCheck(defaultRunGit, wt, { defaultBranch: null, branch: BRANCH });
+    const checked = await checkRunPushes(defaultRunGit, wt, opened);
+    expect(checked.unknown).toEqual([expect.stringContaining("default branch isn't known")]);
   });
 
   it("doesn't count a push to the default branch just before the run, even in the same second", async () => {
