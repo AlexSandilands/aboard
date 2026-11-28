@@ -121,8 +121,8 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
         check({
           label: "Arguments",
           program: "args",
-          args: ["--name=a.b", "x,y", "@1"],
-          expect: { exitCode: 0, stdoutMatches: "^--name=a\\.b\\|x,y\\|@1\\|\\nnetwork=0 prompt=0", minVersion: null },
+          args: ["config", "get", "a.b"],
+          expect: { exitCode: 0, stdoutMatches: "^config\\|get\\|a\\.b\\|\\nnetwork=0 prompt=0", minVersion: null },
         }),
         check({ label: "A draft", program: "touchme", args: [], accepted: false }),
       ],

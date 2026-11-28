@@ -35,86 +35,31 @@ export const CHECK_PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
  */
 export const CHECK_ARG = /^[A-Za-z0-9._:=@+,-]+$/;
 
-/** Programs that download a package and run it. */
-const RUNNERS = new Set(["npx", "pnpx", "bunx", "uvx", "pipx", "dlx"]);
-/** Package managers and toolchains, whose subcommands run the project's scripts, build it or fetch packages. */
-const PACKAGE_MANAGERS = new Set([
-  "npm",
-  "pnpm",
-  "yarn",
-  "bun",
-  "deno",
-  "corepack",
-  "cargo",
-  "go",
-  "uv",
-  "pip",
-  "pip3",
-  "poetry",
-  "pdm",
-  "gem",
-  "bundle",
-  "bundler",
-  "composer",
-  "mix",
-  "dotnet",
-  "gradle",
-  "mvn",
-]);
-/** What a package manager may be asked besides flags: things that only report. */
-const REPORTING_SUBCOMMANDS = new Set(["version", "help", "config", "get", "list", "ls", "env"]);
-/** Flags that hand a program code to run or a module to load. */
-const CODE_FLAGS = new Set([
-  "-e",
-  "--eval",
-  "-p",
-  "--print",
-  "-c",
-  "--command",
-  "-m",
-  "-r",
-  "--require",
-  "--import",
-  "--loader",
-  "--experimental-loader",
-]);
-/** A file a program would run: a script or source file. */
-const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|sh|bash|zsh|fish|py|rb|pl|php|ps1|psm1|bat|cmd|lua|jar|exe)$/i;
+/** What a check may ask a tool for its version with. */
+const VERSION_ARGS = new Set(["--version", "-version", "-v", "-V", "version"]);
+/** A setting's name, as `config get` takes it. */
+const SETTING = /^[A-Za-z0-9._:@-]+$/;
 
 /**
- * Why a check could run something other than a tool reporting on itself, or null when it can't (ADR 0021): a check
- * never runs a file from the checkout or the project's own scripts, and never downloads anything. The agent's
- * proposals and the user's checks are held to it alike, on the board and again on the machine.
+ * Why a check could do more than ask a tool about itself, or null when it can't (ADR 0021). An allowlist: a check asks
+ * for a version (`node --version`, `go version`, `java -version`) or reads one setting (`npm config get prefix`), and
+ * nothing else, so it never runs a file from the checkout, the project's scripts, code it is given or a download. The
+ * agent's proposals and the user's checks are held to it alike, on the board and again on the machine.
  */
-export function checkRefusal(
-  program: string,
-  args: readonly string[],
-): { field: "program" | "args"; why: string } | null {
-  const name = program.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
-  if (RUNNERS.has(name))
-    return { field: "program", why: `can't be ${program}, which downloads packages and runs them` };
-  // A package manager's first word is what it does: only one that reports, and what it is asked about after that.
-  let subcommand: string | null = null;
-  for (const arg of args) {
-    const flag = arg.toLowerCase().split("=")[0]!;
-    if (CODE_FLAGS.has(flag)) return { field: "args", why: `can't include ${flag}, which runs code it is given` };
-    if (SCRIPT_FILE.test(arg)) return { field: "args", why: `can't name a file to run (${arg})` };
-    if (PACKAGE_MANAGERS.has(name) && subcommand === null && !arg.startsWith("-")) {
-      subcommand = arg.toLowerCase();
-      if (!REPORTING_SUBCOMMANDS.has(subcommand)) {
-        return {
-          field: "args",
-          why: `can't ask ${program} to ${arg}: a check only asks a tool about itself (--version, config, list)`,
-        };
-      }
-    }
-  }
-  return null;
+export function checkRefusal(args: readonly string[]): string | null {
+  if (args.length === 0) return null;
+  if (args.every((arg) => VERSION_ARGS.has(arg))) return null;
+  const [first, second, third, ...rest] = args;
+  const getsSetting =
+    (first === "config" && second === "get" && third !== undefined && SETTING.test(third) && rest.length === 0) ||
+    (first === "get" && second !== undefined && SETTING.test(second) && third === undefined);
+  if (getsSetting) return null;
+  return "can only ask a tool for its version (--version, -v, version) or a setting (config get <name>)";
 }
 
-const refuseRunning = (check: { program: string; args: string[] }, ctx: z.RefinementCtx) => {
-  const refusal = checkRefusal(check.program, check.args);
-  if (refusal) ctx.addIssue({ code: "custom", path: [refusal.field], message: refusal.why });
+const refuseRunning = (check: { args: string[] }, ctx: z.RefinementCtx) => {
+  const refusal = checkRefusal(check.args);
+  if (refusal) ctx.addIssue({ code: "custom", path: ["args"], message: refusal });
 };
 
 const isRegex = (source: string): boolean => {
@@ -387,8 +332,8 @@ export const ProjectChecklistView = z.object({
   checklist: ProjectChecklist.nullable(),
   generation: ChecklistGeneration,
   /**
-   * The project's lockfiles, version files or CI workflows changed since the checklist was made, here or on a
-   * machine: it may be out of date. It is never made again by itself.
+   * The lockfiles, version files or CI workflows in the board's checkout changed since the checklist was made: it may
+   * be out of date. It is never made again by itself.
    */
   stale: z.boolean(),
   /** Each machine the project is set up on, with its last results; none while the checklist is off or empty. */

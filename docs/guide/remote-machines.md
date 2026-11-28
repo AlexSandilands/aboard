@@ -108,9 +108,9 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   They show dashed, marked **Proposed**, with the exact program, what it must print and the fix. **Nothing runs until
   you accept it.** **Accept**, **Edit** or **Discard** each one, or **Add a check** of your own.
 - **The board runs the accepted checks** on every machine the project is set up on, every 10 minutes, whenever you
-  save, and on the machine card's **Check now**. A check only asks a tool on that machine's PATH about itself, such as
-  `pnpm --version` or `go version`, run without a shell: it never installs anything (not even the pnpm a project pins),
-  and never runs a file from the project, its scripts or `npx`. Each check shows a badge per machine.
+  save, and on the machine card's **Check now**. A check only asks a tool on that machine's PATH for its version
+  (`pnpm --version`, `go version`) or one setting (`npm config get prefix`), run without a shell: it never installs
+  anything (not even the pnpm a project pins) and never runs the project's code. Each check shows a badge per machine.
 - **On the machine's card**, each project's row says how its checks stand ("2 of 3 checks pass"), with every check
   behind **Show checks**, and a check that fails joins **Needs you** with its fix to copy and the folder to run it in.
 - **Regenerate** has the agent read the repository again. When the project's lockfiles, version files or CI workflows

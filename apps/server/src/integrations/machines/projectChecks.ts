@@ -22,7 +22,7 @@ import type { RemoteWork } from "./remoteWork.ts";
 // The board's side of each project's checklist (docs/features/remote-machines.md#a-projects-checklist): it runs the
 // accepted checks on every machine the project is set up on (every 10 minutes, and on demand), as the task-less
 // `project.checks` job, keeps what each run showed in memory, and judges it against the checklist as it is now. It
-// also says when the stack the checklist was made from has changed, here or on a machine.
+// also says when the stack in the board's checkout has changed since the checklist was made from it.
 
 /** How often the schedule looks for checks that are due. */
 const TICK_MS = 60_000;

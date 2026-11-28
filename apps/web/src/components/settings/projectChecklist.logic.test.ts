@@ -41,10 +41,7 @@ describe("the edit form", () => {
     });
     expect(readForm({ ...formOf(pnpm), label: " " })).toEqual({ error: "Name can't be empty." });
     expect(readForm({ ...formOf(pnpm), args: "exec playwright --version" })).toEqual({
-      error: "Arguments can't ask pnpm to exec: a check only asks a tool about itself (--version, config, list).",
-    });
-    expect(readForm({ ...formOf(pnpm), program: "npx" })).toEqual({
-      error: "Program can't be npx, which downloads packages and runs them.",
+      error: "Arguments can only ask a tool for its version (--version, -v, version) or a setting (config get <name>).",
     });
     expect(readForm({ ...formOf(pnpm), exitCode: "x" })).toEqual({ error: "Exit code isn't a number." });
     expect(readForm({ ...formOf(pnpm), minVersion: ">=11" })).toEqual({

@@ -38,42 +38,40 @@ let n = 0;
 const nextId = () => `id${++n}`;
 
 describe("what a check may run", () => {
-  const refused = (program: string, ...args: string[]) => checkRefusal(program, args);
-  it("never runs a file from the checkout, the project's scripts, code it is given or a downloaded package", () => {
-    expect(refused("npx", "-y", "cowsay")).toMatchObject({ field: "program" });
-    expect(refused("pnpx", "x")).toMatchObject({ field: "program" });
-    expect(refused("uvx.exe", "ruff")).toMatchObject({ field: "program" });
-    expect(refused("node", "check.js")).toEqual({ field: "args", why: "can't name a file to run (check.js)" });
-    expect(refused("python3", "env.py")).toMatchObject({ field: "args" });
-    expect(refused("node", "-e", "process.exit")).toEqual({
-      field: "args",
-      why: "can't include -e, which runs code it is given",
-    });
-    expect(refused("node", "--require=foo")).toMatchObject({ field: "args" });
-    expect(refused("python3", "-m", "pytest")).toMatchObject({ field: "args" });
-    expect(refused("pnpm", "exec", "playwright", "--version")).toEqual({
-      field: "args",
-      why: "can't ask pnpm to exec: a check only asks a tool about itself (--version, config, list)",
-    });
-    const asked: Array<[string, string]> = [
-      ["pnpm", "dlx"],
-      ["npm", "run"],
-      ["yarn", "test"],
-      ["cargo", "build"],
-      ["go", "generate"],
-      ["uv", "sync"],
-      ["pip", "install"],
-    ];
-    expect(asked.filter(([program, arg]) => refused(program, arg) === null)).toEqual([]);
+  const refused = (...args: string[]) => checkRefusal(args) !== null;
+
+  it("only asks a tool for its version or a setting", () => {
+    for (const args of [
+      [],
+      ["--version"],
+      ["-v"],
+      ["-V"],
+      ["-version"],
+      ["version"],
+      ["config", "get", "prefix"],
+      ["get", "nodeLinker"],
+    ]) {
+      expect({ args, refused: refused(...args) }).toEqual({ args, refused: false });
+    }
   });
 
-  it("lets a tool report on itself", () => {
-    expect(refused("pnpm", "--version")).toBeNull();
-    expect(refused("go", "version")).toBeNull();
-    expect(refused("npm", "config", "get", "prefix")).toBeNull();
-    expect(refused("node", "--version")).toBeNull();
-    expect(refused("git", "--version")).toBeNull();
-    expect(refused("playwright", "--version")).toBeNull();
+  it("never runs a file from the checkout, the project's scripts, code it is given or a download", () => {
+    const attempts = [
+      ["build"],
+      ["--run", "build"],
+      ["check.js"],
+      ["-e", "process.exit"],
+      ["-mpip", "install", "x"],
+      ["exec", "playwright", "--version"],
+      ["dlx", "x"],
+      ["-y", "cowsay"],
+      ["env", "use", "--global", "24"],
+      ["config", "set", "prefix", "x"],
+      ["env", "-w", "GOFLAGS=x"],
+      ["config", "get", "prefix", "extra"],
+      ["--version", "build"],
+    ];
+    expect(attempts.filter((args) => !refused(...args))).toEqual([]);
   });
 
   it("holds the user's checks, the stored list and the machine's operation to it", () => {
@@ -83,7 +81,7 @@ describe("what a check may run", () => {
       false,
     );
     expect(
-      PROJECT_CHECKS_OPERATION.args.safeParse({ checks: [{ id: "a", program: "npx", args: ["-y", "x"] }] }).success,
+      PROJECT_CHECKS_OPERATION.args.safeParse({ checks: [{ id: "a", program: "node", args: ["build"] }] }).success,
     ).toBe(false);
   });
 });
@@ -95,7 +93,7 @@ describe("a check's fields", () => {
     expect(programs.filter((program) => ProjectCheckFields.safeParse(fields({ program })).success)).toEqual([]);
     const args = ["$(touch x)", "`id`", "a b", "*", "a;b", "a|b", "a&b", "'x'", '"x"', "%PATH%", "^x", ">out"];
     expect(args.filter((arg) => ProjectCheckFields.safeParse(fields({ args: [arg] })).success)).toEqual([]);
-    expect(ProjectCheckFields.safeParse(fields({ program: "git", args: ["--version", "a=b,c@1:3"] })).success).toBe(
+    expect(ProjectCheckFields.safeParse(fields({ program: "npm", args: ["config", "get", "a.b:c@1"] })).success).toBe(
       true,
     );
   });
