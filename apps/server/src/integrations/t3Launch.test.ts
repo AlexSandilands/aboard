@@ -424,6 +424,30 @@ describe("autoLaunchSettings", () => {
       baseRef: "feat/b",
       startFromOrigin: true,
     });
+    // A remote ref already is origin's copy, whatever the choice asks.
+    expect(workspace({ baseRef: "origin/feat/a", startFromOrigin: true })).toMatchObject({ startFromOrigin: false });
+  });
+
+  it("starts the default branch from origin when asked, over T3's own setting, unless it is a remote ref", () => {
+    const local: WireRefs = {
+      isRepo: true,
+      refs: [{ name: "main", current: true, isDefault: true, worktreePath: null }],
+    };
+    const remote: WireRefs = {
+      isRepo: true,
+      refs: [{ name: "origin/main", isRemote: true, current: false, isDefault: true, worktreePath: null }],
+    };
+    const workspace = (refs: WireRefs, startFromOrigin: boolean) => {
+      const opts = options({ refs });
+      const result = autoLaunchSettings(
+        { ...opts, defaults: { ...opts.defaults, startFromOrigin: false } },
+        { work: true, startFromOrigin },
+      );
+      return result.ok ? result.launch.workspace : result.reason;
+    };
+    expect(workspace(local, true)).toEqual({ mode: "new_worktree", baseRef: "main", startFromOrigin: true });
+    expect(workspace(local, false)).toMatchObject({ startFromOrigin: false });
+    expect(workspace(remote, true)).toEqual({ mode: "new_worktree", baseRef: "origin/main", startFromOrigin: false });
   });
 
   it("runs in the folder itself when it isn't a git repository", () => {

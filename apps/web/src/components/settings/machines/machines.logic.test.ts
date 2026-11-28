@@ -49,6 +49,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   os: null,
   readiness: null,
   ssh: null,
+  fixes: null,
   updatesWithApp: false,
   update: null,
   versionState: "same",

@@ -58,13 +58,21 @@ import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./m
 import { taskRunsOn } from "../services/runOn.ts";
 import { createMachineJobs } from "./machines/jobs.ts";
 import { createReattacher } from "./machines/reattach.ts";
+import { createMachineFixes } from "./machines/fixes.ts";
 import { createMachineProjects } from "./machines/projects.ts";
 import { createProjectChecks } from "./machines/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
-import { asRunnerRequest, createRunnerWork } from "./machines/runnerWork.ts";
+import {
+  agentMcpBlocker,
+  createMachineRunner,
+  createRunnerWork,
+  createT3Blocker,
+  isOwnThread,
+} from "./machines/runnerWork.ts";
+import { fixOperations } from "./machines/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./machines/operations.ts";
 import type { FolderRules } from "./machines/projectFolders.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
@@ -402,15 +410,30 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     if (task.kind === "epic" || !task.integrationBranch || !root) return;
     await ensureEpicBranch(overrides.autopilotGit ?? defaultRunGit, root, task.integrationBranch);
   };
+  // Built with the runner host below; only called once a run starts.
+  const t3Blocker = createT3Blocker({
+    services: deps.services,
+    t3: ownT3,
+    status: () => runnerHost.interactive.t3Status(),
+    hosted: Boolean(deps.config.hostedBy),
+    // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
+    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.status()) }),
+  });
+  // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
+  const machineRunner = createMachineRunner({
+    services: deps.services,
+    local: localRunner,
+    t3Blocker,
+    ownThread: (link) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId),
+  });
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
-  // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (headless, from
-  // origin), whether its board sent it or its own Autopilot started it.
+  // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (from origin,
+  // in its own T3 Code or headless), whether its board sent it or its own Autopilot started it.
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          const sent = asRunnerRequest(request);
-          await ensureEpicBranchHere(sent.run.taskId);
-          return localRunner.start(sent, update);
+          await ensureEpicBranchHere(request.run.taskId);
+          return machineRunner.start(request, update);
         },
       }
     : {
@@ -528,6 +551,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  const machineFixes = createMachineFixes({
+    services: deps.services,
+    machines,
+    work: remoteWork,
+    bus: deps.bus,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   // What a runner answers its board with. Built in either role (it costs nothing until asked), used by a runner's.
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
@@ -591,6 +621,33 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.autopilotGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
+  const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
+    machineName: () => deps.services().settings.get().machineName,
+    pushTargets: () =>
+      deps
+        .services()
+        .workingCopies.boardProjects()
+        // A project with no repository has nothing to push.
+        .filter(({ remoteUrl }) => remoteUrl !== null)
+        // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
+        // not as the clone it made by itself before. A board's own runner still pushes from its clones.
+        .map(({ boardId, project, checkout }) => ({
+          projectId: boardId,
+          title: project.title,
+          dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
+        })),
+  });
+  const runnerReadiness = createReadinessDetector(
+    {
+      enabledProviders: () =>
+        deps
+          .services()
+          .settings.get()
+          .providers.filter((p) => p.enabled)
+          .map((p) => p.id),
+    },
+    overrides.runnerHost?.readiness,
+  );
   const runnerHost: RunnerHost = {
     folders,
     jobs,
@@ -605,14 +662,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     work: createRunnerWork({
       services: deps.services,
       jobs,
-      runner: localRunner,
+      runner: machineRunner,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
       runScript: overrides.runScript ?? runScript,
-      operations:
-        overrides.runnerHost?.operations ??
-        machineOperations({
+      operations: overrides.runnerHost?.operations ?? [
+        ...machineOperations({
           folders,
           checks: {
             loginPath: createLoginPath(),
@@ -621,6 +677,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
           },
         }),
+        ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+      ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
@@ -630,33 +688,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       machineName: () => deps.services().settings.get().machineName,
       ...(overrides.runnerHost?.clone ? { clone: overrides.runnerHost.clone } : {}),
     }),
-    logins: createLoginDetector(overrides.runnerHost?.logins, {
-      machineName: () => deps.services().settings.get().machineName,
-      pushTargets: () =>
-        deps
-          .services()
-          .workingCopies.boardProjects()
-          // A project with no repository has nothing to push.
-          .filter(({ remoteUrl }) => remoteUrl !== null)
-          // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
-          // not as the clone it made by itself before. A board's own runner still pushes from its clones.
-          .map(({ boardId, project, checkout }) => ({
-            projectId: boardId,
-            title: project.title,
-            dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
-          })),
-    }),
-    readiness: createReadinessDetector(
-      {
-        enabledProviders: () =>
-          deps
-            .services()
-            .settings.get()
-            .providers.filter((p) => p.enabled)
-            .map((p) => p.id),
-      },
-      overrides.runnerHost?.readiness,
-    ),
+    logins: runnerLogins,
+    readiness: runnerReadiness,
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
       ...(deps.config.hostedBy ? { withApp: true } : {}),
@@ -702,6 +735,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     remoteWork,
     machineProjects,
     projectChecks,
+    machineFixes,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },

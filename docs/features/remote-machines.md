@@ -567,11 +567,75 @@ brew), then `checked`. The status gains `os` and `readiness` (items `{id, group,
 `cli:<harness>`), both read tolerantly: null from an older runner, an item this board can't read dropped. On Windows
 nothing runs: tmux reads as missing, since sessions there can't hold one.
 
-**Fix commands** come from one table, `installFix`: `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
+**Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
 tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux` (gh is `github-cli` on pacman and apk),
 and npm for the CLIs (`npm install -g @openai/codex`). A login that is out gives its own (`claude`, `codex login`,
 `gh auth login`, `gh auth setup-git`). Each is shown with Copy and where to run it, on the machine or on this one.
-Nothing is run from here; the user does it, and the board checks again within a minute.
+The user runs it, and the board checks again within a minute, unless the board can run it for them
+([below](#fixing-from-the-board)).
+
+#### Fixing from the board
+
+Some of those commands the board can have the machine run (**Fix**), and some an agent there can finish without sudo
+(**Fix with agent**). Logins that open a browser or ask for a password, anything that needs sudo, and `ssh-copy-id`
+(which runs here) stay the user's, shown only as the command to copy.
+
+- **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `gh-setup-git`). The board sends the
+  id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the same table with
+  its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
+  Homebrew installs, npm installs of the CLIs, and `gh auth setup-git`. Anything else is refused on both sides with
+  "run `…` yourself"; an id outside the list doesn't parse.
+- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
+  card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
+  service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
+  missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
+  (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
+  Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`: `command -v
+  tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
+  of the output, secrets taken out.
+- **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
+  the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
+  `Bash(*"sudo *)`, …), no MCP servers
+  (`--strict-mcp-config`, so not the board's either), only the user's own settings, at most 30 turns and $1, and the
+  same no-prompt environment. Its prompt names the item, the usual command (and that it needs sudo), what the failed
+  Fix printed if there was one, the rules (no root, install under the home folder, put a folder on `PATH` in
+  `~/.profile`) and the check that means done. The check runs again when it ends. It runs on Claude Code's default
+  model, so it adds nothing to `OperationId`.
+- **What keeps the agent from becoming root.** The deny rules match commands as written, so they are a guard rail.
+  - **On Linux** the agent starts under `setpriv --no-new-privs` (util-linux): no setuid helper (sudo, su, doas,
+    pkexec) can raise its privileges, whatever sudoers or doas.conf say. Without `setpriv` it doesn't start.
+  - **Everywhere** it runs only where becoming root asks for a password, with nothing that could give one. The
+    runner's readiness check (`SUDO_CHECK_SCRIPT`, through the login shell, stdin closed) says `passwordless` for
+    `sudo -n true`, for `sudo -n -l` (which lists without a password only when some entry is NOPASSWD, as in
+    `NOPASSWD: /usr/bin/apt`), for `doas -n true`, and for membership of the docker, lxd or incus-admin groups, whose
+    sockets are root; `asks` otherwise, or `none` with neither sudo nor doas there. It is sent as `sudo` in
+    `/machine/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
+    password is logged as a failed attempt. `fix-with-agent` asks again just before it starts and refuses
+    `passwordless`, and an answer it couldn't get.
+  - Not covered: polkit rules that let this user act as root without authenticating (run0, systemctl) are rare on a
+    machine nobody is logged in to, and aren't probed.
+- **What is offered** is `fixOffer(machine, row, fixFailed)`: Fix where the plan is one the board may run; Fix with
+  agent only where Fix can't do the item (it needs sudo, the package manager isn't known, or that Fix failed), never
+  on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
+  Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. The board checks
+  the same before it sends anything (`integrations/machines/fixes.ts`).
+- **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
+  offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
+  with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
+  the row with its output until dismissed, and the row stays under Needs you until then, even once its check
+  passes. A row with no fix id (a login in a browser, `ssh-copy-id`), or on a runner without `prerequisiteFixes`,
+  keeps its command and Copy.
+- **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
+  `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
+  check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
+  forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
+  printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
+  an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
+  (npm installing outside the login shell's `PATH`) counts as failed. When one ends the board reads the machine's
+  status again, so the card's row shows the check's new answer at once.
+- **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
+  offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.
 
 **The ssh check** is the board's (`checkSsh` in `integrations/machines/index.ts`): a BatchMode `ssh` on the route a
 session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
@@ -1344,13 +1408,18 @@ errors of a restart start with "The board restarted", so they don't count toward
 
 **Runs.** The board's runner is wrapped (`remoteWork.runner`): a request whose task is held goes to its machine,
 anything else (a task the board holds, a run with no task, a nudge into a T3 thread) runs here. On the machine
-`runnerWork` hands it to the same `createAutopilotRunner`, so the worktree is under the runner's data dir
-(`<data dir>/worktrees`), with the push guard and, for a run that has them, run tools minted and served by the
-runner itself. Three things differ from a run on a board:
+`runnerWork` hands it to the machine's runner (`createMachineRunner`, which its own Autopilot's runs go through too)
+and on to the same `createAutopilotRunner`, so the worktree is under the runner's data dir (`<data dir>/worktrees`),
+with the push guard and, for a run that has them, run tools minted and served by the runner itself. Three things
+differ from a run on a board:
 
-- It is always headless. An automation set to T3 Code still runs, and its detail says "Ran headless on devbox".
+- It runs in the machine's own T3 Code only when it can ([below](#t3-code-threads-from-autopilot)), else headless:
+  an automation set to T3 Code still runs, and its detail says why ("Ran headless on devbox: its T3 Code isn't
+  connected."). A machine from before this (no `t3Runs` capability) is sent every job headless, and the board's note
+  says to update it.
 - It starts from origin's copy of its base, after a fetch: the default branch, the epic's integration branch
-  (`prBase`) or the base the automation named, by the rules a board uses. Nothing names `origin/main`.
+  (`prBase`) or the base the automation named, by the rules a board uses, and a T3 thread's worktree the same way
+  (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
 - The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) on top of the CLI's own
   servers, since a machine set up only as a runner has no registration for it.
 
@@ -1494,8 +1563,8 @@ the machine, where its engine then picks the work up again. A retry the machine 
 the board's run its key back. A retry of a pinned automation's task-less run (the machine's own, or one from before the pin it has as
 history) goes in the config (`retried`, for a week) and the runner retires the same run.
 
-**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, headless and from
-origin (`asRunnerRequest`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
+**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, from origin and in
+its T3 Code or headless (`createMachineRunner`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
 and the board keeps it under the same id with `machine_id` and `machine_name` set (`autopilot.keepFromMachine`). A run
 the board sent as a job isn't logged: the board has it. Such runs show "on devbox" in the run history and the task's
 Autopilot section. The board's limits, `recover` and worktree cleanup leave them out, and the board counts each
@@ -1550,6 +1619,55 @@ button name such machines.
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
+
+#### T3 Code threads from Autopilot
+
+An automation set to T3 Code or Auto starts its run on the machine as a thread in the machine's own T3 Code, which
+shows in the user's T3 app like any thread there, when all of these hold, checked in this order (`createT3Blocker` in
+`runnerWork.ts`):
+
+- the machine's T3 Code is `connected` ([its states](#connecting-it-from-the-board)), looked at again first when it
+  isn't, since the cached status can be a minute stale and is empty just after a restart;
+- it has the task's project, found as a launch finds it (`T3Integration.projectFor`: by folder, the stored one, then
+  another clone, [its project in T3 Code](#its-project-in-t3-code));
+- an agent in the thread can reach this runner's MCP server, which its prompt needs to read the task: a thread gets
+  only the servers the user's CLI config there names, unlike a headless run, which is given the runner's own. So some
+  CLI found on the machine must have an entry pointing at the runner (`agentMcpBlocker`, from the providers' check,
+  cached a minute). Which CLI T3 Code will run isn't known before the launch, so any one counts. One pointing at a
+  board on the same machine doesn't. A board's own runner skips this: its board passes such calls on to it
+  ([a board that is also a runner](#a-board-that-is-also-a-runner)).
+
+Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
+
+| Detail                                                                                              | When                                  |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Ran headless on engine: its T3 Code isn't connected.                                                | No token                              |
+| Ran headless on engine: T3 Code isn't running there.                                                | Not found, or not answering           |
+| Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
+| Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
+
+A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
+may not run T3 Code there at all and the work still gets done. A run that can only be headless (read-only, with tools
+or structured output) stays headless without asking. The thread is linked with `ref.machine` like any the machine
+starts, polled there, and its snapshot reaches the board with the task's state. So the machine's Start planned keeps
+its slot taken while the thread works (`workingAgents`: its own runs have no `machine`), Review PRs waits on it
+(`prWaitsForAgent`), and the board counts it against the machine's limits (`machineAgentHold`).
+
+**Nudges.** Fix PRs on the machine nudges the task's thread (`implementingThread`) through the machine's own T3 Code
+whenever that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3
+Code reports, as a board's own runner's threads are). It is nudged as a board nudges one, whatever T3 Code's state or
+the project mapping: a T3 Code that is briefly down (restarting) is waited for, up to ten minutes, and one that refuses
+fails the run. It never starts a second agent on the PR's branch beside a thread that may pick up again, and a stale
+thread isn't nudged at all (Fix PRs' `liveThread` needs a snapshot seen lately). Only a thread in another T3 Code (the
+board's, from before the hand-over) can never be messaged from there, so the fix starts afresh from the PR's branch,
+which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail says "Started
+afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or `headless`, not
+`nudge`.
+
+An agent in such a thread uses whatever MCP servers the user's CLI config on the machine names, like a thread the user
+starts there: the runner's own MCP endpoint is passed only to its headless runs, hence the check above.
 
 #### Orchestrate while the board is away
 
@@ -2009,9 +2127,12 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
 | `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
 | `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
-| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, `installFix`, the card's groups, `cliSessionAvailability` |
+| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer` |
+| `packages/contracts/src/machineFixes.ts` | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API |
+| `apps/server/src/integrations/machines/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
+| `apps/server/src/integrations/machines/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
 | `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
-| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use and the OS        |
+| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
 | `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
 | `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
 | `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
@@ -2039,7 +2160,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
-| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings |
+| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |

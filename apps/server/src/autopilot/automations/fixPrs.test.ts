@@ -510,7 +510,8 @@ describe("fix PRs: nudge or new session", () => {
     await pass();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.kind).toBe("nudge");
-    expect(requests[0]!.workspace).toBeUndefined();
+    // With the branch, for a machine whose T3 Code can't reach the thread and starts the fix afresh.
+    expect(requests[0]).toMatchObject({ workspace: { branch: "feat/thing" }, expectHead: SHA_A });
     expect(runs()[0]!.summary).toContain("Asked the task's T3 thread to fix PR #7");
     expect(runs()[0]!.output).toMatchObject({ via: "nudge" });
   });

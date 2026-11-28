@@ -160,6 +160,8 @@ export function projectNeeds(projects: readonly MachineProjectView[]): Readiness
       words: `${ROW_WORDS[row.state]} · ${project.title}`,
       detail: row.detail,
       fix: row.fix ? { command: row.fix, where: "machine" } : null,
+      // Copy-only: the board has no fix of its own to run for a project's check.
+      fixId: null,
     })),
   );
 }

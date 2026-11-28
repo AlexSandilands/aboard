@@ -6,6 +6,7 @@ import {
   installFix,
   type MachineOs,
   type MachineReadinessItem,
+  type MachineSudo,
   type ProviderId,
 } from "@repo/contracts";
 import { remoteSh } from "../remoteTerminal.ts";
@@ -18,10 +19,39 @@ import type { ProbeResult } from "./logins.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const CACHE_MS = 60_000;
+/**
+ * How long what sudo does is believed. A `sudo -n` that wants a password is logged as a failed attempt (auth.log),
+ * so it isn't asked every minute; Fix with agent asks it afresh before it starts.
+ */
+const SUDO_CACHE_MS = 30 * 60_000;
+const SUDO_TIMEOUT_MS = 5_000;
+
+/**
+ * Whether this user can become root without a password: sudo for anything (`-n true`) or for some commands (`-n -l`
+ * lists them without one only when an entry is NOPASSWD), doas with `nopass`, or a group whose socket is root
+ * (docker, lxd, incus). `-n` never prompts, and stdin is closed so nothing could be typed. `none`: neither sudo nor doas
+ * is there.
+ */
+export const SUDO_CHECK_SCRIPT = [
+  "r=asks; found=",
+  "if command -v sudo >/dev/null 2>&1; then found=1; " +
+    "if sudo -n true </dev/null >/dev/null 2>&1 || sudo -n -l </dev/null >/dev/null 2>&1; then r=passwordless; fi; fi",
+  "if command -v doas >/dev/null 2>&1; then found=1; if doas -n true </dev/null >/dev/null 2>&1; then r=passwordless; fi; fi",
+  "for g in $(id -Gn 2>/dev/null); do case $g in docker|lxd|incus-admin) r=passwordless;; esac; done",
+  'if test -z "$found" && test $r = asks; then r=none; fi',
+  "echo sudo=$r",
+].join("; ");
+
+export function parseSudoCheck(stdout: string): MachineSudo | null {
+  const match = /^sudo=(passwordless|asks|none)$/m.exec(stdout);
+  return (match?.[1] as MachineSudo | undefined) ?? null;
+}
 
 export interface Readiness {
   os: MachineOs | null;
   items: MachineReadinessItem[];
+  /** What sudo does there (SUDO_CHECK_SCRIPT); null on Windows or when it couldn't tell. */
+  sudo: MachineSudo | null;
 }
 
 export interface ReadinessProbes {
@@ -45,6 +75,12 @@ export interface ReadinessDetector {
    * and on in this machine's settings.
    */
   setConfiguredProviders(ids: readonly ProviderId[] | undefined): void;
+  /** Drops what was found, so the next read checks again: after a fix ran. */
+  forget(): void;
+  /** Checks what sudo does now, past any cached answer. */
+  sudoNow(): Promise<MachineSudo | null>;
+  /** The user's login shell, which a session (and so a fix) runs in. */
+  readonly shell: string;
 }
 
 export interface ReadinessOptions {
@@ -144,6 +180,19 @@ export function createReadinessDetector(
     env,
   };
   let configured: readonly ProviderId[] | undefined;
+  let sudoCached: { at: number; value: Promise<MachineSudo | null> } | null = null;
+
+  const sudoCheck = (): Promise<MachineSudo | null> => {
+    if (probes.platform === "win32") return Promise.resolve(null);
+    const value = probes
+      .run(SUDO_CHECK_SCRIPT, SUDO_TIMEOUT_MS)
+      .then((result) => parseSudoCheck(result.stdout))
+      .catch(() => null);
+    sudoCached = { at: now(), value };
+    return value;
+  };
+  const sudo = (): Promise<MachineSudo | null> =>
+    sudoCached && now() - sudoCached.at <= SUDO_CACHE_MS ? sudoCached.value : sudoCheck();
   let cached: { at: number; key: string; value: Promise<Readiness> } | null = null;
   let last: Readiness | null = null;
 
@@ -157,6 +206,7 @@ export function createReadinessDetector(
       // Sessions there would run over ssh in tmux, which Windows doesn't have.
       return {
         os: { id: "windows", name: "Windows", packageManager: null },
+        sudo: null,
         items: [
           item(
             "tmux",
@@ -168,13 +218,17 @@ export function createReadinessDetector(
       };
     }
     const script = machineCheckScript({ clis: clis.map((h) => ({ id: h, exe: AGENT_HARNESSES[h].cli })) });
-    const result = await probes.run(script, CHECK_TIMEOUT_MS);
+    const checking = probes.run(script, CHECK_TIMEOUT_MS);
+    // Alongside the check, so a hung one doesn't hold it up.
+    const sudoFound = sudo();
+    const result = await checking;
     const found = parseMachineCheck(result.stdout);
     if (!found.checked) {
       const why = result.code === null ? "didn't finish" : "failed";
       const detail = `A login shell's check ${why}${result.stderr.trim() ? `: ${result.stderr.trim().split("\n").at(-1)}` : ""}.`;
       return {
         os: found.os,
+        sudo: await sudoFound,
         items: [item("tmux", "unknown", detail), ...clis.map((h) => item(`cli:${h}`, "unknown", detail))],
       };
     }
@@ -204,7 +258,7 @@ export function createReadinessDetector(
               );
       }),
     ];
-    return { os: found.os, items };
+    return { os: found.os, items, sudo: await sudoFound };
   };
 
   const readiness = (): Promise<Readiness> => {
@@ -231,6 +285,11 @@ export function createReadinessDetector(
     setConfiguredProviders(ids) {
       configured = ids;
     },
+    forget() {
+      cached = null;
+    },
+    sudoNow: sudoCheck,
+    shell,
   };
 }
 

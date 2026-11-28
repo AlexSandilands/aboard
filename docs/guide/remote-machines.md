@@ -95,8 +95,22 @@ Only the providers something would run there are checked: one you added but don'
 menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
 opens with what it can do so far.
 
-Fix things on the machine yourself; the board never changes its credentials or installs anything. It checks again
-within a minute, or now with **Check now**.
+Where the board can help, a check has a **Fix** button, and its arrow lists every way to fix it, each saying what it
+does or why it can't:
+
+- **Fix** runs the check's own command on the machine and checks again. It is offered only for commands that need no
+  password, browser or `sudo`: Homebrew installs, installing a CLI with npm, and `gh auth setup-git` once `gh` is
+  logged in there. If it fails, its output shows under the check.
+- **Fix with agent** has Claude Code on the machine try what Fix can't, without `sudo` (installing into your home
+  folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the
+  machine and becoming root there asks for a password: where `sudo` or `doas` works without one (for any command), or
+  your user is in the `docker` group, an agent could run anything as root, so the board doesn't offer it. On Linux
+  it also needs `setpriv` (part of util-linux), which starts the agent so that `sudo` can't work for it at all.
+- **Copy command** copies the command for you to run on the machine.
+
+Logins that open a browser or ask for a password (`claude`, `codex login`, `gh auth login`), anything that needs
+`sudo`, and `ssh-copy-id` stay yours: run them yourself, and the board checks again within a minute, or now with
+**Check now**. **Stop** ends a fix that is still running.
 
 ### What each project needs there
 
@@ -201,8 +215,11 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   blockers are done, then reviews, fixes and merges its PR. Its runs show here with **on devbox** once the board hears
   from it, and so do its notifications. The agent works in a worktree there, from what is on GitHub, with the
   machine's own logins. Push the task's branch before you hand it over; the board tells you when a branch of the task
-  has commits that aren't pushed, since the machine can't see them. A run there is always headless, even where an
-  automation is set to T3 Code.
+  has commits that aren't pushed, since the machine can't see them. An automation set to T3 Code (or Auto) starts a
+  thread in the machine's own T3 Code, which shows in your T3 app like any other, once T3 Code there is connected and
+  has the project (its Projects list says, and adds it), and a CLI there has an MCP server pointing at the runner
+  (as in [connecting agents](connect-agents.md), with the runner's port), so the agent can read its task. Until
+  then the run goes headless, and its detail says why.
 - **To keep a chain going while this computer is off**, hand over the tasks of the chain that should run there. A
   task the board keeps waits for the board.
 - **Each machine has its own limits.** In **Settings → Autopilot → Limits & safety**, pick the machine under

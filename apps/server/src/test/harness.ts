@@ -25,6 +25,8 @@ const NO_PROCESSES: IntegrationOverrides = {
 /** A runner's readiness check that ran and found nothing it could tell: every item unknown. */
 const NO_READINESS = {
   run: () => Promise.resolve({ code: 0, stdout: "checked\n", stderr: "" }),
+  // A fix runs its command in the login shell: one that can't install anything.
+  shell: "/bin/false",
 };
 
 /**

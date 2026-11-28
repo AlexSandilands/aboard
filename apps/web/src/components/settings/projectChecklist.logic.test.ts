@@ -124,6 +124,7 @@ describe("on the machine card", () => {
         words: "Missing · aboard",
         detail: "not there",
         fix: { command: "corepack enable pnpm", where: "machine" },
+        fixId: null,
       },
     ]);
   });

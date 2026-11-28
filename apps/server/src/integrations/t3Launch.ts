@@ -394,9 +394,10 @@ export function autoLaunchSettings(options: T3LaunchOptions, choice: AutoLaunchC
   const ref = choice.baseRef ? options.refs.find((r) => r.name === choice.baseRef) : defaultBaseRef(options.refs);
   const baseRef = choice.baseRef ?? ref?.name;
   if (!baseRef) return { ok: false, reason: "No branch to start a worktree from; pass baseRef" };
-  // A remote ref already names the origin commit; "start from origin" only applies to local branches.
+  // A remote ref already names the origin commit; "start from origin" only applies to local branches, even when the
+  // choice asks for it (a run on a machine asks for every base, the default branch included).
   const startFromOrigin =
-    choice.startFromOrigin ?? (!choice.baseRef && options.defaults.startFromOrigin && !ref?.isRemote);
+    !ref?.isRemote && (choice.startFromOrigin ?? (!choice.baseRef && options.defaults.startFromOrigin));
   return {
     ok: true,
     launch: { modelSelection, runtimeMode, workspace: { mode: "new_worktree", baseRef, startFromOrigin } },

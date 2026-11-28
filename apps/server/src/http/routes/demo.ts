@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Machine, PrSnapshot } from "@repo/contracts";
+import { Machine, MachineFixProgress, PrSnapshot } from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import { handle, parseBody } from "../respond.ts";
+import { handle, noContent, parseBody } from "../respond.ts";
 
 const StartRunInput = z.object({
   automation: z.string().min(1),
@@ -19,6 +19,7 @@ const DemoReport = Machine.pick({
   os: true,
   readiness: true,
   ssh: true,
+  fixes: true,
 })
   .partial()
   .nullable();
@@ -55,6 +56,15 @@ export function registerDemoRoutes(app: Hono, { services, integrations }: AppCon
     handle(async (c) => {
       const report = await parseBody(c, DemoReport);
       return c.json(integrations.machines.demoReport(c.req.param("id") ?? "", report));
+    }),
+  );
+  // What the card's Fix shows for a machine (running, done, failed), with no machine to run it; null clears it.
+  app.put(
+    "/api/demo/machines/:id/fixes",
+    handle(async (c) => {
+      const { fixes } = await parseBody(c, z.object({ fixes: z.array(MachineFixProgress).nullable() }));
+      integrations.machineFixes.demo(c.req.param("id") ?? "", fixes);
+      return noContent(c);
     }),
   );
   // Records a run and starts it at once: the card shows the Autopilot badge until it is finished.

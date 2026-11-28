@@ -20,7 +20,7 @@ const reachable = (machine: Machine) => machine.connection === "connected";
  * The project's checks there (#228): how many pass in a badge, and every check behind Show checks. What fails is also
  * in Ready for's Needs you, with its fix, so the rows here only say how each stands.
  */
-function ProjectChecks({ checks, machineName }: { checks: MachineProjectChecks; machineName: string }) {
+function ProjectChecks({ checks, machine }: { checks: MachineProjectChecks; machine: Machine }) {
   const [open, setOpen] = useState(false);
   const rows = checks.rows.map((row): ReadinessRow => ({
     id: `check:${row.id}`,
@@ -30,6 +30,7 @@ function ProjectChecks({ checks, machineName }: { checks: MachineProjectChecks; 
     words: rowWords(row),
     detail: row.state === "ok" ? null : row.detail,
     fix: null,
+    fixId: null,
   }));
   return (
     <div className="flex flex-col gap-1.5">
@@ -46,7 +47,7 @@ function ProjectChecks({ checks, machineName }: { checks: MachineProjectChecks; 
         <>
           <ul className="grid gap-y-1.5 pl-1">
             {rows.map((row) => (
-              <CheckRow key={row.id} row={row} machineName={machineName} />
+              <CheckRow key={row.id} row={row} machine={machine} fixes={undefined} />
             ))}
           </ul>
           {checks.error ? <Hint>{checks.error}</Hint> : null}
@@ -127,7 +128,7 @@ export function CheckoutRow({
         </div>
       </div>
       {view.checks && view.state === "ready" && view.checks.rows.length > 0 ? (
-        <ProjectChecks checks={view.checks} machineName={machine.name} />
+        <ProjectChecks checks={view.checks} machine={machine} />
       ) : null}
       {clone?.state === "failed" ? (
         <Callout tone="error">
