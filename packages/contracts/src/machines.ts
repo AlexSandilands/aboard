@@ -33,6 +33,8 @@ export const MachineCapability = z.enum([
   "t3Connect",
   /** `POST /machine/sessions` takes a `launch` token, and the `link` tool finds a terminal by it. */
   "launchTokens",
+  /** `POST /machine/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
+  "tasklessJobs",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

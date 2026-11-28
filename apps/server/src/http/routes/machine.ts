@@ -27,7 +27,6 @@ import {
   MACHINE_AUTOPILOT_PATH,
   MachineAutopilotConfig,
   MachineJobQuery,
-  MachineJobRequest,
   MachineSettingsInput,
   MachineTranscriptRequest,
   PairMachineInput,
@@ -64,6 +63,7 @@ const CAPABILITIES: MachineCapability[] = [
   "autopilot",
   "t3Connect",
   "launchTokens",
+  "tasklessJobs",
 ];
 
 /**
@@ -217,7 +217,10 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   const { jobs, work } = integrations.runnerHost;
   app.post(
     MACHINE_JOBS_PATH,
-    handle(async (c) => c.json(work.start(await parseBody(c, MachineJobRequest)))),
+    // A task's job or a task-less one: the work checks which, and refuses one it can't read.
+    handle(async (c) =>
+      c.json(work.start(await parseBody(c, z.looseObject({ id: z.string().min(1), kind: z.string() })))),
+    ),
   );
   app.get(
     `${MACHINE_JOBS_PATH}/:id`,
@@ -229,7 +232,8 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
   app.delete(
     `${MACHINE_JOBS_PATH}/:id`,
     handle((c) => {
-      jobs.forget(idParam(c));
+      // A task-less job still going is stopped; it is forgotten once the board has read how it ended.
+      if (!jobs.cancel(idParam(c))) jobs.forget(idParam(c));
       return noContent(c);
     }),
   );

@@ -6,6 +6,8 @@ import {
   MACHINE_SETTINGS_PATH,
   MACHINE_T3_PATH,
   MACHINE_TRANSCRIPT_PATH,
+  MACHINE_OPERATION_KIND,
+  MAX_OPERATION_TIMEOUT_MS,
   MachineJobState,
   MachineSessionResult,
   machineAttachmentPath,
@@ -14,10 +16,14 @@ import {
   type MachineCapability,
   type MachineJobKind,
   type MachineJobRequest,
+  type MachineOperationRequest,
+  type MachineOperationSpec,
+  type MachineOperationTarget,
   type MachineSessionRequest,
   type MachineT3Request,
   type TaskSummary,
 } from "@repo/contracts";
+import type { z } from "zod";
 import { readRunnerOptions } from "../../autopilot/runnerOptions.ts";
 import type { Runner, RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
 import { defaultBranchOf } from "../../autopilot/worktrees.ts";
@@ -72,6 +78,19 @@ export interface RemoteWork {
   /** Runs a custom automation's command on the machine holding its task; null for a task the board holds itself. */
   shell(request: ShellRequest): Promise<ShellResult> | null;
   script(request: ScriptRequest): Promise<ScriptResult> | null;
+  /**
+   * Runs one of the machine's operations, for no task (docs/features/remote-machines.md#jobs-without-a-task): in the
+   * machine user's home, or in its checkout of a project. Checks the machine can and the arguments first, then reads
+   * the job to its end and answers its result. Throws an AppError saying so for a machine too old for it, one that
+   * hasn't answered yet, a project it has no checkout of, a timeout and a cancel (`opts.signal`).
+   */
+  taskless<Args extends z.ZodType>(
+    machineId: string,
+    target: MachineOperationTarget,
+    spec: MachineOperationSpec<Args>,
+    args: z.input<Args>,
+    opts?: TasklessOptions,
+  ): Promise<unknown>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
@@ -104,6 +123,15 @@ export interface RemoteWork {
     machineName: string,
     also?: ReadonlyArray<string | null | undefined>,
   ): Promise<string | null>;
+}
+
+export interface TasklessOptions {
+  /** Less than the operation's own timeout. */
+  timeoutMs?: number;
+  /** What the operation reports as it goes (a clone's progress). */
+  onUpdate?: (patch: Record<string, unknown>) => void;
+  /** Cancels the job: the machine kills what it started, and the call throws. */
+  signal?: AbortSignal;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -232,7 +260,17 @@ export function createRemoteWork(deps: {
         }
         delay = RETRY_MIN_MS;
         lastAnswer = now();
-        if (!res.ok) throw new Error(await refusal(res, machine.name, "run things for a task"));
+        if (!res.ok) {
+          // With the machine's own code: a refused task-less job is a CONFLICT or VALIDATION the caller can show.
+          const refused = ApiErrorBody.safeParse(
+            await res
+              .clone()
+              .json()
+              .catch(() => null),
+          );
+          const message = await refusal(res, machine.name, "run things for a task");
+          throw refused.success ? new AppError(refused.data.error.code, message) : new Error(message);
+        }
         return MachineJobState.parse(await res.json());
       }
     };
@@ -273,7 +311,7 @@ export function createRemoteWork(deps: {
    */
   async function runJob(
     machine: { id: string; name: string },
-    job: MachineJobRequest,
+    job: MachineJobRequest | MachineOperationRequest,
     graceMs: number,
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
   ): Promise<unknown> {
@@ -285,6 +323,10 @@ export function createRemoteWork(deps: {
     const state = await follow(job.id, await ask(MACHINE_JOBS_PATH, json("POST", job), JOB_MARGIN_MS), ask, onUpdate);
     if (state.state === "unknown") {
       throw new Error(`${machine.name} restarted while this was going, so it was cut short`);
+    }
+    if (state.state === "cancelled") {
+      forgetJob(machine.id, job.id);
+      throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
     }
     // The board has the outcome: the machine needn't keep it.
     forgetJob(machine.id, job.id);
@@ -319,7 +361,50 @@ export function createRemoteWork(deps: {
     return state.state === "unknown" && state.started === false ? { kind: "never_started" } : { kind: "unknown" };
   };
 
-  const jobId = (kind: MachineJobKind) => `${kind}-${crypto.randomUUID()}`;
+  const jobId = (kind: MachineJobKind | typeof MACHINE_OPERATION_KIND) => `${kind}-${crypto.randomUUID()}`;
+
+  const taskless: RemoteWork["taskless"] = async (machineId, target, spec, args, opts = {}) => {
+    const machine = { id: machineId, name: services().machines.get(machineId).name };
+    const can = deps.machines.can(machineId, "tasklessJobs");
+    if (can !== true) {
+      throw new AppError(
+        "CONFLICT",
+        can === false
+          ? `${machine.name} runs a version that can't run jobs without a task; update it first`
+          : `${machine.name} hasn't said yet what it can do; try again once it's connected`,
+      );
+    }
+    if (!spec.scopes.includes(target.scope)) {
+      throw new AppError(
+        "VALIDATION",
+        `The operation "${spec.id}" doesn't run ${target.scope === "machine" ? "machine-wide" : "in a project"}`,
+      );
+    }
+    const parsed = spec.args.safeParse(args);
+    if (!parsed.success) {
+      throw new AppError(
+        "VALIDATION",
+        `The operation "${spec.id}" can't take those arguments: ${parsed.error.issues[0]?.message}`,
+      );
+    }
+    opts.signal?.throwIfAborted();
+    const job: MachineOperationRequest = {
+      id: jobId(MACHINE_OPERATION_KIND),
+      kind: MACHINE_OPERATION_KIND,
+      target,
+      operation: spec.id,
+      args: parsed.data as Record<string, unknown>,
+      timeoutMs: Math.min(opts.timeoutMs ?? spec.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS),
+    };
+    // The machine stops it and the read that follows it sees it cancelled.
+    const cancel = () => forgetJob(machine.id, job.id);
+    opts.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate);
+    } finally {
+      opts.signal?.removeEventListener("abort", cancel);
+    }
+  };
 
   const syncSettings: RemoteWork["syncSettings"] = async (machineId) => {
     const settings = machineSettingsOf(services().settings.get());
@@ -523,6 +608,8 @@ export function createRemoteWork(deps: {
 
     shell: (request) => command<ShellResult>("shell", request),
     script: (request) => command<ScriptResult>("script", request),
+
+    taskless,
 
     transcript(ref, offset) {
       if (!ref.machine) return null;
