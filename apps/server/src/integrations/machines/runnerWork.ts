@@ -121,6 +121,17 @@ export function createT3Blocker(deps: {
   };
 }
 
+/**
+ * Whether a thread is in this machine's own T3 Code: one it started (or an agent linked here) names this machine,
+ * which holds while its T3 Code is down (unless T3 Code now reports another environment: it was set up again); one
+ * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner shares that
+ * board's T3 Code, whose threads name no machine).
+ */
+export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId: string | null): boolean =>
+  link.ref.machine
+    ? link.ref.machine.id === machineId && (environmentId === null || link.ref.environmentId === environmentId)
+    : environmentId !== null && link.ref.environmentId === environmentId;
+
 /** Adds a note above whatever detail a run records, as the run's first line. */
 const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
   patch.detail !== undefined ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") } : patch;

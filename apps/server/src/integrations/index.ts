@@ -62,7 +62,7 @@ import { createMachineProjects } from "./machines/projects.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
-import { createMachineRunner, createRunnerWork, createT3Blocker } from "./machines/runnerWork.ts";
+import { createMachineRunner, createRunnerWork, createT3Blocker, isOwnThread } from "./machines/runnerWork.ts";
 import { machineOperations, type MachineOperation } from "./machines/operations.ts";
 import type { FolderRules } from "./machines/projectFolders.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
@@ -412,7 +412,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     local: localRunner,
     t3Blocker,
-    ownThread: (link) => link.ref.environmentId === ownT3.status().environmentId,
+    ownThread: (link) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId),
   });
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
   // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (from origin,

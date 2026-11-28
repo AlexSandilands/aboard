@@ -3,7 +3,7 @@ import type { AutopilotRun, MachineT3Status, TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { asRunnerRequest, createMachineRunner, createT3Blocker, t3StateBlocker } from "./runnerWork.ts";
+import { asRunnerRequest, createMachineRunner, createT3Blocker, isOwnThread, t3StateBlocker } from "./runnerWork.ts";
 
 // The runner every run on a machine goes through (docs/features/remote-machines.md#work-on-the-machine): a run set to
 // T3 Code starts a thread in the machine's own T3 Code when it can, else runs headless and says why; a nudge reaches
@@ -264,5 +264,29 @@ describe("createT3Blocker", () => {
     expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
       "its T3 Code couldn't say whether it has App (T3 Code is not running)",
     );
+  });
+});
+
+describe("isOwnThread", () => {
+  const link = (environmentId: string, machine?: { id: string; name: string }) =>
+    ({ ref: { environmentId, threadId: "thread-1", ...(machine ? { machine } : {}) } }) as Parameters<
+      typeof isOwnThread
+    >[0];
+  const engine = { id: "engine-id", name: "engine" };
+
+  it("knows a thread this machine started by its machine, even while its T3 Code is down", () => {
+    expect(isOwnThread(link("env-engine", engine), "engine-id", "env-engine")).toBe(true);
+    // Not detected: no environment to compare, but the thread names this machine.
+    expect(isOwnThread(link("env-engine", engine), "engine-id", null)).toBe(true);
+    expect(isOwnThread(link("env-other", { id: "other", name: "devbox" }), "engine-id", "env-other")).toBe(false);
+    // Its T3 Code was set up again since: the old environment's thread can't be messaged.
+    expect(isOwnThread(link("env-old", engine), "engine-id", "env-engine")).toBe(false);
+  });
+
+  it("takes a thread naming no machine as its own only in the environment its T3 Code reports", () => {
+    // A board's own runner shares the board's T3 Code, whose threads name no machine.
+    expect(isOwnThread(link("env-board"), "engine-id", "env-board")).toBe(true);
+    expect(isOwnThread(link("env-board"), "engine-id", "env-engine")).toBe(false);
+    expect(isOwnThread(link("env-board"), "engine-id", null)).toBe(false);
   });
 });

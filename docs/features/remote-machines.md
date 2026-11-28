@@ -1182,7 +1182,7 @@ differ from a run on a board:
   says to update it.
 - It starts from origin's copy of its base, after a fetch: the default branch, the epic's integration branch
   (`prBase`) or the base the automation named, by the rules a board uses, and a T3 thread's worktree the same way
-  (`startFromOrigin`). Nothing names `origin/main`.
+  (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
 - The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) on top of the CLI's own
   servers, since a machine set up only as a runner has no registration for it.
 
@@ -1411,7 +1411,8 @@ its slot taken while the thread works (`workingAgents`: its own runs have no `ma
 (`prWaitsForAgent`), and the board counts it against the machine's limits (`machineAgentHold`).
 
 **Nudges.** Fix PRs on the machine nudges the task's thread (`implementingThread`) through the machine's own T3 Code
-when that thread is in it (the same environment) and it can be reached. A thread in another T3 Code (the board's, from
+when that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3 Code
+reports, as a board's own runner's threads are) and it can be reached. A thread in another T3 Code (the board's, from
 before the hand-over) or one its T3 Code can't reach now can't be messaged from there, so the fix starts afresh from
 the PR's branch, which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail
 says "Started afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or
