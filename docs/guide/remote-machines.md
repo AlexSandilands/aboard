@@ -73,7 +73,8 @@ here. If the folder is later moved or deleted, the row says **Folder missing**; 
 > **After updating from a version that cloned by itself:** the machine's earlier clones in
 > `~/.aboard-runner/repos/` are not used. Pull back any tasks the machine holds, delete that `repos` folder and the
 > runner's `worktrees` folder beside it on the machine, then set each project up from its row. A task the machine
-> already holds keeps working in the old clone until you pull it back.
+> already holds keeps working in the old clone until you pull it back, and so does a scheduled automation pinned to
+> the machine until its project is set up there.
 
 ### Logins
 

@@ -60,7 +60,7 @@ export interface WorkingCopiesService {
   /** The board's id for one of this runner's projects; null for one the board hasn't named. */
   boardProjectId(projectId: string): string | null;
   /** Every project the board has given this runner, with the board's id for it and the URL it was cloned from. */
-  boardProjects(): Array<{ boardId: string; project: Project; remoteUrl: string | null }>;
+  boardProjects(): Array<{ boardId: string; project: Project; remoteUrl: string | null; checkout: string | null }>;
   /** Makes the runner's project for one of the board's, at the folder it was cloned to (none for a project with no repository). */
   adoptProject(project: CopiedProject, workspaceRoot: string | null): Project;
   /**
@@ -386,10 +386,11 @@ export function createWorkingCopiesService(
       return named;
     });
 
-  /** The runner's project at `folder`, if it has one. */
+  /** The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it). */
   const projectAt = (folder: string): Project | null => {
     try {
-      return deps.projects.resolve({ workspacePath: folder });
+      const found = deps.projects.resolve({ workspacePath: folder });
+      return found.workspaceRoot === folder ? found : null;
     } catch {
       return null;
     }
@@ -416,7 +417,7 @@ export function createWorkingCopiesService(
         if (!mapping.boardId) return [];
         try {
           const project = deps.projects.get(mapping.projectId);
-          return [{ boardId: mapping.boardId, project, remoteUrl: mapping.remoteUrl }];
+          return [{ boardId: mapping.boardId, project, remoteUrl: mapping.remoteUrl, checkout: mapping.checkout }];
         } catch {
           return [];
         }
@@ -447,6 +448,12 @@ export function createWorkingCopiesService(
       return core.write(() => {
         const mapping = copies.projectFor(project.id, project.remote);
         const machine = machineName || deps.services().settings.get().machineName;
+        // A project of this runner's already at that folder: one an agent made there, or another of the board's.
+        const existing = projectAt(folder);
+        const owner = existing ? copies.project(existing.id) : null;
+        if (owner?.boardId && owner.boardId !== project.id) {
+          throw new AppError("CONFLICT", `That folder is already the checkout of another project on ${machine}`);
+        }
         if (mapping) {
           const held = copies.heldIds().filter((id) => repos.tasks.getAny(id)?.projectId === mapping.projectId);
           if (held.length > 0) {
@@ -464,16 +471,21 @@ export function createWorkingCopiesService(
               `Autopilot is running something for ${project.title} on ${machine}; choose another folder once it ends`,
             );
           }
+          // The board's id is recorded whichever way it was found: by remote, it may be a project an agent made here.
+          const named = { ...mapping, boardId: project.id, remote: project.remote, remoteUrl: project.remoteUrl };
+          if (existing && existing.id !== mapping.projectId) {
+            // The folder already holds a project of this runner's (an agent's there): that one becomes the board's,
+            // and the old one, with no task held, is left unmapped rather than two projects claiming one folder.
+            copies.dropProject(mapping.projectId);
+            copies.setProject({ ...named, projectId: existing.id });
+            copies.setCheckout(existing.id, folder);
+            return existing;
+          }
           // The project it has, moved: never a second one, which would leave the board's id on the old one.
           const moved = deps.projects.update(mapping.projectId, { workspaceRoot: folder });
-          copies.setProject({ ...mapping, remote: project.remote, remoteUrl: project.remoteUrl });
+          copies.setProject(named);
           copies.setCheckout(mapping.projectId, folder);
           return moved;
-        }
-        const existing = projectAt(folder);
-        const owner = existing ? copies.project(existing.id) : null;
-        if (owner?.boardId && owner.boardId !== project.id) {
-          throw new AppError("CONFLICT", `That folder is already the checkout of another project on ${machine}`);
         }
         const adopted = adopt(project, folder);
         copies.setCheckout(adopted.id, folder);

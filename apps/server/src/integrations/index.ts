@@ -522,7 +522,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           .workingCopies.boardProjects()
           // A project with no repository has nothing to push.
           .filter(({ remoteUrl }) => remoteUrl !== null)
-          .map(({ boardId, project }) => ({ projectId: boardId, title: project.title, dir: project.workspaceRoot })),
+          // A normal runner's projects push from the folder the user chose (ADR 0019): none yet reads as not set up,
+          // not as the clone it made by itself before. A board's own runner still pushes from its clones.
+          .map(({ boardId, project, checkout }) => ({
+            projectId: boardId,
+            title: project.title,
+            dir: deps.config.hostedBy ? project.workspaceRoot : checkout,
+          })),
     }),
     updater: createSelfUpdater({
       runsInFlight: workInFlight,

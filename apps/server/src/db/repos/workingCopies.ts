@@ -186,6 +186,10 @@ export function createWorkingCopiesRepo(sql: Sql) {
     setCheckout(projectId: string, checkout: string | null): void {
       sql.run("UPDATE copied_projects SET checkout = ? WHERE project_id = ?", checkout, projectId);
     },
+    /** Forgets what maps one of the runner's projects to the board's; the project itself stays. */
+    dropProject(projectId: string): void {
+      sql.run("DELETE FROM copied_projects WHERE project_id = ?", projectId);
+    },
 
     appliedEdit(id: string): AppliedEditRecord | null {
       const row = sql.get<{ id: string; applied: number; error: string | null; head: number }>(

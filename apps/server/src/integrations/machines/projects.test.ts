@@ -6,7 +6,8 @@ import { CLONE_PROJECT_OPERATION } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { defineOperation } from "./operations.ts";
+import { AppError } from "../../errors.ts";
+import { defineOperation, type MachineOperation } from "./operations.ts";
 
 // A project's folder on a machine, end to end (ADR 0019): the board's Projects view and Set up, the runner's checks
 // and record, and the hand-over that needs it.
@@ -56,11 +57,11 @@ const fakeClone = defineOperation({
   },
 });
 
-async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
+async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}, clone: MachineOperation = fakeClone) {
   const pair = await createBoardAndRunner({
     remotes: { "/work/app": "git@github.com:acme/app.git" },
     autoSetUp: false,
-    runner: { runnerHost: { home: () => home, operations: [fakeClone] } },
+    runner: { runnerHost: { home: () => home, operations: [clone] } },
     ...options,
   });
   stops.push(pair.stop);
@@ -180,5 +181,97 @@ describe("a project's folder on a machine", () => {
     await expect(board.integrations.machineSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
       "update it first",
     );
+  });
+
+  it("takes over a project an agent made at that folder on the machine, naming it the board's", async () => {
+    const { runner, machine, project, projects } = await setup();
+    const folder = join(home, "Projects", "app");
+    const made = runner.services.projects.create({ title: "app", workspaceRoot: folder });
+    runner.db
+      .prepare("INSERT INTO copied_projects (project_id, board_id, remote, remote_url) VALUES (?, NULL, ?, ?)")
+      .run(made.id, "github.com/acme/app", "git@github.com:acme/app.git");
+
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
+    expect(runner.services.workingCopies.boardProjectId(made.id)).toBe(project.id);
+    expect(runner.services.projects.list().filter((p) => p.workspaceRoot === folder)).toHaveLength(1);
+  });
+
+  it("moves a project onto a folder where an agent already made one, which becomes the board's", async () => {
+    const { runner, machine, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app-next");
+    const folder = join(home, "Projects", "app");
+    const made = runner.services.projects.create({ title: "app", workspaceRoot: folder });
+
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(runner.services.workingCopies.boardProjectId(made.id)).toBe(project.id);
+    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
+  });
+
+  it("refuses a folder that is another of the board's projects there", async () => {
+    const { board, machine, project, projects } = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
+    });
+    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
+    await projects.set(machine.id, fork.id, "~/Projects/app");
+    await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow(
+      "That folder is already the checkout of another project on engine",
+    );
+  });
+
+  it("asks a machine it hasn't heard from since starting before handing it a task", async () => {
+    const { board, machine, project, task, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    board.integrations.machines.stop();
+    board.integrations.machines.start();
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    expect(board.services.tasks.summary(task.id).hold).toMatchObject({ machineId: machine.id });
+  });
+
+  it("shows a clone that failed with the machine's sentence until it is dismissed", async () => {
+    const failing = defineOperation({
+      spec: CLONE_PROJECT_OPERATION,
+      run: () =>
+        Promise.reject(new AppError("CONFLICT", "Couldn't clone git@github.com:acme/app.git: Permission denied")),
+    });
+    const { machine, project, projects } = await setup({}, failing);
+    projects.clone(machine.id, project.id, { path: "~/denied/app", url: "git@github.com:acme/app.git" });
+    await vi.waitFor(async () =>
+      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+        state: "failed",
+        error: "Couldn't clone git@github.com:acme/app.git: Permission denied",
+      }),
+    );
+    projects.dismissClone(machine.id, project.id);
+    expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull();
+  });
+
+  it("cancels a clone still going on the machine, and refuses a second one meanwhile", async () => {
+    const stopped = { value: false };
+    const slow = defineOperation({
+      spec: CLONE_PROJECT_OPERATION,
+      run: ({ signal, update }) =>
+        new Promise((_resolve, reject) => {
+          update({ progress: "Receiving objects:  10% (1/10)" });
+          signal.addEventListener("abort", () => {
+            stopped.value = true;
+            reject(new Error("aborted"));
+          });
+        }),
+    });
+    const { machine, project, projects } = await setup({}, slow);
+    projects.clone(machine.id, project.id, { path: "~/slow/app", url: "git@github.com:acme/app.git" });
+    await vi.waitFor(async () =>
+      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+        state: "running",
+        progress: "Receiving objects:  10% (1/10)",
+      }),
+    );
+    expect(() =>
+      projects.clone(machine.id, project.id, { path: "~/slow/again", url: "git@github.com:acme/app.git" }),
+    ).toThrow("That project is being cloned there already");
+    projects.dismissClone(machine.id, project.id);
+    await vi.waitFor(() => expect(stopped.value).toBe(true));
+    await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull());
   });
 });

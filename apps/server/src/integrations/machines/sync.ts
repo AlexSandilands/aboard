@@ -52,7 +52,7 @@ export type CallTool = (params: CallToolParams) => Promise<CallToolReply>;
 
 export interface MachineSyncDeps {
   services: () => Services;
-  machines: Pick<MachinesIntegration, "request" | "list" | "can" | "updatesWithApp">;
+  machines: Pick<MachinesIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "unpushed">;
   /** Sends a machine the board's Autopilot when it changed, so it runs the tasks it holds by it. */
@@ -395,11 +395,15 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     const request = services().holds.prepare(taskId, machineId, await remoteOf(project.workspaceRoot));
     // A runner from before ADR 0019 would clone the project by itself, into a folder the user never chose. A board's
     // own runner still does, and says so by updating with its app.
-    if (
-      request.project.remote &&
-      deps.machines.can(machineId, "checkouts") === false &&
-      !deps.machines.updatesWithApp(machineId)
-    ) {
+    // Not heard from since the board started (Autopilot starting a task right after a restart): asked now, not guessed.
+    if (request.project.remote && deps.machines.can(machineId, "checkouts") === null) {
+      await deps.machines.refresh(machineId);
+    }
+    const checkouts = deps.machines.can(machineId, "checkouts");
+    if (request.project.remote && checkouts === null) {
+      throw new AppError("CONFLICT", `${machine.name} hasn't answered yet; try again once it's connected`);
+    }
+    if (request.project.remote && checkouts === false && !deps.machines.updatesWithApp(machineId)) {
       throw new AppError(
         "CONFLICT",
         `${machine.name} runs a version that clones projects by itself; update it first, then choose ${project.title}'s folder there`,

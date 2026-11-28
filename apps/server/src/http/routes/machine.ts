@@ -327,10 +327,9 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       const { check, folder } = await checkCheckout(path, project.remote, { ...folders, machineName: () => named });
       if (dryRun) return c.json(check);
       if (!check.ok || folder === null) throw new AppError("VALIDATION", check.error ?? "That folder can't be used");
-      const known = copies.projectFor(project);
       copies.setCheckout(project, folder, named);
-      // A project new here gets the board's Autopilot switches for it now.
-      if (!known) services.runnerAutopilot.reapply();
+      // A project new here, or newly the board's, gets the board's Autopilot switches for it now.
+      services.runnerAutopilot.reapply();
       return c.json(check);
     }),
   );

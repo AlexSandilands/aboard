@@ -83,7 +83,8 @@ export function SetUpCheckoutDialog({
   const path = typedPath ?? found[0] ?? "";
   const typed = useDebounced(path.trim(), CHECK_DELAY_MS);
   const check = useMachineFolderCheck(machine.id, view.projectId, mode === "use" ? typed : "");
-  const checked = check.data && typed === path.trim() ? check.data : null;
+  // The previous folder's answer, kept while the new one is asked, is shown as pending, never as this folder's.
+  const checked = check.data && !check.isPlaceholderData && typed === path.trim() ? check.data : null;
 
   const [dest, setDest] = useState(view.clone?.path ?? defaultCloneFolder(view.remote));
   const [url, setUrl] = useState(view.cloneUrls[0]?.url ?? "");
