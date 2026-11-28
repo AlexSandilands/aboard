@@ -13,6 +13,7 @@ import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { addressKind } from "./http/addresses.ts";
 import { messageOf } from "./integrations/util.ts";
+import { withLogPrefix } from "./logging.ts";
 import { mainCheckoutOf } from "./services/projects.ts";
 import type { Services } from "./services/types.ts";
 
@@ -129,7 +130,8 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
     deps.changed();
     try {
       const config = hostedRunnerConfig(deps.board, deps.boardInstanceId, setting.bind);
-      const started = await deps.start(config);
+      // Its lines go to the board's log, so they carry a prefix: everything the runner starts inherits it.
+      const started = await withLogPrefix("[runner]", () => deps.start(config));
       if (closed) {
         await started.close();
         return;

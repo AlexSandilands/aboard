@@ -165,6 +165,36 @@ answers; it exits 0 only when the service is installed and the runner answers.
 
 Windows has no service; `service` says to run `<id>-server --runner` by hand.
 
+### Logs
+
+A running server, board or runner, starts each line it writes with the time in ISO UTC
+(`2026-11-29T08:15:30.123Z [git] …`), then a tag naming the part that wrote it (`[machines]`, `[autopilot]`, `[git]`).
+Where each one goes:
+
+| Server                                   | Its log                                                                                   |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The desktop app's board                  | `server.log` in the app's logs folder (`~/.config/<Name>/logs` on Linux), appended per boot |
+| A runner the desktop board hosts         | the same `server.log`, its lines marked `[runner]` after the time                         |
+| A runner as a service, Linux             | `journalctl --user -u <id>-runner.service` (journald adds its own time too)              |
+| A runner as a service, macOS             | `<data dir>/logs/runner.log`                                                              |
+| Started by hand (`<id>-server`, `--runner`) | the terminal                                                                           |
+
+`installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `main.ts` starts a server, and only then:
+`--version` (which self-update compares exactly), `pair --json` (which the SSH install parses) and the other one-shot
+commands print as they did. A hosted runner's server is started inside `withLogPrefix("[runner]", …)`, an
+`AsyncLocalStorage` scope that its timers, pollers and requests inherit. A call the board routes into the runner's
+store runs in the board's scope, so it isn't marked.
+
+Secrets are kept out of the log as far as patterns can. Every string or error a stamped line carries goes through `scrub`, as does `logInfo(log, tag, msg)`
+(`integrations/util.ts`), which modules use for their info lines: credentials in a URL (`https://***@host`), a token
+in a link (`#token=***`, a T3 pairing link), bearer tokens, JWTs and GitHub or API keys are masked. An object passed to the console is printed as it is, so log
+strings, not request or config objects. Prompt text is never
+passed to a log. `info` is optional on a module's `Logger`, so a fake that only warns still fits.
+
+The PR poller's `[git] polled N of M PRs in R reads` is at debug, and written only when the number of PRs it polls
+(M) changes: an idle
+runner polling the same PR every 20 seconds used to fill its journal with it.
+
 ### Identity
 
 A machine is its `instanceId`: the random id in `<data dir>/instance-id` that every data dir gets on first start
@@ -1277,6 +1307,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | File                                    | What it does                                                         |
 | --------------------------------------- | -------------------------------------------------------------------- |
 | `apps/server/src/main.ts`               | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`   |
+| `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
 | `apps/server/src/app.ts`                | `/api/health` with the role                                           |
 | `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`                              |

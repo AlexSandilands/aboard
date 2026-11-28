@@ -1,6 +1,7 @@
 import { BRAND } from "@repo/contracts";
 import { loadConfig } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./integrations/machines/selfUpdate.ts";
+import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
 
 /** Set when running as an Electron utilityProcess; the desktop shell talks to us over it. */
@@ -21,6 +22,8 @@ const USAGE = `Usage:
   ${BRAND.id}-server --version`;
 
 async function start(args: string[]): Promise<void> {
+  // Only here: a one-shot command's output is read by scripts (self-update compares `--version` exactly).
+  installLogStamp();
   const config = loadConfig(process.env, args);
   const server = await startServer(config);
   const role = config.role === "runner" ? " as a runner" : "";
