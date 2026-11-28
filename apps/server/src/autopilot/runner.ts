@@ -550,7 +550,7 @@ export function createAutopilotRunner(deps: {
       // However the run ended: a hook installer the agent ran may have written over the folder guard's pre-push.
       if (guard) {
         try {
-          if (checkPushGuard(guard) && !armed?.replaced) guardReplaced(task, update);
+          if (checkPushGuard(guard, armed?.mode) && !armed?.replaced) guardReplaced(task, update);
         } catch (error) {
           // Something took the guard away and it couldn't be put back: as much a reason to look as a replaced one.
           guardReplaced(task, update, guardLostNote(messageOf(error)));

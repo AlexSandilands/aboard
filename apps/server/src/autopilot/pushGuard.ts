@@ -14,8 +14,8 @@ import { childEnvironment } from "../integrations/childEnv.ts";
 //
 // Two ways to point git at it, picked at the start of each run (armPushGuard):
 // - config: a config-based hook (`hook.<name>.command`, newer git). It lives outside the folder git reports as the
-//   hooks folder, so a project's hook installer (lefthook, husky, pre-commit, ...) can't write over it, and git runs
-//   the project's own pre-push beside it.
+//   hooks folder, so a project's hook installer (lefthook, husky, pre-commit, ...) can't write over it. The folder
+//   guard is set too, as a backstop for an older git the agent's own shell may find first, which ignores `hook.*`.
 // - folder: the older way, `core.hooksPath` set to a folder of our own. An installer the agent runs then writes into
 //   that folder, so its pre-push is checked against the hash it was written with, and restored, at the start and end
 //   of the run (checkPushGuard).
@@ -98,6 +98,8 @@ ${original === null ? "exit 0\n" : passOn(original, "pre-push", "$input")}`;
 
 /** A file the guard relies on, with what it was written with. */
 interface GuardFile {
+  /** Which guard it is: the folder guard's pre-push or the config guard's. */
+  kind: GuardMode;
   path: string;
   content: string;
   sha256: string;
@@ -167,9 +169,9 @@ export async function installPushGuard(
     path: join(folder, name),
     content: `#!/bin/sh\n${passOn(original, name)}`,
   }));
-  const files = [
-    { path: join(folder, "pre-push"), content: prePushScript(defaultBranch, original) },
-    { path: join(guardDir, "pre-push"), content: prePushScript(defaultBranch, null) },
+  const files: GuardFile[] = [
+    { kind: "folder" as const, path: join(folder, "pre-push"), content: prePushScript(defaultBranch, original) },
+    { kind: "config" as const, path: join(guardDir, "pre-push"), content: prePushScript(defaultBranch, null) },
   ].map((f) => ({ ...f, sha256: sha256(f.content) }));
   for (const file of [...shims, ...files]) writeHook(file.path, file.content);
   const slashes = (path: string) => path.replace(/\\/g, "/");
@@ -180,27 +182,32 @@ export async function installPushGuard(
  * Whether the guard is still what installPushGuard wrote: each pre-push by its hash, and each one's folder a folder of
  * its own (a setup script may delete the folder git names as the hooks folder, or swap in a symlink). Anything else is
  * written back: a folder made again, with the folder guard's other hooks, and a pre-push rewritten. Returns true when
- * something had to be; throws when it couldn't be.
+ * the guard `mode` relies on had to be put back; throws when it couldn't be. In config mode a hook installer writes
+ * over the folder guard's pre-push as a matter of course (the folder is where git says hooks live), while the config
+ * guard holds; that is put back without counting.
  */
-export function checkPushGuard(guard: PushGuard): boolean {
+export function checkPushGuard(guard: PushGuard, mode: GuardMode = "folder"): boolean {
   let replaced = false;
-  for (const dir of new Set(guard.files.map((file) => dirname(file.path)))) {
-    if (isOwnFolder(dir)) continue;
-    replaced = true;
-    rmSync(dir, { force: true });
-    mkdirSync(dir, { recursive: true });
-    for (const shim of guard.shims) if (dirname(shim.path) === dir) writeHook(shim.path, shim.content);
-  }
   for (const file of guard.files) {
+    const dir = dirname(file.path);
+    let changed = false;
+    if (!isOwnFolder(dir)) {
+      changed = true;
+      rmSync(dir, { force: true });
+      mkdirSync(dir, { recursive: true });
+      for (const shim of guard.shims) if (dirname(shim.path) === dir) writeHook(shim.path, shim.content);
+    }
     let now: string | null;
     try {
       now = lstatSync(file.path).isSymbolicLink() ? null : sha256(readFileSync(file.path));
     } catch {
       now = null;
     }
-    if (now === file.sha256) continue;
-    replaced = true;
-    writeHook(file.path, file.content);
+    if (now !== file.sha256) {
+      changed = true;
+      writeHook(file.path, file.content);
+    }
+    if (changed && file.kind === mode) replaced = true;
   }
   return replaced;
 }
@@ -222,12 +229,15 @@ export function folderGuardEnv(folder: string): { GIT_CONFIG_PARAMETERS: string 
 /**
  * The config guard's environment: the guard as a config-based pre-push hook, switched on by name and for the event, so
  * a repository's `hook.<name>.enabled=false` or `hook.pre-push.enabled=false` can't turn it off (command-line config
- * is read last, and the last value wins). The command goes through sh, so the path is quoted. No `core.hooksPath`:
- * the hooks folder stays the repository's, where a hook installer then writes. A git without config-based hooks
- * ignores all of this, so it is only used once the probe has seen git list the guard (armPushGuard).
+ * is read last, and the last value wins). The command goes through sh, so the path is quoted. It is only used once the
+ * probe has seen git list the guard (armPushGuard), but the agent's shell may find another git first (a login shell
+ * that puts /usr/bin ahead of Homebrew, a version manager), and a git without config-based hooks ignores `hook.*`. So
+ * `core.hooksPath` points at the folder guard as well: such a git runs that, and a newer one runs both (the folder's
+ * pre-push then passes on to the repository's own, which so runs once).
  */
-export function configGuardEnv(hook: string): { GIT_CONFIG_PARAMETERS: string } {
+export function configGuardEnv(hook: string, folder: string): { GIT_CONFIG_PARAMETERS: string } {
   const own = [
+    configParameter("core.hooksPath", folder),
     configParameter(`hook.${GUARD_HOOK_NAME}.event`, "pre-push"),
     configParameter(`hook.${GUARD_HOOK_NAME}.command`, shQuote(hook)),
     configParameter(`hook.${GUARD_HOOK_NAME}.enabled`, "true"),
@@ -256,7 +266,7 @@ export const probeHooksWithGit: ProbeHooks = (cwd, env) =>
 export type GuardMode = "config" | "folder";
 
 /**
- * At the start of a run: checks the guard (checkPushGuard), then picks how the agent's git is pointed at it. The
+ * At the start of a run: picks how the agent's git is pointed at the guard, then checks it (checkPushGuard). The
  * config guard only when git, run with the environment the agent gets (childEnvironment), lists it for pre-push; anything else (an older
  * git, no `git hook list`, an error, a git that couldn't be run) falls back to the folder guard, never to no guard.
  * Probed every run, not cached: the agent's git can change between runs.
@@ -265,11 +275,12 @@ export async function armPushGuard(
   guard: PushGuard,
   probe: ProbeHooks = probeHooksWithGit,
 ): Promise<{ mode: GuardMode; env: { GIT_CONFIG_PARAMETERS: string }; replaced: boolean }> {
-  const replaced = checkPushGuard(guard);
-  const config = configGuardEnv(guard.hook);
+  const config = configGuardEnv(guard.hook, guard.folder);
   const listed = await probe(guard.worktree, childEnvironment(config)).catch(() => null);
-  if (listed?.code === 0 && listed.stdout.split(/\r?\n/).some((line) => line.trim() === GUARD_HOOK_NAME)) {
-    return { mode: "config", env: config, replaced };
-  }
-  return { mode: "folder", env: folderGuardEnv(guard.folder), replaced };
+  const mode: GuardMode =
+    listed?.code === 0 && listed.stdout.split(/\r?\n/).some((line) => line.trim() === GUARD_HOOK_NAME)
+      ? "config"
+      : "folder";
+  const replaced = checkPushGuard(guard, mode);
+  return { mode, env: mode === "config" ? config : folderGuardEnv(guard.folder), replaced };
 }

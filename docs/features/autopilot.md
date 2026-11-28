@@ -2040,7 +2040,7 @@ outright. At the start of each run, `armPushGuard` picks one of:
 
 | Mode | Environment (`GIT_CONFIG_PARAMETERS`) | Used when |
 | --- | --- | --- |
-| Config guard (`configGuardEnv`) | `hook.<brand>guard.event=pre-push`, `hook.<brand>guard.command=<the guard, sh-quoted>`, `hook.<brand>guard.enabled=true`, `hook.pre-push.enabled=true` | `git hook list pre-push`, run in the worktree from the agent's PATH with the environment the agent gets (`childEnvironment`), lists `<brand>guard` |
+| Config guard (`configGuardEnv`) | `core.hooksPath=<git dir>/autopilot-hooks` (the folder guard, as a backstop), `hook.<brand>guard.event=pre-push`, `hook.<brand>guard.command=<the guard, sh-quoted>`, `hook.<brand>guard.enabled=true`, `hook.pre-push.enabled=true` | `git hook list pre-push`, run in the worktree from the agent's PATH with the environment the agent gets (`childEnvironment`), lists `<brand>guard` |
 | Folder guard (`folderGuardEnv`) | `core.hooksPath=<git dir>/autopilot-hooks` | anything else: an older git without config-based hooks or `git hook list`, an error, a git that couldn't be run |
 
 The probe runs every run, not once per machine, since the agent's git can change; it can only ever choose between the
@@ -2049,12 +2049,17 @@ two guards, never none.
 **Why the config guard is preferred.** A project's hook installer (lefthook, husky, pre-commit, simple-git-hooks, a
 setup script; often run by `pnpm install` or the like through a `prepare` script) writes into the folder
 `git rev-parse --git-path hooks` names. With the folder guard that is the guard's own folder, so an installer with a
-`pre-push` replaces the guard for the rest of the run. With the config guard `core.hooksPath` isn't touched, so the
-installer writes into the repository's own hooks folder and the guard, outside it, keeps running: git runs config
-hooks and then the hooks folder's `pre-push`, so the guard doesn't pass on to it itself, and the project's own hook
-runs once. Command-line config is read last, so a repository's `hook.<brand>guard.enabled=false`,
-`hook.pre-push.enabled=false` or an empty `hook.<brand>guard.event` can't turn it off. One consequence: an installer
-the agent runs now updates the repository's real hooks folder, as it would in the user's own checkout.
+`pre-push` replaces the guard for the rest of the run. The config guard lives outside that folder, so the installer
+can't reach it: git runs it, then the hooks folder's `pre-push`, and it doesn't pass on to that itself. Command-line
+config is read last, so a repository's `hook.<brand>guard.enabled=false`, `hook.pre-push.enabled=false` or an empty
+`hook.<brand>guard.event` can't turn it off.
+
+**The backstop.** The probe runs the server's `git`, but Codex and Copilot run commands through the user's shell,
+which may find another git first: a macOS login shell puts `/usr/bin` (Apple's older git) ahead of Homebrew's, and
+version managers (mise, asdf, a nix shell) put their own first. A git without config-based hooks ignores every
+`hook.*` entry, so config mode sets `core.hooksPath` to the folder guard as well. Such a git runs the folder guard; a
+newer one runs both, and the folder's `pre-push` passes on to the repository's own, which so runs once. A hook
+installer the agent runs then writes into the folder guard, as in folder mode, while the config guard holds.
 
 **The folder guard.** Its `pre-push` runs the guard and then the repository's own `pre-push`; every other hook just
 runs the repository's own (where git would look: `git rev-parse --git-path hooks` before the guard, so a `~` in
@@ -2068,11 +2073,14 @@ the start of the run (in `armPushGuard`) and again when the agent has finished, 
 any that changed, went missing or became a symlink (removed, never written through). A guard folder that was deleted,
 or swapped for a file or a symlink (a setup script may `rm -rf` the folder git names as the hooks folder, or link it to
 the project's own hooks), is made again, with the folder guard's other hooks. A check that can't put the guard back
-flags the run too, with a note that says so. A replaced guard flags the run (`needsAttention`, raised by the runner through the
+flags the run too, with a note that says so. Only the guard the run's mode relies on counts: in config mode an
+installer writing over the folder's `pre-push` is routine (the config guard holds), so it is put back without a flag.
+A replaced guard flags the run (`needsAttention`, raised by the runner through the
 run's patches; `finish` keeps a flag raised while the run went on, whatever the action returns) and notes on the task:
 "The project's hook installer replaced Autopilot's push guard during this run; restored. Check that the run didn't
 push to the default branch or force-push." The check comes after the fact: with the folder guard, pushes between the
-installer and the end of the run weren't guarded. The Needs attention message is the run's own summary or error; the
+installer and the end of the run weren't guarded. One case goes unflagged: in config mode, an agent whose shell finds
+an older git and runs an installer with a `pre-push` loses the backstop until the end-of-run check puts it back. The Needs attention message is the run's own summary or error; the
 note says why it is flagged. There is no check when the board accepts a run's push or PR (there is no such point
 yet). T3 Code threads get no guard.
 

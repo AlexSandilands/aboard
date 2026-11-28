@@ -60,7 +60,7 @@ const FETCH_FAILED = "Workspace preparation failed during provision worktree: gi
 
 /** The agent's git is pointed at the push guard: the folder guard, or the config hook where git runs those. */
 const GUARDED = new RegExp(
-  `^('core\\.hooksPath=.*autopilot-hooks'|'hook\\.${GUARD_HOOK_NAME}\\.event=pre-push' 'hook\\.${GUARD_HOOK_NAME}\\.command=.*-guard/pre-push.*' 'hook\\.${GUARD_HOOK_NAME}\\.enabled=true' 'hook\\.pre-push\\.enabled=true')$`,
+  `^('core\\.hooksPath=.*autopilot-hooks'|'core\\.hooksPath=.*autopilot-hooks' 'hook\\.${GUARD_HOOK_NAME}\\.event=pre-push' 'hook\\.${GUARD_HOOK_NAME}\\.command=.*-guard/pre-push.*' 'hook\\.${GUARD_HOOK_NAME}\\.enabled=true' 'hook\\.pre-push\\.enabled=true')$`,
 );
 
 const result = (fields: Record<string, unknown>) => JSON.stringify({ type: "result", subtype: "success", ...fields });
@@ -300,7 +300,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await listed.start({ options: { runner: "headless" } });
     const config = listed.jobs[0]!.env?.GIT_CONFIG_PARAMETERS;
     expect(config).toContain(`'hook.${GUARD_HOOK_NAME}.command=`);
-    expect(config).not.toContain("core.hooksPath");
+    // With the folder guard as a backstop, for an older git the agent's shell may find first.
+    expect(config).toMatch(/^'core.hooksPath=.*autopilot-hooks' /);
     // An older git, or one that couldn't be asked: the folder guard, never none.
     for (const probeHooks of [async () => ({ code: 129, stdout: "" }), async () => null]) {
       const older = setup({ probeHooks });
@@ -366,6 +367,39 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       );
     },
   );
+
+  it("in config mode, puts back the folder backstop an installer wrote over without flagging, but flags a changed config guard", async () => {
+    const listed = async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` });
+    let hooks = "";
+    const installer = setup({
+      probeHooks: listed,
+      agent: async (job) => {
+        // What lefthook or husky does: write where the agent's git says hooks live, the folder backstop.
+        const env = childEnvironment(job.env);
+        hooks = resolvePath(
+          job.cwd,
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+        );
+        writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await installer.start({ options: { runner: "headless" } });
+    expect(hooks).toMatch(/autopilot-hooks$/);
+    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+    expect(installer.patches).not.toContainEqual({ needsAttention: true });
+
+    const tampered = setup({
+      probeHooks: listed,
+      agent: async (job) => {
+        const command = /'hook\.[^.]+\.command='\\''(.*?)'\\'''/.exec(job.env?.GIT_CONFIG_PARAMETERS ?? "")?.[1];
+        writeFileSync(command!, "#!/bin/sh\nexit 0\n");
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await tampered.start({ options: { runner: "headless" } });
+    expect(tampered.patches).toContainEqual({ needsAttention: true });
+  });
 
   it("makes the folder guard again when the agent deletes it, and flags the run", async () => {
     let hooks = "";

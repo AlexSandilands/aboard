@@ -42,7 +42,7 @@ const configHooksSupported = (() => {
       cwd: dir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-      env: childEnvironment(configGuardEnv("/x/pre-push")),
+      env: childEnvironment(configGuardEnv("/x/pre-push", "/x/hooks")),
     });
     return listed.split(/\r?\n/).includes(GUARD_HOOK_NAME);
   } catch {
@@ -140,12 +140,13 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(folderGuardEnv("/r/it's/hooks").GIT_CONFIG_PARAMETERS).toBe("'core.hooksPath=/r/it'\\''s/hooks'");
     });
 
-    it("passes the config hook on switched on by name and for pre-push, with its path quoted for sh", () => {
+    it("passes the config hook on switched on by name and for pre-push, with the folder guard as a backstop", () => {
       const name = GUARD_HOOK_NAME;
-      expect(configGuardEnv("C:/my repo/.git/x-guard/pre-push").GIT_CONFIG_PARAMETERS).toBe(
-        `'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
+      expect(
+        configGuardEnv("C:/my repo/.git/x-guard/pre-push", "C:/my repo/.git/autopilot-hooks").GIT_CONFIG_PARAMETERS,
+      ).toBe(
+        `'core.hooksPath=C:/my repo/.git/autopilot-hooks' 'hook.${name}.event=pre-push' 'hook.${name}.command='\\''C:/my repo/.git/x-guard/pre-push'\\''' 'hook.${name}.enabled=true' 'hook.pre-push.enabled=true'`,
       );
-      expect(configGuardEnv("/it's/pre-push").GIT_CONFIG_PARAMETERS).not.toContain("core.hooksPath");
     });
 
     const guarded = (repoPath = repo.checkout) =>
@@ -206,7 +207,9 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           }
         }
         expect(asked.map((a) => a.cwd)).toEqual([guard.worktree]);
-        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(configGuardEnv(guard.hook).GIT_CONFIG_PARAMETERS);
+        expect(asked[0]!.env.GIT_CONFIG_PARAMETERS).toBe(
+          configGuardEnv(guard.hook, guard.folder).GIT_CONFIG_PARAMETERS,
+        );
         expect(asked[0]!.env).not.toHaveProperty(token);
       });
 
@@ -224,9 +227,22 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
       expect(checkPushGuard(guard)).toBe(false);
       rmSync(guard.hook);
-      const armed = await armPushGuard(guard, async () => null);
-      expect(armed.replaced).toBe(true);
+      const armed = await armPushGuard(guard, async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\n` }));
+      expect(armed).toMatchObject({ mode: "config", replaced: true });
       expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
+    });
+
+    it("counts only the guard the mode relies on, and puts back both", async () => {
+      const guard = (await guarded()).pushGuard!;
+      // An installer writes over the folder's pre-push as a matter of course in config mode, while the config guard holds.
+      writeFileSync(join(guard.folder, "pre-push"), "#!/bin/sh\nexit 0\n");
+      expect(checkPushGuard(guard, "config")).toBe(false);
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      rmSync(guard.hook);
+      expect(checkPushGuard(guard, "folder")).toBe(false);
+      expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
+      rmSync(guard.hook);
+      expect(checkPushGuard(guard, "config")).toBe(true);
     });
 
     it("makes the folder again when it was deleted or swapped for a symlink, without writing through the link", async () => {
@@ -254,7 +270,9 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       describe.skipIf(mode === "config" && !configHooksSupported)(`as a ${mode} hook`, () => {
         /** The guard's environment, as armPushGuard gives it in this mode. */
         const envOf = (wt: Worktree) =>
-          mode === "config" ? configGuardEnv(wt.pushGuard!.hook) : folderGuardEnv(wt.pushGuard!.folder);
+          mode === "config"
+            ? configGuardEnv(wt.pushGuard!.hook, wt.pushGuard!.folder)
+            : folderGuardEnv(wt.pushGuard!.folder);
         /** git as the agent runs it: with the guard in its environment. */
         const agentGit = (wt: Worktree, ...args: string[]) =>
           execFileSync("git", args, {
@@ -361,17 +379,43 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
             git(repo.checkout, "config", "hook.pre-push.enabled", "false");
             git(repo.checkout, "config", `hook.${GUARD_HOOK_NAME}.event`, "");
             const log = join(repo.root, "installed.log");
-            installHooks(wt, log);
-            expect(checkPushGuard(wt.pushGuard!)).toBe(false);
+            // It writes into the folder guard, the hooks folder git names; the config guard, outside it, holds.
+            expect(resolve(installHooks(wt, log))).toBe(resolve(wt.pushGuard!.folder));
             commit(wt, "one.txt");
             expect(push(wt, "HEAD:main")).toContain("default branch (main)");
             expect(push(wt, wt.branch)).toBe("pushed");
-            // The installer's hooks run, once a push: the guard leaves them to git.
+            // The installer's hooks run, once a push.
             expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
               "pre-commit",
               "pre-push",
               "pre-push",
             ]);
+            // The folder's pre-push is put back for an older git, without counting as a replaced guard.
+            expect(checkPushGuard(wt.pushGuard!, "config")).toBe(false);
+            expect(readFileSync(join(wt.pushGuard!.folder, "pre-push"), "utf8")).toContain(
+              "Autopilot refused this push",
+            );
+          },
+        );
+
+        it.runIf(mode === "config")(
+          "still refuses through the folder guard when the agent's git ignores the config hook",
+          async () => {
+            const wt = await guarded();
+            // An older git first on the agent's shell PATH runs no `hook.*` command: stand in for it with a no-op one.
+            const noop = join(repo.root, "noop-pre-push");
+            writeFileSync(noop, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+            const env = childEnvironment(configGuardEnv(noop.replace(/\\/g, "/"), wt.pushGuard!.folder));
+            writeFileSync(join(wt.path, "one.txt"), "one\n");
+            git(wt.path, "add", "one.txt");
+            git(wt.path, "commit", "--quiet", "-m", "one");
+            let refused = "";
+            try {
+              execFileSync("git", ["push", "--quiet", "origin", "HEAD:main"], { cwd: wt.path, env, stdio: "pipe" });
+            } catch (error) {
+              refused = String((error as { stderr?: unknown }).stderr ?? error);
+            }
+            expect(refused).toContain("default branch (main)");
           },
         );
 
