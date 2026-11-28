@@ -66,6 +66,8 @@ export function createPrPoller(deps: {
   const { hosts } = deps;
   const log: PollLogger = deps.log ?? console;
   let polling = false;
+  /** The last poll line logged, so a run of identical polls logs once. */
+  let lastPollLine = "";
   const timers: NodeJS.Timeout[] = [];
   /** Last error logged per link (or host), so a persistent failure is logged once. */
   const loggedErrors = new Map<string, string>();
@@ -195,7 +197,10 @@ export function createPrPoller(deps: {
       const due = links.filter((l) => prIsDue(l.link, now, isViewed(l.link.taskId, now)));
       if (due.length === 0) return;
       const reads = await pollLinks(due);
-      log.debug?.(`[git] polled ${due.length} of ${links.length} PRs in ${reads} reads`);
+      // Only when the counts change: the same line every 20 s was most of an idle runner's log.
+      const line = `[git] polled ${due.length} of ${links.length} PRs in ${reads} reads`;
+      if (line !== lastPollLine) log.debug?.(line);
+      lastPollLine = line;
     } catch (error) {
       log.warn(`[git] poll failed: ${messageOf(error)}`);
     } finally {

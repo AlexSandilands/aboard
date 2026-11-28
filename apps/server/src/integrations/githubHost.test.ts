@@ -324,6 +324,29 @@ describe("github poller schedule", () => {
     expect(gh.requests).toHaveLength(1);
   });
 
+  it("logs nothing at info while idle, and the poll line at debug only when its counts change", async () => {
+    const gh = createFakeGithub();
+    fakes(gh, 1, 2);
+    const links = [ghLink("l1", 1)];
+    const lines: Record<"info" | "debug" | "warn", string[]> = { info: [], debug: [], warn: [] };
+    const log = {
+      info: (msg: string) => void lines.info.push(msg),
+      debug: (msg: string) => void lines.debug.push(msg),
+      warn: (msg: string) => void lines.warn.push(msg),
+    };
+    const { services } = fakeServices(links);
+    const github = createGithubStack({ services: () => services, runGh: gh.runGh, fetch: gh.fetch, log });
+    for (let i = 0; i < 5; i++) await github.pollAll(Date.now() + i * 3 * 60_000);
+    links.push(ghLink("l2", 2));
+    await github.pollAll(Date.now() + 20 * 60_000);
+    expect(gh.requests).toHaveLength(6);
+    expect(lines).toEqual({
+      info: [],
+      debug: ["[git] polled 1 of 1 PRs in 1 reads", "[git] polled 2 of 2 PRs in 1 reads"],
+      warn: [],
+    });
+  });
+
   it("leaves a PR GitHub can't find, and a refused host, alone until the warm interval", async () => {
     const { gh, github, warnings } = setup([ghLink("bad", 404)]);
     await github.pollAll();
