@@ -206,7 +206,8 @@ nothing to click. If the machine can't be reached at that moment, the task comes
 - **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 in a softer colour,
   with no pill. The panel says **Ran on devbox**.
 - **The activity says so in one line**: "devbox handed this back: done".
-- **The machine tidies up after it.** It removes the task's worktrees and branches that have nothing to lose. A
+- **The machine tidies up after it.** It removes the task's worktrees and branches that have nothing to lose (a
+  session still open there keeps its folder). A
   worktree with uncommitted changes, or with commits that aren't on GitHub, is kept, and the activity line names it:
   "Kept 1 worktree there with work not pushed: …". Push your work before you finish a task on a machine.
 - **Reopening it** follows the usual rules: it starts where the task, or its project, is set to run.

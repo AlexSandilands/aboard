@@ -224,14 +224,18 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     repo.git(unpushed, "commit", "-m", "not pushed");
     const dirty = repo.worktree("1-cccccccc", "autopilot/1-cccccccc");
     writeFileSync(join(dirty, "scratch.txt"), "uncommitted\n");
-    const sessions = [empty, unpushed, dirty, repo.repo];
-    sessions.forEach((cwd, i) => {
-      runner.services.links.add(
-        task.id,
-        { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
-        "claude",
-      );
-    });
+    // A session still open at its prompt: its folder stays, though it has nothing to lose.
+    const open = repo.worktree("1-dddddddd", "autopilot/1-dddddddd");
+    const sessions = [empty, unpushed, dirty, repo.repo, open];
+    const links = sessions.map(
+      (cwd, i) =>
+        runner.services.links.add(
+          task.id,
+          { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
+          "claude",
+        ).id,
+    );
+    runner.services.links.setSnapshot(links[4]!, { status: "idle", inApp: false });
     await finishThere(pair, "wont_do");
 
     await pair.handBack();
@@ -242,6 +246,7 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
     expect(existsSync(unpushed)).toBe(true);
     expect(existsSync(dirty)).toBe(true);
     expect(existsSync(join(repo.repo, "README.md"))).toBe(true);
+    expect(existsSync(open)).toBe(true);
     const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
     expect(released?.payload).toMatchObject({
       handedBack: "wont_do",
@@ -251,6 +256,52 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
       ]),
     });
     expect(released?.payload.kept).toHaveLength(2);
+  });
+
+  it("removes a worktree whose work is in the merged PR, though its branch is on no branch of origin", async () => {
+    const repo = repoWithWorktrees();
+    const pair = await setup({ runnerWorktreesDir: repo.worktrees });
+    const { board, runner, task } = pair;
+    const commit = (path: string, file: string) => {
+      writeFileSync(join(path, file), `${file}\n`);
+      repo.git(path, "add", ".");
+      repo.git(path, "commit", "-m", file);
+      return repo.git(path, "rev-parse", "HEAD");
+    };
+    // Squash-merged, its remote branch deleted: the commit is on no branch of origin, but it is the PR's head.
+    const merged = repo.worktree("1-aaaaaaaa", "autopilot/1-aaaaaaaa");
+    const head = commit(merged, "feature.txt");
+    // Work beyond what merged: kept.
+    const beyond = repo.worktree("1-bbbbbbbb", "autopilot/1-bbbbbbbb");
+    commit(beyond, "other.txt");
+    [merged, beyond].forEach((cwd, i) => {
+      runner.services.links.add(
+        task.id,
+        { agentSession: { harness: "claude-code", sessionId: SESSION.replace(/.$/, String(i)), cwd } },
+        "claude",
+      );
+    });
+    runner.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
+    await finishThere(pair);
+    const prLink = board.services.tasks.detail(task.id).links.find((l) => l.kind === "pr")!;
+    board.services.links.setSnapshot(prLink.id, {
+      state: "merged",
+      title: "Ship the thing",
+      checks: "passing",
+      reviewDecision: null,
+      mergeable: "mergeable",
+      headRef: "autopilot/1-aaaaaaaa",
+      updatedAt: new Date().toISOString(),
+      headOid: head,
+    });
+
+    await pair.handBack();
+
+    expect(board.services.tasks.summary(task.id).hold).toBeNull();
+    expect(existsSync(merged)).toBe(false);
+    expect(existsSync(beyond)).toBe(true);
+    const released = board.services.tasks.detail(task.id).events.find((e) => e.type === "released");
+    expect(released?.payload).toMatchObject({ handedBack: "done", kept: [{ path: beyond, why: "unpushed" }] });
   });
 });
 

@@ -271,13 +271,17 @@ const ReleasedPayload = StatePayload.extend({
 /**
  * `DELETE /machine/tasks/:id`: the board taking the task back. A board's hand-back of a finished task
  * (`releaseIfIdle` capability) passes `ifIdle`, so the runner refuses (CONFLICT) while a run, job or busy session for
- * the task is going there, and `handBack`, so it removes the task's worktrees it can lose first; `merged` when the
- * task's pull request merged, so a clean worktree whose commits are only on a merged branch goes too.
+ * the task is going there, and `handBack`, so it removes the task's worktrees it can lose first. `mergedHeads` are
+ * the head commits of the task's merged pull requests, comma-separated: a clean worktree whose tip is one of them, or
+ * behind one, goes too, though its commits may be on no branch of `origin` any more (a squash merge that deleted it).
  */
 export const ReleaseQuery = z.object({
   ifIdle: z.literal("1").optional(),
   handBack: HandBackReason.optional(),
-  merged: z.literal("1").optional(),
+  mergedHeads: z
+    .string()
+    .regex(/^[0-9a-f]{7,64}(,[0-9a-f]{7,64})*$/)
+    .optional(),
 });
 export type ReleaseQuery = z.infer<typeof ReleaseQuery>;
 

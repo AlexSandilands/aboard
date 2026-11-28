@@ -1,6 +1,7 @@
 import {
   AUTOPILOT_ACTIVE_STATUSES,
   agentAtWorkOn,
+  isRunningSession,
   taskLabel,
   type KeptWorktree,
   type LogPosition,
@@ -57,7 +58,8 @@ export function createRunnerRelease(deps: {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
     for (const link of s.tasks.summary(taskId).links) {
-      if (link.kind === "agent_session") paths.add(link.ref.cwd);
+      // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder.
+      if (link.kind === "agent_session" && !isRunningSession(link.snapshot?.status)) paths.add(link.ref.cwd);
     }
     // Never a project's own checkout, nor anything else the user keeps: only what this machine made for runs.
     return [...paths].filter((path) => {
@@ -66,14 +68,26 @@ export function createRunnerRelease(deps: {
     });
   };
 
+  /** Whether the worktree's tip is one of the merged PRs' heads, or behind one: its work is in what merged. */
+  const inMerged = async (path: string, mergedHeads: readonly string[]): Promise<boolean> => {
+    if (mergedHeads.length === 0) return false;
+    const tip = await deps.runGit(["rev-parse", "HEAD"], path);
+    if (tip.code !== 0) return false;
+    for (const head of mergedHeads) {
+      const behind = await deps.runGit(["merge-base", "--is-ancestor", tip.stdout.trim(), head], path);
+      if (behind.code === 0) return true;
+    }
+    return false;
+  };
+
   /** Removes the task's worktrees that hold nothing to lose; returns the ones kept. */
-  const cleanUp = async (paths: readonly string[], merged: boolean): Promise<KeptWorktree[]> => {
+  const cleanUp = async (paths: readonly string[], mergedHeads: readonly string[]): Promise<KeptWorktree[]> => {
     const kept: KeptWorktree[] = [];
     for (const path of paths) {
       try {
         const outcome = await removeWorktree(deps.runGit, path, {
-          // A merged PR's commits are on its base: a clean worktree goes whatever its branch has.
-          onlyEmpty: !merged,
+          // Commits on no branch of `origin` are kept, unless they are what a merged PR ended at.
+          onlyEmpty: !(await inMerged(path, mergedHeads)),
           branchPrefixes: [AUTOPILOT_BRANCH_PREFIX, SESSION_BRANCH_PREFIX],
         });
         if (outcome === "dirty") kept.push({ path, why: "dirty" });
@@ -102,7 +116,7 @@ export function createRunnerRelease(deps: {
         throw new AppError("CONFLICT", `${taskLabel(task)} isn't finished on ${s.settings.get().machineName}`);
       }
       // Read before the release, which may drop the task's rows here (and its runs and links with them).
-      const kept = await cleanUp(worktreesOf(s, taskId), query.merged === "1");
+      const kept = await cleanUp(worktreesOf(s, taskId), query.mergedHeads?.split(",") ?? []);
       // Something may have started while git worked: the task stays, and the board tries again later.
       if (query.ifIdle) {
         const reason = busy(s, taskId);

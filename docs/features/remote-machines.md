@@ -809,17 +809,19 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
   correction may change the task.
 - **How.** The release as [below](#taking-a-task-back), with `DELETE /machine/tasks/:id?ifIdle=1&handBack=<reason>`
-  (and `merged=1` when the task's PR merged, as the board polls it). The runner (`integrations/machines/runnerRelease.ts`)
+  (and `mergedHeads=<sha,…>`, the head commits of the task's merged PRs as the board polled them). The runner (`integrations/machines/runnerRelease.ts`)
   refuses (CONFLICT) while a job for the task is going there (`jobs.runningFor`), an Autopilot run of its own or the
   board's is queued or going, or an agent is at work on it, and also while its own copy isn't finished: the board's
   copy may be behind (reopened there). A refusal is no failure: the task stays held and the board asks again after
   `HAND_BACK_RETRY_MS` (2 minutes). Other failures are logged. Once the hold has ended the board fetches `origin`, as
   Pull back does, but leaves where the task runs alone: a reopened task starts where it, or its project, is set to.
 - **Cleaning up on the machine.** Before it releases, the runner reads the task's worktrees while it still has the
-  task's rows (a release may drop them): its runs' `worktreePath` and its agent sessions' folders, only those inside
-  its worktrees folder, never a project's checkout. Each goes through `removeWorktree` with the Autopilot and session
-  branch prefixes: one with uncommitted changes is kept (`dirty`), and, unless the PR merged, one whose branch has
-  commits on no branch of `origin` too (`unpushed`), so a Won't do task's unpushed work is never lost. Then it checks
+  task's rows (a release may drop them): its runs' `worktreePath` and the folders of its agent sessions whose process
+  is gone (an open session, idle at its prompt, keeps its folder), only those inside its worktrees folder, never a
+  project's checkout. Each goes through `removeWorktree` with the Autopilot and session branch prefixes: one with
+  uncommitted changes is kept (`dirty`), and one whose branch has commits on no branch of `origin` too (`unpushed`),
+  so a Won't do task's unpushed work is never lost, unless its tip is one of `mergedHeads` or behind one: a squash
+  merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged. Then it checks
   again that nothing started meanwhile, and logs `released` with `handBack {reason, kept}`.
 - **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
   done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.

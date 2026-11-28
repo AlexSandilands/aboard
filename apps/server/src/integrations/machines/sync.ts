@@ -493,7 +493,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
 
   const release = async (
     taskId: string,
-    opts: { force?: boolean; handBack?: { reason: HandBackReason; merged: boolean } },
+    opts: { force?: boolean; handBack?: { reason: HandBackReason; mergedHeads: readonly string[] } },
     actor: string,
   ): Promise<TaskDetail> => {
     const hold = services().holds.get(taskId);
@@ -508,8 +508,13 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     try {
       // Edits made here go first, so they are in what the machine gives back.
       await sendInOrder(machine.id);
-      const query: ReleaseQuery = opts.handBack
-        ? { ifIdle: "1", handBack: opts.handBack.reason, ...(opts.handBack.merged ? { merged: "1" } : {}) }
+      const { handBack } = opts;
+      const query: ReleaseQuery = handBack
+        ? {
+            ifIdle: "1",
+            handBack: handBack.reason,
+            ...(handBack.mergedHeads.length > 0 ? { mergedHeads: handBack.mergedHeads.join(",") } : {}),
+          }
         : {};
       const search = new URLSearchParams(query).toString();
       const res = await deps.machines.request(
@@ -576,9 +581,17 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   };
 
   async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason): Promise<void> {
-    const merged = task.links.some((l) => l.kind === "pr" && l.snapshot?.state === "merged");
+    // What the task's merged PRs ended at, as the board polled them: the machine drops a worktree whose work is in one.
+    const mergedHeads = task.links.flatMap((l) =>
+      l.kind === "pr" &&
+      l.snapshot?.state === "merged" &&
+      l.snapshot.headOid &&
+      /^[0-9a-f]{7,64}$/.test(l.snapshot.headOid)
+        ? [l.snapshot.headOid]
+        : [],
+    );
     try {
-      await release(task.id, { handBack: { reason, merged } }, HAND_BACK_ACTOR);
+      await release(task.id, { handBack: { reason, mergedHeads } }, HAND_BACK_ACTOR);
       refusedAt.delete(task.id);
     } catch (error) {
       refusedAt.set(task.id, now().getTime());
