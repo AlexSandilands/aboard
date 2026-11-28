@@ -8,12 +8,14 @@ import {
   isAutopilotSessionName,
   isSupersededRun,
   orchestrateChanged,
+  orchestrateEntry,
   orchestrateQuietSince,
   orchestrateSeenStuck,
   orchestrateStallBucket,
   resolveAutopilot,
   unretiredKey,
   type AutopilotRun,
+  type OrchestrateFingerprintTask,
 } from "./autopilot.ts";
 
 type Mode = "inherit" | "on" | "preview" | "off";
@@ -252,6 +254,25 @@ describe("Orchestrate's fingerprint", () => {
     // A new head since that look is something to look at first.
     expect(orchestrateSeenStuck(["t1|in_progress||pr:p:open/a/passing/mergeable|quiet:3"], entry)).toBe(false);
     expect(orchestrateSeenStuck(["t10|in_progress||pr:p:open/b/passing/mergeable|quiet:4"], entry)).toBe(false);
+  });
+
+  it("tells a new problem of the same kind from the one already seen", () => {
+    const task = (stepIds: string, flaggedRunId: string | null = null): OrchestrateFingerprintTask => ({
+      id: "t1",
+      archivedAt: null,
+      status: "in_progress",
+      autoMerge: null,
+      manual: false,
+      links: [],
+      quietSince: ago(10),
+      flaggedRunId,
+      attention: [
+        { kind: "blocked_step", severity: "warning", message: "Blocked", key: "steps", fingerprint: stepIds },
+      ],
+    });
+    expect(orchestrateEntry(task("s1"), now)).not.toBe(orchestrateEntry(task("s2"), now));
+    expect(orchestrateEntry(task("s1", "r1"), now)).not.toBe(orchestrateEntry(task("s1", "r2"), now));
+    expect(orchestrateEntry(task("a|b"), now)).toMatch(/^t1\|in_progress\|blocked_step:steps:a\/b\|quiet:0$/);
   });
 
   it("counts a PR's new head and a session's end as activity", () => {

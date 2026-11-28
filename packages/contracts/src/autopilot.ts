@@ -696,6 +696,11 @@ export type OrchestrateFingerprintTask = Pick<
 > & {
   /** The task's last activity that isn't Orchestrate's own (see `orchestrateQuietSince`). */
   quietSince: string;
+  /**
+   * The newest Autopilot run whose flag stands on the task. A run that fails again flags the task with the same kind
+   * and often the same message, and is still something new.
+   */
+  flaggedRunId?: string | null;
 };
 
 /**
@@ -738,7 +743,13 @@ export function orchestrateEntry(t: OrchestrateFingerprintTask, now: Date): stri
   const parts = [
     t.id,
     t.status,
-    [...new Set(t.attention.map((a) => a.kind))].sort().join(","),
+    // Each reason's key and fingerprint change exactly when a new problem replaces the one seen (another blocked
+    // step, a session failing again), which its kind alone doesn't show.
+    t.attention
+      .map((a) => `${a.kind}:${a.key}:${a.fingerprint}`.replaceAll("|", "/"))
+      .sort()
+      .join(";"),
+    ...(t.flaggedRunId ? [`run:${t.flaggedRunId}`] : []),
     ...t.links.flatMap((l) => {
       if (l.kind === "pr") {
         const s = l.snapshot;

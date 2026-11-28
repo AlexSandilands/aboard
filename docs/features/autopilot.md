@@ -1081,7 +1081,8 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   repeats).
 - **Nothing new, no run** (#241). The user may be away for days, so a slot whose board looks as it did at the last
   look is skipped. `orchestrateFingerprint` in contracts gives one entry per task `orchestrateNeedsLooking` counts: its
-  status, its attention kinds, each PR's state, head, checks and mergeability, each thread's or session's status, and
+  status, its attention reasons (kind, key and fingerprint, so another blocked step or a session failing again is new),
+  the newest Autopilot run whose flag stands on it (a run that fails again with the same message is new too), each PR's state, head, checks and mergeability, each thread's or session's status, and
   a **stall bucket** (`orchestrateStallBucket`: under 30 minutes, 30 minutes, 2, 8 or 24 hours) of how long it has been
   quiet. Quiet (`orchestrateQuietSince`) runs from the task's last activity by anyone but Orchestrate and Autopilot
   (Orchestrate's runs write as `ORCHESTRATE_ACTOR` through `boardActor`, so their notes and requests don't count, and

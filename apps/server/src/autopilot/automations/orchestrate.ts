@@ -134,6 +134,10 @@ function fingerprintTasks(services: Services, projectId: string, now: Date) {
     .map((t) => ({
       ...t,
       quietSince: orchestrateQuietSince(t, services.tasks.lastActivityAt(t.id, NOT_ACTIVITY), now),
+      flaggedRunId: t.attention.some((a) => a.kind === "autopilot")
+        ? (services.autopilot.runsForTask(t.id, 20).find((r) => !r.dryRun && r.needsAttention && !r.dismissedAt)?.id ??
+          null)
+        : null,
     }));
 }
 

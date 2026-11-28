@@ -307,6 +307,29 @@ describe("Orchestrate skipping slots with nothing new", () => {
     expect(orchestrateState(s, project.id, new Date()).hold).toBe("unchanged");
   });
 
+  it("looks again when an Autopilot run on a task fails again, with the same message", async () => {
+    const { s, busyTask, pass, on, agentRuns } = setup();
+    const task = busyTask();
+    const fail = (key: string) => {
+      const run = s.autopilot.record({
+        automation: "fix_prs",
+        candidate: { dedupeKey: key, summary: "fix PR #7", taskId: task.id },
+        dryRun: false,
+      })!;
+      s.autopilot.finish(run.id, { status: "failed", error: "Push refused", needsAttention: true });
+    };
+    fail("fix:1");
+    on({ everyMinutes: 5 });
+    await pass();
+    expect(agentRuns).toHaveLength(1);
+    await pass(5 * MINUTE);
+    expect(agentRuns).toHaveLength(1);
+    // Orchestrate retried it, and it failed the same way: the same kind and message, but a new failure.
+    fail("fix:2");
+    await pass(10 * MINUTE);
+    expect(agentRuns).toHaveLength(2);
+  });
+
   it("looks again in the next slot after a run that failed", async () => {
     let fail = true;
     const { busyTask, pass, on, agentRuns } = setup({
