@@ -3,7 +3,10 @@ import {
   BRAND,
   MACHINE_PUSH_CHECKING,
   type Machine,
+  type MachineCloneUrl,
   type MachineLogin,
+  type MachineProjectState,
+  type MachineProjectView,
   type MachinePush,
   type MachineRoute,
   type MachineT3State,
@@ -46,7 +49,7 @@ export const pushFailing = (push: MachinePush): boolean => push.state === "faili
 export const PUSH_WORDS: Record<MachinePush["state"], string> = {
   ok: "Can push",
   failing: "Can't push",
-  "not-cloned": "Not cloned yet",
+  "not-cloned": "Not set up yet",
   unknown: "Couldn't check",
 };
 
@@ -309,4 +312,45 @@ export function t3Line(machine: Machine): T3Line {
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };
   return { badge, text: texts[machine.t3.state], connect: true };
+}
+
+// --- Each project's folder on the machine (docs/features/remote-machines.md#projects-on-a-machine) ---
+
+/** How a project's checkout on a machine reads on its row. */
+export const CHECKOUT_BADGES: Record<MachineProjectState, { tone: BadgeTone | "outline"; label: string }> = {
+  ready: { tone: "success", label: "Set up" },
+  missing: { tone: "error", label: "Folder missing" },
+  "not-set-up": { tone: "outline", label: "Not set up" },
+  unknown: { tone: "outline", label: "Not known yet" },
+};
+
+/** What the row says under the project's name, and the button it offers. */
+export function checkoutLine(
+  view: Pick<MachineProjectView, "state" | "path" | "clone">,
+  machineName: string,
+): { text: string | null; action: string | null } {
+  if (view.clone?.state === "running") return { text: view.clone.progress ?? "Starting the clone…", action: null };
+  switch (view.state) {
+    case "ready":
+      return { text: view.path, action: "Use another folder…" };
+    case "missing":
+      return { text: `${view.path ?? "The folder"} isn't there any more. Choose it again.`, action: "Set up again…" };
+    case "not-set-up":
+      return { text: `Tasks can't run on ${machineName} until you choose its folder.`, action: "Set up…" };
+    case "unknown":
+      return { text: null, action: null };
+  }
+}
+
+/** Where to offer a clone first: a folder named after the repository in the home folder. */
+export function defaultCloneFolder(remote: string): string {
+  const name = remote.split("/").pop() || "repo";
+  return `~/${name}`;
+}
+
+/** How a clone URL reads in the dialog, with what is known of pushing over it. */
+export function cloneUrlNote(url: Pick<MachineCloneUrl, "transport" | "pushes">, machineName: string): string | null {
+  if (url.pushes === true) return `pushes work from ${machineName}`;
+  if (url.pushes === false) return `pushes fail from ${machineName}`;
+  return null;
 }

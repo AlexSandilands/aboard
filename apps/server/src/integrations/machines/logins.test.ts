@@ -296,7 +296,11 @@ describe("pushing from each project's checkout", () => {
   it("shows a project with no checkout as not cloned", async () => {
     const gone = join(tmpdir(), `${BRAND.id}-no-such-checkout`);
     const push = await runner({ url: "x", push: ok, dir: gone }).settle();
-    expect(push).toMatchObject({ state: "not-cloned", transport: null, detail: "Checked once it is cloned here." });
+    expect(push).toMatchObject({
+      state: "not-cloned",
+      transport: null,
+      detail: "Checked once its folder is set up here.",
+    });
   });
 
   it("checks a pass again after 10 minutes and a failure after a minute", async () => {

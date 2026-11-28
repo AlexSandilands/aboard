@@ -234,7 +234,7 @@ async function pushCheck(
   const base = { projectId: target.projectId, title: target.title };
   const none = { transport: null, host: null, command: null } as const;
   if (!target.dir || !existsSync(join(target.dir, ".git"))) {
-    return { ...base, ...none, state: "not-cloned", detail: "Checked once it is cloned here." };
+    return { ...base, ...none, state: "not-cloned", detail: "Checked once its folder is set up here." };
   }
   const git = probes.find("git");
   if (!git) return { ...base, ...none, state: "unknown", detail: "`git` isn't on the runner's PATH." };

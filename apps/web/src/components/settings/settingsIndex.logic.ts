@@ -49,13 +49,15 @@ const draft = (id: string, title: string, description: string, keywords: Readonl
 
 /**
  * Cards and rows whose ids can't be listed: one per GitHub host `gh` is signed in to, one per custom model, one per
- * custom hand-off and one per ticket system. A row may use one of these prefixes without an entry of its own.
+ * custom hand-off, one per ticket system and a project's folder on each machine. A row may use one of these prefixes
+ * without an entry of its own.
  */
 export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "integrations.github.host-",
   "agents.models.custom.",
   "agents.handoffs.",
   "integrations.tickets.system-",
+  "project.general.machine-folder.",
 ];
 
 /** Orchestrate's row in the Autopilot list, which opens its detail. */

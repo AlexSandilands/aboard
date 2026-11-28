@@ -69,6 +69,16 @@ describe("handing a task to a machine", () => {
     expect(board.events.some((e) => e.type === "task.upserted" && e.task.id === task.id)).toBe(true);
   });
 
+  it("clones nothing for a board's own runner from a URL that isn't a repository on a host", async () => {
+    const { runner } = await setup();
+    const { checkouts } = runner.integrations.runnerHost;
+    for (const remoteUrl of ["ext::sh@evil:run", "--upload-pack=x@evil:run"]) {
+      await expect(checkouts.ensure({ id: "p", title: "P", remote: "evil/run", remoteUrl })).rejects.toThrow(
+        /isn't a repository URL/,
+      );
+    }
+  });
+
   it("takes a task back with its last changes, and the machine drops its copy", async () => {
     const { board, runner, machine, task } = await setup();
     await board.integrations.machineSync.handOver(task.id, machine.id, "user");
@@ -98,31 +108,74 @@ describe("handing a task to a machine", () => {
     expect(runner.services.tasks.summary(task.id).projectId).toBe(there.id);
   });
 
-  it("says so when the machine can't reach the repository, and hands nothing over", async () => {
-    const { board, runner, machine, task } = await setup({
-      remotes: { "/work/app": "git@github.com:acme/private.git" },
-      clone: () =>
-        Promise.resolve({ code: 128, stdout: "", stderr: "Cloning...\nfatal: Could not read from remote repository." }),
+  it("refuses a project that isn't set up on the machine, and hands nothing over", async () => {
+    const { board, runner, machine, task, cloned } = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git" },
+      autoSetUp: false,
     });
     await expect(board.integrations.machineSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
-      "engine can't clone git@github.com:acme/private.git: fatal: Could not read from remote repository.",
+      "App isn't set up on engine: choose its folder there under Settings › Machines › engine › Projects",
     );
+    // Nothing is cloned for the user (ADR 0019).
+    expect(cloned).toEqual([]);
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
     expect(runner.services.workingCopies.role(task.id)).toBeNull();
   });
 
-  it("clones nothing from a URL that isn't a repository on a host", async () => {
-    const { board, runner, machine, task, cloned } = await setup({ remotes: { "/work/app": "ext::sh@evil:run" } });
+  it("refuses a project whose folder on the machine is gone", async () => {
+    const { board, runner, machine, task } = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git" },
+      autoSetUp: false,
+    });
+    const project = {
+      id: task.projectId,
+      title: "App",
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    };
+    runner.services.workingCopies.setCheckout(project, "/nowhere/app");
     await expect(board.integrations.machineSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
-      "ext::sh@evil:run isn't a repository URL this machine can clone",
+      "App's folder on engine, /nowhere/app, isn't there any more",
     );
-    expect(cloned).toEqual([]);
     expect(runner.services.workingCopies.role(task.id)).toBeNull();
-    const project = { id: "p", title: "P", remote: "evil/run" };
-    const { checkouts } = runner.integrations.runnerHost;
-    await expect(checkouts.ensure({ ...project, remoteUrl: "--upload-pack=x@evil:run" })).rejects.toThrow(
-      /isn't a repository URL/,
+  });
+
+  it("hands over a project with no repository, which needs no folder", async () => {
+    const { board, runner, machine, task } = await setup({ autoSetUp: false });
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    expect(runner.services.workingCopies.role(task.id)).toBe("held");
+  });
+
+  it("refuses a hand-over from a board that doesn't set projects up, saying to update it", async () => {
+    const { board, machine, task } = await setup({ remotes: { "/work/app": "git@github.com:acme/app.git" } });
+    const request = board.services.holds.prepare(task.id, machine.id, {
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    });
+    const { checkouts: _checkouts, ...older } = request;
+    const res = await board.integrations.machines.request(machine.id, "/machine/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(older),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("The board is older than engine's runner");
+  });
+
+  it("refuses to hand a task to a runner too old to have projects set up, sending it nothing", async () => {
+    const { board, runner, machine, task, net } = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git" },
+    });
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const body = (await res.json()) as { capabilities: string[] };
+      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "checkouts") });
+    };
+    await board.integrations.machines.check(machine.id);
+    await expect(board.integrations.machineSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
+      "engine runs a version that clones projects by itself; update it first",
     );
+    expect(runner.services.workingCopies.role(task.id)).toBeNull();
   });
 
   it("names the clone's folder from the URL it clones, whatever the request calls the repository", async () => {
@@ -249,8 +302,6 @@ describe("the log lines of a hand-over", () => {
     );
     expect(lines.runner).toEqual(
       expect.arrayContaining([
-        `[machines] handed ${label}: getting App's checkout`,
-        expect.stringMatching(/^\[machines\] App is at .*github\.com-acme-app \(\d+s\)$/),
         expect.stringMatching(
           new RegExp(`^\\[machines\\] holding ${label} of App \\(planned\\), in .*github\\.com-acme-app; log at \\d+$`),
         ),

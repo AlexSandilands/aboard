@@ -108,6 +108,7 @@ files under each app.
 - [0016 A machine that holds a task orders its changes, and its log holds states](decisions/0016-held-tasks-single-writer.md)
 - [0017 A board may host a runner in its own process, with a store of its own](decisions/0017-board-hosts-a-runner.md)
 - [0018 A run tool may ask the board for work, bound to the run's scope](decisions/0018-run-tools-may-ask-the-board.md)
+- [0019 A project has a checkout the user chose on each machine; a runner never clones on its own](decisions/0019-user-chosen-checkout-per-machine.md)
 
 ### Reference
 

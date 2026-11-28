@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { HandOverRequest, MACHINE_TASKS_PATH, type CopiedProject } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
@@ -15,6 +17,11 @@ export interface PairOptions {
   runner?: IntegrationOverrides;
   /** Where the runner's harnesses keep their files, for tests that read a session there. */
   runnerSessionDirs?: SessionDirs;
+  /**
+   * Before a hand-over, the user sets the project up on the runner as the folder `clone` makes (ADR 0019), as tests
+   * from before then expect. False leaves every project not set up, for tests of that.
+   */
+  autoSetUp?: boolean;
 }
 
 /**
@@ -33,6 +40,16 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     rewrite: null as ((path: string, res: Response) => Response | Promise<Response>) | null,
   };
   const cloned: Array<{ url: string; dir: string }> = [];
+  /** What the user would do on the machine first: choose the project's folder, here the one `clone` fills. */
+  const setUpFor = async (project: CopiedProject) => {
+    if (!project.remote || runner.services.workingCopies.checkoutOf(project)) return;
+    const dir = await runner.integrations.runnerHost.checkouts.ensure(project);
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    runner.services.workingCopies.setCheckout(project, dir);
+    // As the set-up route does: a project new on the runner gets the board's Autopilot switches.
+    runner.services.runnerAutopilot.reapply();
+  };
   const runner = createTestHarness({
     role: "runner",
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
@@ -57,6 +74,10 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     const url = new URL(input);
     net.sent.push({ path: url.pathname, method: init?.method ?? "GET" });
     const { signal: _signal, ...rest } = init ?? {};
+    if (options.autoSetUp !== false && url.pathname === MACHINE_TASKS_PATH && init?.method === "POST") {
+      // The board's own requests carry their body as a string.
+      await setUpFor(HandOverRequest.parse(JSON.parse(init.body as string)).project);
+    }
     const res = await runner.request(`${url.pathname}${url.search}`, {
       ...rest,
       headers: { ...Object.fromEntries(new Headers(init?.headers)), host: url.host },
@@ -106,5 +127,5 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     board.integrations.machines.stop();
     board.integrations.machineSync.stop();
   };
-  return { board, runner, machine, net, clock, cloned, sync, link, stop };
+  return { board, runner, machine, net, clock, cloned, sync, link, stop, setUpFor };
 }
