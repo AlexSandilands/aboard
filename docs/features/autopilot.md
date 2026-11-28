@@ -2141,6 +2141,38 @@ an older git and runs an installer with a `pre-push` loses the backstop until th
 note says why it is flagged. There is no check when the board accepts a run's push or PR (there is no such point
 yet). T3 Code threads get no guard.
 
+#### The push check
+
+The guard can be skipped (`git push --no-verify`, a git that runs no hooks), so after each headless task run that
+can edit, on the board or on a machine, `autopilot/pushCheck.ts` reads what the clone itself recorded. A push updates
+the clone's remote-tracking ref and logs it in that ref's reflog as `update by push`, whatever harness or flags made
+it; worktrees share the clone's refs, so the record is in the user's checkout's `.git`. It works for every harness and
+needs nothing from the agent.
+
+- **The window.** `startPushCheck` runs just before the agent starts: it notes the tips of `origin/<default branch>`
+  and `origin/<the branch the run pushes to>` (the worktree's `pushTo`) and their reflogs. `checkRunPushes` runs when
+  the agent has finished, however it finished (in `runOnDriver`'s `finally`, after the guard's check). The run's
+  entries are those above the start's newest one, so a push a moment before the run, even in the same second, isn't
+  counted; if that entry is gone (git expired old entries meanwhile), those since the second the run started.
+- **What counts.** Only `update by push` entries, judged against the worktree's own HEAD reflog (each worktree
+  keeps one). A push to the default branch is the run's when the pushed commit builds on a commit the run made: a HEAD
+  entry since the start that isn't a checkout, a reset, a fast-forward, the start or finish of a rebase (`git pull --rebase` too) or the worktree's creation, and isn't part of
+  what the run started from; or on one of the commits the branch it started on had and the default branch didn't (a run on a PR's branch that pushes that branch to main). So a push the user made from the same clone isn't the run's, even once the run merges it
+  in; a bare "is it reachable from HEAD" would flag exactly that. A push of the run's branch is flagged when what was
+  there before (the previous entry, or the start's tip) isn't an ancestor of the new commit, a force-push, and the run's
+  HEAD was on that commit at some point (a `reset --hard` to main and a force-push counts). Fetches are ignored, so
+  merging the default branch into the run's branch and pushing never flags. With no HEAD reflog, the worktree's HEAD
+  now decides.
+- **On a hit.** The run is flagged (`needsAttention`, through `flagRun`, the same path a replaced guard takes) and the
+  task gets a note naming each ref and its commits ("pushed to the default branch: origin/main 1a2b3c4 → 5d6e7f8").
+  Nothing is reverted and the task's Autopilot flag is left alone: the user decides.
+- **Unknown, never clean.** `core.logAllRefUpdates` set to false, a default branch the board can't tell, a ref with no reflog (turned off or expired), one
+  git can't read, a ref that vanished (a deleted ref takes its reflog along), or a ref that moved with no entry saying
+  how: the run's detail says "Autopilot couldn't check what this run pushed: …" and the server logs it. That doesn't
+  flag the run, so a clone with logging off doesn't flag every run.
+
+Not covered: pushes to another branch name or another remote, and T3 Code threads (no worktree of the board's).
+
 #### The agent's environment
 
 Every agent, command, script and terminal the board or a runner starts gets `childEnvironment(extra)`
@@ -2493,6 +2525,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/runnerOptions.ts` | The runner options every agent automation shares |
 | `apps/server/src/autopilot/worktrees.ts`, `cleanup.ts` | Headless runs' worktrees and their removal |
 | `apps/server/src/autopilot/pushGuard.ts` | The worktree's push guard: the config and folder guards, the probe that picks one, the hash check |
+| `apps/server/src/autopilot/pushCheck.ts` | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch |
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
 | `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, the driver interface |
 | `apps/server/src/integrations/headlessDrivers.ts` | The Codex and Copilot CLI drivers, capabilities and the fallback to Claude Code |
