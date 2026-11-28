@@ -7,7 +7,8 @@ const limitWorkers = process.platform === "win32";
 
 export default defineConfig({
   test: {
-    setupFiles: ["src/test/inheritedEnv.ts"],
+    // noRealClis refuses the real gh, ssh, claude and codex: they reach GitHub and the developer's own logins.
+    setupFiles: ["src/test/inheritedEnv.ts", "src/test/noRealClis.ts"],
     // The default 5s is too tight for a test that opens a database and runs every migration when the machine is busy.
     // Tests that run real processes set their own limit (src/test/timeouts.ts).
     testTimeout: 15_000,

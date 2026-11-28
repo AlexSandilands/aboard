@@ -232,6 +232,12 @@ on independent timers:
 
 - Server: vitest through `apps/server/src/test/harness.ts`, which builds the real app on an in-memory
   database with pollers off and calls it with `app.request` (no port). MCP tests use the SDK client against the same app.
+  Its defaults fake every outside program, the runner's login checks and `ssh` included; a test that starts a whole
+  server passes `withoutProcesses()` to `startServer`. `src/test/noRealClis.ts` (a vitest setup file) fails any test
+  that starts the real `gh`, `ssh`, `claude` or `codex`, directly or through a shell: they reach GitHub and the
+  developer's own logins, and one leak once spent the account's GitHub rate limit across a few agents' `pnpm check`.
+  A fake CLI written to a temp folder is allowed, and so are git, tar and the shells; `allowRealProcess()` opts one
+  test out.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not
