@@ -531,6 +531,7 @@ export function createAutopilotRunner(deps: {
           prompt: where.prompt,
           timeoutMs: options.timeoutMinutes * 60_000,
           ...(Object.keys(env).length > 0 ? { env } : {}),
+          ...(request.signal ? { signal: request.signal } : {}),
           ...(driver.sessionIdOf
             ? {
                 onStdoutLine: (line: string) => {
