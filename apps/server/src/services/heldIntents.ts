@@ -170,6 +170,8 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
             if (stillHeld) repos.holds.deleteIntent(row.id);
             else repos.holds.deleteIntentGroup(row.groupId);
             fx.task(taskId);
+            // The epic's card lists the held tasks it still waits for.
+            fx.task(row.targetId);
           });
           if (stillHeld) continue;
           try {
