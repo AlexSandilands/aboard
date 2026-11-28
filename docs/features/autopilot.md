@@ -2157,7 +2157,7 @@ needs nothing from the agent.
 - **What counts.** Only `update by push` entries, judged against the worktree's own HEAD reflog (each worktree
   keeps one). A push to the default branch is the run's when the pushed commit builds on a commit the run made: a HEAD
   entry since the start that isn't a checkout, a reset, a fast-forward, the start of a rebase (`git pull --rebase` too) or the worktree's creation, and isn't part of
-  what the run started from. So a push the user made from the same clone isn't the run's, even once the run merges it
+  what the run started from; or on one of the commits the branch it started on had and the default branch didn't (a run on a PR's branch that pushes that branch to main). So a push the user made from the same clone isn't the run's, even once the run merges it
   in; a bare "is it reachable from HEAD" would flag exactly that. A push of the run's branch is flagged when what was
   there before (the previous entry, or the start's tip) isn't an ancestor of the new commit, a force-push, and the run's
   HEAD was on that commit at some point (a `reset --hard` to main and a force-push counts). Fetches are ignored, so

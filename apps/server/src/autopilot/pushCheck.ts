@@ -139,7 +139,8 @@ export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushChe
   const isAncestor = async (oid: string, of: string) =>
     (await git(["merge-base", "--is-ancestor", oid, of])).code === 0;
   /**
-   * Whether a pushed commit is the run's: it builds on a commit the run made (committed, merged, rebased). A commit the
+   * Whether a pushed commit is the run's: it builds on a commit the run made (committed, merged, rebased), or on one of
+   * the commits of the branch it started on. A commit the
    * user pushed from the same clone isn't, even once the run merges it in. With no HEAD reflog to go by, whether the
    * worktree's HEAD has it.
    */
@@ -150,7 +151,13 @@ export async function checkRunPushes(runGit: RunGit, cwd: string, start: PushChe
       if (own === start.head || (start.head !== null && (await isAncestor(own, start.head)))) continue;
       if (await isAncestor(own, oid)) return true;
     }
-    return false;
+    // A run on an existing branch (a PR's) starts with that branch's commits: pushing any of them to the default
+    // branch is the run's too. They are the start HEAD's commits the default branch didn't have at the start.
+    if (start.head === null) return false;
+    const base = await git(["merge-base", start.head, oid]);
+    if (base.code !== 0) return false;
+    const startDefault = start.defaultBranch ? (start.heads[start.defaultBranch] ?? null) : null;
+    return startDefault === null || !(await isAncestor(base.stdout.trim(), startDefault));
   };
   /** Whether the run's HEAD was on the pushed commit, or on one holding it, at any point (a reset counts). */
   const runHad = async (oid: string) => {

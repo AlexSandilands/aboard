@@ -52,6 +52,16 @@ describe("the push check after a run", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect(note).toContain("Nothing was reverted");
   });
 
+  it("flags a run on an existing branch that pushed that branch's commits to the default branch", async () => {
+    const pr = commit(wt, "pr.txt");
+    git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
+    const before = git(wt, "rev-parse", "origin/main");
+    const opened = await start();
+    // No commit of the run's own: it pushes what the branch already had.
+    git(wt, "push", "--quiet", "--no-verify", "origin", "HEAD:main");
+    expect((await check(opened)).flagged).toEqual([{ kind: "default_branch", branch: "main", from: before, to: pr }]);
+  });
+
   it("flags a force-push of the run's branch", async () => {
     const first = commit(wt, "a.txt");
     git(wt, "push", "--quiet", "--no-verify", "origin", BRANCH);
