@@ -132,6 +132,8 @@ export function runOnOptions(
   project: RunOnProject | undefined,
   machines: readonly MachineLike[],
   checkoutOf: CheckoutOf = () => undefined,
+  /** A machine whose Projects view is still being read: shown as checking, and not picked until it is known. */
+  loading: (machineId: string) => boolean = () => false,
 ): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
@@ -151,6 +153,18 @@ export function runOnOptions(
     },
     ...machines.map((machine): RunOnOption => {
       const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
+      if (state.state === "unknown" && loading(machine.id)) {
+        return {
+          value: machine.id,
+          label: machine.name,
+          detail: "Checking…",
+          disabled: true,
+          machine,
+          state,
+          group: "ready",
+          needsSetUp: false,
+        };
+      }
       return {
         value: machine.id,
         label: machine.name,
@@ -296,16 +310,16 @@ export function launchElsewhere(
 
 /**
  * What a Run on choice waiting for a clone does with the machine's latest view of the project: `save` once the folder
- * is ready and the clone gone, `drop` once the clone it watched failed or was cancelled, `wait` otherwise. `seen` is
- * whether this watch has seen the clone running: until it has, a failed entry is one from an earlier try (the server
- * keeps it until dismissed), and no entry is the view from before the clone started.
+ * is ready and the clone gone, `drop` once the clone failed or was cancelled, `wait` otherwise. `fresh` is whether the
+ * view was read after the clone started (or showed it running): until then a failed entry is one from an earlier try
+ * (the server keeps it until dismissed), and no entry is the view from before the clone.
  */
 export function pendingCloneOutcome(
   view: Pick<MachineProjectView, "state" | "clone"> | undefined,
-  seen: boolean,
+  fresh: boolean,
 ): "save" | "drop" | "wait" {
   if (!view || view.clone?.state === "running") return "wait";
   if (view.state === "ready" && !view.clone) return "save";
-  if (!seen) return "wait";
+  if (!fresh) return "wait";
   return "drop";
 }

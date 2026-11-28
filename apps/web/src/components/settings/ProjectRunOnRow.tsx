@@ -27,14 +27,14 @@ const NO_MACHINES: Machine[] = [];
 export function ProjectRunOnRow({ project }: { project: Project }) {
   const machines = useMachines().data?.machines ?? NO_MACHINES;
   const updateProject = useUpdateProject();
-  const checkoutOf = useProjectCheckouts(
+  const { checkoutOf, loading } = useProjectCheckouts(
     project.id,
     machines.filter(machineUsable).map((m) => m.id),
   );
   const known = machines.some((m) => m.id === project.runOn);
   const value = known && project.runOn ? project.runOn : HERE;
   // The project default is the project's own choice, so it isn't one of them here.
-  const options = runOnOptions(project, machines, checkoutOf).filter((o) => o.value !== null);
+  const options = runOnOptions(project, machines, checkoutOf, loading).filter((o) => o.value !== null);
   const choose = (next: string) => updateProject.mutate({ id: project.id, runOn: next === HERE ? null : next });
   const setUp = useRunOnSetUp({
     projectId: project.id,

@@ -141,6 +141,24 @@ describe("runOnOptions with each machine's checkout", () => {
     ]);
   });
 
+  it("holds a machine back while its projects are still being read", () => {
+    const [, , option] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      (id) => id === "engine",
+    );
+    expect(option).toMatchObject({ detail: "Checking…", disabled: true, needsSetUp: false });
+    // Once read, an older runner that can't say is a choice like any other.
+    const [, , known] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      () => false,
+    );
+    expect(known).toMatchObject({ detail: "Connected", disabled: false });
+  });
+
   it("asks for Set up again when the chosen folder is gone", () => {
     const [, , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
     expect(option).toMatchObject({
@@ -261,6 +279,10 @@ describe("pendingCloneOutcome", () => {
   it("drops the choice once the clone it watched failed or was cancelled", () => {
     expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
     expect(pendingCloneOutcome(notSetUp, true)).toBe("drop");
+  });
+
+  it("drops a clone that failed before it was ever seen running, once the view is read after it started", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
   });
 
   it("ignores what the view showed before this clone started", () => {

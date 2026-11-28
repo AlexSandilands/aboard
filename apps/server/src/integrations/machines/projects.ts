@@ -58,7 +58,8 @@ export function createMachineProjects(deps: {
   log?: Logger;
 }): MachineProjects {
   const log = deps.log ?? console;
-  const clones = new Map<string, MachineCloneProgress & { abort: AbortController }>();
+  /** `finished`: set up on the machine, kept as running until the machine's report reads the folder ready. */
+  const clones = new Map<string, MachineCloneProgress & { abort: AbortController; finished?: boolean }>();
   const cloneKey = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
   const changed = () => deps.bus.publish({ type: "machines.changed" });
 
@@ -201,7 +202,11 @@ export function createMachineProjects(deps: {
         const found = await remoteOf(project);
         if (!found) continue;
         const checkout = reported.get(project.id);
-        const clone = clones.get(cloneKey(machineId, project.id));
+        let clone = clones.get(cloneKey(machineId, project.id));
+        if (clone?.finished && checkout?.state === "ready") {
+          clones.delete(cloneKey(machineId, project.id));
+          clone = undefined;
+        }
         projects.push({
           projectId: project.id,
           title: project.title,
@@ -258,7 +263,7 @@ export function createMachineProjects(deps: {
         error: null,
         abort: new AbortController(),
       };
-      const tracked: MachineCloneProgress & { abort: AbortController } = entry;
+      const tracked: MachineCloneProgress & { abort: AbortController; finished?: boolean } = entry;
       clones.set(key, tracked);
       changed();
       void (async () => {
@@ -267,7 +272,14 @@ export function createMachineProjects(deps: {
           // The report first, then the entry: a view in between reads "cloning", never "not set up, no clone", which
           // a choice waiting on the clone would take for a cancel.
           await deps.machines.refresh(machineId);
-          clones.delete(key);
+          // A refresh that failed (it never throws) leaves the report from before: the entry stays, as finishing,
+          // until a later report reads the folder ready, so the view never reads "not set up, no clone" meanwhile.
+          if (deps.machines.checkouts(machineId)?.some((c) => c.projectId === projectId && c.state === "ready")) {
+            clones.delete(key);
+          } else {
+            tracked.finished = true;
+            tracked.progress = "Finishing…";
+          }
         } catch (error) {
           if (tracked.abort.signal.aborted) clones.delete(key);
           else {

@@ -115,8 +115,11 @@ export function useMachineProjects(machineId: string | null) {
   return useQuery({ ...machineProjectsQuery(machineId ?? ""), enabled: machineId !== null });
 }
 
+/** The cache key of a machine's Projects view. */
+export const machineProjectsKey = (machineId: string) => [...queryKeys.machines, machineId, "projects"];
+
 const machineProjectsQuery = (machineId: string) => ({
-  queryKey: [...queryKeys.machines, machineId, "projects"],
+  queryKey: machineProjectsKey(machineId),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     api<MachineProjectsView>(`/api/machines/${enc(machineId)}/projects`, { signal }),
 });
@@ -129,16 +132,20 @@ export function useProjectCheckouts(
   projectId: string | undefined,
   machineIds: readonly string[],
   enabled = true,
-): (machineId: string) => MachineProjectView | undefined {
+): { checkoutOf: (machineId: string) => MachineProjectView | undefined; loading: (machineId: string) => boolean } {
+  const on = enabled && projectId !== undefined;
   const results = useQueries({
-    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: enabled && projectId !== undefined })),
+    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: on })),
   });
   const byMachine = new Map<string, MachineProjectView | undefined>();
+  const pending = new Set<string>();
   machineIds.forEach((id, i) => {
-    const view = results[i]?.data;
+    const result = results[i];
+    const view = result?.data;
+    if (on && !view && result?.isPending) pending.add(id);
     byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
   });
-  return (machineId) => byMachine.get(machineId);
+  return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
 }
 
 /** Clones of the project found on the machine. Apart from the machines key: the machine walks its home folder for it. */

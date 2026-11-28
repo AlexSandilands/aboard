@@ -1,10 +1,11 @@
 import type { Machine } from "@repo/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckoutDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { useMachineProjects, useMachines } from "~/state/machines";
+import { machineProjectsKey, useMachineProjects, useMachines } from "~/state/machines";
 import { pendingCloneOutcome, type RunOnOption } from "./runOn.logic";
 
 // Choosing a machine the project isn't set up on (docs/features/remote-machines.md#choosing-the-machine): the pick
@@ -17,6 +18,8 @@ const enc = encodeURIComponent;
 export type RunOnTarget = { kind: "task"; taskId: string; label: string } | { kind: "project"; name: string };
 
 interface PendingChoice {
+  /** When the clone was started: a view of the machine read after it says how the clone went. */
+  since: number;
   machineId: string;
   projectId: string;
   target: RunOnTarget;
@@ -68,6 +71,7 @@ export function useRunOnSetUp({
   const [machineId, setMachineId] = useState<string | null>(null);
   const projects = useMachineProjects(machineId);
   const addPending = usePending((s) => s.add);
+  const queryClient = useQueryClient();
   const machine: Machine | undefined = machines?.find((m) => m.id === machineId);
   const view = projects.data?.projects.find((p) => p.projectId === projectId);
 
@@ -85,7 +89,11 @@ export function useRunOnSetUp({
         then={`Once it's set up, ${who} on ${machine.name}. Cancel keeps ${current}.`}
         onSetUp={(how) => {
           if (how === "used") apply(machine.id);
-          else addPending({ machineId: machine.id, projectId, target });
+          else {
+            addPending({ since: Date.now(), machineId: machine.id, projectId, target });
+            // Read the machine again now: what is cached may be from before the clone, an earlier try's failure say.
+            void queryClient.invalidateQueries({ queryKey: machineProjectsKey(machine.id) });
+          }
         }}
         onClose={() => setMachineId(null)}
       />
@@ -114,10 +122,11 @@ function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
   const view = projects.data?.projects.find((p) => p.projectId === choice.projectId);
   const seen = useRef(false);
   const done = useRef(false);
+  const fetchedAt = projects.dataUpdatedAt;
   useEffect(() => {
     if (done.current) return;
     if (view?.clone?.state === "running") seen.current = true;
-    const outcome = pendingCloneOutcome(view, seen.current);
+    const outcome = pendingCloneOutcome(view, seen.current || fetchedAt > choice.since);
     if (outcome === "wait") return;
     done.current = true;
     remove(choice);
@@ -132,6 +141,6 @@ function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
       title: choice.target.kind === "task" ? `${where} stays where it was` : `${where}'s Runs on stays as it was`,
       description: `The clone on ${machineName} didn't finish, so it wasn't moved there.`,
     });
-  }, [view, choice, remove, machineName]);
+  }, [view, fetchedAt, choice, remove, machineName]);
   return null;
 }

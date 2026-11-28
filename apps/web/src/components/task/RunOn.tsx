@@ -138,12 +138,12 @@ function useTaskRunOnMenu(
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
   // refetches on each machines.changed, and the server reads every project's remote for it.
   const [warm, setWarm] = useState(false);
-  const checkoutOf = useProjectCheckouts(
+  const { checkoutOf, loading } = useProjectCheckouts(
     task.projectId,
     machines.filter(machineUsable).map((m) => m.id),
     choosable && warm,
   );
-  const options = runOnOptions(project, machines, checkoutOf);
+  const options = runOnOptions(project, machines, checkoutOf, loading);
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
