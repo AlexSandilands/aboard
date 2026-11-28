@@ -587,7 +587,8 @@ off, and the launch's own check still runs. Where it shows:
 
 - The hand-off menu and Fix in → on a task a machine holds (`useTaskHandoffClis`, `SessionLaunchItems`) offer each
   provider added and shown, whether or not its CLI is installed here; one that can't open stays in place, greyed, with
-  the reason under it, and **Open <machine>'s card** follows. T3 Code threads stay offered as before.
+  the reason and an **Open <machine>'s card** link under it, and choosing it opens that card. T3 Code threads stay
+  offered as before.
 - The launch options for a held task report such a CLI with `available: false` and its `reason`, which the launch
   dialog shows.
 - The Run on picker keeps the machine a choice, since its runs and threads still work, with "Connected · no CLI

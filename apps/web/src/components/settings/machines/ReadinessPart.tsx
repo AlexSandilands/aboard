@@ -10,6 +10,7 @@ import {
   type ReadinessGroupView,
   type ReadinessRow,
 } from "@repo/contracts";
+import { ChevronRightIcon } from "lucide-react";
 import { useState, type Ref } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -156,9 +157,15 @@ export function ReadinessPart({
         </p>
       )}
       <div>
-        <Button size="xs" variant="ghost" className="-ms-1.5" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          className="inline-flex cursor-pointer items-center gap-0.5 rounded-sm text-xs text-info-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRightIcon aria-hidden className={cn("size-3.5 transition-transform", all && "rotate-90")} />
           {all ? "Hide the checks" : "Show all checks"}
-        </Button>
+        </button>
       </div>
       {all ? (
         <div className="flex flex-col gap-3">
