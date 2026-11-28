@@ -58,8 +58,9 @@ export interface CatchUpDeps {
 
 /**
  * Reads the machine's log until there is nothing more, tried again while it can't be reached, for CATCH_UP_MS of awake
- * silence; an entry the board can't read ends it at once. An agent's own moves (out of Planned) reach the board this way, and a job that has ended must be judged by
- * them. Never throws: once the budget is spent, what the board has is what it judges by (`what` says what).
+ * silence; an entry the board can't read ends it at once. An agent's own moves (out of Planned) reach the board this
+ * way, and a job that has ended must be judged by them. Never throws: once the budget is spent, what the board has is
+ * what it judges by (`what` says what).
  */
 export async function catchUp(deps: CatchUpDeps, machineId: string, what: string): Promise<boolean> {
   const silence = createSilence({ graceMs: CATCH_UP_MS, now: deps.now });

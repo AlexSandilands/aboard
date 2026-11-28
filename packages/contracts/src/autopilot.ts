@@ -892,7 +892,7 @@ export function autopilotRunEventText(payload: Record<string, unknown>): string 
     case "corrected": {
       const machine = text("machine") ?? "its machine";
       return text("outcome") === "failed"
-        ? `${title} failed on ${machine}, as it said once it could be reached again: ${text("error") ?? summary}`
+        ? `${title} read again on ${machine} once it could be reached: ${text("error") ?? summary}`
         : `${title} finished after all, as ${machine} said once it could be reached again: ${summary}`;
     }
     default:

@@ -1,4 +1,9 @@
-import { AUTOPILOT_REVIEW_PRS, AUTOPILOT_START_PLANNED, type AutopilotRun } from "@repo/contracts";
+import {
+  AUTOPILOT_REVIEW_PRS,
+  AUTOPILOT_START_PLANNED,
+  autopilotRunEventText,
+  type AutopilotRun,
+} from "@repo/contracts";
 import { AUTOPILOT_AUTO_ARCHIVE } from "../../autopilot/automations/autoArchive.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
@@ -474,6 +479,53 @@ describe("a run failed because its machine couldn't be reached", () => {
     work.end({ runner: "headless", result: "Done" });
     await board.integrations.machines.check(machine.id);
     await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded", needsAttention: false }));
+  });
+
+  it("corrects an automation that acts on its answer to what it is: finished there, not acted on, still flagged", async () => {
+    const { board, task, machine, going, job, reconnect, runOf } = await lost();
+    const run = going(AUTOPILOT_REVIEW_PRS, "review:pr:abc");
+    const work = await job(run);
+    board.services.autopilot.finish(run.id, { status: "failed", error: UNREACHABLE, needsAttention: true });
+    board.services.autopilot.markUnreachable(run.id, machine.id);
+    work.end({ runner: "headless", costUsd: 0.3, result: "Looks fine" });
+    await reconnect();
+
+    await vi.waitFor(() =>
+      expect(runOf(run.id).error).toBe(
+        "It finished on engine once it could be reached again, but what it answered wasn't acted on: look at the task",
+      ),
+    );
+    expect(runOf(run.id)).toMatchObject({ status: "failed", needsAttention: true, costUsd: 0.3 });
+    const line = board.services.tasks
+      .detail(task.id)
+      .events.find((e) => e.type === "autopilot_run" && e.payload.status === "corrected");
+    expect(autopilotRunEventText(line!.payload)).toBe(
+      "Review PRs read again on engine once it could be reached: It finished on engine once it could be reached again, but what it answered wasn't acted on: look at the task",
+    );
+    expect(board.services.autopilot.unreachableOn(machine.id)).toEqual([]);
+  });
+
+  it("keeps the mark when the machine answers with something other than the job, and tries again", async () => {
+    const { board, runner, task, machine, net, given, reconnect, runOf } = await lost();
+    const { run, work } = await given();
+    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    work.end({ runner: "headless", result: "Done" });
+    let refused = 0;
+    net.rewrite = (path, res) => {
+      if (path !== `/machine/jobs/${run.id}` || refused > 0) return res;
+      refused += 1;
+      return new Response(JSON.stringify({ error: { code: "INTERNAL", message: "disk full" } }), { status: 500 });
+    };
+    await reconnect();
+    await vi.waitFor(() => expect(refused).toBe(1));
+    await tick();
+    // Not how the job ended: the run stands as it was, still to be read again.
+    expect(runOf(run.id)).toMatchObject({ status: "failed", error: UNREACHABLE });
+    expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([run.id]);
+    expect(net.sent.some((r) => r.path === `/machine/jobs/${run.id}` && r.method === "DELETE")).toBe(false);
+
+    await board.integrations.machines.check(machine.id);
+    await vi.waitFor(() => expect(runOf(run.id)).toMatchObject({ status: "succeeded" }));
   });
 
   /** A failed Start planned run in the project, on a task of the board's own. */

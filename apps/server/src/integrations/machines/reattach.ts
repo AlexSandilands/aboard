@@ -74,6 +74,7 @@ export function createReattacher(deps: {
           `${restarted}. It finished on ${machineName}, but what it answered wasn't acted on: look at the task`,
         );
       case "failed":
+      case "unreadable":
         return { status: "failed", error: ending.error, needsAttention: run.taskId !== null };
       case "unreachable":
         return { status: "failed", error: `${restarted}, and ${ending.error}`, needsAttention: run.taskId !== null };
@@ -98,8 +99,8 @@ export function createReattacher(deps: {
     // Gathered rather than written as they come: the run has ended, and is rewritten once.
     const recorded: RunPatch = {};
     const ending = await deps.work.reattach(machineId, run.id, (patch) => Object.assign(recorded, patch));
-    // Out of reach again: the next connection tries again.
-    if (ending.kind === "unreachable") return;
+    // Out of reach again, or an answer that isn't the job's state: a later check asks again.
+    if (ending.kind === "unreachable" || ending.kind === "unreadable") return;
     if (ending.kind !== "done" && ending.kind !== "failed") {
       // The machine can't say what became of it (it never got it, or is too old to tell): nothing more to learn.
       s.autopilot.clearUnreachable(run.id);

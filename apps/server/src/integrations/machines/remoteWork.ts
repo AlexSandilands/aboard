@@ -145,7 +145,9 @@ export type JobEnding =
   | { kind: "never_started" }
   /** The machine has no such job and can't say whether it ran it (a version from before it could). */
   | { kind: "unknown" }
-  | { kind: "unreachable"; error: string };
+  | { kind: "unreachable"; error: string }
+  /** The machine answered, but not with the job's state (a refusal, a body the board can't read): not how it ended. */
+  | { kind: "unreadable"; error: string };
 
 export function createRemoteWork(deps: {
   services: () => Services;
@@ -369,7 +371,7 @@ export function createRemoteWork(deps: {
     } catch (error) {
       return error instanceof MachineUnreachableError
         ? { kind: "unreachable", error: error.message }
-        : { kind: "failed", error: messageOf(error) };
+        : { kind: "unreadable", error: messageOf(error) };
     }
     if (state.state === "done") return { kind: "done", result: (state.result ?? { result: null }) as RunnerResult };
     if (state.state === "failed") return { kind: "failed", error: reviveJobError(state.error).message };
