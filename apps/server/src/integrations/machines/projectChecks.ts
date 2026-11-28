@@ -36,6 +36,8 @@ export interface ProjectChecks {
   generate(projectId: string): void;
   /** Runs the project's checks now on each machine it is set up on, or only on `machineId`. */
   runNow(projectId: string, machineId?: string): void;
+  /** Runs every project's checks now on one machine (its card's Check now). */
+  runOn(machineId: string): void;
   /**
    * The project's folder on a machine was just set: an agent proposes a checklist the first time a project is set up
    * anywhere, and the checks run there at once.
@@ -58,9 +60,10 @@ interface Entry {
   /** When a run was last started, done or not, so a failing machine isn't asked every tick. */
   triedAt: number;
   ran: Map<string, Ran>;
-  fingerprint: string | null;
   error: string | null;
   running: Promise<void> | null;
+  /** Asked for again while running (a save, Check now): the run sent what was accepted then, so another follows. */
+  again: boolean;
 }
 
 export function createProjectChecks(deps: {
@@ -83,7 +86,7 @@ export function createProjectChecks(deps: {
     const k = key(machineId, projectId);
     let entry = entries.get(k);
     if (!entry) {
-      entry = { checkedAt: null, triedAt: 0, ran: new Map(), fingerprint: null, error: null, running: null };
+      entry = { checkedAt: null, triedAt: 0, ran: new Map(), error: null, running: null, again: false };
       entries.set(k, entry);
     }
     return entry;
@@ -105,7 +108,10 @@ export function createProjectChecks(deps: {
 
   const run = (machineId: string, project: Project): Promise<void> => {
     const entry = entryOf(machineId, project.id);
-    if (entry.running) return entry.running;
+    if (entry.running) {
+      entry.again = true;
+      return entry.running;
+    }
     const checks = runnableChecks(project.checklist);
     if (checks.length === 0) return Promise.resolve();
     entry.triedAt = now();
@@ -127,7 +133,6 @@ export function createProjectChecks(deps: {
             return o ? [[c.id, { program: c.program, args: c.args, observed: o }] as const] : [];
           }),
         );
-        entry.fingerprint = result.fingerprint;
         entry.checkedAt = new Date(now()).toISOString();
         entry.error = null;
       } catch (error) {
@@ -136,6 +141,15 @@ export function createProjectChecks(deps: {
       } finally {
         entry.running = null;
         changed();
+      }
+      if (entry.again) {
+        entry.again = false;
+        // The checklist as it is now: the one this run was sent may have changed since (or the project gone).
+        const current = deps
+          .services()
+          .projects.list()
+          .find((p) => p.id === project.id);
+        if (current) await run(machineId, current);
       }
     })();
     changed();
@@ -172,18 +186,15 @@ export function createProjectChecks(deps: {
     };
   };
 
-  /** The stack in the board's checkout, or on a machine at its last run, differs from what the checklist was made from. */
+  /**
+   * The stack in the board's checkout differs from the one the checklist was proposed from. Only the board's: that is
+   * what Regenerate reads, so it is the one difference it can clear.
+   */
   const staleOf = (project: Project): boolean => {
     const made = project.checklist?.fingerprint;
-    if (!made) return false;
-    if (project.workspaceRoot) {
-      const here = stackFingerprint(project.workspaceRoot);
-      if (here && here !== made) return true;
-    }
-    for (const [k, entry] of entries) {
-      if (k.endsWith(`\0${project.id}`) && entry.fingerprint && entry.fingerprint !== made) return true;
-    }
-    return false;
+    if (!made || !project.workspaceRoot) return false;
+    const here = stackFingerprint(project.workspaceRoot);
+    return here !== null && here !== made;
   };
 
   const tick = () => {
@@ -229,6 +240,13 @@ export function createProjectChecks(deps: {
       const project = deps.services().projects.get(projectId);
       for (const machine of reachable(projectId)) {
         if (!machineId || machine.id === machineId) void run(machine.id, project);
+      }
+    },
+
+    runOn(machineId) {
+      for (const project of deps.services().projects.list()) {
+        if (runnableChecks(project.checklist).length === 0) continue;
+        if (reachable(project.id).some((m) => m.id === machineId)) void run(machineId, project);
       }
     },
 

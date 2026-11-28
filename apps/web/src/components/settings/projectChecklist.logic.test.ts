@@ -37,9 +37,15 @@ describe("the edit form", () => {
       error: "Program is a program's name, found on the PATH (no folder, no spaces).",
     });
     expect(readForm({ ...formOf(pnpm), args: "--version $(id)" })).toEqual({
-      error: "Arguments is a plain argument: letters, digits and . _ : = @ / + , -.",
+      error: "Arguments is a plain argument: letters, digits and . _ : = @ + , -.",
     });
     expect(readForm({ ...formOf(pnpm), label: " " })).toEqual({ error: "Name can't be empty." });
+    expect(readForm({ ...formOf(pnpm), args: "exec playwright --version" })).toEqual({
+      error: "Arguments can't ask pnpm to exec: a check only asks a tool about itself (--version, config, list).",
+    });
+    expect(readForm({ ...formOf(pnpm), program: "npx" })).toEqual({
+      error: "Program can't be npx, which downloads packages and runs them.",
+    });
     expect(readForm({ ...formOf(pnpm), exitCode: "x" })).toEqual({ error: "Exit code isn't a number." });
     expect(readForm({ ...formOf(pnpm), minVersion: ">=11" })).toEqual({
       error: "Lowest version is a version like 24 or 11.2.",

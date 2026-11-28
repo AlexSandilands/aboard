@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectCheckFields, SetProjectChecklistInput } from "@repo/contracts";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "./operations.ts";
@@ -121,8 +121,8 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
         check({
           label: "Arguments",
           program: "args",
-          args: ["--name=a/b", "x,y", "@1"],
-          expect: { exitCode: 0, stdoutMatches: "^--name=a/b\\|x,y\\|@1\\|\\nnetwork=0 prompt=0", minVersion: null },
+          args: ["--name=a.b", "x,y", "@1"],
+          expect: { exitCode: 0, stdoutMatches: "^--name=a\\.b\\|x,y\\|@1\\|\\nnetwork=0 prompt=0", minVersion: null },
         }),
         check({ label: "A draft", program: "touchme", args: [], accepted: false }),
       ],
@@ -182,15 +182,14 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(checks.view(project.id).machines).toEqual([]);
   });
 
-  it("says the checklist may be out of date when the machine's checkout has another stack", async () => {
+  it("doesn't call the checklist out of date for a machine's checkout, which Regenerate can't change", async () => {
     const { board, project, checks, save, setUp } = await setup();
     save({ enabled: true, checks: [check()] });
-    // As made from a stack other than the one in the checkout there.
+    // As made from a stack the checkout on the machine doesn't have.
     board.services.projects.proposeChecks(project.id, [], "0000000000000000");
-    expect(checks.view(project.id).stale).toBe(false);
     await setUp();
     await checks.idle();
-    expect(checks.view(project.id).stale).toBe(true);
+    expect(checks.view(project.id).stale).toBe(false);
   });
 
   it("says why it couldn't run on a machine whose version doesn't know the checks", async () => {
@@ -208,6 +207,64 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
       checkedAt: null,
       error: expect.stringContaining('doesn\'t know the operation "project.checks"; update it'),
     });
+  });
+});
+
+describe("a project set up on a machine for the first time", () => {
+  it("has an agent propose its checks from the board's checkout, once", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "checklist-board-"));
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ packageManager: "pnpm@11.2.0" }));
+    const jobs: string[] = [];
+    const pair = await createBoardAndRunner({
+      remotes: { [folder]: "git@github.com:acme/app.git" },
+      autoSetUp: false,
+      board: {
+        runAgent: (job) => {
+          jobs.push(job.cwd);
+          return Promise.resolve(
+            JSON.stringify({
+              type: "result",
+              subtype: "success",
+              is_error: false,
+              total_cost_usd: 0.01,
+              structured_output: {
+                checks: [
+                  {
+                    label: "pnpm 11",
+                    program: "pnpm",
+                    args: ["--version"],
+                    exitCode: 0,
+                    minVersion: "11",
+                    stdoutMatches: null,
+                    fix: "corepack enable pnpm",
+                  },
+                ],
+              },
+            }),
+          );
+        },
+      },
+      runner: { runnerHost: { home: () => home, operations: [] } },
+    });
+    stops.push(pair.stop, () => rmSync(folder, { recursive: true, force: true }));
+    const { board, machine } = pair;
+    board.services.settings.update({
+      providers: [{ id: "claude-code", enabled: true }],
+      modelTiers: { light: { description: null, t3: null, cli: { "claude-code": "haiku" } } },
+    });
+    const project = board.services.projects.create({ title: "App", workspaceRoot: folder });
+    await board.integrations.machineProjects.set(machine.id, project.id, "~/Projects/app");
+    await vi.waitFor(() =>
+      expect(board.services.projects.get(project.id).checklist?.checks).toMatchObject([
+        { program: "pnpm", accepted: false },
+      ]),
+    );
+    expect(jobs).toEqual([folder]);
+
+    // Set up again (another folder, another machine): the checklist is there, so no agent runs.
+    await board.integrations.machineProjects.set(machine.id, project.id, "~/Projects/app");
+    await board.integrations.projectChecks.idle();
+    expect(jobs).toHaveLength(1);
   });
 });
 

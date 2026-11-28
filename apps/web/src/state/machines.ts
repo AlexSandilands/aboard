@@ -82,6 +82,14 @@ export function useCheckMachine() {
 }
 
 /** Checks again now what the machine is ready for: the ssh login sessions there need, and its status. */
+/** Runs every project's checks on the machine now; the results arrive with `machines.changed`. */
+export function useRunMachineProjectChecks() {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/api/machines/${enc(id)}/project-checks`, { method: "POST" }),
+    onError: failed("Couldn't run the project checks"),
+  });
+}
+
 export function useCheckMachineReadiness() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/machines/${enc(id)}/readiness`, { method: "POST" }),

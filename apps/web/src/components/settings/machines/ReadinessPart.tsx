@@ -16,7 +16,7 @@ import { useState, type Ref } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { useCheckMachineReadiness, useMachineProjects } from "~/state/machines";
+import { useCheckMachineReadiness, useMachineProjects, useRunMachineProjectChecks } from "~/state/machines";
 import { useSettingsSelect } from "~/state/queries";
 import { CopyButton } from "../settingsLayout";
 import { Part } from "./parts";
@@ -123,6 +123,7 @@ export function ReadinessPart({
   anchorRef?: Ref<HTMLDivElement>;
 }) {
   const check = useCheckMachineReadiness();
+  const runProjectChecks = useRunMachineProjectChecks();
   const [all, setAll] = useState(false);
   const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
   // Each project's checks there that fail join the machine's own (#228): one list of what to fix on it.
@@ -153,7 +154,15 @@ export function ReadinessPart({
       title="Ready for"
       ref={anchorRef}
       action={
-        <Button size="xs" variant="ghost" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={check.isPending}
+          onClick={() => {
+            check.mutate(machine.id);
+            runProjectChecks.mutate(machine.id);
+          }}
+        >
           {check.isPending ? "Checking…" : "Check now"}
         </Button>
       }
@@ -211,7 +220,8 @@ export function ReadinessPart({
           ? `${providerNames(view.notChecked)} ${view.notChecked.length === 1 ? "isn't" : "aren't"} checked: nothing that runs on ${machine.name} uses ${view.notChecked.length === 1 ? "it" : "them"}. `
           : ""}
         Agents on {machine.name} use its own logins and tools. Fix things there yourself; the board checks again within
-        a minute.
+        a minute{projects.some((p) => p.checks) ? ", and each project's checks every 10 minutes" : ""}, or now with
+        Check now.
       </p>
     </Part>
   );

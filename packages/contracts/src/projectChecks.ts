@@ -15,6 +15,8 @@ export type ProjectCheckState = z.infer<typeof ProjectCheckState>;
 
 /** The most checks a project keeps, and the most one run on a machine runs. */
 export const PROJECT_CHECKS_MAX = 20;
+/** The most checks one proposal of the agent's adds: a long list is mostly guesses. */
+export const PROJECT_PROPOSAL_MAX = 10;
 /** How long one check may run on a machine before it is stopped and reads as not answered. */
 export const PROJECT_CHECK_TIMEOUT_MS = 15_000;
 /** How much of a check's stdout the machine sends back: the start, which is where a version is. */
@@ -28,10 +30,92 @@ export const PROJECT_CHECKS_INTERVAL_MS = 10 * 60_000;
  */
 export const CHECK_PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 /**
- * One argument: letters, digits and `. _ : = @ / + , -`. Nothing a shell or cmd.exe would read as anything but text,
- * so the same check runs the same way through a Windows `.cmd` shim.
+ * One argument: letters, digits and `. _ : = @ + , -`. Nothing a shell or cmd.exe would read as anything but text, so
+ * the same check runs the same way through a Windows `.cmd` shim; and no `/`, so no argument is a path.
  */
-export const CHECK_ARG = /^[A-Za-z0-9._:=@/+,-]+$/;
+export const CHECK_ARG = /^[A-Za-z0-9._:=@+,-]+$/;
+
+/** Programs that download a package and run it. */
+const RUNNERS = new Set(["npx", "pnpx", "bunx", "uvx", "pipx", "dlx"]);
+/** Package managers and toolchains, whose subcommands run the project's scripts, build it or fetch packages. */
+const PACKAGE_MANAGERS = new Set([
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "deno",
+  "corepack",
+  "cargo",
+  "go",
+  "uv",
+  "pip",
+  "pip3",
+  "poetry",
+  "pdm",
+  "gem",
+  "bundle",
+  "bundler",
+  "composer",
+  "mix",
+  "dotnet",
+  "gradle",
+  "mvn",
+]);
+/** What a package manager may be asked besides flags: things that only report. */
+const REPORTING_SUBCOMMANDS = new Set(["version", "help", "config", "get", "list", "ls", "env"]);
+/** Flags that hand a program code to run or a module to load. */
+const CODE_FLAGS = new Set([
+  "-e",
+  "--eval",
+  "-p",
+  "--print",
+  "-c",
+  "--command",
+  "-m",
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+]);
+/** A file a program would run: a script or source file. */
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|sh|bash|zsh|fish|py|rb|pl|php|ps1|psm1|bat|cmd|lua|jar|exe)$/i;
+
+/**
+ * Why a check could run something other than a tool reporting on itself, or null when it can't (ADR 0021): a check
+ * never runs a file from the checkout or the project's own scripts, and never downloads anything. The agent's
+ * proposals and the user's checks are held to it alike, on the board and again on the machine.
+ */
+export function checkRefusal(
+  program: string,
+  args: readonly string[],
+): { field: "program" | "args"; why: string } | null {
+  const name = program.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
+  if (RUNNERS.has(name))
+    return { field: "program", why: `can't be ${program}, which downloads packages and runs them` };
+  // A package manager's first word is what it does: only one that reports, and what it is asked about after that.
+  let subcommand: string | null = null;
+  for (const arg of args) {
+    const flag = arg.toLowerCase().split("=")[0]!;
+    if (CODE_FLAGS.has(flag)) return { field: "args", why: `can't include ${flag}, which runs code it is given` };
+    if (SCRIPT_FILE.test(arg)) return { field: "args", why: `can't name a file to run (${arg})` };
+    if (PACKAGE_MANAGERS.has(name) && subcommand === null && !arg.startsWith("-")) {
+      subcommand = arg.toLowerCase();
+      if (!REPORTING_SUBCOMMANDS.has(subcommand)) {
+        return {
+          field: "args",
+          why: `can't ask ${program} to ${arg}: a check only asks a tool about itself (--version, config, list)`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+const refuseRunning = (check: { program: string; args: string[] }, ctx: z.RefinementCtx) => {
+  const refusal = checkRefusal(check.program, check.args);
+  if (refusal) ctx.addIssue({ code: "custom", path: [refusal.field], message: refusal.why });
+};
 
 const isRegex = (source: string): boolean => {
   try {
@@ -55,25 +139,27 @@ export const CheckExpect = z.object({
 });
 export type CheckExpect = z.infer<typeof CheckExpect>;
 
-/** What a check is, as the agent proposes it and the user edits it. */
-export const ProjectCheckFields = z.object({
+const CheckFieldsShape = z.object({
   /** What it checks, in a few words: "pnpm 11", "Node 24 or later". */
   label: z.string().trim().min(1).max(80),
   program: z.string().regex(CHECK_PROGRAM, "is a program's name, found on the PATH (no folder, no spaces)").max(64),
   args: z
-    .array(z.string().regex(CHECK_ARG, "is a plain argument: letters, digits and . _ : = @ / + , -").max(100))
+    .array(z.string().regex(CHECK_ARG, "is a plain argument: letters, digits and . _ : = @ + , -").max(100))
     .max(8),
   expect: CheckExpect,
   /** How to fix it when it fails, for the user to copy and run themselves; the board never runs it. */
   fix: z.string().trim().max(300).nullable(),
 });
+
+/** What a check is, as the agent proposes it and the user edits it. */
+export const ProjectCheckFields = CheckFieldsShape.superRefine(refuseRunning);
 export type ProjectCheckFields = z.infer<typeof ProjectCheckFields>;
 
-export const ProjectCheck = ProjectCheckFields.extend({
+export const ProjectCheck = CheckFieldsShape.extend({
   id: z.string().min(1).max(40),
   /** A draft (the agent's, not yet accepted) never runs. */
   accepted: z.boolean(),
-});
+}).superRefine(refuseRunning);
 export type ProjectCheck = z.infer<typeof ProjectCheck>;
 
 /** A project's checklist, stored on the project. */
@@ -92,7 +178,11 @@ export type ProjectChecklist = z.infer<typeof ProjectChecklist>;
 export const SetProjectChecklistInput = z.object({
   enabled: z.boolean(),
   checks: z
-    .array(ProjectCheckFields.extend({ id: z.string().min(1).max(40).optional(), accepted: z.boolean() }))
+    .array(
+      CheckFieldsShape.extend({ id: z.string().min(1).max(40).optional(), accepted: z.boolean() }).superRefine(
+        refuseRunning,
+      ),
+    )
     .max(PROJECT_CHECKS_MAX),
 });
 export type SetProjectChecklistInput = z.infer<typeof SetProjectChecklistInput>;
@@ -120,11 +210,14 @@ export const PROJECT_CHECKS_OPERATION = defineMachineOperation({
   args: z.object({
     checks: z
       .array(
-        z.object({
-          id: z.string().min(1).max(40),
-          program: ProjectCheckFields.shape.program,
-          args: ProjectCheckFields.shape.args,
-        }),
+        // The machine holds every check to the same rules again: a board's token alone can't send it anything else.
+        z
+          .object({
+            id: z.string().min(1).max(40),
+            program: CheckFieldsShape.shape.program,
+            args: CheckFieldsShape.shape.args,
+          })
+          .superRefine(refuseRunning),
       )
       .min(1)
       .max(PROJECT_CHECKS_MAX),
@@ -149,11 +242,7 @@ export const ObservedCheck = z.object({
 export type ObservedCheck = z.infer<typeof ObservedCheck>;
 
 /** `project.checks`'s result. */
-export const ProjectChecksResult = z.object({
-  results: z.array(ObservedCheck),
-  /** The stack in the checkout there (stackFingerprint); null when it couldn't be read. */
-  fingerprint: z.string().nullable(),
-});
+export const ProjectChecksResult = z.object({ results: z.array(ObservedCheck) });
 export type ProjectChecksResult = z.infer<typeof ProjectChecksResult>;
 
 // --- Judging a run ---
@@ -286,6 +375,8 @@ export const ChecklistGeneration = z.object({
   error: z.string().nullable(),
   /** How many of the checks it proposed broke the rules and were dropped, the last time it ran. */
   dropped: z.number().int().nonnegative(),
+  /** How many more it proposed than a proposal keeps or the list had room for, the last time it ran. */
+  capped: z.number().int().nonnegative(),
 });
 export type ChecklistGeneration = z.infer<typeof ChecklistGeneration>;
 
@@ -333,7 +424,8 @@ export function editChecklist(
 
 /**
  * What the agent proposed, added as drafts: the user's accepted checks stay as they are, the drafts from before go,
- * and a proposal that repeats an accepted check is left out. A first checklist starts on.
+ * and a proposal that repeats an accepted check is left out. A first checklist starts on. `capped` counts the
+ * proposals left out because the list was full.
  */
 export function proposeChecks(
   current: ProjectChecklist | null,
@@ -341,18 +433,22 @@ export function proposeChecks(
   at: string,
   fingerprint: string | null,
   newId: () => string,
-): ProjectChecklist {
+): { checklist: ProjectChecklist; capped: number } {
   const accepted = (current?.checks ?? []).filter((c) => c.accepted);
   const drafts: ProjectCheck[] = [];
   for (const check of proposed) {
     if ([...accepted, ...drafts].some((c) => sameCheck(c, check))) continue;
     drafts.push({ ...check, id: newId(), accepted: false });
   }
+  const room = Math.max(0, PROJECT_CHECKS_MAX - accepted.length);
   return {
-    enabled: current?.enabled ?? true,
-    checks: [...accepted, ...drafts].slice(0, PROJECT_CHECKS_MAX),
-    generatedAt: at,
-    fingerprint,
+    checklist: {
+      enabled: current?.enabled ?? true,
+      checks: [...accepted, ...drafts.slice(0, room)],
+      generatedAt: at,
+      fingerprint,
+    },
+    capped: Math.max(0, drafts.length - room),
   };
 }
 

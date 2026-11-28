@@ -76,7 +76,7 @@ describe("a project's checklist from its repository", () => {
       ],
     });
     const after = await generated(h, project.id);
-    expect(after.generation).toEqual({ state: "idle", error: null, dropped: 3 });
+    expect(after.generation).toEqual({ state: "idle", error: null, dropped: 3, capped: 0 });
     expect(after.checklist?.checks).toMatchObject([
       { label: "pnpm 11", program: "pnpm", args: ["--version"], accepted: false, fix: "corepack enable pnpm" },
       {

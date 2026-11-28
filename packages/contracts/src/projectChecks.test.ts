@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkRefusal,
   editChecklist,
   evaluateCheck,
   firstVersion,
@@ -36,6 +37,57 @@ const ran = (over: Partial<ObservedCheck> = {}): ObservedCheck => ({
 let n = 0;
 const nextId = () => `id${++n}`;
 
+describe("what a check may run", () => {
+  const refused = (program: string, ...args: string[]) => checkRefusal(program, args);
+  it("never runs a file from the checkout, the project's scripts, code it is given or a downloaded package", () => {
+    expect(refused("npx", "-y", "cowsay")).toMatchObject({ field: "program" });
+    expect(refused("pnpx", "x")).toMatchObject({ field: "program" });
+    expect(refused("uvx.exe", "ruff")).toMatchObject({ field: "program" });
+    expect(refused("node", "check.js")).toEqual({ field: "args", why: "can't name a file to run (check.js)" });
+    expect(refused("python3", "env.py")).toMatchObject({ field: "args" });
+    expect(refused("node", "-e", "process.exit")).toEqual({
+      field: "args",
+      why: "can't include -e, which runs code it is given",
+    });
+    expect(refused("node", "--require=foo")).toMatchObject({ field: "args" });
+    expect(refused("python3", "-m", "pytest")).toMatchObject({ field: "args" });
+    expect(refused("pnpm", "exec", "playwright", "--version")).toEqual({
+      field: "args",
+      why: "can't ask pnpm to exec: a check only asks a tool about itself (--version, config, list)",
+    });
+    const asked: Array<[string, string]> = [
+      ["pnpm", "dlx"],
+      ["npm", "run"],
+      ["yarn", "test"],
+      ["cargo", "build"],
+      ["go", "generate"],
+      ["uv", "sync"],
+      ["pip", "install"],
+    ];
+    expect(asked.filter(([program, arg]) => refused(program, arg) === null)).toEqual([]);
+  });
+
+  it("lets a tool report on itself", () => {
+    expect(refused("pnpm", "--version")).toBeNull();
+    expect(refused("go", "version")).toBeNull();
+    expect(refused("npm", "config", "get", "prefix")).toBeNull();
+    expect(refused("node", "--version")).toBeNull();
+    expect(refused("git", "--version")).toBeNull();
+    expect(refused("playwright", "--version")).toBeNull();
+  });
+
+  it("holds the user's checks, the stored list and the machine's operation to it", () => {
+    const bad = { ...fields(), args: ["exec", "playwright"] };
+    expect(ProjectCheckFields.safeParse(bad).success).toBe(false);
+    expect(SetProjectChecklistInput.safeParse({ enabled: true, checks: [{ ...bad, accepted: true }] }).success).toBe(
+      false,
+    );
+    expect(
+      PROJECT_CHECKS_OPERATION.args.safeParse({ checks: [{ id: "a", program: "npx", args: ["-y", "x"] }] }).success,
+    ).toBe(false);
+  });
+});
+
 describe("a check's fields", () => {
   it("take a bare program and plain arguments only", () => {
     expect(ProjectCheckFields.safeParse(fields()).success).toBe(true);
@@ -43,9 +95,9 @@ describe("a check's fields", () => {
     expect(programs.filter((program) => ProjectCheckFields.safeParse(fields({ program })).success)).toEqual([]);
     const args = ["$(touch x)", "`id`", "a b", "*", "a;b", "a|b", "a&b", "'x'", '"x"', "%PATH%", "^x", ">out"];
     expect(args.filter((arg) => ProjectCheckFields.safeParse(fields({ args: [arg] })).success)).toEqual([]);
-    expect(
-      ProjectCheckFields.safeParse(fields({ args: ["exec", "playwright", "--version", "a=b,c@1/2:3"] })).success,
-    ).toBe(true);
+    expect(ProjectCheckFields.safeParse(fields({ program: "git", args: ["--version", "a=b,c@1:3"] })).success).toBe(
+      true,
+    );
   });
 
   it("refuse an expectation that isn't a regular expression or a version", () => {
@@ -116,7 +168,7 @@ describe("judging a run", () => {
 
 describe("changing a checklist", () => {
   it("keeps the user's accepted checks and replaces the drafts when the agent proposes again", () => {
-    const first = proposeChecks(
+    const { checklist: first } = proposeChecks(
       null,
       [fields(), fields({ label: "Node", program: "node", fix: null })],
       "t1",
@@ -130,7 +182,7 @@ describe("changing a checklist", () => {
     ]);
     // The user accepts pnpm and leaves node a draft.
     const accepted: ProjectCheck[] = first.checks.map((c) => (c.program === "pnpm" ? { ...c, accepted: true } : c));
-    const again = proposeChecks(
+    const { checklist: again } = proposeChecks(
       { ...first, checks: accepted },
       [fields(), fields({ program: "cargo" })],
       "t2",
@@ -144,8 +196,27 @@ describe("changing a checklist", () => {
     expect(again.checks[0]!.id).toBe(accepted[0]!.id);
   });
 
+  it("adds only what fits in the list, and says how many didn't", () => {
+    const full = Array.from({ length: 19 }, (_, i): ProjectCheck => ({
+      ...fields({ program: `tool${i}` }),
+      id: `a${i}`,
+      accepted: true,
+    }));
+    const current = { enabled: true, checks: full, generatedAt: null, fingerprint: null };
+    const { checklist, capped } = proposeChecks(
+      current,
+      [fields({ program: "x1" }), fields({ program: "x2" }), fields({ program: "x3" })],
+      "t",
+      null,
+      nextId,
+    );
+    expect(checklist.checks).toHaveLength(20);
+    expect(checklist.checks.at(-1)).toMatchObject({ program: "x1", accepted: false });
+    expect(capped).toBe(2);
+  });
+
   it("runs only accepted checks, and none while the checklist is off", () => {
-    const list = proposeChecks(null, [fields(), fields({ program: "node" })], "t", null, nextId);
+    const { checklist: list } = proposeChecks(null, [fields(), fields({ program: "node" })], "t", null, nextId);
     expect(runnableChecks(list)).toEqual([]);
     const one = { ...list, checks: list.checks.map((c, i) => ({ ...c, accepted: i === 0 })) };
     expect(runnableChecks(one).map((c) => c.program)).toEqual(["pnpm"]);

@@ -163,7 +163,11 @@ export interface ProjectsService {
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
   /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
-  proposeChecks(id: string, proposed: readonly ProjectCheckFields[], fingerprint: string | null): Project;
+  proposeChecks(
+    id: string,
+    proposed: readonly ProjectCheckFields[],
+    fingerprint: string | null,
+  ): { project: Project; capped: number };
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).

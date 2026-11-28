@@ -17,7 +17,6 @@ const LOCKFILES = [
   "bun.lockb",
   "deno.lock",
   "Cargo.lock",
-  "go.mod",
   "poetry.lock",
   "uv.lock",
   "Pipfile.lock",
@@ -77,6 +76,20 @@ function packageToolchain(folder: string): string | null {
   }
 }
 
+/**
+ * go.mod's `go` and `toolchain` lines: the Go version it needs. Not the whole file, whose `require` lines change with
+ * every dependency bump.
+ */
+function goToolchain(folder: string): string | null {
+  const text = readSmall(join(folder, "go.mod"));
+  if (text === null) return null;
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^(?:go|toolchain)\s/.test(line))
+    .join("\n");
+}
+
 /** The lines a fingerprint is made of, sorted; exported for tests. */
 export function stackLines(folder: string): string[] {
   const lines: string[] = [];
@@ -87,6 +100,8 @@ export function stackLines(folder: string): string[] {
   }
   const toolchain = packageToolchain(folder);
   if (toolchain !== null) lines.push(`package ${hash(toolchain)}`);
+  const go = goToolchain(folder);
+  if (go !== null) lines.push(`go ${hash(go)}`);
   const workflows = join(folder, ".github", "workflows");
   let names: string[] = [];
   try {

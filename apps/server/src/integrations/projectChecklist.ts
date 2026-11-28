@@ -3,6 +3,7 @@ import {
   BRAND,
   harnessCliSetting,
   PROJECT_CHECKS_MAX,
+  PROJECT_PROPOSAL_MAX,
   ProjectCheckFields,
   resolveOperationModel,
   type ChecklistGeneration,
@@ -25,8 +26,6 @@ import { messageOf, type Logger } from "./util.ts";
 
 const CHECKLIST_BUDGET_USD = 0.25;
 const CHECKLIST_TIMEOUT_MS = 4 * 60_000;
-/** The most checks a proposal keeps: a long list is mostly guesses. */
-const PROPOSED_MAX = 10;
 
 const nullableString = (description: string) => ({ type: ["string", "null"], description });
 
@@ -72,11 +71,12 @@ const RawCheck = z.object({
 });
 
 /** The checks a run returned that keep the rules, and how many didn't. Throws for an answer of the wrong shape. */
-export function readProposal(output: unknown): { checks: ProjectCheckFields[]; dropped: number } {
+export function readProposal(output: unknown): { checks: ProjectCheckFields[]; dropped: number; capped: number } {
   const raw = RawOutput.safeParse(output);
   if (!raw.success) throw new Error("its answer wasn't a list of checks");
   const checks: ProjectCheckFields[] = [];
   let dropped = 0;
+  let capped = 0;
   for (const item of raw.data.checks) {
     const fields = RawCheck.safeParse(item);
     const parsed = fields.success
@@ -92,10 +92,11 @@ export function readProposal(output: unknown): { checks: ProjectCheckFields[]; d
           fix: fields.data.fix || null,
         })
       : null;
-    if (parsed?.success && checks.length < PROPOSED_MAX) checks.push(parsed.data);
-    else dropped++;
+    if (!parsed?.success) dropped++;
+    else if (checks.length >= PROJECT_PROPOSAL_MAX) capped++;
+    else checks.push(parsed.data);
   }
-  return { checks, dropped };
+  return { checks, dropped, capped };
 }
 
 /** The prompt. The repository is the only input, read through the run's file tools. */
@@ -107,8 +108,8 @@ export function checklistPrompt(projectTitle: string): string {
     "",
     "Each check runs a program and looks at how it ends and what it prints:",
     "- program is the bare name of a program found on PATH (node, pnpm, cargo, python3, uv). Never a folder, a path or a file in this repository.",
-    '- args are plain arguments, nearly always ["--version"]. Only letters, digits and . _ : = @ / + , - are allowed: no spaces, quotes, pipes, variables or shell syntax.',
-    "- A check must be quick, read-only and offline: it never installs, downloads or builds anything, and never runs the project's own scripts.",
+    '- args are plain arguments, nearly always ["--version"]. Only letters, digits and . _ : = @ + , - are allowed: no spaces, slashes, quotes, pipes, variables or shell syntax.',
+    "- A check only asks a tool about itself. It must be quick, read-only and offline: it never installs, downloads or builds anything, never runs a file or the project's own scripts, and never runs code it is given. So: no npx, pnpx, bunx, uvx or pipx; with a package manager or toolchain (npm, pnpm, yarn, bun, cargo, go, uv, pip, …) only flags like --version or the subcommands version, config, get, list and env; no -e, -c, -m, -r, --eval or --require; no file names. Checks that break these rules are dropped.",
     "- exitCode is the exit code it must end with, usually 0.",
     '- minVersion is the lowest version the repository needs when it pins or requires one (for engines.node ">=24", "24"; for packageManager "pnpm@11.2.0", "11"), else null.',
     "- stdoutMatches is a regular expression its output must match, only when minVersion can't express it, else null.",
@@ -129,7 +130,7 @@ export interface ChecklistGenerator {
   idle(projectId: string): Promise<void>;
 }
 
-const IDLE: ChecklistGeneration = { state: "idle", error: null, dropped: 0 };
+const IDLE: ChecklistGeneration = { state: "idle", error: null, dropped: 0, capped: 0 };
 
 export function createChecklistGenerator(deps: {
   services: () => Services;
@@ -143,7 +144,7 @@ export function createChecklistGenerator(deps: {
   const running = new Map<string, Promise<void>>();
   const changed = () => deps.bus.publish({ type: "machines.changed" });
 
-  const run = async (projectId: string, cwd: string): Promise<{ dropped: number }> => {
+  const run = async (projectId: string, cwd: string): Promise<{ dropped: number; capped: number }> => {
     const services = deps.services();
     const project = services.projects.get(projectId);
     const settings = services.settings.get();
@@ -210,8 +211,8 @@ export function createChecklistGenerator(deps: {
     if (proposal.checks.length === 0 && proposal.dropped > 0) {
       throw new Error(`None of the ${proposal.dropped} checks ${driver.label} proposed keep the rules for a check`);
     }
-    services.projects.proposeChecks(projectId, proposal.checks, fingerprint);
-    return { dropped: proposal.dropped };
+    const { capped } = services.projects.proposeChecks(projectId, proposal.checks, fingerprint);
+    return { dropped: proposal.dropped, capped: proposal.capped + capped };
   };
 
   return {
@@ -224,14 +225,14 @@ export function createChecklistGenerator(deps: {
       if (!cwd || !existsSync(cwd)) {
         throw new AppError("CONFLICT", `${project.title} has no folder on this machine for an agent to read`);
       }
-      states.set(projectId, { state: "running", error: null, dropped: 0 });
+      states.set(projectId, { state: "running", error: null, dropped: 0, capped: 0 });
       changed();
       const done = run(projectId, cwd).then(
-        ({ dropped }) => states.set(projectId, { state: "idle", error: null, dropped }),
+        ({ dropped, capped }) => states.set(projectId, { state: "idle", error: null, dropped, capped }),
         (error: unknown) => {
           const message = messageOf(error).replace(/[.\s]+$/, "");
           log.warn(`[checklist] ${project.title}: ${message}`);
-          return states.set(projectId, { state: "failed", error: `${message}.`, dropped: 0 });
+          return states.set(projectId, { state: "failed", error: `${message}.`, dropped: 0, capped: 0 });
         },
       );
       const tracked = done.finally(() => {

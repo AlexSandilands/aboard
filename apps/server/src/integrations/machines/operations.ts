@@ -14,7 +14,6 @@ import { captureProcess } from "../captureProcess.ts";
 import { redact } from "../claudeTranscript.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { AppError } from "../../errors.ts";
-import { stackFingerprint } from "../stackFingerprint.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { JobUpdate } from "./jobs.ts";
 import { checkCloneTarget, shortenHome, type FolderRules } from "./projectFolders.ts";
@@ -259,7 +258,7 @@ export function checkInvocation(
 export function projectChecksOperation(host: CheckHost): MachineOperation<typeof PROJECT_CHECKS_OPERATION.args> {
   return defineOperation({
     spec: PROJECT_CHECKS_OPERATION,
-    async run({ args, cwd, exec, signal }): Promise<ProjectChecksResult> {
+    async run({ args, exec, signal }): Promise<ProjectChecksResult> {
       const path = await host.loginPath();
       const env = checkEnvironment(path);
       const results: ObservedCheck[] = [];
@@ -288,7 +287,7 @@ export function projectChecksOperation(host: CheckHost): MachineOperation<typeof
           output: got.output.slice(-500),
         });
       }
-      return { results, fingerprint: stackFingerprint(cwd) };
+      return { results };
     },
   });
 }

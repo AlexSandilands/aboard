@@ -359,16 +359,13 @@ export function createProjectsService(
       return core.write((fx) => {
         const current = get(id);
         const now = nowIso();
-        const next: Project = {
-          ...current,
-          checklist: proposeChecks(current.checklist ?? null, proposed, now, fingerprint, () =>
-            randomUUID().slice(0, 8),
-          ),
-          updatedAt: now,
-        };
+        const { checklist, capped } = proposeChecks(current.checklist ?? null, proposed, now, fingerprint, () =>
+          randomUUID().slice(0, 8),
+        );
+        const next: Project = { ...current, checklist, updatedAt: now };
         repos.projects.update(next);
         fx.project(id);
-        return next;
+        return { project: next, capped };
       });
     },
 

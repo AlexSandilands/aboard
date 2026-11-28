@@ -1107,7 +1107,7 @@ repository and the board then runs on every machine the project is set up on, wi
  the user accepts each draft (PUT /api/projects/:id/checklist)
  every 10 minutes, on demand, after an edit, when a folder is set
    └─ remoteWork.taskless(project.checks, accepted checks) ──────► each program found on a login shell's PATH,
-        ◄── what each run showed, and the checkout's stack        run without a shell, 15 seconds each
+        ◄── what each run showed                                  run without a shell, 15 seconds each
    judged against the checklist as it is now (evaluateCheck)
 ```
 
@@ -1117,12 +1117,19 @@ repository and the board then runs on every machine the project is set up on, wi
 | ---------------------- | ------------------------------------------------------------------------------------------- |
 | `label`                | What it checks, in a few words ("pnpm 11")                                                  |
 | `program`              | A bare name on the PATH (`CHECK_PROGRAM`): no folder, so nothing from the checkout runs      |
-| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ / + , -`)              |
+| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ + , -`, so no path)    |
 | `expect.exitCode`      | The exit code it must end with                                                              |
 | `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none         |
 | `expect.stdoutMatches` | A regular expression the start of its stdout must match; null for none                      |
 | `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
 | `accepted`             | False for the agent's drafts, which never run                                               |
+
+Beyond its shape, a check **only asks a tool about itself** (`checkRefusal`): no package runner (`npx`, `pnpx`, `bunx`,
+`uvx`, `pipx`); a package manager or toolchain only with flags or a reporting subcommand (`version`, `config`, `get`,
+`list`, `env`), so not `pnpm exec`, `npm run` or `cargo build`; no flag that hands a program code or a module (`-e`,
+`-c`, `-m`, `-r`, `--eval`, `--require`, `--import`, …); no argument naming a script or source file. Every schema a
+check passes through holds it (the agent's answer, the save route, the stored list) and so does `project.checks` on
+the machine.
 
 The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
 proposed checks and the **stack fingerprint** it read then. It is written only through the board's REST routes;
@@ -1135,8 +1142,10 @@ budget and four minutes; ephemeral, its cost recorded as the board run `checklis
 Project checklists). It starts by itself the first time a project with no checklist is set up on a machine
 (`projectChecks.checkoutSet`, from Set up and after a clone), and again only on Regenerate. Its answer is read row by
 row against the same rules as the user's checks: a row that breaks them is dropped and counted (`generation.dropped`),
-and a run whose every row broke them fails with that. What is kept goes in as drafts (`proposeChecks`): the user's
-accepted checks stay, the drafts from before go, and a proposal that repeats an accepted check is left out.
+and a run whose every row broke them fails with that. A proposal keeps at most 10 checks (`PROJECT_PROPOSAL_MAX`), and
+the list at most 20; what doesn't fit is counted apart (`generation.capped`), and the page says both. What is kept
+goes in as drafts (`proposeChecks`): the user's accepted checks stay, the drafts from before go, and a proposal that
+repeats an accepted check is left out.
 
 **Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
 the project, so it runs in its checkout there. The runner finds each program on the PATH a login shell has (the
@@ -1156,16 +1165,21 @@ expectation reads at once; a changed program reads "Not checked yet" until it ru
 
 **The schedule** (`integrations/machines/projectChecks.ts`) looks every minute, with background work on, for a
 project with accepted checks and a machine where its folder is `ready`, connected and not a board's own runner, last
-tried over 10 minutes ago. `POST /api/projects/:id/checklist/run` runs them now, and so does every save and a folder
-just set. Results are kept in memory on the board, like the checkouts, and each run publishes `machines.changed`. A
+tried over 10 minutes ago. `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just
+set and the card's Check now (`POST /api/machines/:id/project-checks`, every project on that machine). Asked again
+while a run is going there, the board runs once more when it ends, with the checklist as it is then: the run going
+was sent what was accepted when it started. Results are kept in memory on the board, like the checkouts, and each run
+publishes `machines.changed`. A
 runner from before #228 refuses the operation ("doesn't know the operation \"project.checks\"; update it"), which
 shows as the machine's `error` for the project.
 
 **Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
 (by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
 `.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
-`engines` and `volta`. When the board's checkout or a machine's (sent with each run) no longer matches the one the
-checklist was proposed from, the view says it may be out of date (`stale`). Nothing proposes checks again by itself.
+`engines` and `volta`, and go.mod's `go` and `toolchain` lines. When the board's checkout no longer matches the one the
+checklist was proposed from, the view says it may be out of date (`stale`). Only the board's checkout counts: it is
+what Regenerate reads, so Regenerate clears it; a machine's checkout on another branch is that machine's business.
+Nothing proposes checks again by itself.
 
 | Route                                       | Does                                                                     |
 | ------------------------------------------- | ------------------------------------------------------------------------ |

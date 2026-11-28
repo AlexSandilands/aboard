@@ -1,5 +1,7 @@
 import {
   checkCommand,
+  PROJECT_CHECKS_MAX,
+  PROJECT_PROPOSAL_MAX as PROPOSED_SHOWN,
   type MachineCheckState,
   type Project,
   type ProjectCheck,
@@ -189,6 +191,17 @@ function CheckItem({
   );
 }
 
+/** What the agent's last run left out, and why. */
+function generationNote({ dropped, capped }: { dropped: number; capped: number }): string {
+  const parts = [
+    dropped > 0 ? `${dropped} of the checks the agent proposed broke the rules for a check` : null,
+    capped > 0
+      ? `${capped} more didn't fit (a proposal keeps ${PROPOSED_SHOWN} checks, and a checklist holds ${PROJECT_CHECKS_MAX})`
+      : null,
+  ].filter(Boolean);
+  return `Left out: ${parts.join("; ")}.`;
+}
+
 /** When the checks last ran on each machine, in a line. */
 function lastRunLine(view: ProjectChecklistView): string | null {
   if (view.machines.length === 0) return null;
@@ -230,8 +243,8 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
             </span>
           ) : view.generation.state === "failed" ? (
             <span className="text-destructive-foreground">{view.generation.error}</span>
-          ) : view.generation.dropped > 0 ? (
-            `${view.generation.dropped} of the checks the agent proposed broke the rules for a check and were left out.`
+          ) : view.generation.dropped + view.generation.capped > 0 ? (
+            generationNote(view.generation)
           ) : null
         }
         control={
