@@ -40,7 +40,7 @@ const OPERATIONS: MachineOperation[] = [
     run: async ({ args, cwd, exec }) => {
       const got = await exec(process.execPath, [
         "-e",
-        "process.stdout.write(process.argv[1]); console.error(process.cwd())",
+        "console.log(process.argv[1]); console.error(process.cwd())",
         args.text,
       ]);
       return { cwd, ...got };
