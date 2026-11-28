@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
-import { pushGuardEnv } from "../src/autopilot/pushGuard.ts";
+import { folderGuardEnv } from "../src/autopilot/pushGuard.ts";
 import { KEEP_INHERITED_ENV } from "../src/test/inheritedEnv.ts";
 
 const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-hostile-env-`));
@@ -30,7 +30,7 @@ const result = spawnSync("pnpm", ["exec", "vitest", "run", ...process.argv.slice
     [KEEP_INHERITED_ENV]: "1",
     [brandEnv("SERVICE")]: "1",
     [brandEnv("LAUNCHER")]: launcher,
-    ...pushGuardEnv(hooks.replace(/\\/g, "/")),
+    ...folderGuardEnv(hooks.replace(/\\/g, "/")),
   },
 });
 rmSync(root, { recursive: true, force: true });

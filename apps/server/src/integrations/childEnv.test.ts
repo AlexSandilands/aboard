@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pushGuardEnv } from "../autopilot/pushGuard.ts";
+import { folderGuardEnv } from "../autopilot/pushGuard.ts";
 import { RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { childEnvironment } from "./childEnv.ts";
@@ -95,7 +95,7 @@ describe("processes started under a runner service", () => {
         prompt: "",
         args: [],
         timeoutMs: 30_000,
-        env: { ...pushGuardEnv("/run/hooks"), [RUN_TOKEN_ENV]: "run-token" },
+        env: { ...folderGuardEnv("/run/hooks"), [RUN_TOKEN_ENV]: "run-token" },
       });
       const env = JSON.parse(stdout) as Record<string, string>;
       expect(brandNames(env)).toEqual([RUN_TOKEN_ENV]);

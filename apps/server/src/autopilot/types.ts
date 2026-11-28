@@ -77,11 +77,19 @@ export interface CheckContext<C> {
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
 }
 
-/** What a runner recorded about an agent action. */
+/** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
 export type RunPatch = Partial<
   Pick<
     AutopilotRun,
-    "runner" | "sessionId" | "threadUrl" | "worktreePath" | "costUsd" | "detail" | "exitCode" | "model"
+    | "runner"
+    | "sessionId"
+    | "threadUrl"
+    | "worktreePath"
+    | "costUsd"
+    | "detail"
+    | "exitCode"
+    | "model"
+    | "needsAttention"
   >
 >;
 
