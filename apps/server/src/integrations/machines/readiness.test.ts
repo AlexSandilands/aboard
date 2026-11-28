@@ -194,7 +194,9 @@ describe.runIf(process.platform !== "win32")("the runner's check, through the us
     return dir;
   }
 
+  // sh is everywhere; fish and zsh where they are installed (CI's runners have neither).
   const cases = [
+    { shell: "sh", file: ".profile", line: (d: string) => `PATH=${d}:$PATH; export PATH` },
     { shell: "fish", file: ".config/fish/config.fish", line: (d: string) => `set -gx PATH ${d} $PATH` },
     { shell: "zsh", file: ".zshenv", line: (d: string) => `export PATH=${d}:$PATH` },
   ].flatMap((c) => {
