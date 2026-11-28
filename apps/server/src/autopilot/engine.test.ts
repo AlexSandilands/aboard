@@ -1013,3 +1013,28 @@ describe("events", () => {
     expect(checks()).toBe(2);
   });
 });
+
+describe("waking", () => {
+  it("tells the held tasks' freshness the board woke when its passes stop for longer than two ticks", async () => {
+    let at = Date.UTC(2026, 0, 5, 10);
+    const woke: Date[] = [];
+    const h = createTestHarness();
+    const engine = createAutopilotEngine({
+      services: () => h.services,
+      bus: h.bus,
+      now: () => new Date(at),
+      tickMs: 60_000,
+      freshness: { woke: (when) => woke.push(when), round: () => {}, settled: () => true },
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    // The first pass is boot, which the freshness counts already.
+    await settle(engine);
+    at += 90_000;
+    await settle(engine);
+    expect(woke).toEqual([]);
+    at += 8 * 3_600_000;
+    await settle(engine);
+    expect(woke).toEqual([new Date(at)]);
+  });
+});

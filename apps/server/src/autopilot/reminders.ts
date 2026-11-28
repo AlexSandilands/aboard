@@ -8,6 +8,7 @@ import {
   implementingThread,
   sessionReasonKey,
   type NotifyInput,
+  type TaskSummary,
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
@@ -39,8 +40,15 @@ const duration = (ms: number): string => {
  * latest blocker finished), so each is reported once; the note is added only when the notification was. The key lives
  * in the notification, which is pruned after NOTIFICATION_RETENTION_DAYS, so a task that stays quiet or a thread that
  * keeps waiting for longer than that is reminded of once more, with another note, each time.
+ *
+ * `judgeable` says whether the board's copy of a task is current: after a wake, a task a machine holds is skipped
+ * until that machine's log has been read since (remote-machines.md#after-a-wake), and judged on the pass after.
  */
-export function sendReminders(services: Services, now: Date): void {
+export function sendReminders(
+  services: Services,
+  now: Date,
+  judgeable: (task: TaskSummary) => boolean = () => true,
+): void {
   const { kinds } = services.settings.get().notifications;
   /**
    * Sends one reminder, and adds the note when it was new. A state the retired automation already reported has a run
@@ -62,7 +70,7 @@ export function sendReminders(services: Services, now: Date): void {
       const inProgress = services.tasks
         .summaries({ projectId: project.id, status: "in_progress" })
         // A manual task is the user's own to-do: reminding them it is quiet is noise.
-        .filter((t) => t.kind !== "epic" && !t.manual);
+        .filter((t) => t.kind !== "epic" && !t.manual && judgeable(t));
       for (const t of inProgress) {
         if (quiet) {
           const lastActivityAt = [services.tasks.lastActivityAt(t.id, AUTOPILOT_ACTOR), t.statusChangedAt]
@@ -131,6 +139,8 @@ export function sendReminders(services: Services, now: Date): void {
         }
         // Blockers in other projects aren't in the map.
         const blockers = t.blockedBy.map((b) => byId.get(b.id) ?? services.tasks.summary(b.id));
+        // A held blocker's copy may be behind what its machine did; so may a held task's own blocked state.
+        if (!judgeable(t) || !blockers.every(judgeable)) continue;
         const lastDoneAt = blockers
           .map((b) => b.statusChangedAt)
           .sort()

@@ -591,6 +591,24 @@ since, 200 entries at a time. The loop runs for every connected machine whether 
 - An entry the board can't read stops replay there. The loop then waits as for a machine it can't reach (2 seconds,
   doubling to 30) before asking again, and says so in the log once.
 
+#### After a wake
+
+When the board boots or wakes from suspend, what it has of a held task is what the machine logged before then, and
+the agent there may have carried on all night. Anything that judges a held task from the board's copy waits until
+that copy is current: the quiet-task, waiting-thread and unblocked [reminders](notifications.md), and an
+automation that looks over a whole project (`judgesHeldTasks`, set on Orchestrate), whose project candidate is
+skipped unrecorded while any of its tasks waits.
+
+`integrations/machines/freshness.ts` keeps, per machine, how the latest round of `pump` ended and when it began:
+log read through, more to read, or the machine not reached. It also keeps when the board last woke: boot, or a
+gap of more than two ticks between the Autopilot engine's passes. A machine's held tasks are judged again once the
+latest round that began since the wake read its log through, or couldn't reach the machine. An offline machine
+leaves nothing newer to wait for, so its tasks are judged on the last-known state. A round that began before the
+wake doesn't count: it may have read the log before the machine's night's work. An entry the board can't read
+counts as read through, because replay stays stuck there until a fix. The wait is usually one poll, a few
+seconds, and the task is judged on the next pass after it. Automations over single tasks don't need it: the
+machine's own Autopilot judges a task it holds ([below](#autopilot-on-the-machine)).
+
 ### Edits from the board
 
 Whoever changes a held task on the board (the web app, an agent over MCP, a poller finishing a merged PR) goes
@@ -1301,6 +1319,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
 | `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
+| `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board                      |
 | `apps/server/src/integrations/machines/checkouts.ts` | A runner's clones of the board's projects                  |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
