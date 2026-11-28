@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { BRAND } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 
@@ -48,6 +48,10 @@ export const GUARD_HOOK_NAME = `${BRAND.id.replace(/[^a-z0-9-]/g, "")}guard`;
 /** What a run whose guard was replaced is flagged with. */
 export const GUARD_REPLACED_NOTE =
   "The project's hook installer replaced Autopilot's push guard during this run; restored. Check that the run didn't push to the default branch or force-push.";
+
+/** What a run is flagged with when its guard was changed and couldn't be put back. */
+export const guardLostNote = (why: string) =>
+  `Autopilot's push guard was changed during this run and couldn't be put back (${why}). Check that the run didn't push to the default branch or force-push.`;
 
 /** Single-quoted for sh. */
 const shQuote = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
@@ -108,13 +112,27 @@ export interface PushGuard {
   folder: string;
   /** The two pre-pushes, checked and restored by checkPushGuard. */
   files: GuardFile[];
+  /** The folder guard's other hooks, written back only when its folder had to be made again. */
+  shims: Array<{ path: string; content: string }>;
 }
 
 const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
+/** Replaces whatever is at `path` with an executable hook; a symlink is removed, never written through. */
 const writeHook = (path: string, content: string) => {
+  rmSync(path, { force: true });
   writeFileSync(path, content);
   chmodSync(path, 0o755);
+};
+
+/** Whether `dir` is still a folder of its own: not gone, not a file, not a symlink to somewhere else. */
+const isOwnFolder = (dir: string) => {
+  try {
+    const stat = lstatSync(dir);
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -141,42 +159,41 @@ export async function installPushGuard(
   // Relative to the worktree's top, where git runs hooks; `--path-format=absolute` would need git 2.31.
   const original = resolve(worktree, await run(["rev-parse", "--git-path", "hooks"])).replace(/\\/g, "/");
   const folder = join(gitDir, "autopilot-hooks");
-  mkdirSync(folder, { recursive: true });
-  for (const name of CLIENT_HOOKS) {
-    if (name !== "pre-push") writeHook(join(folder, name), `#!/bin/sh\n${passOn(original, name)}`);
-  }
   const guardDir = join(gitDir, `${BRAND.id}-guard`);
+  mkdirSync(folder, { recursive: true });
   mkdirSync(guardDir, { recursive: true });
+  const shims = CLIENT_HOOKS.filter((name) => name !== "pre-push").map((name) => ({
+    path: join(folder, name),
+    content: `#!/bin/sh\n${passOn(original, name)}`,
+  }));
   const files = [
-    {
-      path: join(folder, "pre-push"),
-      content: prePushScript(defaultBranch, original),
-    },
-    {
-      path: join(guardDir, "pre-push"),
-      content: prePushScript(defaultBranch, null),
-    },
+    { path: join(folder, "pre-push"), content: prePushScript(defaultBranch, original) },
+    { path: join(guardDir, "pre-push"), content: prePushScript(defaultBranch, null) },
   ].map((f) => ({ ...f, sha256: sha256(f.content) }));
-  for (const file of files) writeHook(file.path, file.content);
+  for (const file of [...shims, ...files]) writeHook(file.path, file.content);
   const slashes = (path: string) => path.replace(/\\/g, "/");
-  return {
-    worktree,
-    hook: slashes(files[1]!.path),
-    folder: slashes(folder),
-    files,
-  };
+  return { worktree, hook: slashes(files[1]!.path), folder: slashes(folder), files, shims };
 }
 
 /**
- * Whether the guard's pre-pushes are still what installPushGuard wrote, by hash; one that changed or went missing is
- * written back. Returns true when one had to be.
+ * Whether the guard is still what installPushGuard wrote: each pre-push by its hash, and each one's folder a folder of
+ * its own (a setup script may delete the folder git names as the hooks folder, or swap in a symlink). Anything else is
+ * written back: a folder made again, with the folder guard's other hooks, and a pre-push rewritten. Returns true when
+ * something had to be; throws when it couldn't be.
  */
 export function checkPushGuard(guard: PushGuard): boolean {
   let replaced = false;
+  for (const dir of new Set(guard.files.map((file) => dirname(file.path)))) {
+    if (isOwnFolder(dir)) continue;
+    replaced = true;
+    rmSync(dir, { force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const shim of guard.shims) if (dirname(shim.path) === dir) writeHook(shim.path, shim.content);
+  }
   for (const file of guard.files) {
     let now: string | null;
     try {
-      now = sha256(readFileSync(file.path));
+      now = lstatSync(file.path).isSymbolicLink() ? null : sha256(readFileSync(file.path));
     } catch {
       now = null;
     }
@@ -251,20 +268,12 @@ export async function armPushGuard(
   guard: PushGuard,
   baseEnv: NodeJS.ProcessEnv,
   probe: ProbeHooks = probeHooksWithGit,
-): Promise<{
-  mode: GuardMode;
-  env: { GIT_CONFIG_PARAMETERS: string };
-  replaced: boolean;
-}> {
+): Promise<{ mode: GuardMode; env: { GIT_CONFIG_PARAMETERS: string }; replaced: boolean }> {
   const replaced = checkPushGuard(guard);
   const config = configGuardEnv(guard.hook, baseEnv.GIT_CONFIG_PARAMETERS);
   const listed = await probe(guard.worktree, { ...baseEnv, ...config }).catch(() => null);
   if (listed?.code === 0 && listed.stdout.split(/\r?\n/).some((line) => line.trim() === GUARD_HOOK_NAME)) {
     return { mode: "config", env: config, replaced };
   }
-  return {
-    mode: "folder",
-    env: folderGuardEnv(guard.folder, baseEnv.GIT_CONFIG_PARAMETERS),
-    replaced,
-  };
+  return { mode: "folder", env: folderGuardEnv(guard.folder, baseEnv.GIT_CONFIG_PARAMETERS), replaced };
 }

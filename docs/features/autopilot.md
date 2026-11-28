@@ -2056,11 +2056,16 @@ the agent runs now updates the repository's real hooks folder, as it would in th
 **The folder guard.** Its `pre-push` runs the guard and then the repository's own `pre-push`; every other hook just
 runs the repository's own (where git would look: `git rev-parse --git-path hooks` before the guard, so a `~` in
 `core.hooksPath` is expanded), so its lint and commit-message checks still apply. An installer the agent runs writes
-its hooks into this folder, where they run in place of those shims.
+its hooks into this folder, where they run in place of those shims. Its `pre-push`, if it has one, replaces the guard
+until the check below puts the guard back; from then on the guard passes on to the repository's own `pre-push`, not
+to the installer's.
 
 **Checking it.** `installPushGuard` records the sha256 of both `pre-push` files. `checkPushGuard` compares them at
 the start of the run (in `armPushGuard`) and again when the agent has finished, however it finished, and writes back
-any that changed or went missing. A replaced guard flags the run (`needsAttention`, raised by the runner through the
+any that changed, went missing or became a symlink (removed, never written through). A guard folder that was deleted,
+or swapped for a file or a symlink (a setup script may `rm -rf` the folder git names as the hooks folder, or link it to
+the project's own hooks), is made again, with the folder guard's other hooks. A check that can't put the guard back
+flags the run too, with a note that says so. A replaced guard flags the run (`needsAttention`, raised by the runner through the
 run's patches; `finish` keeps a flag raised while the run went on, whatever the action returns) and notes on the task:
 "The project's hook installer replaced Autopilot's push guard during this run; restored. Check that the run didn't
 push to the default branch or force-push." The check comes after the fact: with the folder guard, pushes between the

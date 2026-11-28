@@ -47,6 +47,7 @@ import type { Services } from "../services/types.ts";
 import {
   armPushGuard,
   checkPushGuard,
+  guardLostNote,
   GUARD_REPLACED_NOTE,
   probeHooksWithGit,
   type ProbeHooks,
@@ -214,12 +215,12 @@ export function createAutopilotRunner(deps: {
    * and checkPushGuard put it back: the run is flagged, and the task says why, since its pushes may not have been
    * guarded meanwhile.
    */
-  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void) => {
+  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void, note = GUARD_REPLACED_NOTE) => {
     update({ needsAttention: true });
-    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run"}: ${GUARD_REPLACED_NOTE}`);
+    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run"}: ${note}`);
     if (!task) return;
     try {
-      deps.services().tasks.addNote(task.id, GUARD_REPLACED_NOTE, AUTOPILOT_ACTOR);
+      deps.services().tasks.addNote(task.id, note, AUTOPILOT_ACTOR);
     } catch (error) {
       log.warn(`[autopilot] couldn't note the replaced push guard on ${taskLabel(task)}: ${messageOf(error)}`);
     }
@@ -550,7 +551,8 @@ export function createAutopilotRunner(deps: {
         try {
           if (checkPushGuard(guard) && !armed?.replaced) guardReplaced(task, update);
         } catch (error) {
-          log.warn(`[autopilot] couldn't check the push guard of run ${request.run.id}: ${messageOf(error)}`);
+          // Something took the guard away and it couldn't be put back: as much a reason to look as a replaced one.
+          guardReplaced(task, update, guardLostNote(messageOf(error)));
         }
       }
     }

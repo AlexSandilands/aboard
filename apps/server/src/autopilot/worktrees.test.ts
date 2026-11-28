@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -217,6 +219,27 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(readFileSync(guard.hook, "utf8")).toContain("Autopilot refused this push");
     });
 
+    it("makes the folder again when it was deleted or swapped for a symlink, without writing through the link", async () => {
+      const wt = await guarded();
+      const guard = wt.pushGuard!;
+      rmSync(guard.folder, { recursive: true });
+      expect(checkPushGuard(guard)).toBe(true);
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      expect(readFileSync(join(guard.folder, "pre-commit"), "utf8")).toContain("pre-commit");
+
+      // `ln -s ../scripts/hooks`: the guard must not land in the project's own files.
+      const elsewhere = join(repo.root, "scripts-hooks");
+      mkdirSync(elsewhere);
+      writeFileSync(join(elsewhere, "pre-push"), "#!/bin/sh\nexit 0\n");
+      rmSync(guard.folder, { recursive: true });
+      symlinkSync(elsewhere, guard.folder, "junction");
+      expect(checkPushGuard(guard)).toBe(true);
+      expect(lstatSync(guard.folder).isSymbolicLink()).toBe(false);
+      expect(readFileSync(join(elsewhere, "pre-push"), "utf8")).toBe("#!/bin/sh\nexit 0\n");
+      expect(readFileSync(join(guard.folder, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+      expect(checkPushGuard(guard)).toBe(false);
+    });
+
     for (const mode of ["folder", "config"] as const) {
       describe.skipIf(mode === "config" && !configHooksSupported)(`as a ${mode} hook`, () => {
         /** The guard's environment, as armPushGuard gives it in this mode. */
@@ -345,7 +368,7 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         );
 
         it.runIf(mode === "folder")(
-          "is put back after a hook installer writes over it, and the installer's hooks still run",
+          "is put back after a hook installer writes over it; the installer's other hooks still run",
           async () => {
             const wt = await guarded();
             const log = join(repo.root, "installed.log");

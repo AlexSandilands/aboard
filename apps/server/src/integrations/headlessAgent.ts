@@ -321,7 +321,7 @@ export interface AgentJob {
   timeoutMs: number;
   /** Each line of stdout as it comes. */
   onStdoutLine?: (line: string) => void;
-  /** Added to the server's environment, e.g. the push guard's (pushGuardEnv). */
+  /** Added to the server's environment, e.g. the push guard's (armPushGuard). */
   env?: Record<string, string>;
 }
 

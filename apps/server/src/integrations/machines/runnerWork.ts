@@ -183,6 +183,8 @@ export function createRunnerWork(deps: {
       detail: row.detail,
       exitCode: row.exitCode,
       model: row.model,
+      // Raised by the runner while the run went on (a replaced push guard); a replay never clears it.
+      ...(row.needsAttention ? { needsAttention: true } : {}),
     };
     // Everything it recorded, as one update the board applies as it would the job's own.
     const updates = after < 1 ? [{ seq: 1, patch: patch as Record<string, unknown> }] : [];

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 import {
@@ -326,6 +326,27 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     await start({ options: { runner: "headless" } });
     expect(hooks).toMatch(/autopilot-hooks$/);
+    expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
+    expect(patches).toContainEqual({ needsAttention: true });
+    const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
+  });
+
+  it("makes the folder guard again when the agent deletes it, and flags the run", async () => {
+    let hooks = "";
+    const { h, task, start, patches } = setup({
+      probeHooks: async () => null,
+      agent: async (job) => {
+        const env = { ...process.env, ...job.env };
+        hooks = resolvePath(
+          job.cwd,
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+        );
+        rmSync(hooks, { recursive: true });
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    await start({ options: { runner: "headless" } });
     expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
     expect(patches).toContainEqual({ needsAttention: true });
     const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
