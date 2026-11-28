@@ -262,6 +262,52 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
     expect(calls).toEqual(["handOver alone", "launch", "dependents"]);
   });
 
+  it("refuses a second launch while the first is still starting, even once the task is held", async () => {
+    const h = createTestHarness();
+    const s = h.services;
+    const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const engine = s.machines.add({
+      instanceId: randomUUID(),
+      name: "engine",
+      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
+    });
+    const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
+    s.tasks.setRunOn(task.id, engine.id, "user");
+    let held = false;
+    let finish: () => void = () => {};
+    const launchOn = createLaunchHandOver({
+      // Once handed over, the task reads as held, so it has no target any more.
+      services: () =>
+        ({
+          ...s,
+          tasks: { ...s.tasks, summary: (id: string) => ({ ...s.tasks.summary(id), hold: held ? {} : null }) },
+        }) as never,
+      machines: () => ({
+        list: () => ({ machines: [{ id: engine.id, connection: "connected", t3: null }] }) as never,
+        can: () => true,
+        checkouts: () => null,
+      }),
+      sync: () => ({
+        handOver: async () => {
+          held = true;
+          return {} as never;
+        },
+        handOverDependents: async () => {},
+        release: async () => ({}) as never,
+      }),
+      remote: () => ({ t3Before: async () => ({}) }),
+    });
+    const first = launchOn.around(task.id, "session", "user", () => new Promise<void>((r) => (finish = r)));
+    await new Promise((r) => setTimeout(r, 0));
+    await expect(launchOn.around(task.id, "session", "user", async () => {})).rejects.toThrow(
+      "A session is already starting",
+    );
+    finish();
+    await first;
+    // Once it has started, the next session goes the held route as usual.
+    await expect(launchOn.around(task.id, "session", "user", async () => "next")).resolves.toBe("next");
+  });
+
   it("takes the task back when the thread doesn't start there", async () => {
     const { launched, calls } = unit(true);
     await expect(launched).rejects.toThrow("engine isn't a project in T3 Code. #1 was taken back from engine.");

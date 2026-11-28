@@ -142,14 +142,16 @@ export function createLaunchHandOver(deps: {
     },
 
     async around(taskId, kind, actor, launch, validate) {
-      const machine = target(taskId);
-      if (!machine) return launch();
-      validate?.();
-      check(taskId, kind);
+      // Checked before `target`: once the first launch has handed the task over it no longer has one, and a second
+      // session started there meanwhile would be left behind if the first fails and the task is taken back.
       if (launching.has(taskId)) {
         const label = taskLabel(deps.services().tasks.summary(taskId));
         throw new AppError("CONFLICT", `A session is already starting on ${label}; try again once it has`);
       }
+      const machine = target(taskId);
+      if (!machine) return launch();
+      validate?.();
+      check(taskId, kind);
       launching.add(taskId);
       try {
         // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
