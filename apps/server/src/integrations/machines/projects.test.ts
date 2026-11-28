@@ -299,4 +299,24 @@ describe("a project's folder on a machine", () => {
       }),
     ).toBe(join(home, "Projects", "app"));
   });
+
+  it("makes a project of its own for a clone inside a folder another of the runner's projects is rooted at", async () => {
+    const { runner, machine, project, projects } = await setup();
+    const outer = runner.services.projects.create({ title: "Everything", workspaceRoot: join(home, "Projects") });
+
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    const mine = runner.services.workingCopies.projectFor({
+      id: project.id,
+      title: "",
+      remote: null,
+      remoteUrl: null,
+    })!;
+    expect(mine.id).not.toBe(outer.id);
+    expect(mine.workspaceRoot).toBe(join(home, "Projects", "app"));
+    expect(runner.services.projects.get(outer.id)).toMatchObject({
+      title: "Everything",
+      workspaceRoot: join(home, "Projects"),
+    });
+    expect(runner.services.workingCopies.boardProjectId(outer.id)).toBeNull();
+  });
 });

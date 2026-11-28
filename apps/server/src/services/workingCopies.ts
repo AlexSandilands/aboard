@@ -496,7 +496,16 @@ export function createWorkingCopiesService(
           copies.setCheckout(mapping.projectId, folder);
           return moved;
         }
-        const adopted = adopt(project, folder);
+        // The runner's project at exactly that folder, else a new one there: never one whose folder merely holds it,
+        // which resolving the path would find (a project rooted at ~/Projects for a clone in ~/Projects/app).
+        const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
+        const adopted = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
+        copies.setProject({
+          projectId: adopted.id,
+          boardId: project.id,
+          remote: project.remote,
+          remoteUrl: project.remoteUrl,
+        });
         copies.setCheckout(adopted.id, folder);
         return adopted;
       });
