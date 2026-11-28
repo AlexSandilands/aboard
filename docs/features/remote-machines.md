@@ -609,8 +609,9 @@ right after a resume the network is usually still coming back and an ssh route's
 the first rounds fail for a machine that answers moments later with its night's work. A round that began before the
 wake doesn't count: it may have read the log before the machine's night's work. An entry the board can't read
 counts as read through, because replay stays stuck there until a fix. The wait is usually one poll, a few
-seconds, and the task is judged on the next pass after it. Automations over single tasks don't need it: the
-machine's own Autopilot judges a task it holds ([below](#autopilot-on-the-machine)).
+seconds, and the task is judged on the next pass after it. An automation over a single task is usually the
+machine's own Autopilot's to run ([below](#autopilot-on-the-machine)); where the board runs it instead (a runner
+from before Autopilot ran there), its candidate for a held task waits the same way, unrecorded.
 
 ### Edits from the board
 

@@ -237,19 +237,30 @@ export function createAutopilotEngine(deps: {
       let candidate = found;
       // A task's run belongs to the task's project and epic, whatever the check said, so their switches apply.
       let epicId: string | null = null;
+      // Its task is held, and the board's copy of it isn't current yet.
+      let stale = false;
       if (candidate.taskId) {
-        let task: { projectId: string; kind: string; parent: { id: string } | null };
+        let task: {
+          projectId: string;
+          kind: string;
+          parent: { id: string } | null;
+          hold?: { machineId: string } | null;
+        };
         try {
           task = s.tasks.summary(candidate.taskId);
         } catch {
           continue;
         }
         candidate = { ...candidate, projectId: task.projectId };
+        stale = !judgeable(task);
         // A candidate that is an epic card (today only Auto-archive's) is resolved on the epic itself.
         epicId = task.kind === "epic" ? found.taskId! : (task.parent?.id ?? null);
       }
       // Another server's to act on (a task a machine holds, or one this runner doesn't): not even previewed here.
       if (deps.placement && !deps.placement.owns(candidate, automation)) continue;
+      // A held task the board acts on itself (its machine runs no Autopilot) waits for its machine's log after a wake,
+      // as the reminders do: unrecorded, so the pass after it has been read acts on what the machine logged.
+      if (stale) continue;
       const projectId = candidate.projectId ?? null;
       if (projectId && s.autopilot.isAutoPaused(automation.key, projectId)) continue;
       // Only where the automation is on: a check may return more than it was asked for.

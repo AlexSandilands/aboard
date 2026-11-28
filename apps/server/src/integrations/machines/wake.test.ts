@@ -36,11 +36,34 @@ const lookOver = defineAutomation({
   },
 });
 
+/** Acts on each In Progress task, as the board does for a machine whose runner runs no Autopilot of its own. */
+const touched: string[] = [];
+const touch = defineAutomation({
+  key: "touch",
+  title: "Touch",
+  description: "Acts on each task in progress.",
+  needsAgent: false,
+  schema: z.object({}),
+  fields: [],
+  defaults: {},
+  check: ({ services, projects }) =>
+    projects.flatMap(({ project }) =>
+      services.tasks
+        .summaries({ projectId: project.id, status: "in_progress" })
+        .map((t) => ({ dedupeKey: `touch:${t.id}`, summary: "touch", taskId: t.id })),
+    ),
+  act: (candidate) => {
+    touched.push(candidate.taskId!);
+    return {};
+  },
+});
+
 async function setup() {
   // Both servers stamp what they record with the real clock: it is faked, so a night can pass on both.
   vi.useFakeTimers({ toFake: ["Date"] });
   looks.length = 0;
-  const pair = await createBoardAndRunner({ board: { automations: [lookOver] } });
+  touched.length = 0;
+  const pair = await createBoardAndRunner({ board: { automations: [lookOver, touch] } });
   stops.push(pair.stop);
   const { board, machine, clock } = pair;
   clock.now = new Date();
@@ -146,5 +169,17 @@ describe("held tasks after the board wakes", () => {
     await sync();
     await pass();
     expect(looks).toEqual([project.id]);
+  });
+
+  it("holds a task automation the board runs over a held task until its machine's log is read", async () => {
+    const { board, project, busy, idle, sync, pass, sleep } = await setup();
+    board.services.autopilot.setScope("project", project.id, "touch", { mode: "on" });
+    sleep();
+    await pass();
+    expect(touched).toEqual([]);
+
+    await sync();
+    await pass();
+    expect(touched.sort()).toEqual([busy.id, idle.id].sort());
   });
 });
