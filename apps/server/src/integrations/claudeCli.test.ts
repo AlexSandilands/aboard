@@ -106,6 +106,29 @@ describe("claude CLI", () => {
     }
   });
 
+  it.skipIf(process.platform === "win32")("ends everything a run started when its signal aborts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "claude-cli-abort-"));
+    try {
+      const pidFile = join(dir, "child.pid");
+      const cli = join(dir, "claude");
+      writeFileSync(cli, `#!/bin/sh\nsleep 60 &\necho $! > "${pidFile}"\nwait\n`);
+      chmodSync(cli, 0o755);
+      const stop = new AbortController();
+      const running = runClaude({ cli, cwd: dir, prompt: "", args: [], timeoutMs: 30_000, signal: stop.signal });
+      await expect.poll(() => readFileSync(pidFile, { encoding: "utf8", flag: "a+" }).trim() !== "").toBe(true);
+      stop.abort(new Error("The board is back"));
+      await expect(running).rejects.toThrow("The board is back");
+      const child = Number(readFileSync(pidFile, "utf8"));
+      await expect.poll(() => alive(child), { timeout: 5_000 }).toBe(false);
+      // One already aborted starts nothing.
+      await expect(
+        runClaude({ cli, cwd: dir, prompt: "", args: [], timeoutMs: 30_000, signal: stop.signal }),
+      ).rejects.toThrow("The board is back");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("names the CLI it ran in a timeout or failure, Claude Code unless told otherwise", async () => {
     const hang = ["-e", "setTimeout(() => {}, 20000)"];
     await expect(claudeOutput(process.execPath, hang, { timeoutMs: 200, label: "Copilot CLI" })).rejects.toThrow(

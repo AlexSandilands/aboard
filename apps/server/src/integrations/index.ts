@@ -359,6 +359,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           return remoteWork.runner(localRunner).start(request, update);
         },
       };
+  // How this runner asks its board something, and whether the board is away (its standby Orchestrate's cue).
+  const bridge = createBridgeChannel(overrides.now ? { now: overrides.now } : {});
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
@@ -385,7 +387,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's: a runner's Autopilot acts on the tasks it holds (remote-machines.md).
     placement: isRunner
-      ? runnerPlacement(deps.services, deps.config.instanceId)
+      ? runnerPlacement(deps.services, deps.config.instanceId, bridge)
       : boardPlacement(deps.services, (machineId) => machines.can(machineId, "autopilot")),
     reminders: !isRunner,
     freshness: heldFreshness,
@@ -481,7 +483,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runScript: overrides.runScript ?? runScript,
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
-    bridge: createBridgeChannel(overrides.now ? { now: overrides.now } : {}),
+    bridge,
     checkouts: createCheckouts({
       dir: deps.config.reposDir,
       machineName: () => deps.services().settings.get().machineName,

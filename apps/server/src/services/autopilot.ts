@@ -221,9 +221,10 @@ export interface AutopilotService {
   hasRun(automation: string, dedupeKey: string, dryRun: boolean): boolean;
   /**
    * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
-   * none yet. A failed run leaves none, so the one before it is passed on.
+   * none yet. A failed run leaves none, so the one before it is passed on. With `own`, only this server's own runs
+   * count, not those kept from a machine's log (Orchestrate's standby on a machine, whose look covered only its tasks).
    */
-  lastHandover(automation: string, projectId: string): string | null;
+  lastHandover(automation: string, projectId: string, options?: { own?: boolean }): string | null;
   /** The run that made this headless session; null when Autopilot didn't. */
   runForSession(sessionId: string): AutopilotRun | null;
   /**
@@ -1169,9 +1170,9 @@ export function createAutopilotService(
       });
     },
     hasRun: (automation, dedupeKey, dryRun) => repos.autopilotRuns.exists(automation, dedupeKey, dryRun),
-    lastHandover(automation, projectId) {
+    lastHandover(automation, projectId, options) {
       const parsed = ScheduledAgentRunOutput.safeParse(
-        repos.autopilotRuns.lastScheduledAnswer(automation, projectId)?.output,
+        repos.autopilotRuns.lastScheduledAnswer(automation, projectId, options)?.output,
       );
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },

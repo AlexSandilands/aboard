@@ -1081,7 +1081,8 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
 
 - **When.** Every `everyMinutes` (default 30, 5 to 1440) from local midnight (`latestMinutesSlot`), per project it's
   on in (`epicScope: false`: it has no task). Only the latest slot counts, so downtime catches up once, and switching it
-  on runs the current slot at once. The dedupe key is `orchestrate:<projectId>:<local slot stamp>`. A project with
+  on runs the current slot at once. The dedupe key is `orchestrate:<projectId>:<local slot stamp>`
+  (`orchestrate:<projectId>:standby:<stamp>` for a machine's standby, below). A project with
   nothing to look at gets no run: it needs an unarchived task In Progress, in Review flagged for auto-merge, in Review
   with a PR stalled on review threads (`isStalledPr`: open, checks passing, mergeable, not approved, and a thread
   whose newest comment isn't the account's; flagged for auto-merge or not, and not while a T3 thread on the task is
@@ -1186,6 +1187,15 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   `scheduledHandoverParts` ends the prompt, `lastHandover("orchestrate", projectId)` supplies the last one, and the
   run keeps its `ScheduledAgentRunOutput`. Its settings section lists each project's latest runs with their summary
   and handover ([run history](#run-history)).
+- **While the board is away** (#240). A machine that holds some of the project's tasks runs its own Orchestrate over
+  them once the board hasn't polled it for three of the project's intervals, and stands down when the board is back
+  ([remote machines](remote-machines.md#orchestrate-while-the-board-is-away)). On the board, its runs come back like
+  any machine run's (`machine` set) and are left out of Orchestrate's own state: the fingerprint, the handover
+  (`lastHandover(…, { own: true })`), Run now's slot and `lastRun` go by the board's own runs only (`ownRuns`). What a
+  machine's standby left since the board's last finished look is read as a note: the next prompt carries the latest
+  handover per machine in `<machine-handover machine="…" at="…">` tags, as data (`standbyHandovers`). A slot in which
+  a machine's standby started or ended, or while one is going, is skipped (`standbyLookedSince`), so the board's
+  first look after it is back waits a slot.
 
 #### Task sessions
 

@@ -960,7 +960,8 @@ machine holds when that machine runs Autopilot (`machines.can(id, "autopilot")`,
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
 PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
-the board's: Recurring tasks, the digest, Orchestrate's look over a project, Auto-archive, other people's PRs and the
+the board's: Recurring tasks, the digest, Orchestrate's look over a project (but for the machine's own look while the
+board is away, [below](#orchestrate-while-the-board-is-away)), Auto-archive, other people's PRs and the
 reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
 **What the board sends** (`PUT /machine/autopilot`, `MachineAutopilotConfig`): every Autopilot switch and its config,
@@ -1034,6 +1035,40 @@ button name such machines.
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
+
+#### Orchestrate while the board is away
+
+The board's Orchestrate looks over every project, the tasks machines hold included, while the board is up. When it
+is off, asleep or cut off, the tasks a machine holds still get started, reviewed, fixed and merged there, but nothing
+notices a stall. So a machine runs Orchestrate itself over the tasks it holds, only while the board is away (#240):
+
+- **Away** is no board poll of the machine's log for three of the project's intervals (`STANDBY_AWAY_SLOTS`, 90 minutes
+  at the default 30). The runner keeps when the board last polled (`bridge.lastPollAt()`); `bridge.awayMs()` counts
+  from the runner's own start when it hasn't seen a poll since, so a restarted runner doesn't take a board that polls
+  every few seconds for one that has been away for hours. A board that is up polls every few seconds, so this is
+  never a board between looks.
+- **Placement.** `runnerPlacement` gets the bridge, and `Placement.standby` hands Orchestrate a `Standby`
+  (`{awayMs, signal}`) once the board has been away for three of the shortest interval; the check skips each
+  project until it has been away for three of that project's. The standby looks only at the tasks this machine holds
+  (`workingCopies.role === "held"`), by the board's switch and settings for the project, under the machine's limits,
+  with the same fingerprint, so a night with nothing new costs nothing. Its slot key is
+  `orchestrate:<project>:standby:<stamp>`: run keys reach the board in its project ids, and the board's own key would
+  make the board retire its run of that slot as the machine's (`keepFromMachine`) and run it again. Run now stays the board's.
+- **Tools and prompt.** `message_task_thread` and `retry_autopilot_run` are board-only here (`BOARD_ONLY_TOOLS`), so
+  the standby is denied them as well (`STANDBY_DENIED_TOOLS`). Its prompt says it runs on this machine while the board
+  is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with
+  `start_task_session` where the board would message a thread, only when nothing is working on the task, and leaves
+  retries to the board, naming them in its handover. A session it asks for is this machine's Task sessions' to run,
+  and the board's request for the same task within the hour is refused on the machine, so none runs twice.
+- **Standing down.** The bridge's `untilBoardPolls()` signal is aborted by the board's next poll, and a standby run
+  passes it to the agent (`RunnerRequest.signal`, down to `runClaude`, which ends the agent's process tree), so a
+  look still going when the board is back stops and ends **skipped** ("Stood down in App: the board is back"),
+  which counts toward no auto-pause. From then on Orchestrate doesn't run on the machine.
+- **Handing back.** The standby's runs reach the board in the log like any run of the machine's, with their
+  handovers. The board reads them only as a note in its next look, never as its own Orchestrate's state, and waits a
+  slot after one ([Orchestrate](autopilot.md#automations)). [After a wake](#after-a-wake), it judges the machine's
+  tasks only once their log is read, so it sees what the standby did first.
+
 ### Interactive work
 
 What the user starts from the board on a held task runs on the machine too. Both are synchronous requests the dialog
@@ -1401,7 +1436,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
 | `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
 | `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
-| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board                      |
+| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
 | `apps/server/src/integrations/machines/checkouts.ts` | A runner's clones of the board's projects                  |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |

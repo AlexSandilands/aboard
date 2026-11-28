@@ -16,6 +16,7 @@ import {
   type Candidate,
   type Runner,
   type RunPatch,
+  type Standby,
 } from "./types.ts";
 
 export const AUTOPILOT_TICK_MS = 60_000;
@@ -127,7 +128,13 @@ export function createAutopilotEngine(deps: {
     }
   };
 
-  const act = async (automation: Automation, run: AutopilotRun, candidate: Candidate, config: AutomationConfig) => {
+  const act = async (
+    automation: Automation,
+    run: AutopilotRun,
+    candidate: Candidate,
+    config: AutomationConfig,
+    standby: Standby | null,
+  ) => {
     const s = deps.services();
     try {
       const started = self(() => s.autopilot.start(run.id));
@@ -147,6 +154,7 @@ export function createAutopilotEngine(deps: {
           run: started,
           actor: AUTOPILOT_ACTOR,
           update,
+          ...(standby ? { standby } : {}),
         }),
       );
       const finished = self(() => s.autopilot.finish(run.id, result));
@@ -169,10 +177,16 @@ export function createAutopilotEngine(deps: {
   };
 
   /** Starts the action without waiting for it; agent runs are long. */
-  const launch = (automation: Automation, run: AutopilotRun, candidate: Candidate, config: AutomationConfig) => {
+  const launch = (
+    automation: Automation,
+    run: AutopilotRun,
+    candidate: Candidate,
+    config: AutomationConfig,
+    standby: Standby | null,
+  ) => {
     const counted = Boolean(automation.background) && !automation.needsAgent;
     if (counted) background += 1;
-    const done = act(automation, run, candidate, config).finally(() => {
+    const done = act(automation, run, candidate, config, standby).finally(() => {
       inFlight.delete(done);
       if (counted) background -= 1;
       // A finished agent run or background action frees a slot that held candidates are waiting for.
@@ -222,6 +236,8 @@ export function createAutopilotEngine(deps: {
       return resolved;
     };
 
+    // A runner standing in for its board while it is away (Orchestrate's standby): the check and its runs know it.
+    const standby = deps.placement?.standby?.(automation) ?? null;
     const candidates = await automation.check({
       services: s,
       engine: allDry && !engine.dryRun ? { ...engine, dryRun: true } : engine,
@@ -232,6 +248,7 @@ export function createAutopilotEngine(deps: {
       wake: schedule,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
+      ...(standby ? { standby } : {}),
     });
     for (const found of candidates) {
       let candidate = found;
@@ -286,7 +303,7 @@ export function createAutopilotEngine(deps: {
       if (automation.background && !automation.needsAgent && background >= AUTOPILOT_BACKGROUND_MAX) continue;
       const run = self(() => s.autopilot.record({ automation: automation.key, candidate, dryRun: false }));
       if (!run) continue;
-      const done = launch(automation, run, candidate, config);
+      const done = launch(automation, run, candidate, config, standby);
       // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
