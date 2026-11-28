@@ -191,7 +191,14 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
         variant="destructive"
         onClick={() =>
           useDialogs.getState().openDeleteTask(
-            tasks.map(({ id, number, title, kind }) => ({ id, number, title, kind })),
+            tasks.map(({ id, number, numberPrefix, title, kind, hold }) => ({
+              id,
+              number,
+              numberPrefix,
+              title,
+              kind,
+              hold,
+            })),
             () => useBoardPick.getState().clearPicked(),
           )
         }

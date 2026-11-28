@@ -236,13 +236,39 @@ describe("a run for a task a machine holds", () => {
         (patch) => patches.push(patch),
       );
       expect(patches[0]?.detail).toContain("`feature` (1 commit) has commits that aren't pushed");
-      // The automation's T3-only runner doesn't stop it: a machine's runs are headless.
+      // The automation's T3-only runner doesn't stop it: with no T3 Code there, the machine runs it headless.
       expect(out.runner).toBe("headless");
-      // And the note stays on top of what the run itself records as its detail (its model).
+      // And the notes stay on top of what the run itself records as its detail (its model): the board's, then why
+      // the machine ran it headless.
       const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
-      expect(details.length).toBeGreaterThan(1);
-      expect(details.every((d) => d.includes("Ran headless on engine"))).toBe(true);
+      expect(details.length).toBeGreaterThan(2);
+      expect(details.every((d) => d.includes("`feature` (1 commit)"))).toBe(true);
+      expect(details.slice(1).every((d) => d.includes("Ran headless on engine: T3 Code isn't running there."))).toBe(
+        true,
+      );
       void start;
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "sends a machine too old to choose a job forced headless, and says so",
+    async () => {
+      const { board, machine, net, jobs, patches, start } = await setup();
+      net.rewrite = async (path, res) => {
+        if (path !== "/machine/descriptor") return res;
+        const body = (await res.json()) as { capabilities: string[] };
+        return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "t3Runs") });
+      };
+      await board.integrations.machines.check(machine.id);
+      const out = await start({ options: { runner: "t3", modelChoice: { provider: "claude-code", model: "haiku" } } });
+      expect(out.runner).toBe("headless");
+      expect(jobs).toHaveLength(1);
+      // The board's note; the machine was sent a headless run, so it has nothing to add.
+      expect(patches[0]?.detail).toBe(
+        "Ran headless on engine: its version runs Autopilot only headless; update it to use its T3 Code.",
+      );
+      expect(patches.every((p) => !p.detail?.includes("T3 Code isn't running there"))).toBe(true);
     },
     PROCESS_TEST_TIMEOUT,
   );

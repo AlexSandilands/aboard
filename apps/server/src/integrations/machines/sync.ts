@@ -123,19 +123,21 @@ export interface MachineSync {
    * Takes a task back. The machine gives it up and its last changes are applied first; with `force` the board
    * doesn't wait for a machine it can't reach, and what that machine changed since is lost.
    */
-  release(taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail>;
+  release(taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail | null>;
   /**
    * Takes back, by itself, each finished task (Done, Won't do or archived) the machine holds and nothing works on
-   * any more (remote-machines.md#handing-a-finished-task-back). Runs after a read of the machine's log, never inside
-   * one; a call while one is going for the machine does nothing. Never throws.
+   * any more (remote-machines.md#handing-a-finished-task-back), and each with an archive, delete or move waiting for it
+   * (remote-machines.md#archiving-deleting-and-moving-a-held-task), which it then carries out. Runs after a read of the
+   * machine's log, never inside one; a call while one is going for the machine does nothing. Never throws.
    */
   handBackFinished(machineId: string): Promise<void>;
   /**
    * The user taking a started task back to this machine (remote-machines.md#pulling-a-task-back): refused (CONFLICT)
    * while a run for it is going there; otherwise the task is released (by force, when asked, for a machine that
-   * can't be reached), set to run here from now on, and its branches fetched into the board's checkout.
+   * can't be reached), set to run here from now on, and its branches fetched into the board's checkout. What waited for
+   * it (an archive, delete or move) is then carried out; null when that deleted it.
    */
-  pullBack(taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail>;
+  pullBack(taskId: string, opts: { force?: boolean }, actor: string): Promise<TaskDetail | null>;
   /**
    * One round with a machine: sends the edits waiting for it, reads its log (holding the read open up to `wait`
    * ms), applies it and answers what it asked. Throws when the machine can't be reached.
@@ -382,7 +384,13 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
           }
           // After the read, not inside it: a hand-back's release reads the log itself. Not awaited, so the loop
           // goes on reading while it does; a pass already going for the machine makes this one do nothing.
-          if (!result.more) void handBackFinished(machineId);
+          if (!result.more) {
+            // A hold the read ended (the machine gave a task back, or lost it with its database): what waited for it
+            // is due. After every read, not only one that applied entries: the hold may have ended in an earlier
+            // chunk, or with none applied. Cheap when nothing waits.
+            settleDue();
+            void handBackFinished(machineId);
+          }
         } catch (error) {
           if (down) down.failures++;
           else {
@@ -522,11 +530,41 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     }
   }
 
+  /** Whether the task is still on the board: an action that waited for it may have deleted it meanwhile. */
+  const onBoard = (taskId: string): boolean => {
+    try {
+      services().tasks.summary(taskId);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Carries out what waited for tasks no longer held. Never throws: the rows stay for the next read. */
+  const settleDue = (): void => {
+    try {
+      services().heldIntents.applyDue();
+    } catch (error) {
+      log.warn(`[machines] couldn't carry out what waited for a task given back: ${messageOf(error)}`);
+    }
+  };
+
+  /** Carries out what waited for tasks no longer held; the task's detail after, or null when that deleted it. */
+  const settleIntents = (taskId: string): TaskDetail | null => {
+    services().heldIntents.applyDue();
+    return onBoard(taskId) ? services().tasks.detail(taskId) : null;
+  };
+
+  /**
+   * Takes the task back. `ifIdle` asks the machine to give it back only while nothing works on it there (a refusal is
+   * HandBackRefused, for a later pass); `handBack` also has it clean up the task's worktrees, for a finished task.
+   * What waits for the task isn't carried out here: the caller does that once it has done its own part.
+   */
   const release = async (
     taskId: string,
-    opts: { force?: boolean; handBack?: { reason: HandBackReason; mergedHeads: readonly string[] } },
+    opts: { force?: boolean; ifIdle?: boolean; handBack?: { reason: HandBackReason; mergedHeads: readonly string[] } },
     actor: string,
-  ): Promise<TaskDetail> => {
+  ): Promise<TaskDetail | null> => {
     const hold = services().holds.get(taskId);
     const task = services().tasks.summary(taskId);
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
@@ -538,7 +576,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         .then((res) => (res.ok ? "it gave its copy up" : `it answered ${res.status}`))
         .catch(() => "not reached; it drops its copy when it is");
       logInfo(log, "machines", `took ${taskLabel(task)} back from ${machine.name} by force (${told})`);
-      return services().tasks.detail(taskId);
+      return onBoard(taskId) ? services().tasks.detail(taskId) : null;
     }
     try {
       // Edits made here go first, so they are in what the machine gives back.
@@ -550,7 +588,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
             handBack: handBack.reason,
             ...(handBack.mergedHeads.length > 0 ? { mergedHeads: handBack.mergedHeads.join(",") } : {}),
           }
-        : {};
+        : opts.ifIdle
+          ? { ifIdle: "1" }
+          : {};
       const search = new URLSearchParams(query).toString();
       const res = await deps.machines.request(
         machine.id,
@@ -562,7 +602,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       if (!res.ok) {
         const message = await refusal(res, machine.name);
         // Still busy there: not a failure to report, the task waits for a later pass.
-        if (opts.handBack && res.status === 409) throw new HandBackRefused(message);
+        if ((opts.handBack || opts.ifIdle) && res.status === 409) throw new HandBackRefused(message);
         throw new AppError("CONFLICT", message);
       }
       // The release is the log's last entry: every read that leaves more to read doesn't count.
@@ -584,7 +624,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       throw new AppError("CONFLICT", `${machine.name} hasn't given ${taskLabel(task)} back yet; try again`);
     }
     logInfo(log, "machines", `took ${taskLabel(task)} back from ${machine.name}`);
-    return services().tasks.detail(taskId);
+    return onBoard(taskId) ? services().tasks.detail(taskId) : null;
   };
 
   /** What the machine pushed, so the task's branch is here to carry on from. Not fatal: a fetch can be done later. */
@@ -618,7 +658,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     return s.autopilot.unreachableOn(machineId).some((run) => run.taskId === task.id);
   };
 
-  async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason): Promise<void> {
+  /**
+   * Takes a task back by itself: a finished one (`reason`) with its worktrees cleaned up, or one with an action waiting
+   * for it (`reason` null), which is then carried out.
+   */
+  async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason | null): Promise<void> {
     // What the task's merged PRs ended at, as the board polled them: the machine drops a worktree whose work is in one.
     const mergedHeads = task.links.flatMap((l) =>
       l.kind === "pr" &&
@@ -629,7 +673,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         : [],
     );
     try {
-      await release(task.id, { handBack: { reason, mergedHeads } }, HAND_BACK_ACTOR);
+      await release(task.id, reason ? { handBack: { reason, mergedHeads } } : { ifIdle: true }, HAND_BACK_ACTOR);
       refusedAt.delete(task.id);
     } catch (error) {
       refusedAt.set(task.id, now().getTime());
@@ -639,8 +683,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       }
       return;
     }
-    logInfo(log, "machines", `took ${taskLabel(task)} back by itself: ${reason}`);
+    logInfo(log, "machines", `took ${taskLabel(task)} back by itself: ${reason ?? "an action waited for it"}`);
     await fetchBranches(task);
+    settleIntents(task.id);
   }
 
   async function handBackFinished(machineId: string): Promise<void> {
@@ -655,7 +700,9 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       // What is judged is the board's copy of each task: only once the machine's log has been read through since a wake.
       if (deps.freshness && !deps.freshness.settled(machineId)) return;
       const at = now().getTime();
-      for (const hold of s.holds.forMachine(machineId)) {
+      const holds = s.holds.forMachine(machineId);
+      const waiting = s.heldIntents.waitingFor(holds.map((h) => h.taskId));
+      for (const hold of holds) {
         let task: TaskSummary;
         try {
           task = s.tasks.summary(hold.taskId);
@@ -663,7 +710,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
           continue;
         }
         const reason = handBackReason(task);
-        if (!reason) continue;
+        if (!reason && !waiting.has(task.id)) continue;
         const refused = refusedAt.get(task.id);
         if (refused !== undefined && at - refused < HAND_BACK_RETRY_MS) continue;
         if (stillWorking(task, machineId)) continue;
@@ -717,15 +764,19 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         throw new AppError("CONFLICT", `${title} ${what}. Pull it back once that finishes.`);
       }
       await release(taskId, opts, actor);
-      services().tasks.setRunOn(taskId, RUN_HERE, actor, { afterStart: true });
+      // The log's own read may have carried out a delete waiting for it already.
+      if (onBoard(taskId)) services().tasks.setRunOn(taskId, RUN_HERE, actor, { afterStart: true });
       logInfo(log, "machines", `pulled ${taskLabel(task)} back from ${machine.name} to run here`);
       await fetchBranches(task);
-      return services().tasks.detail(taskId);
+      return settleIntents(taskId);
     },
 
     handBackFinished,
 
-    release,
+    async release(taskId, opts, actor) {
+      await release(taskId, opts, actor);
+      return settleIntents(taskId);
+    },
 
     pump,
 
@@ -742,6 +793,8 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     start() {
       if (started) return;
       started = true;
+      // A board stopped between a release and carrying out what waited for it does that now.
+      settleDue();
       startLoops();
     },
 

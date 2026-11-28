@@ -432,7 +432,8 @@ interface DialogsState {
 }
 
 /** What the delete confirmation needs of a task. */
-export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind">;
+export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind"> &
+  Partial<Pick<TaskSummary, "numberPrefix" | "hold">>;
 
 /** True while any of the app's dialogs is open (what the `dialogOpen` shortcut condition means). */
 export function anyDialogOpen(state: DialogsState): boolean {

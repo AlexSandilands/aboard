@@ -1280,7 +1280,10 @@ export const fixPrs = defineAutomation({
         operation: "prFix",
         options: config,
         stillWanted,
-        ...(thread ? { kind: "nudge" as const } : { workspace: { branch: data.headRef }, expectHead: data.headOid }),
+        // A nudge names the branch too: on a machine whose T3 Code can't reach the thread, the fix starts afresh there.
+        ...(thread ? { kind: "nudge" as const } : {}),
+        workspace: { branch: data.headRef },
+        expectHead: data.headOid,
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
@@ -1303,7 +1306,9 @@ export const fixPrs = defineAutomation({
       throw error;
     }
 
-    const via: FixRunOutput["via"] = thread ? "nudge" : started.runner === "t3" ? "t3" : "headless";
+    // A nudge the machine couldn't deliver started afresh, in a thread of its own or headless.
+    const nudged = thread !== null && started.runner === "t3" && started.threadUrl === thread.url;
+    const via: FixRunOutput["via"] = nudged ? "nudge" : started.runner === "t3" ? "t3" : "headless";
     const output: FixRunOutput = {
       kind: "pr_fix",
       linkId: data.linkId,

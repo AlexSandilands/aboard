@@ -88,6 +88,7 @@ const CAPABILITIES: MachineCapability[] = [
   "releaseIfIdle",
   "prerequisiteFixes",
   "launchHandOver",
+  "t3Runs",
 ];
 
 /**

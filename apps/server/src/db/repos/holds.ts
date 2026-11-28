@@ -1,4 +1,4 @@
-import type { HeldEditOp, TaskReference } from "@repo/contracts";
+import type { HeldEditOp, HeldIntentAction, TaskReference } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
@@ -55,6 +55,54 @@ interface EditRow {
   settled_head: number | null;
   created_at: string;
 }
+
+/** What an archive, delete or move waits on: a held task's return (see the held_intents migration). */
+export interface HeldIntentRecord {
+  seq: number;
+  id: string;
+  /** Rows recorded together; the action is done once the last of them is back. */
+  groupId: string;
+  /** The held task it waits for. */
+  taskId: string;
+  /** The task it is done to: the held task, or its epic. */
+  targetId: string;
+  action: HeldIntentAction;
+  args: HeldIntentArgs;
+  actor: string;
+  requestedAt: string;
+}
+
+export interface HeldIntentArgs {
+  /** move_project: where to, and the epic there when one was given with it. */
+  projectId?: string;
+  epicId?: string | null;
+  /** delete of an epic: its tasks go with it. */
+  withTasks?: boolean;
+}
+
+interface IntentRow {
+  seq: number;
+  id: string;
+  group_id: string;
+  task_id: string;
+  target_id: string;
+  action: HeldIntentAction;
+  args_json: string;
+  actor: string;
+  requested_at: string;
+}
+
+const toIntent = (r: IntentRow): HeldIntentRecord => ({
+  seq: r.seq,
+  id: r.id,
+  groupId: r.group_id,
+  taskId: r.task_id,
+  targetId: r.target_id,
+  action: r.action,
+  args: parseJson<HeldIntentArgs>(r.args_json) ?? {},
+  actor: r.actor,
+  requestedAt: r.requested_at,
+});
 
 const toHold = (r: HoldRow): HoldRecord => ({
   taskId: r.task_id,
@@ -184,6 +232,64 @@ export function createHoldsRepo(sql: Sql) {
     },
     deleteEvents(ids: readonly number[]): void {
       sql.run("DELETE FROM task_events WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids));
+    },
+
+    intent(id: string): HeldIntentRecord | null {
+      const row = sql.get<IntentRow>("SELECT * FROM held_intents WHERE id = ?", id);
+      return row ? toIntent(row) : null;
+    },
+    /** The actions waiting for these held tasks, oldest first. */
+    intentsFor(taskIds: readonly string[]): HeldIntentRecord[] {
+      return sql
+        .all<IntentRow>(
+          "SELECT * FROM held_intents WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
+          jsonList(taskIds),
+        )
+        .map(toIntent);
+    },
+    /** The actions to be done to these tasks, whichever held task each waits for. */
+    intentsOn(targetIds: readonly string[]): HeldIntentRecord[] {
+      return sql
+        .all<IntentRow>(
+          "SELECT * FROM held_intents WHERE target_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
+          jsonList(targetIds),
+        )
+        .map(toIntent);
+    },
+    intentGroup(groupId: string): HeldIntentRecord[] {
+      return sql.all<IntentRow>("SELECT * FROM held_intents WHERE group_id = ? ORDER BY seq", groupId).map(toIntent);
+    },
+    /** Tasks with an action waiting that no machine holds any more: theirs are due. */
+    releasedWithIntents(): string[] {
+      return sql
+        .all<{ task_id: string }>(
+          `SELECT task_id FROM held_intents WHERE task_id NOT IN (SELECT task_id FROM task_holds)
+           GROUP BY task_id ORDER BY min(seq)`,
+        )
+        .map((r) => r.task_id);
+    },
+    insertIntent(intent: Omit<HeldIntentRecord, "seq">): void {
+      sql.run(
+        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, args_json, actor, requested_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        intent.id,
+        intent.groupId,
+        intent.taskId,
+        intent.targetId,
+        intent.action,
+        JSON.stringify(intent.args),
+        intent.actor,
+        intent.requestedAt,
+      );
+    },
+    deleteIntent(id: string): void {
+      sql.run("DELETE FROM held_intents WHERE id = ?", id);
+    },
+    deleteIntentGroup(groupId: string): void {
+      sql.run("DELETE FROM held_intents WHERE group_id = ?", groupId);
+    },
+    deleteIntentsFor(taskId: string): void {
+      sql.run("DELETE FROM held_intents WHERE task_id = ?", taskId);
     },
   };
 }

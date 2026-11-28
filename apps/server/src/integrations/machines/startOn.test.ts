@@ -157,8 +157,8 @@ describe("pulling a task back", () => {
 
     board.services.autopilot.finish(run.id, { status: "succeeded", summary: "Reviewed" });
     const detail = await board.integrations.machineSync.pullBack(task.id, {}, "user");
-    expect(detail.hold ?? null).toBeNull();
-    expect(detail.runOn).toBe(RUN_HERE);
+    expect(detail?.hold ?? null).toBeNull();
+    expect(detail?.runOn).toBe(RUN_HERE);
     expect(taskRunsOn(board.services, task.id)).toMatchObject({ machineId: null, source: "task" });
   });
 });
@@ -180,7 +180,7 @@ describe("pulling a task back by force", () => {
     await expect(board.integrations.machineSync.pullBack(task.id, { force: true }, "user")).rejects.toThrow(/queued/);
     await link(false);
     const detail = await board.integrations.machineSync.pullBack(task.id, { force: true }, "user");
-    expect(detail.hold ?? null).toBeNull();
-    expect(detail.runOn).toBe(RUN_HERE);
+    expect(detail?.hold ?? null).toBeNull();
+    expect(detail?.runOn).toBe(RUN_HERE);
   });
 });

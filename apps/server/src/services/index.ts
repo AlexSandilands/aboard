@@ -30,6 +30,7 @@ import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore } from "./core.ts";
 import { routeHeldEdits } from "./heldEdits.ts";
+import { createHeldIntentsService } from "./heldIntents.ts";
 import { createHoldsService } from "./holds.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
@@ -294,6 +295,7 @@ export function createServices(deps: ServiceDeps): Services {
       automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
+    heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
     runnerAutopilot: createRunnerAutopilotService(core, { logRun: (run) => workingCopies.logRun(run) }),
     repoPrReviews: createRepoPrReviewsService(core, { notifications }),
@@ -360,6 +362,7 @@ export function createServices(deps: ServiceDeps): Services {
     role,
     onQueued: (machineId) => deps.onHeldEdit?.(machineId),
     ...(deps.machineRunsAutopilot ? { runsAutopilot: deps.machineRunsAutopilot } : {}),
+    ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
   });
   return all;
 }

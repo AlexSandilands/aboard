@@ -194,8 +194,11 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   blockers are done, then reviews, fixes and merges its PR. Its runs show here with **on devbox** once the board hears
   from it, and so do its notifications. The agent works in a worktree there, from what is on GitHub, with the
   machine's own logins. Push the task's branch before you hand it over; the board tells you when a branch of the task
-  has commits that aren't pushed, since the machine can't see them. A run there is always headless, even where an
-  automation is set to T3 Code.
+  has commits that aren't pushed, since the machine can't see them. An automation set to T3 Code (or Auto) starts a
+  thread in the machine's own T3 Code, which shows in your T3 app like any other, once T3 Code there is connected and
+  has the project (its Projects list says, and adds it), and a CLI there has an MCP server pointing at the runner
+  (as in [connecting agents](connect-agents.md), with the runner's port), so the agent can read its task. Until
+  then the run goes headless, and its detail says why.
 - **To keep a chain going while this computer is off**, hand over the tasks of the chain that should run there. A
   task the board keeps waits for the board.
 - **Each machine has its own limits.** In **Settings → Autopilot → Limits & safety**, pick the machine under
@@ -229,9 +232,12 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes
   the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
   on <machine>** is off and says why.
-- **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
-  project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
-  it is still being worked on.
+- **Archiving, deleting and moving it to another project wait for the machine.** Do them as on any task: the card
+  stays where it is with an **Archiving**, **Deleting** or **Moving** badge, and the board takes the task back once
+  nothing works on it there, then does it. While the machine is offline they wait until it is back; a delete can
+  also take the task back without it, losing what its agent did since it was last reached. Cancel one from the
+  task's machine chip. **Moving it to another board** is the one thing to do by hand: take it back first, then move
+  it from the other board.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 

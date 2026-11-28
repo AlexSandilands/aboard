@@ -92,7 +92,14 @@ function focusedCardId(target: EventTarget | null): string | null {
   return target instanceof HTMLElement ? (target.dataset.taskCard ?? null) : null;
 }
 
-const pickDeletable = ({ id, number, title, kind }: DeletableTask): DeletableTask => ({ id, number, title, kind });
+const pickDeletable = ({ id, number, numberPrefix, title, kind, hold }: DeletableTask): DeletableTask => ({
+  id,
+  number,
+  numberPrefix,
+  title,
+  kind,
+  hold,
+});
 
 /**
  * App-wide shortcuts, from the registry in `packages/contracts/src/keybindings.ts` with the user's overrides applied

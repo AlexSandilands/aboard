@@ -11,6 +11,7 @@ import {
   bulkLabelChoices,
   bulkMove,
   bulkPriority,
+  archiveSummary,
   bulkSummary,
   bulkWontDo,
   isBulkMenu,
@@ -192,5 +193,17 @@ describe("bulk automation", () => {
     expect(bulkAutoReview(tasks, false, false).map((t) => t.number)).toEqual([2]);
     expect(bulkAutoReview(tasks, true, true).map((t) => t.number)).toEqual([3]);
     expect(bulkAutoReview(tasks, false, true).map((t) => t.number)).toEqual([1, 2]);
+  });
+});
+
+describe("the bulk archive's toast", () => {
+  it("counts tasks waiting for their machine apart from those archived", () => {
+    expect(archiveSummary({ ok: 3, waiting: 0, failed: 0 })).toBe("Archived 3 tasks");
+    expect(archiveSummary({ ok: 2, waiting: 3, failed: 0 })).toBe(
+      "Archived 2 tasks, 3 once their machine gives them back",
+    );
+    expect(archiveSummary({ ok: 0, waiting: 1, failed: 1 })).toBe(
+      "Archiving 1 task once their machine gives it back, 1 failed",
+    );
   });
 });

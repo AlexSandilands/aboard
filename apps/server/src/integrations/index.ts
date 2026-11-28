@@ -63,7 +63,13 @@ import { createMachineProjects } from "./machines/projects.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
-import { asRunnerRequest, createRunnerWork } from "./machines/runnerWork.ts";
+import {
+  agentMcpBlocker,
+  createMachineRunner,
+  createRunnerWork,
+  createT3Blocker,
+  isOwnThread,
+} from "./machines/runnerWork.ts";
 import { fixOperations } from "./machines/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./machines/operations.ts";
 import type { FolderRules } from "./machines/projectFolders.ts";
@@ -402,15 +408,30 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     if (task.kind === "epic" || !task.integrationBranch || !root) return;
     await ensureEpicBranch(overrides.autopilotGit ?? defaultRunGit, root, task.integrationBranch);
   };
+  // Built with the runner host below; only called once a run starts.
+  const t3Blocker = createT3Blocker({
+    services: deps.services,
+    t3: ownT3,
+    status: () => runnerHost.interactive.t3Status(),
+    hosted: Boolean(deps.config.hostedBy),
+    // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
+    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.status()) }),
+  });
+  // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
+  const machineRunner = createMachineRunner({
+    services: deps.services,
+    local: localRunner,
+    t3Blocker,
+    ownThread: (link) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId),
+  });
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
-  // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (headless, from
-  // origin), whether its board sent it or its own Autopilot started it.
+  // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (from origin,
+  // in its own T3 Code or headless), whether its board sent it or its own Autopilot started it.
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          const sent = asRunnerRequest(request);
-          await ensureEpicBranchHere(sent.run.taskId);
-          return localRunner.start(sent, update);
+          await ensureEpicBranchHere(request.run.taskId);
+          return machineRunner.start(request, update);
         },
       }
     : {
@@ -625,7 +646,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     work: createRunnerWork({
       services: deps.services,
       jobs,
-      runner: localRunner,
+      runner: machineRunner,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
