@@ -312,18 +312,46 @@ function PullBackAction({
   );
 }
 
+/** Whether RunOnStripControl shows anything for this task, so the strip knows to put a separator after it. */
+export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
+  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
+  if (!task) return false;
+  return placementOf(task, project, machines).state === "held" || canChooseRunOn(task, project, machines);
+}
+
 /**
- * The hand-off window's control in the strip under the composer, next to Workspace and branch. It saves the choice
- * onto the task, as the panel's chip does.
+ * The machine chip in the hand-off window's strip, before the folder and branch. Outlined, since unlike them it saves
+ * the choice onto the task, as the panel's chip does; tinted while the line under the strip warns or errs. Once a
+ * machine holds the task it can't be changed, so it just names the machine.
  */
-export function RunOnStripControl({ task }: { task: RunOnTask }) {
+export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const setRunOn = useSetRunOn(task.id);
+  const chip = cn(
+    "border-border bg-background/60 text-foreground/85",
+    tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
+    tone === "error" && "border-destructive/45 text-destructive-foreground hover:text-destructive-foreground",
+  );
+  if (placement.state === "held") {
+    return (
+      <span
+        title={placementTitle(placement) ?? undefined}
+        className={cn(
+          "inline-flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-(--control-radius) border px-1.75 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0",
+          chip,
+        )}
+      >
+        <ServerIcon aria-hidden />
+        <span className="truncate">{placement.machineName}</span>
+      </span>
+    );
+  }
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
     <Menu>
-      <MenuTrigger render={<ComposerControl size="xs" aria-label="Where it runs" />}>
+      <MenuTrigger render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}>
         {setRunOn.isPending ? <Spinner size="xs" /> : <Icon />}
         {placement.state === "will" ? placement.machine.name : "This machine"}
         <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />

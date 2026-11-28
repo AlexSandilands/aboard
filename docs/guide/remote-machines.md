@@ -91,8 +91,9 @@ Once a machine is connected, a task that hasn't started can be set to run on it:
 
 - **In the task's panel**, the chip beside its status reads **Run on this machine**. Click it and pick a machine,
   this machine, or **Project default**.
-- **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is in the strip under the
-  message box. It saves onto the task.
+- **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is the outlined first chip
+  in the strip under the message box, before the folder and branch. It saves onto the task; the folder and branch
+  are for that launch only.
 - **For a whole project**, Settings › Projects › General › **Runs on** sets where its tasks run unless a task picks
   another machine.
 

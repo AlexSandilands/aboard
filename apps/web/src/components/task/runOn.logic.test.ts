@@ -152,22 +152,30 @@ describe("launchElsewhere", () => {
     offline: false,
   } as const;
 
-  it("lets a planning thread run here for a task that will start on a machine, and says where it starts", () => {
-    const { blocker, note } = launchElsewhere(will, true);
+  it("lets a planning thread run here for a task that will start on a machine, with a warning that it runs here", () => {
+    const { blocker, status } = launchElsewhere(will, true);
     expect(blocker).toBeNull();
-    expect(note).toContain("starts on engine");
+    expect(status).toEqual({
+      level: "warning",
+      headline: "This session runs on this machine.",
+      detail: "engine is where the task starts when Autopilot starts it.",
+    });
   });
 
-  it("blocks starting the work here for a task that will start on a machine", () => {
-    expect(launchElsewhere(will, false).blocker).toContain("This task runs on engine");
+  it("blocks starting the work here for a task that will start on a machine, and shows why as an error", () => {
+    const { blocker, status } = launchElsewhere(will, false);
+    expect(blocker).toContain("This task runs on engine");
+    expect(status?.level).toBe("error");
+    expect(blocker).toBe(`${status?.headline} ${status?.detail}`);
   });
 
-  it("lets a task a machine holds start its thread or session, which runs there", () => {
-    expect(launchElsewhere(held, false)).toEqual({ blocker: null, note: expect.stringContaining("starts there") });
-    expect(launchElsewhere(held, true).blocker).toBeNull();
+  it("says nothing for a task a machine holds: its thread or session runs there", () => {
+    expect(launchElsewhere(held, false)).toEqual({ blocker: null, status: null });
+    expect(launchElsewhere(held, true)).toEqual({ blocker: null, status: null });
   });
 
   it("says nothing for a task that runs here", () => {
-    expect(launchElsewhere({ state: "here" }, false)).toEqual({ blocker: null, note: null });
+    expect(launchElsewhere({ state: "here" }, false)).toEqual({ blocker: null, status: null });
+    expect(launchElsewhere({ state: "here" }, true)).toEqual({ blocker: null, status: null });
   });
 });

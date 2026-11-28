@@ -252,15 +252,21 @@ worktree default and "start new worktrees from origin" come from the same settin
 
 The thread is titled `#<number> <task title>`. Ctrl+Enter in the prompt sends it.
 
-**Where the task runs.** Once a machine is connected, the strip under the composer starts with the task's machine
-(**This machine**, or the machine's name), the same choice as the task panel's chip, saved onto the task
-([remote-machines.md](remote-machines.md#choosing-the-machine)). A task set to run on another machine can't start its
-work in a thread or session from here, which would run on this machine: Send is off and a note under the composer says
-to pick **This machine**. Planning (Plan with me, a planning session) is allowed, since it doesn't start the task; the
-note then says where it will start (`launchElsewhere` in `components/task/runOn.logic.ts`). A task a machine holds
-starts its thread or session on that machine ([remote-machines.md](remote-machines.md#interactive-work)), which the
-note says. The Claude Code /
-Codex / Copilot session dialog does the same in its strip. Not for an epic, a PR fix's branch, or a project.
+**Where the task runs.** The strip under the composer (`HandoffWhereStrip`, shared by the T3 window and the Claude Code /
+Codex / Copilot session dialog) reads left to right as one statement of where the work runs: machine › folder › branch.
+Once a machine is connected it starts with the task's machine (**This machine**, or the machine's name), the same
+choice as the task panel's chip, saved onto the task ([remote-machines.md](remote-machines.md#choosing-the-machine)).
+That chip is outlined because it is saved; the folder and branch pickers after it are plain because they are for this
+launch only. A task a machine holds shows that machine as a fixed chip, since its thread or session starts there
+([remote-machines.md](remote-machines.md#interactive-work)). No machine chip for an epic, a PR fix's branch, or a project.
+
+A line under the chips shows only for a warning or an error, never a hint, and the machine chip takes its colour
+(`launchElsewhere` in `components/task/runOn.logic.ts`):
+
+- **Error**: a task set to run on another machine can't start its work in a thread or session from here, which would run
+  on this machine. Send is off and the line says to pick **This machine** or plan it with Plan with me.
+- **Warning**: planning (Plan with me, a planning session) is allowed for such a task, since it doesn't start it; the
+  line says this session runs on this machine and the task starts on the other one when Autopilot starts it.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
 **Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the
