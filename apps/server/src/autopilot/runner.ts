@@ -216,9 +216,10 @@ export function createAutopilotRunner(deps: {
    * guarded meanwhile.
    */
   const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void, note = GUARD_REPLACED_NOTE) => {
-    update({ needsAttention: true });
-    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run"}: ${note}`);
+    log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
+    // A run with no task (a read-only checkout) has no card to flag or note on, and can't push anyway.
     if (!task) return;
+    update({ needsAttention: true });
     try {
       deps.services().tasks.addNote(task.id, note, AUTOPILOT_ACTOR);
     } catch (error) {

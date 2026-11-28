@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 import {
@@ -331,6 +331,40 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
     expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
   });
+
+  // Needs a folder its owner can't write to: not on Windows, and not as root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "flags the run with what went wrong when the guard can't be put back",
+    async () => {
+      let gitDir = "";
+      const { h, task, start, patches } = setup({
+        probeHooks: async () => null,
+        agent: async (job) => {
+          const env = { ...process.env, ...job.env };
+          const hooks = resolvePath(
+            job.cwd,
+            execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
+          );
+          gitDir = resolvePath(hooks, "..");
+          rmSync(hooks, { recursive: true });
+          chmodSync(gitDir, 0o555);
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      try {
+        await start({ options: { runner: "headless" } });
+      } finally {
+        if (gitDir) chmodSync(gitDir, 0o755);
+      }
+      expect(patches).toContainEqual({ needsAttention: true });
+      const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
+      expect(notes.map((e) => String(e.payload.text))).toContainEqual(
+        expect.stringMatching(
+          /^Autopilot's push guard was changed during this run and couldn't be put back \(.*EACCES/,
+        ),
+      );
+    },
+  );
 
   it("makes the folder guard again when the agent deletes it, and flags the run", async () => {
     let hooks = "";
