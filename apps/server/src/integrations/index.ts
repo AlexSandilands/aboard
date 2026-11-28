@@ -38,6 +38,7 @@ import { createMachineSecrets, createMemoryMachineSecrets } from "./machineSecre
 import { createBridgeChannel } from "./machines/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./machines/checkouts.ts";
 import { createMachinesIntegration } from "./machines/index.ts";
+import { ALWAYS_SETTLED, createHeldFreshness } from "./machines/freshness.ts";
 import { createMachineSync } from "./machines/sync.ts";
 import { createAutopilotSync } from "./machines/autopilotSync.ts";
 import { handOverAtStart } from "./machines/startOn.ts";
@@ -358,6 +359,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           return remoteWork.runner(localRunner).start(request, update);
         },
       };
+  // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
+  const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.autopilotGit ?? defaultRunGit);
   const autopilot = createAutopilotEngine({
@@ -385,6 +388,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ? runnerPlacement(deps.services, deps.config.instanceId)
       : boardPlacement(deps.services, (machineId) => machines.can(machineId, "autopilot")),
     reminders: !isRunner,
+    freshness: heldFreshness,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const digests = createDigestGenerator({
@@ -440,6 +444,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
     // go with a flagged task, so the machine can start them while the board is off.
+    freshness: heldFreshness,
     machineFor: overrides.machineFor ?? ((taskId) => taskRunsOn(deps.services(), taskId).machineId),
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
@@ -524,6 +529,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     modelPrices,
     machines,
     machineSync,
+    heldFreshness,
     autopilotSync,
     runnerHost,
     remoteWork,

@@ -2,6 +2,7 @@ import { AUTOPILOT_ACTOR, type AutopilotEngineSettings, type AutopilotRun, type 
 import type { EventBus } from "../bus.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
+import type { HeldFreshness } from "../integrations/machines/freshness.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
@@ -66,6 +67,11 @@ export function createAutopilotEngine(deps: {
   placement?: Placement;
   /** Whether this server sends the quiet-task and waiting-thread reminders: a board does, a runner leaves them to it. */
   reminders?: boolean;
+  /**
+   * Whether the board's copy of each machine's held tasks is current (integrations/machines/freshness.ts): told when
+   * the engine's ticks show the board slept, asked before anything judges a held task. Everything is current unset.
+   */
+  freshness?: HeldFreshness;
   now?: () => Date;
   debounceMs?: number;
   tickMs?: number;
@@ -82,6 +88,11 @@ export function createAutopilotEngine(deps: {
   let again = false;
   let own = 0;
   let timer: NodeJS.Timeout | null = null;
+  let lastPassAt: number | null = null;
+  const tickMs = deps.tickMs ?? AUTOPILOT_TICK_MS;
+  /** A held task can be judged here: the board's copy of it is current, or it isn't held. */
+  const judgeable = (task: { hold?: { machineId: string } | null }): boolean =>
+    !task.hold || !deps.freshness || deps.freshness.settled(task.hold.machineId);
   let debounce: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
 
@@ -226,19 +237,30 @@ export function createAutopilotEngine(deps: {
       let candidate = found;
       // A task's run belongs to the task's project and epic, whatever the check said, so their switches apply.
       let epicId: string | null = null;
+      // Its task is held, and the board's copy of it isn't current yet.
+      let stale = false;
       if (candidate.taskId) {
-        let task: { projectId: string; kind: string; parent: { id: string } | null };
+        let task: {
+          projectId: string;
+          kind: string;
+          parent: { id: string } | null;
+          hold?: { machineId: string } | null;
+        };
         try {
           task = s.tasks.summary(candidate.taskId);
         } catch {
           continue;
         }
         candidate = { ...candidate, projectId: task.projectId };
+        stale = !judgeable(task);
         // A candidate that is an epic card (today only Auto-archive's) is resolved on the epic itself.
         epicId = task.kind === "epic" ? found.taskId! : (task.parent?.id ?? null);
       }
       // Another server's to act on (a task a machine holds, or one this runner doesn't): not even previewed here.
       if (deps.placement && !deps.placement.owns(candidate, automation)) continue;
+      // A held task the board acts on itself (its machine runs no Autopilot) waits for its machine's log after a wake,
+      // as the reminders do: unrecorded, so the pass after it has been read acts on what the machine logged.
+      if (stale) continue;
       const projectId = candidate.projectId ?? null;
       if (projectId && s.autopilot.isAutoPaused(automation.key, projectId)) continue;
       // Only where the automation is on: a check may return more than it was asked for.
@@ -246,6 +268,11 @@ export function createAutopilotEngine(deps: {
       const config = resolved.enabled ? resolved.config : null;
       if (!config) continue;
       if (s.autopilot.status().paused) return;
+      // Judged on every task in the project: held ones wait for their machine's log after a wake (unrecorded, so the
+      // next pass after it has been read runs it).
+      if (automation.judgesHeldTasks && projectId && !s.tasks.summaries({ projectId }).every((t) => judgeable(t))) {
+        continue;
+      }
       // Preview everything, or Preview where this candidate's task (or project, or the board) resolves.
       if (engine.dryRun || resolved.preview) {
         if (!s.autopilot.hasRun(automation.key, candidate.dedupeKey, true)) {
@@ -269,10 +296,14 @@ export function createAutopilotEngine(deps: {
   const runPass = async (): Promise<void> => {
     const s = deps.services();
     const at = now();
+    // Passes come at least every tick while the board is awake; a longer gap is a suspend (or a pass that ran long,
+    // which only makes held tasks wait a round for their machine's log).
+    if (lastPassAt !== null && at.getTime() - lastPassAt > 2 * tickMs) deps.freshness?.woke(at);
+    lastPassAt = at.getTime();
     // Reminders only tell the user something, so Pause all doesn't hold them back (notifications.ts has quiet hours).
     // Dry run does: it promises to change nothing, and a reminder sends a notification and writes a note.
     try {
-      if (deps.reminders !== false && !s.autopilot.engine().dryRun) self(() => sendReminders(s, at));
+      if (deps.reminders !== false && !s.autopilot.engine().dryRun) self(() => sendReminders(s, at, judgeable));
     } catch (error) {
       log.warn(`[autopilot] reminders failed: ${messageOf(error)}`);
     }
@@ -319,7 +350,7 @@ export function createAutopilotEngine(deps: {
         if (own > 0 || IGNORED_EVENTS.has(event.type)) return;
         schedule();
       });
-      timer = setInterval(() => void pass(), deps.tickMs ?? AUTOPILOT_TICK_MS);
+      timer = setInterval(() => void pass(), tickMs);
       schedule();
     },
     stop() {
