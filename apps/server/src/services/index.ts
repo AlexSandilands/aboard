@@ -267,6 +267,7 @@ export function createServices(deps: ServiceDeps): Services {
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error) => void all!.autopilot.endMachineRuns(machineId, error),
+      takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     workingCopies,
     runnerAutopilot: createRunnerAutopilotService(core, { logRun: (run) => workingCopies.logRun(run) }),

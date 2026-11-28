@@ -1184,13 +1184,17 @@ and can be retried.
   its project is the machine's copy of the task's. A request that reaches the machine more than two hours late (it was
   away) is kept dropped with a note; one the machine refuses (the task moved on there) is taken back on the board, with
   `edit_refused`, and its row deleted so it doesn't hold the hour. The note on the task is added once: the board's
-  copy is the edit's, and the machine's log replaces it. A machine that doesn't run Autopilot keeps the board's way:
+  copy is the edit's, and the machine's log replaces it. When the hold ends before the machine ran it (no
+  `task_sessions:<id>` run came back; `takeBack`), a release gives it back to the board, whose Task sessions runs it on
+  its own two hours, and the machine drops its copy; a forced or lost one forgets it with a note asking Orchestrate to
+  ask again, since the machine may have started it unseen. A machine that doesn't run Autopilot keeps the board's way:
   the board's Task sessions runs the request and sends the job to the machine, as for any run of a held task.
 - **Check.** Each request from the last day not dropped and without a run of its key (`task_sessions:<requestId>`)
-  is a candidate. A waiting request is dropped (`dropped_at`, `dropped_reason`) when its task is gone, when a machine whose
-  Autopilot looks after it has since taken it, when Orchestrate is off in its project, or after two hours without room
-  to run (`TASK_SESSION_REQUEST_TTL_MS`), so a session never starts long after the stall it was for. A dropped request
-  adds a note to its task saying why, so the next Orchestrate run knows no session came. Like Start planned, it leaves room in the concurrency cap for T3 threads
+  is a candidate. A waiting request is dropped (`dropped_at`, `dropped_reason`) when its task is gone, when Orchestrate
+  is off in its project, or after two hours without room to run (`TASK_SESSION_REQUEST_TTL_MS`), so a session never starts long after the stall it was for. A dropped request
+  adds a note to its task saying why, so the next Orchestrate run knows no session came. One whose task a machine whose
+  Autopilot looks after it has taken since is forgotten with such a note (`forget`), so Orchestrate's next ask, which
+  goes to the machine, isn't held by the hour's rule. Like Start planned, it leaves room in the concurrency cap for T3 threads
   still working (`workingAgents`, which counts both automations' threads).
 - **Action.** Re-checks `sessionRefusal` (without its own run) and skips with the reason if the task moved on, then
   `runner.start` with operation `taskRun` and only `{ runner }` from Orchestrate's config as options: budget, timeout
@@ -1213,8 +1217,9 @@ and can be retried.
   new session is asked for again, under the once-an-hour rule. A failed run's retry is refused too, with the reason,
   when its request couldn't run again: dropped, passed to a machine that no longer holds the task, more than a day old
   (`TASK_SESSION_RETRY_MS`), or Orchestrate off in its project (`retryRefusal` gets the board's services for this, as
-  its third argument). On a task a machine whose Autopilot looks after it holds, the board doesn't judge: the retry is
-  an `autopilot.retry` edit, and the machine decides by its own copy of the request. A retried request that can no longer run by the next pass (Orchestrate switched
+  its third argument). On a task a machine whose Autopilot looks after it holds, a run that machine made isn't judged
+  here: the retry is an `autopilot.retry` edit, and the machine decides by its own copy of the request. A run the board
+  made before the hand-over is refused, since its request stayed on the board. A retried request that can no longer run by the next pass (Orchestrate switched
   off in its project, or a machine took the task) is dropped with a note on the task, like a waiting one.
 
 **Start planned tasks** (`start_planned`, #94; `automations/startPlanned.ts`). Needs an agent, so it counts against

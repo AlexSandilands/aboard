@@ -121,6 +121,8 @@ export function createHoldsService(
     resolve?: (match: ResolveMatch) => void;
     /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
     endMachineRuns?: (machineId: string, error: string) => void;
+    /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
+    takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
   },
 ): HoldsService {
   const { repos } = core;
@@ -159,6 +161,7 @@ export function createHoldsService(
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
     if (!holds.delete(taskId)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
+    deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
   };
 
   /** Removes an edit whose outcome the board now has, with the activity it wrote when it showed the edit early. */

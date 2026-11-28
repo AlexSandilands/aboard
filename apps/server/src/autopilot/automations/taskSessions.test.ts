@@ -247,8 +247,8 @@ describe("Task sessions", () => {
     off.s.autopilot.setScope("board", null, AUTOPILOT_ORCHESTRATE, { mode: "off" });
     expect(() => off.s.autopilot.retry(off.runs()[0]!.id, "orchestrator")).toThrow(/Orchestrate is off/);
 
-    // A machine whose own Autopilot looks after the task has taken it since: not refused here, but passed to the
-    // machine, which judges it by its own copy of the request.
+    // A machine whose own Autopilot looks after the task has taken it since: the run is the board's, and its request
+    // stayed here, so the machine couldn't run it.
     const held = failing();
     await held.pass();
     const machine = held.s.machines.add({
@@ -262,8 +262,8 @@ describe("Task sessions", () => {
       heldAt: new Date().toISOString(),
       afterLogId: 0,
     });
-    held.s.autopilot.retry(held.runs()[0]!.id, "orchestrator");
-    expect(held.s.holds.pendingEdits(machine.id)).toMatchObject([{ op: "autopilot.retry" }]);
+    expect(() => held.s.autopilot.retry(held.runs()[0]!.id, "orchestrator")).toThrow(/now held by engine/);
+    expect(held.s.holds.pendingEdits(machine.id)).toEqual([]);
   });
 
   it("drops a retried request with a note when Orchestrate goes off in its project before it runs", async () => {
@@ -303,9 +303,13 @@ describe("Task sessions", () => {
     s.autopilot.setPaused(false);
     await pass();
     expect(sessions()).toEqual([]);
-    expect(s.taskSessions.get(request.id)!.droppedReason).toBe(
-      `#${task.number} is now held by engine, whose own Autopilot looks after it`,
+    // Forgotten with a note, so Orchestrate's next ask goes to the machine without waiting out the hour.
+    expect(s.taskSessions.get(request.id)).toBeNull();
+    expect(s.tasks.detail(task.id).events.map((e) => e.payload.text)).toContain(
+      `Autopilot dropped Orchestrate's request for a new session: #${task.number} is now held by engine, whose own ` +
+        "Autopilot looks after it. Ask again if the task is still stalled.",
     );
+    expect(ask()).toMatchObject({ passedTo: machine.id });
   });
 
   it("refuses to retry a skipped session, in the service and in canRetryRun (the Retry buttons and the default pick)", async () => {

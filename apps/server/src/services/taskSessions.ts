@@ -110,6 +110,19 @@ export interface TaskSessionsService {
    */
   drop(id: string, reason: string): boolean;
   /**
+   * Drops a waiting request with a note saying why and to ask again, and forgets it, so the once-an-hour rule doesn't
+   * hold the next ask: for a request that could never run where it is (its task went to or came back from a machine).
+   */
+  forget(id: string, reason: string): void;
+  /**
+   * The board's side of a hold ending: the task's requests passed to the machine that never came back as a run. After
+   * a release the machine's log is complete, so they are the board's to run again (on their own two hours); after a
+   * forced or lost one the machine may have started them unseen, so they are forgotten with a note instead.
+   */
+  takeBack(taskId: string, machineId: string, opts: { forced: boolean }): void;
+  /** The connected machine holding the task whose own Autopilot looks after it, or null. */
+  holder(taskId: string): TaskHolder | null;
+  /**
    * The name of the connected machine holding the task whose own Autopilot looks after it, or null. The board doesn't
    * run its automations on such a task (autopilot/placement.ts): the machine's Task sessions runs what was passed to
    * it, and a request the board took up itself would never run.
@@ -147,6 +160,22 @@ export function createTaskSessionsService(
         );
     }
     return dropped;
+  };
+  const forget = (id: string, reason: string): void => {
+    const request = repos.taskSessionRequests.get(id);
+    if (!request) return;
+    core.write((fx) => {
+      repos.taskSessionRequests.delete(id);
+      fx.autopilot();
+    });
+    if (!repos.tasks.get(request.taskId)) return;
+    deps
+      .tasks()
+      .addNote(
+        request.taskId,
+        `Autopilot dropped Orchestrate's request for a new session: ${reason}. Ask again if the task is still stalled.`,
+        AUTOPILOT_ACTOR,
+      );
   };
   return {
     request(input) {
@@ -227,6 +256,22 @@ export function createTaskSessionsService(
       });
     },
     drop: (id, reason) => dropRequest(id, reason),
+    forget,
+    takeBack(taskId, machineId, { forced }) {
+      const name = repos.machines.get(machineId)?.name ?? "the machine";
+      for (const request of repos.taskSessionRequests.passedTo(taskId, machineId)) {
+        // The machine took it up: its run came back, and is what counts.
+        if (repos.autopilotRuns.exists(AUTOPILOT_TASK_SESSIONS, taskSessionKey(request.id), false)) continue;
+        if (forced) forget(request.id, `the task came back from ${name} before its session was known to start`);
+        else {
+          core.write((fx) => {
+            repos.taskSessionRequests.reopen(request.id);
+            fx.autopilot();
+          });
+        }
+      }
+    },
+    holder: (taskId) => deps.holder(taskId),
     heldElsewhere: (taskId) => deps.holder(taskId)?.name ?? null,
   };
 }

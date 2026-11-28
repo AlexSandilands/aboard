@@ -69,7 +69,32 @@ export function createTaskSessionRequestsRepo(sql: Sql) {
         passed_to: r.passedTo ?? null,
       });
     },
-    /** Forgets a request: one passed to a machine that refused it, so it doesn't hold the cooldown here. */
+    /** The task's requests passed to `machineId` that weren't dropped, oldest first. */
+    passedTo(taskId: string, machineId: string): TaskSessionRequest[] {
+      return sql
+        .all<Row>(
+          "SELECT * FROM task_session_requests WHERE task_id = ? AND passed_to = ? AND dropped_at IS NULL " +
+            "ORDER BY created_at, id",
+          taskId,
+          machineId,
+        )
+        .map(toRequest);
+    },
+    /** Makes a request passed to a machine the board's own again. */
+    reopen(id: string): void {
+      sql.run("UPDATE task_session_requests SET passed_to = NULL WHERE id = ?", id);
+    },
+    /** Drops the task's requests still waiting for a run, with the reason; a runner's when the task goes back. */
+    dropWaiting(taskId: string, at: string, reason: string): void {
+      sql.run(
+        "UPDATE task_session_requests SET dropped_at = ?, dropped_reason = ? " +
+          "WHERE task_id = ? AND run_id IS NULL AND dropped_at IS NULL",
+        at,
+        reason,
+        taskId,
+      );
+    },
+    /** Forgets a request, so it doesn't hold the cooldown: one a machine refused, or one that could never run. */
     delete(id: string): void {
       sql.run("DELETE FROM task_session_requests WHERE id = ?", id);
     },

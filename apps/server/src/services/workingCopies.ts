@@ -446,6 +446,8 @@ export function createWorkingCopiesService(
         });
         // Another held task may still point at it (its blocker, say): then it stays, as a reference.
         copies.upsert({ ...copy, role: "reference", loggedState: null });
+        // A session asked for here that hasn't run is the board's again (taskSessions.takeBack).
+        repos.taskSessionRequests.dropWaiting(taskId, core.now().toISOString(), "the task went back to the board");
         dropLooseReferences(fx);
         if (repos.tasks.getAny(taskId)) fx.task(taskId);
       });

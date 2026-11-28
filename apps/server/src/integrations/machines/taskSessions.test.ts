@@ -262,4 +262,38 @@ describe("Task sessions on a machine", () => {
       taskSessionKey(request.id),
     ]);
   });
+
+  it("gives a passed request back to the board when the machine releases the task before running it", async () => {
+    const { board, runner, task, ask, sync, boardPass, onBoard, sessions, notes } = await setup();
+    // The machine has it, but no pass of its engine has run it.
+    const request = ask();
+    await sync();
+    expect(runner.services.taskSessions.get(request.id)).toMatchObject({ droppedAt: null, runId: null });
+
+    await board.integrations.machineSync.release(task.id, {}, "user");
+    // Gone from the machine with its copy of the task (a copy kept as a reference drops it instead).
+    expect(runner.services.taskSessions.open()).toEqual([]);
+    expect(board.services.taskSessions.get(request.id)).toMatchObject({ passedTo: null, droppedAt: null });
+    await boardPass();
+    expect(sessions(onBoard).map((r) => r.run.dedupeKey)).toEqual([taskSessionKey(request.id)]);
+    expect(notes().filter((text) => text === ASKED)).toHaveLength(1);
+  });
+
+  it("forgets a passed request with a note when the task is taken back by force before the machine had it", async () => {
+    const { board, machine, task, link, ask, boardPass, onBoard, sessions, notes } = await setup();
+    await link(false);
+    const request = ask();
+    expect(board.services.holds.pendingEdits(machine.id)).toHaveLength(1);
+
+    await board.integrations.machineSync.release(task.id, { force: true }, "user");
+    expect(board.services.taskSessions.get(request.id)).toBeNull();
+    expect(notes()).toContain(
+      "Autopilot dropped Orchestrate's request for a new session: the task came back from engine before its " +
+        "session was known to start. Ask again if the task is still stalled.",
+    );
+    await boardPass();
+    expect(sessions(onBoard)).toEqual([]);
+    // The hour's rule doesn't hold the next ask, which the board now runs itself.
+    expect(ask()).toMatchObject({ passedTo: null });
+  });
 });
