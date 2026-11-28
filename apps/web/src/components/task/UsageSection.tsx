@@ -2,6 +2,7 @@ import { automationTitleOf, totalTokens, type TaskDetail, type TaskUsageRow, typ
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
 import { SERIES_COLORS } from "~/components/stats/chartParts";
 import { cn } from "~/lib/utils";
@@ -131,7 +132,7 @@ function UsageRow({ row, automationTitle }: { row: TaskUsageRow; automationTitle
                 <span className="truncate">{rowSource(row)}</span>
                 {/* The model column, which says it otherwise, is hidden on a narrow panel. */}
                 {row.untracked ? <span className="@md:hidden">· not tracked</span> : null}
-                {row.machine ? <Chip tone="info">on {row.machine}</Chip> : null}
+                {row.machine ? <MachineLabel name={row.machine} /> : null}
                 {row.sharedWith.length > 0 ? (
                   <Chip tone="info">shared with {row.sharedWith.map((n) => `#${n}`).join(", ")}</Chip>
                 ) : null}
