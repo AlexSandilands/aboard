@@ -229,6 +229,8 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `POST /machine/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
 | `PUT /machine/autopilot`   | yes   | The board's Autopilot, for the machine's own engine ([below](#autopilot-on-the-machine)) |
 | `PUT /machine/references`  | yes   | The tasks held ones point at, as the board has them now                     |
+| `GET /machine/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
+| `PUT /machine/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
 
 ```json
 {
@@ -362,8 +364,9 @@ server publishes on every change to a machine, its link or an install, so nothin
 - **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, the route in use and
   runs in flight, then a badge for anything wrong (logins missing, a project it can't push, no CLI sessions, an update
   waiting, running or failed) and its version. It opens to a callout for a machine that isn't connected (or, the first
-  day, what it can do so far), then Version, [Ready for](#ready-for), T3 Code on the machine, Routes, and Name and
-  prefix with Remove.
+  day, what it can do so far), then Version, Projects (each project's folder there, with Set up:
+  [projects on a machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, Routes, and Name
+  and prefix with Remove. Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, unpaired, a login
   missing or an update that failed. Once the user opens or closes a row, that choice holds until the page is left.
 - **Each callout carries its one action**: Try now (`/check`) for unreachable, a code field and Pair (`/pair`) for
@@ -445,6 +448,9 @@ While a machine is connected the board reads `GET /machine/status` on every chec
   "readiness": [
     { "id": "tmux", "group": "cli", "state": "missing", "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.", "fix": { "command": "sudo pacman -S tmux", "where": "machine" } },
     { "id": "cli:claude-code", "group": "cli", "state": "ok", "detail": null, "fix": null }
+  ],
+  "checkouts": [
+    { "projectId": "<the board's id>", "title": "aboard", "path": "~/Projects/aboard", "state": "ready" }
   ]
 }
 ```
@@ -484,7 +490,7 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
   does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
 - `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
-  checkout there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
+  folder set up there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
   with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result; only the
   `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed. Other failures quote git's last line.
 - It never slows the status: `/machine/status` answers with the last result (`unknown` "Being checked." at first)
@@ -875,15 +881,57 @@ won't [move it](backup.md#moving-tasks-between-machines).
 
 ### Projects on a machine
 
-A project is the repository its `origin` names, never a path: the board's folder means nothing on the machine. A
-hand-over carries the project's id, title, `origin` URL and `host/owner/repo`. The runner looks its own project
-up by the board's id, then by repository (`copied_projects`); when it has none it clones the URL into
-`<data dir>/repos/<host-owner-repo>` (`integrations/machines/checkouts.ts`) with the machine's own git credentials,
-and makes its project there. The URL has to name a repository on a host over https, ssh or git (nothing git would
-take for an option or a command), and the folder's name comes from the URL itself. A clone that fails refuses the hand-over with git's reason ("devbox can't clone
-git@github.com:acme/app.git: fatal: Could not read from remote repository."), and nothing is handed over. A
-project with no repository becomes a project with no folder. A task made on the runner names its project the same
-way, which is how the board finds its own.
+Each of the board's projects has one folder on each machine, which the user chooses there
+([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. The runner
+records it with its copy of the project (`copied_projects.checkout`, as resolved when chosen) and that record is the
+truth; the board keeps what the runner last reported in memory, from `checkouts` in `/machine/status`, beside
+`pushes`, so it is in no backup.
+
+| State        | Means                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `ready`      | The folder the user chose is there                                                            |
+| `missing`    | It was chosen and isn't there any more                                                        |
+| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019             |
+| `unknown`    | The board's only: not heard from the machine since it started, or a runner without `checkouts` |
+
+**Setting one up** (`integrations/machines/projects.ts` on the board, `projectFolders.ts` on the runner):
+
+- `GET /machine/projects?remote=host/owner/repo` answers the runner's checkouts and, with `remote`, the clones of
+  it under the home folder of the user it runs as: a breadth-first walk at most four folders deep, 4,000 folders and
+  two seconds, eight answers, that skips hidden folders, symlinks and `node_modules`-like ones, reads `origin` from
+  `.git/config` without running git, and doesn't descend into a repository.
+- `PUT /machine/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
+  must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
+  worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
+  inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
+  `host/owner/repo`. Each refusal is a sentence the dialog shows as it is.
+- A project the runner hasn't got is made there (`adoptProject`). One it has is moved (`projects.update` of its
+  `workspaceRoot`), never made twice, and only while the runner holds no task of it and runs no Autopilot run for it.
+- A clone is the task-less operation `project.clone` ([jobs without a task](#jobs-without-a-task)): into a folder
+  that doesn't exist or is empty, outside the runner's own, from a URL that names the same repository over https,
+  ssh or git (nothing git would read as an option or a command), with prompts off. git's progress lines reach the
+  board at most once a second, and a clone that fails or is cancelled leaves nothing behind. The board then sets
+  the clone with the `PUT`. The URLs it offers are the board's own `origin` and the same repository over the other
+  transport, the one other projects on the machine already push over (`pushes`) first.
+- The board sends what it calls the machine (`machineName`) with a hand-over and a set-up, so the runner's sentences
+  name it as the user does.
+
+**Handing a task over** (`POST /machine/tasks`) needs it: a runner refuses a project with a repository and no folder
+("App isn't set up on engine: choose its folder there under Settings › Machines › engine › Projects") or one whose
+folder is gone, and nothing is handed over. A project with no repository needs no folder. A task the runner already
+holds keeps the folder it had; only a new hand-over needs one. A scheduled automation pinned to the machine waits
+for its project to be set up there.
+
+**Versions.** A runner says `checkouts` among its capabilities. A board refuses to hand a task to a runner without
+it ("runs a version that clones projects by itself; update it first"), sending nothing, and shows its Projects as
+blocked; a runner refuses a hand-over without `checkouts: true` from an older board ("update the board").
+
+**A board's own runner** ([below](#a-board-that-is-also-a-runner)) is unchanged: it doesn't say `checkouts`, refuses
+`/machine/projects`, and still clones a project the first time into `<data dir>/repos/<host-owner-repo>`
+(`checkouts.ts`): its routing tells its agents apart by its data dir.
+
+A task made on the runner names its project the same way (the board's id, else its repository), which is how the
+board finds its own.
 
 ### Work on the machine
 
@@ -937,7 +985,7 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
 | Kind     | What runs                                                                                          |
 | -------- | -------------------------------------------------------------------------------------------------- |
 | `run`    | A headless agent run: the `RunnerRequest` the board's runner would have taken                      |
-| `shell`  | A custom automation's command, in the machine's clone of the project                               |
+| `shell`  | A custom automation's command, in the project's folder on the machine                              |
 | `script` | A custom automation's script, the same way                                                         |
 
 #### Jobs without a task
@@ -962,8 +1010,8 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
   it runs in, a zod schema of its arguments, its longest run) is shared: the board checks the arguments before
   sending, the runner again before running. A feature that needs one adds its spec and what it does.
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
-  "project", projectId}` (the board's id) runs in the machine's checkout of that project, the copy it made with the
-  first task it was handed; a project it has no copy of, or one with no repository there, is refused with a
+  "project", projectId}` (the board's id) runs in the project's folder on the machine
+  ([projects on a machine](#projects-on-a-machine)); a project it has no copy of, or one with no repository there, is refused with a
   CONFLICT saying so.
 - **Timeout and cancel.** Each job runs for at most the shorter of what the board asks and its spec's time (an hour
   at most). Past it, or when the board cancels (`DELETE` while it runs), the job's signal aborts: what it started
@@ -1486,6 +1534,9 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 ## Decisions
 
+- **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
+  ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
+  same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.
 - **The same bundle in another role, not a second program.** Spawning agents, worktrees, session status and the
   usage readers already work in the server, so the runner gets them unchanged, and agents keep calling
   `127.0.0.1`. The cost is a runner carrying code it doesn't use, such as the board's routes.
@@ -1582,6 +1633,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 | Option                                   | Why not chosen                                                                       |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| Cloning each project on demand into the runner's data dir | The user didn't choose the folder or know of it, and T3 Code there never saw it as their project (ADR 0019) |
+| Adopting a runner's old `repos/*` clones as its checkouts | Folders the user never picked; the user chose a clean start (ADR 0019) |
 | Publish the server to npm                | Needs Node 24 and npm on the machine, and a global install per user                  |
 | A single executable (Node SEA)           | Needs a build per platform on its own runner, and `migrations/` as embedded assets   |
 | Run the server from the desktop app      | Electron's run-as-node fuse is off, and a headless server has no display for Electron |
@@ -1649,7 +1702,11 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner |
 | `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
-| `apps/server/src/integrations/machines/checkouts.ts` | A runner's clones of the board's projects                  |
+| `apps/server/src/integrations/machines/checkouts.ts` | A board's own runner's clones of the board's projects      |
+| `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
+| `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
+| `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
+| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`) |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |

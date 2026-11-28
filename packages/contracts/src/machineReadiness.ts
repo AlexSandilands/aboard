@@ -208,7 +208,7 @@ const PUSH_STATES: Record<MachinePush["state"], [MachineCheckState, string]> = {
   ok: ["ok", "Can push"],
   failing: ["failing", "Can't push"],
   // Nothing was refused: it is checked once there is a checkout.
-  "not-cloned": ["unknown", "Not cloned yet"],
+  "not-cloned": ["unknown", "Not set up yet"],
   unknown: ["unknown", "Couldn't check"],
 };
 

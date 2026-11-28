@@ -17,7 +17,7 @@ import { cn } from "~/lib/utils";
 import { useCheckMachineReadiness } from "~/state/machines";
 import { useSettingsSelect } from "~/state/queries";
 import { CopyButton } from "../settingsLayout";
-import { Part } from "./MachinePart";
+import { Part } from "./parts";
 import { connectLine, groupNeeds, listWords, showConnectSummary } from "./machines.logic";
 
 // The machine card's "Ready for" part (docs/features/remote-machines.md#ready-for): a tile per kind of work the board

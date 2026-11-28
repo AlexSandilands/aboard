@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
+import { MachineCheckout } from "./machineProjects.ts";
 import { ServerRole } from "./schemas.ts";
 
 // The machine API: what a board (bridge) and a runner on another machine say to each other
@@ -41,6 +42,12 @@ export const MachineCapability = z.enum([
   "taskSessions",
   /** `POST /machine/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
   "tasklessJobs",
+  /**
+   * Each project has a folder the user chose there (ADR 0019): `/machine/projects`, the `project.clone` operation,
+   * `checkouts` in its status, and a hand-over refused for a project not set up. A board's own runner keeps cloning
+   * by itself and doesn't say it.
+   */
+  "checkouts",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -285,6 +292,13 @@ export const MachineStatus = z.object({
     .optional()
     .transform((value) =>
       Array.isArray(value) ? value.flatMap((item) => MachineReadinessItem.safeParse(item).data ?? []) : null,
+    ),
+  /** Each project's checkout there (ADR 0019); null from a runner without `checkouts`. Unreadable entries are dropped. */
+  checkouts: z
+    .unknown()
+    .optional()
+    .transform((value) =>
+      Array.isArray(value) ? value.flatMap((p) => MachineCheckout.safeParse(p).data ?? []) : null,
     ),
 });
 export type MachineStatus = z.infer<typeof MachineStatus>;

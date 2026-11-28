@@ -54,9 +54,11 @@ import type { RunToolsContext } from "../mcp/runTools.ts";
 import type { PrAgentHints } from "./gitHost.ts";
 import type { MachinesIntegration } from "./machines/index.ts";
 import type { BridgeChannel } from "./machines/bridgeChannel.ts";
+import type { FolderRules } from "./machines/projectFolders.ts";
 import type { Checkouts } from "./machines/checkouts.ts";
 import type { MachineJobs } from "./machines/jobs.ts";
 import type { LoginDetector } from "./machines/logins.ts";
+import type { MachineProjects } from "./machines/projects.ts";
 import type { ReadinessDetector } from "./machines/readiness.ts";
 import type { RemoteWork } from "./machines/remoteWork.ts";
 import type { RunnerWork } from "./machines/runnerWork.ts";
@@ -78,8 +80,10 @@ export interface RunnerHost {
   updater: SelfUpdater;
   /** How this runner asks its board something: carried back on the board's own polls. */
   bridge: BridgeChannel;
-  /** This runner's clones of the board's projects. */
+  /** A hosted runner's own clones of the board's projects (a normal runner's are folders the user chose). */
   checkouts: Checkouts;
+  /** How a folder the user names here is checked before it becomes a project's checkout (ADR 0019). */
+  folders: FolderRules;
   /** The work this runner is doing for its board on tasks it holds. */
   jobs: MachineJobs;
   work: RunnerWork;
@@ -116,6 +120,8 @@ export interface Integrations {
   readonly autopilotSync: AutopilotSync;
   /** A board's work on its machines: runs, commands and transcripts for the tasks they hold. */
   readonly remoteWork: RemoteWork;
+  /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
+  readonly machineProjects: MachineProjects;
   /**
    * Reads again the jobs of the runs a restart left going on machines (`AutopilotService.recover`'s `reattach`) and
    * ends each run by how its job ended. Resolves once all have ended; never throws.

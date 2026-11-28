@@ -1,0 +1,147 @@
+import { z } from "zod";
+import { defineMachineOperation } from "./machineJobs.ts";
+import { CopiedProject } from "./workingCopies.ts";
+
+// Each project's checkout on a machine (docs/features/remote-machines.md#projects-on-a-machine, ADR 0019): the folder
+// the user chose there, or a clone they asked for. A runner never clones a project on its own.
+
+/**
+ * `GET`: the runner's checkouts, and folders under the machine user's home that are clones of `remote`.
+ * `PUT /machine/projects/:id`: check a folder for one of the board's projects, and use it unless `dryRun`.
+ */
+export const MACHINE_PROJECTS_PATH = "/machine/projects";
+export const machineProjectPath = (projectId: string): string =>
+  `${MACHINE_PROJECTS_PATH}/${encodeURIComponent(projectId)}`;
+
+/**
+ * `ready`: the folder the user chose is there. `missing`: it was chosen and isn't there any more. `not-set-up`: no
+ * folder was chosen on this machine (a runner's own clone from before ADR 0019 is not one).
+ */
+export const MachineCheckoutState = z.enum(["ready", "missing", "not-set-up"]);
+export type MachineCheckoutState = z.infer<typeof MachineCheckoutState>;
+
+/** One of the board's projects as the runner has it. */
+export const MachineCheckout = z.object({
+  /** The board's id for the project. */
+  projectId: z.string(),
+  title: z.string(),
+  /** The folder chosen, with the home folder written `~`; null when none was. */
+  path: z.string().nullable(),
+  state: MachineCheckoutState,
+});
+export type MachineCheckout = z.infer<typeof MachineCheckout>;
+
+/** `GET /machine/projects?remote=host/owner/repo`: with `remote`, the answer also suggests folders. */
+export const MachineProjectsQuery = z.object({ remote: z.string().trim().min(1).max(300).optional() });
+export type MachineProjectsQuery = z.infer<typeof MachineProjectsQuery>;
+
+export const MachineProjectsResponse = z.object({
+  projects: z.array(MachineCheckout),
+  /** Main checkouts of `remote` found under the home folder, `~`-relative, nearest first; empty without `remote`. */
+  suggestions: z.array(z.string()),
+});
+export type MachineProjectsResponse = z.infer<typeof MachineProjectsResponse>;
+
+/** A folder on the machine as the user types it: absolute, or starting with `~`. */
+export const MachineFolder = z.string().trim().min(1).max(1024);
+
+/** `PUT /machine/projects/:id`. `dryRun` checks the folder and changes nothing. */
+export const SetMachineCheckoutRequest = z.object({
+  project: CopiedProject,
+  path: MachineFolder,
+  dryRun: z.boolean().default(false),
+  /** What the board calls the machine, for the sentences it answers with; its own name otherwise. */
+  machineName: z.string().max(100).optional(),
+});
+export type SetMachineCheckoutRequest = z.infer<typeof SetMachineCheckoutRequest>;
+
+/** What the machine found in a folder: whether it can be the project's checkout, and why not. */
+export const MachineCheckoutCheck = z.object({
+  ok: z.boolean(),
+  /** The folder as it will be recorded (symlinks resolved, home written `~`); null when there is none to show. */
+  path: z.string().nullable(),
+  /** The branch checked out there, when it is a checkout. */
+  branch: z.string().nullable(),
+  /** Why it can't be used, in a sentence; null when it can. */
+  error: z.string().nullable(),
+});
+export type MachineCheckoutCheck = z.infer<typeof MachineCheckoutCheck>;
+
+/**
+ * The one way a project is cloned on a machine: into a folder the user named, from a URL of the same repository, as
+ * a task-less job the board follows. The board then sets the clone as the project's checkout.
+ */
+export const CLONE_PROJECT_OPERATION = defineMachineOperation({
+  id: "project.clone",
+  scopes: ["machine"],
+  args: z.object({
+    /** Where to clone: a folder that doesn't exist yet or is empty. */
+    path: MachineFolder,
+    url: z.string().trim().min(1).max(2_000),
+    /** `host/owner/repo` the URL must name. */
+    remote: z.string().trim().min(1).max(300),
+  }),
+  timeoutMs: 30 * 60_000,
+});
+
+// --- The board's API (Settings › Machines › a machine › Projects) ---
+
+/** A URL a project can be cloned over, and whether pushes over its transport already work on the machine. */
+export const MachineCloneUrl = z.object({
+  url: z.string(),
+  transport: z.enum(["https", "ssh"]),
+  /** Another project on the machine pushes over this transport to the same host; null when nothing says either way. */
+  pushes: z.boolean().nullable(),
+});
+export type MachineCloneUrl = z.infer<typeof MachineCloneUrl>;
+
+/** A clone the board asked a machine for, as it goes. Kept in memory until it ends well or the user dismisses it. */
+export const MachineCloneProgress = z.object({
+  state: z.enum(["running", "failed"]),
+  path: z.string(),
+  /** git's last progress line ("Receiving objects: 42%"); null before it says anything. */
+  progress: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type MachineCloneProgress = z.infer<typeof MachineCloneProgress>;
+
+/**
+ * `unknown`: the board hasn't heard from the machine since it started, or the machine is too old to say. Otherwise
+ * as the runner reported it.
+ */
+export const MachineProjectState = z.enum([...MachineCheckoutState.options, "unknown"]);
+export type MachineProjectState = z.infer<typeof MachineProjectState>;
+
+/** One of the board's projects with a repository, and its checkout on one machine. */
+export const MachineProjectView = z.object({
+  projectId: z.string(),
+  title: z.string(),
+  /** `host/owner/repo`. */
+  remote: z.string(),
+  state: MachineProjectState,
+  path: z.string().nullable(),
+  /** The URLs to offer for a clone, the one to choose first at the top. */
+  cloneUrls: z.array(MachineCloneUrl),
+  clone: MachineCloneProgress.nullable(),
+});
+export type MachineProjectView = z.infer<typeof MachineProjectView>;
+
+/** `GET /api/machines/:id/projects`. */
+export const MachineProjectsView = z.object({
+  /** Why the machine's projects can't be set up from here (too old, not connected, a board's own runner); null when they can. */
+  blocked: z.string().nullable(),
+  projects: z.array(MachineProjectView),
+});
+export type MachineProjectsView = z.infer<typeof MachineProjectsView>;
+
+/** `POST /api/machines/:id/projects/:projectId/check` and `PUT /api/machines/:id/projects/:projectId`. */
+export const MachineCheckoutInput = z.object({ path: MachineFolder });
+export type MachineCheckoutInput = z.infer<typeof MachineCheckoutInput>;
+
+/** `POST /api/machines/:id/projects/:projectId/clone`. */
+export const CloneMachineProjectInput = z.object({ path: MachineFolder, url: z.string().trim().min(1).max(2_000) });
+export type CloneMachineProjectInput = z.infer<typeof CloneMachineProjectInput>;
+
+/** `GET /api/machines/:id/projects/:projectId/suggestions`. */
+export const MachineFolderSuggestions = z.object({ suggestions: z.array(z.string()) });
+export type MachineFolderSuggestions = z.infer<typeof MachineFolderSuggestions>;

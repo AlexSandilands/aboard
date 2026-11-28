@@ -1,5 +1,9 @@
 import {
+  CloneMachineProjectInput,
   ConnectMachineInput,
+  MachineCheckoutInput,
+  type MachineFolderSuggestions,
+  type MachineProjectsView,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
   HOSTED_RUNNER_PAIRING_PATH,
@@ -13,7 +17,7 @@ import {
   type ConnectMachineResult,
   type MachinesResponse,
 } from "@repo/contracts";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import type { HostedRunner } from "../../hostedRunner.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
@@ -51,6 +55,50 @@ export function registerMachinesRoutes(app: Hono, { integrations, hostedRunner }
     "/api/machines/:id",
     handle(async (c) => {
       await machines.remove(idParam(c));
+      return noContent(c);
+    }),
+  );
+  // Each project's folder on the machine (docs/features/remote-machines.md#projects-on-a-machine, ADR 0019).
+  const { machineProjects } = integrations;
+  const projectParam = (c: Context) => c.req.param("projectId") ?? "";
+  app.get(
+    "/api/machines/:id/projects",
+    handle(async (c) => c.json((await machineProjects.view(idParam(c))) satisfies MachineProjectsView)),
+  );
+  app.get(
+    "/api/machines/:id/projects/:projectId/suggestions",
+    handle(async (c) =>
+      c.json({
+        suggestions: await machineProjects.suggestions(idParam(c), projectParam(c)),
+      } satisfies MachineFolderSuggestions),
+    ),
+  );
+  app.post(
+    "/api/machines/:id/projects/:projectId/check",
+    handle(async (c) => {
+      const { path } = await parseBody(c, MachineCheckoutInput);
+      return c.json(await machineProjects.check(idParam(c), projectParam(c), path));
+    }),
+  );
+  app.put(
+    "/api/machines/:id/projects/:projectId",
+    handle(async (c) => {
+      const { path } = await parseBody(c, MachineCheckoutInput);
+      return c.json(await machineProjects.set(idParam(c), projectParam(c), path));
+    }),
+  );
+  // Starts the clone and answers at once; the Projects view follows it.
+  app.post(
+    "/api/machines/:id/projects/:projectId/clone",
+    handle(async (c) => {
+      machineProjects.clone(idParam(c), projectParam(c), await parseBody(c, CloneMachineProjectInput));
+      return c.body(null, 202);
+    }),
+  );
+  app.delete(
+    "/api/machines/:id/projects/:projectId/clone",
+    handle((c) => {
+      machineProjects.dismissClone(idParam(c), projectParam(c));
       return noContent(c);
     }),
   );

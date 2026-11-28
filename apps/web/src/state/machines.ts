@@ -8,10 +8,13 @@ import {
   type HostedRunnerStatus,
   type UpdateHostedRunnerInput,
   type Machine,
+  type MachineCheckoutCheck,
+  type MachineFolderSuggestions,
+  type MachineProjectsView,
   type MachinesResponse,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
@@ -108,6 +111,91 @@ export function useConnectMachineT3() {
   return useMutation({
     mutationFn: ({ id, value }: { id: string; value: string }) =>
       api<ConnectMachineT3Response>(`/api/machines/${enc(id)}/t3/connect`, { method: "POST", body: { value } }),
+  });
+}
+
+// --- Each project's folder on a machine (docs/features/remote-machines.md#projects-on-a-machine) ---
+
+/**
+ * The board's projects with a repository and their checkout on the machine. Under the machines key, so
+ * `machines.changed` (a check, a set-up, a clone's progress) refetches it.
+ */
+export function useMachineProjects(machineId: string | null) {
+  return useQuery({
+    queryKey: [...queryKeys.machines, machineId, "projects"],
+    queryFn: ({ signal }) => api<MachineProjectsView>(`/api/machines/${enc(machineId!)}/projects`, { signal }),
+    enabled: machineId !== null,
+  });
+}
+
+/** Clones of the project found on the machine. Apart from the machines key: the machine walks its home folder for it. */
+export function useMachineFolderSuggestions(machineId: string, projectId: string) {
+  return useQuery({
+    queryKey: ["machineFolderSuggestions", machineId, projectId],
+    queryFn: ({ signal }) =>
+      api<MachineFolderSuggestions>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/suggestions`, {
+        signal,
+      }),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** What the machine makes of a folder typed for the project, as the user types (the caller debounces `path`). */
+export function useMachineFolderCheck(machineId: string, projectId: string, path: string) {
+  return useQuery({
+    queryKey: ["machineFolderCheck", machineId, projectId, path],
+    queryFn: ({ signal }) =>
+      api<MachineCheckoutCheck>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/check`, {
+        method: "POST",
+        body: { path },
+        signal,
+      }),
+    enabled: path.trim() !== "",
+    staleTime: 5_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Makes the folder the project's checkout on the machine. The dialog shows a refusal itself. */
+export function useSetMachineCheckout() {
+  return useMutation({
+    mutationFn: ({ machineId, projectId, path }: { machineId: string; projectId: string; path: string }) =>
+      api<MachineCheckoutCheck>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}`, {
+        method: "PUT",
+        body: { path },
+      }),
+  });
+}
+
+/** Starts a clone on the machine; the Projects part follows it. The dialog shows a refusal itself. */
+export function useCloneMachineProject() {
+  return useMutation({
+    mutationFn: ({
+      machineId,
+      projectId,
+      path,
+      url,
+    }: {
+      machineId: string;
+      projectId: string;
+      path: string;
+      url: string;
+    }) =>
+      api<void>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/clone`, {
+        method: "POST",
+        body: { path, url },
+      }),
+  });
+}
+
+/** Cancels a clone still going, or forgets one that failed. */
+export function useDismissMachineClone() {
+  return useMutation({
+    mutationFn: ({ machineId, projectId }: { machineId: string; projectId: string }) =>
+      api<void>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/clone`, { method: "DELETE" }),
+    onError: failed("Couldn't stop the clone"),
   });
 }
 

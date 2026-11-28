@@ -17,7 +17,7 @@ import {
   ServerIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -39,7 +39,8 @@ import {
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
-import { Hint, Part } from "./MachinePart";
+import { MachineProjectsPart } from "./MachineProjectsPart";
+import { Callout, Hint, Part, ToneBadge } from "./parts";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
 import {
   asSentence,
@@ -49,23 +50,7 @@ import {
   t3Line,
   untilLabel,
   versionLine,
-  type BadgeTone,
 } from "./machines.logic";
-
-const CALLOUT_TONES = {
-  error: "bg-destructive/8 dark:bg-destructive/16",
-  warning: "bg-warning/8 dark:bg-warning/16",
-} as const;
-
-function Callout({ tone, children }: { tone: keyof typeof CALLOUT_TONES; children: ReactNode }) {
-  return (
-    <div className={cn("flex flex-col gap-2 rounded-lg px-3 py-2.5 text-sm", CALLOUT_TONES[tone])}>{children}</div>
-  );
-}
-
-function ToneBadge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  return <Badge variant={tone}>{children}</Badge>;
-}
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
@@ -491,6 +476,7 @@ function MachineRow({
             onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
           />
           <VersionPart machine={machine} />
+          <MachineProjectsPart machine={machine} />
           <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />
           <div ref={t3Ref} className="scroll-mt-4">
             <T3Part machine={machine} />
