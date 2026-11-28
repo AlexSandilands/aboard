@@ -162,6 +162,15 @@ export function machineNumberParts(
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
 }
 
+/**
+ * The machine menu's header. For a Backlog task the pick is where the session runs (a launch hands the task over to it,
+ * ADR 0020); for a Planned one it is where Autopilot starts the task, so it keeps "Run on" until the move to another
+ * machine for sessions that write code lands (#234).
+ */
+export function runOnMenuLabel(placement: Placement): string {
+  return placement.state === "will" && placement.atLaunch ? "This session runs on" : "Run on";
+}
+
 /** The chip before the task starts: "Run on engine", or "Run on this machine". */
 export function runOnLabel(placement: Placement): string {
   return placement.state === "will" ? `Run on ${placement.machine.name}` : "Run on this machine";
@@ -261,13 +270,14 @@ export function sessionMachine(placement: Placement): { machineId: string; machi
  *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
  * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
  *
- * `kind` only words it ("thread" or "session"); whether that machine's T3 Code can start the thread is the T3 window's
+ * `kind` only words it ("thread" or "session"), `taskNumber` names the task in the hand-over ("#237"); whether that machine's T3 Code can start the thread is the T3 window's
  * to say (useHeldT3Entry).
  */
 export function launchElsewhere(
   placement: Placement,
   planning: boolean,
   kind: "t3" | "session" = "session",
+  taskNumber = "the task",
 ): { blocker: string | null; status: LaunchStatus | null } {
   const refused = (headline: string, detail: string) => ({
     blocker: `${headline} ${detail}`,
@@ -280,7 +290,7 @@ export function launchElsewhere(
       blocker: null,
       status: {
         level: "warning",
-        headline: `This hands the task to ${name}.`,
+        headline: `This hands ${taskNumber} to ${name} first.`,
         detail: `The ${kind === "t3" ? "thread" : "session"} runs on ${name}, and the task stays there until you pull it back.`,
       },
     };

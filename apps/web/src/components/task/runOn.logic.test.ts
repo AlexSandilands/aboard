@@ -10,6 +10,7 @@ import {
   placementOf,
   placementTitle,
   ranLabel,
+  runOnMenuLabel,
   runOnOptions,
   withFolder,
   type Placement,
@@ -221,6 +222,17 @@ describe("machineNumberParts", () => {
   });
 });
 
+describe("runOnMenuLabel", () => {
+  it("says the pick is where the session runs for a Backlog task, which a launch hands over", () => {
+    expect(runOnMenuLabel({ state: "will", machine: engine, atLaunch: true })).toBe("This session runs on");
+  });
+
+  it("keeps Run on for a Planned task and for a task that runs here", () => {
+    expect(runOnMenuLabel({ state: "will", machine: engine, atLaunch: false })).toBe("Run on");
+    expect(runOnMenuLabel({ state: "here" })).toBe("Run on");
+  });
+});
+
 describe("launchElsewhere", () => {
   const will = { state: "will", machine: engine, atLaunch: false } as const;
   const atLaunch = { state: "will", machine: engine, atLaunch: true } as const;
@@ -235,15 +247,16 @@ describe("launchElsewhere", () => {
 
   it("hands a Backlog task to its machine for any session, saying so as a warning", () => {
     for (const planning of [true, false]) {
-      expect(launchElsewhere(atLaunch, planning)).toEqual({
+      expect(launchElsewhere(atLaunch, planning, "session", "#237")).toEqual({
         blocker: null,
         status: {
           level: "warning",
-          headline: "This hands the task to engine.",
+          headline: "This hands #237 to engine first.",
           detail: "The session runs on engine, and the task stays there until you pull it back.",
         },
       });
     }
+    expect(launchElsewhere(atLaunch, false).status?.headline).toBe("This hands the task to engine first.");
     expect(launchElsewhere(atLaunch, true, "t3").status?.detail).toBe(
       "The thread runs on engine, and the task stays there until you pull it back.",
     );

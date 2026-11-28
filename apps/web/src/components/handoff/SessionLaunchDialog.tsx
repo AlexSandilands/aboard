@@ -256,7 +256,10 @@ function Composer({
   // Where the session runs (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
-  const elsewhere = task.kind === "epic" ? { blocker: null, status: null } : launchElsewhere(placement, plan);
+  const elsewhere =
+    task.kind === "epic"
+      ? { blocker: null, status: null }
+      : launchElsewhere(placement, plan, "session", taskLabel(task));
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"

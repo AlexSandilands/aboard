@@ -438,7 +438,7 @@ function Composer({
   // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const placed = subject.placement
-    ? launchElsewhere(subject.placement, planWithMe, "t3")
+    ? launchElsewhere(subject.placement, planWithMe, "t3", subject.runOnTask ? taskLabel(subject.runOnTask) : undefined)
     : { blocker: null, status: null };
   // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
   // the project's checkout there. When loading the options already failed with the machine's own refusal (and its

@@ -29,6 +29,7 @@ import {
   ranLabel,
   placementTitle,
   runOnLabel,
+  runOnMenuLabel,
   runOnOptions,
   sinceText,
   stripShowsMachine,
@@ -93,17 +94,19 @@ function OptionIcon({ option, selected }: { option: RunOnOption; selected: boole
 
 /** The menu's items: one per place the task can run, the current one ticked. */
 function RunOnItems({
+  label = "Run on",
   options,
   value,
   onPick,
 }: {
+  label?: string;
   options: RunOnOption[];
   value: string | null;
   onPick: (value: string | null) => void;
 }) {
   return (
     <MenuGroup>
-      <MenuGroupLabel>Run on</MenuGroupLabel>
+      <MenuGroupLabel>{label}</MenuGroupLabel>
       {options.map((option) => (
         <MenuItem
           key={option.value ?? "default"}
@@ -406,6 +409,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
       </MenuTrigger>
       <MenuPopup align="start" className="min-w-64">
         <RunOnItems
+          label={runOnMenuLabel(placement)}
           options={runOnOptions(project, machines)}
           value={task.runOn ?? null}
           onPick={(value) => setRunOn.mutate(value)}
