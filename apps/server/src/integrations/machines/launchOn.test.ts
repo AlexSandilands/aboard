@@ -78,7 +78,7 @@ describe("a session on a Backlog task set to run on a machine", () => {
   });
 
   it("takes the task back when the session can't start once it is there, and says so", async () => {
-    const { board, backlog } = await setup("no-tmux\nchecked\n");
+    const { board, backlog } = await setup("tmux=no\nchecked\n");
     const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
     expect(res.status).toBe(400);
     const { error } = (await res.json()) as { error: { message: string } };
@@ -147,7 +147,7 @@ describe("handing a Backlog task over at launch", () => {
   });
 
   it("leaves what it blocks here when the session doesn't start and the task comes back", async () => {
-    const { board, backlog, dependent } = await withDependent("no-tmux\nchecked\n");
+    const { board, backlog, dependent } = await withDependent("tmux=no\nchecked\n");
     const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
     expect(res.status).toBe(400);
     expect(board.services.holds.get(backlog.id)).toBeNull();

@@ -21,6 +21,7 @@ import {
   type MachineOperationTarget,
   type MachineSessionRequest,
   type MachineT3Request,
+  type ProviderId,
   type TaskSummary,
   taskLabel,
 } from "@repo/contracts";
@@ -38,6 +39,7 @@ import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { MachinesIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
+import { providersInUse } from "./providersInUse.ts";
 import { machineSettingsOf } from "./runnerWork.ts";
 import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
 
@@ -164,6 +166,8 @@ export function createRemoteWork(deps: {
   machines: Pick<MachinesIntegration, "request" | "can"> &
     Partial<Pick<MachinesIntegration, "check" | "comingUp" | "checkouts">>;
   runGit: RunGit;
+  /** The providers worth checking on a machine, sent with the settings; the board's own by default (providersInUse). */
+  providersInUse?: () => ProviderId[];
   /**
    * One round of a machine's log (MachineSync.pump), read through once a run's job ends there before it is judged.
    * Absent, it isn't read first.
@@ -529,13 +533,20 @@ export function createRemoteWork(deps: {
     const settings = machineSettingsOf(services().settings.get());
     // Of what is sent, not of what the machine ends up with: it keeps its own CLI paths and skips what it can't read.
     const revision = createHash("sha256").update(JSON.stringify(settings)).digest("base64url").slice(0, 16);
+    // Beside the settings, not in them (no setting holds it), and kept out of the revision: the machine forgets it on a
+    // restart and checks every provider until it is sent again, which a change of it or of the version does.
+    const configuredProviders = deps.providersInUse?.() ?? providersInUse(services());
     // With the version the machine was last seen on: one that was updated since (or reinstalled) is sent them again,
     // whatever it was sent before.
-    const text = `${services().machines.get(machineId).version ?? ""}\n${JSON.stringify(settings)}`;
+    const text = `${services().machines.get(machineId).version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
-    const res = await deps.machines.request(machineId, MACHINE_SETTINGS_PATH, json("PUT", { settings, revision }));
+    const res = await deps.machines.request(
+      machineId,
+      MACHINE_SETTINGS_PATH,
+      json("PUT", { settings, revision, configuredProviders }),
+    );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
       const name = services().machines.get(machineId).name;

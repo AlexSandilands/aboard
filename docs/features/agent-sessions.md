@@ -351,9 +351,15 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
 - **The way in** is the machine's SSH route (`ssh <target>`, with its port), else, for a machine reached over
   Tailscale only, `ssh` to its tailnet address or `*.ts.net` name with the user's ssh config choosing the user. A
   machine with neither is refused: "There's no SSH route to engine…".
-- **Asked first.** A BatchMode `ssh` (no prompts, 20 seconds) runs a short script on the machine: is tmux there, the
-  folder, the CLI on a login shell's `PATH` (with `~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin`
-  and `/usr/local/bin` added), and is the session's tmux session open. Each missing piece is a sentence with what to
+- **Known before.** The hand-off menu and the launch options don't offer a session of a CLI the machine's checks say
+  can't open there (no SSH route, an ssh login that asks for a password, no tmux, the CLI missing), with the reason and
+  a link to the machine's card; what isn't known for sure offers it as before
+  ([ready for](remote-machines.md#ready-for)).
+- **Asked first.** A BatchMode `ssh` (no prompts, 20 seconds) runs the machine check script
+  (`integrations/machines/checkScript.ts`, the same the runner runs for the card) there: is tmux there, the folder, the
+  CLI on a login shell's `PATH` (with `~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin` and
+  `/usr/local/bin` added), and is the session's tmux session open. A missing tmux names the install command for the
+  machine's package manager. Each missing piece is a sentence with what to
   do, offering a T3 Code thread on the machine instead (`details: {t3: "offer", machineId}`, `MachineT3Offer`, which
   "no SSH route" carries too); ssh's own failure goes through `sshFailure`. Nothing is made on the machine before this
   passes.

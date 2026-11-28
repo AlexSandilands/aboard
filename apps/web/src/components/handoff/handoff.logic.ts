@@ -1,4 +1,6 @@
 import {
+  AgentHarness as AgentHarnessSchema,
+  cliSessionAvailability,
   clampRuntimeMode,
   defaultBaseRef,
   type AgentCliStatus,
@@ -105,6 +107,32 @@ export const handoffClis = (
     )
     .map((cli) => cli.harness);
 };
+
+/** A CLI the hand-off menu offers a session in, and why it can't open there when the machine's checks say so. */
+export interface HandoffCli {
+  harness: AgentHarness;
+  /** Why it can't open (on the machine that holds the task), else null. */
+  unavailable: string | null;
+}
+
+/**
+ * The CLIs the menus offer for a task a machine holds: its session runs there, so whether the CLI is installed here
+ * doesn't matter. Each provider added, on and shown in the menus, turned off only when the machine's checks say it
+ * can't open (cliSessionAvailability); anything not known for sure leaves it on, for the launch's own check.
+ */
+export function heldHandoffClis(
+  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
+  machine: Parameters<typeof cliSessionAvailability>[0] | undefined,
+  now: number = Date.now(),
+): HandoffCli[] {
+  const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
+  return AgentHarnessSchema.options
+    .filter((harness) => providerActive(settings, providerOfHarness(harness)) && menus?.[harness] !== false)
+    .map((harness) => {
+      const found = machine ? cliSessionAvailability(machine, harness, now) : null;
+      return { harness, unavailable: found?.state === "unavailable" ? found.reason : null };
+    });
+}
 
 /**
  * Whether a failed launch may be retried with the same commandId. Keep it whenever T3 may already have

@@ -29,6 +29,7 @@ import {
   type CliEffort,
   cliEffortFor,
   type ModelChoice,
+  type SessionAvailability,
   type SessionLaunchOptions,
   type StartPlanningSessionInput,
   type StartSessionInput,
@@ -239,6 +240,8 @@ export function createSessionLaunch(deps: {
   launchTarget?: (taskId: string) => { id: string; name: string } | null;
   /** Runs `ssh` to ask a machine whether a session can open there. */
   spawnSsh?: SpawnSsh;
+  /** Whether a CLI session can open on a machine, from its last checks; a session is offered unless it can't. */
+  sessionAvailability?: (machineId: string, harness: AgentHarness) => SessionAvailability;
   log?: Logger;
 }): SessionLaunchIntegration {
   const log = deps.log ?? console;
@@ -246,6 +249,14 @@ export function createSessionLaunch(deps: {
   const cliStatus = (settings: AppSettings, harness: AgentHarness, h: TerminalHost): AgentCliStatus => {
     const path = resolveExecutable(configuredCli(settings, harness), h.env, h.platform);
     return { harness, available: path !== null, path };
+  };
+
+  /** A CLI on the machine that holds the task: offered unless the machine's checks found it can't open there. */
+  const heldCliStatus = (machineId: string, harness: AgentHarness): AgentCliStatus => {
+    const found = deps.sessionAvailability?.(machineId, harness);
+    return found?.state === "unavailable"
+      ? { harness, available: false, path: null, reason: found.reason }
+      : { harness, available: true, path: null };
   };
 
   const terminal = (settings: AppSettings, h: TerminalHost): ResolvedTerminal | { error: string } => {
@@ -574,7 +585,7 @@ export function createSessionLaunch(deps: {
       const holder = deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
-          holder ? { harness, available: true, path: null } : cliStatus(settings, harness, h),
+          holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
         ),
         workspaceRoot: root,
         isRepo,

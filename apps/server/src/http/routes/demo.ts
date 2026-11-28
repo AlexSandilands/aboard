@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PrSnapshot } from "@repo/contracts";
+import { Machine, PrSnapshot } from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
@@ -12,6 +12,17 @@ const StartRunInput = z.object({
   summary: z.string().min(1),
 });
 
+const DemoReport = Machine.pick({
+  logins: true,
+  pushes: true,
+  t3: true,
+  os: true,
+  readiness: true,
+  ssh: true,
+})
+  .partial()
+  .nullable();
+
 const FinishRunInput = z.object({
   status: z.enum(["succeeded", "failed", "skipped"]).optional(),
   summary: z.string().optional(),
@@ -23,7 +34,7 @@ const FinishRunInput = z.object({
  * Registered only when the sandbox sets `demo` in the config. Each route makes the service call the poller or the
  * engine makes, so the board shows exactly what a real run shows.
  */
-export function registerDemoRoutes(app: Hono, { services }: AppContext): void {
+export function registerDemoRoutes(app: Hono, { services, integrations }: AppContext): void {
   // Merges the fields given over the PR link's snapshot, as the poller writes it.
   app.post(
     "/api/demo/links/:id/pr",
@@ -35,6 +46,15 @@ export function registerDemoRoutes(app: Hono, { services }: AppContext): void {
       if (!before.success) throw new AppError("VALIDATION", "The PR link has no snapshot to change");
       services.links.setSnapshot(link.id, { ...before.data, ...patch });
       return c.json(services.links.get(link.id));
+    }),
+  );
+  // Lays what a machine reports over what it said (its logins, pushes, readiness, the ssh check), so the Machines
+  // page's states show without a machine in each; null clears it. Not validated beyond the shape: it is the sandbox's.
+  app.put(
+    "/api/demo/machines/:id/report",
+    handle(async (c) => {
+      const report = await parseBody(c, DemoReport);
+      return c.json(integrations.machines.demoReport(c.req.param("id") ?? "", report));
     }),
   );
   // Records a run and starts it at once: the card shows the Autopilot badge until it is finished.

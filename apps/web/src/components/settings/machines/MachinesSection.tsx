@@ -4,8 +4,6 @@ import {
   machineRouteLabel,
   type Machine,
   type MachineInstall,
-  type MachineLogin,
-  type MachinePush,
   type MachinesResponse,
 } from "@repo/contracts";
 import {
@@ -28,6 +26,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
   useCheckMachine,
+  useCheckMachineReadiness,
   useConnectMachineT3,
   useDismissMachineInstall,
   useMachineFocus,
@@ -38,24 +37,19 @@ import {
   useUpdateMachine,
 } from "~/state/machines";
 import { BlurInput } from "../BlurInput";
-import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
+import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AddMachineDialog } from "./AddMachineDialog";
 import { MachineProjectsPart } from "./MachineProjectsPart";
 import { Callout, Hint, Part, ToneBadge } from "./parts";
+import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
 import {
-  LOGIN_WORDS,
   asSentence,
   directRouteFrom,
-  loginName,
   machineSummary,
   moveRoute,
-  pushName,
-  pushWords,
-  shownLogins,
   t3Line,
   untilLabel,
   versionLine,
-  type BadgeTone,
 } from "./machines.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
@@ -153,96 +147,6 @@ function VersionPart({ machine }: { machine: Machine }) {
           {runs > 0 ? ` · ${runs} run${runs === 1 ? "" : "s"} in flight` : ""}
         </Hint>
       ) : null}
-    </Part>
-  );
-}
-
-const LOGIN_BADGES: Record<MachineLogin["state"], { tone: BadgeTone | "outline"; mark: string }> = {
-  ok: { tone: "success", mark: "✓" },
-  "logged-out": { tone: "warning", mark: "!" },
-  missing: { tone: "error", mark: "✕" },
-  unknown: { tone: "outline", mark: "?" },
-};
-
-const PUSH_BADGES: Record<MachinePush["state"], { tone: BadgeTone | "outline"; mark: string }> = {
-  ok: { tone: "success", mark: "✓" },
-  failing: { tone: "warning", mark: "!" },
-  "not-cloned": { tone: "outline", mark: "–" },
-  unknown: { tone: "outline", mark: "?" },
-};
-
-/** One row of the logins list: a badge, the name and its state, and what to do about it. */
-function LoginRow(props: {
-  badge: { tone: BadgeTone | "outline"; mark: string };
-  name: string;
-  words: string;
-  detail: string | null;
-  command?: string | null;
-}) {
-  return (
-    <li className="flex min-w-0 items-start gap-2">
-      <Badge variant={props.badge.tone} aria-hidden className="w-6 justify-center">
-        {props.badge.mark}
-      </Badge>
-      <div className="min-w-0">
-        <span className="font-mono text-xs break-words">{props.name}</span>{" "}
-        <span className="text-xs text-muted-foreground">{props.words}</span>
-        {props.detail ? <p className="text-xs break-words text-muted-foreground">{props.detail}</p> : null}
-        {props.command ? (
-          <div className="mt-1 flex min-w-0 items-center gap-1">
-            <code className="min-w-0 truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-xs">
-              {props.command}
-            </code>
-            <CopyButton text={props.command} label="Copy command" />
-          </div>
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
-function LoginsPart({ machine }: { machine: Machine }) {
-  if (machine.connection === "needs-update" || !machine.logins) {
-    return (
-      <Part title="Logins on the machine">
-        <Hint>
-          {machine.connection === "needs-update"
-            ? "Not read while the machine can't be talked to."
-            : "Read once the machine is connected."}
-        </Hint>
-      </Part>
-    );
-  }
-  return (
-    <Part title="Logins on the machine">
-      <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-        {shownLogins(machine).map((login) => (
-          <LoginRow
-            key={login.name}
-            badge={LOGIN_BADGES[login.state]}
-            name={loginName(login)}
-            words={LOGIN_WORDS[login.state]}
-            detail={login.detail}
-          />
-        ))}
-      </ul>
-      {machine.pushes?.length ? (
-        <ul className="grid gap-y-2">
-          {machine.pushes.map((push) => (
-            <LoginRow
-              key={push.projectId}
-              badge={PUSH_BADGES[push.state]}
-              name={pushName(push)}
-              words={pushWords(push)}
-              detail={push.detail}
-              command={push.state === "failing" ? push.command : null}
-            />
-          ))}
-        </ul>
-      ) : null}
-      <Hint>
-        Agents on {machine.name} use its own logins. Log in there yourself; the board checks again within a minute.
-      </Hint>
     </Part>
   );
 }
@@ -494,20 +398,30 @@ function IdentityPart({ machine }: { machine: Machine }) {
 
 function MachineRow({
   machine,
+  providersInUse,
   open,
   asOf,
   onToggle,
   onShown,
 }: {
   machine: Machine;
+  providersInUse: MachinesResponse["providersInUse"];
   open: boolean;
   asOf: number;
   onToggle: () => void;
   /** It was brought into view for the user: it stays open once the focus is gone. */
   onShown: () => void;
 }) {
-  const summary = machineSummary(machine);
+  const summary = machineSummary(machine, providersInUse);
   const t3Ref = useRef<HTMLDivElement>(null);
+  const readyRef = useRef<HTMLDivElement>(null);
+  const checkReadiness = useCheckMachineReadiness();
+  const connected = machine.connection === "connected";
+  // Opened: check the ssh login and the status again, so the card isn't up to five minutes behind.
+  useEffect(() => {
+    if (open && connected) checkReadiness.mutate(machine.id);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
+  }, [open, connected, machine.id]);
   const focused = useMachineFocus((state) => state.id === machine.id);
   // Sent here to connect this machine's T3 Code: bring that part into view, once.
   useEffect(() => {
@@ -556,9 +470,14 @@ function MachineRow({
               <ConnectionCallout machine={machine} />
             </div>
           )}
+          <ConnectSummary
+            machine={machine}
+            providersInUse={providersInUse}
+            onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
+          />
           <VersionPart machine={machine} />
           <MachineProjectsPart machine={machine} />
-          <LoginsPart machine={machine} />
+          <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />
           <div ref={t3Ref} className="scroll-mt-4">
             <T3Part machine={machine} />
           </div>
@@ -669,11 +588,13 @@ function MachineList({
         <InstallRow key={install.id} install={install} onRetry={() => onAdd(install.target)} />
       ))}
       {data.machines.map((machine) => {
-        const open = focused === machine.id || (toggled[machine.id] ?? machineSummary(machine).attention);
+        const open =
+          focused === machine.id || (toggled[machine.id] ?? machineSummary(machine, data.providersInUse).attention);
         return (
           <MachineRow
             key={machine.id}
             machine={machine}
+            providersInUse={data.providersInUse}
             open={open}
             asOf={asOf}
             onToggle={() => setToggled((prev) => ({ ...prev, [machine.id]: !open }))}

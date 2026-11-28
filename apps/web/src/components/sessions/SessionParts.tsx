@@ -1,9 +1,10 @@
-import { canFork, type AgentHarness } from "@repo/contracts";
+import { canFork, type AgentHarness, type TaskHold } from "@repo/contracts";
 import { CopyIcon, GitForkIcon, SquareTerminalIcon } from "lucide-react";
 import { ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
-import { handoffClis } from "~/components/handoff/handoff.logic";
+import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
+import { useMachines } from "~/state/machines";
 import { useAgentClis, useSettings } from "~/state/queries";
 import { harnessAvailable, type SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
@@ -27,6 +28,30 @@ export function useHarnessAvailable(harness: AgentHarness): boolean {
 /** The CLIs the hand-off menus offer a new session in (handoffClis). */
 export function useHandoffClis(): AgentHarness[] {
   return handoffClis(useAgentClis().data, useSettings().data);
+}
+
+const ALWAYS: HandoffCli[] = [];
+
+/**
+ * The CLIs a task's hand-off menu offers: those installed here, or for a task a machine holds (or a Backlog task handed
+ * to one at launch, `hold` being that machine) those its session would run there, each with why it can't open there
+ * when the machine's checks say so (heldHandoffClis). `machine` is that machine, for the menu to point at its card.
+ */
+export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "machineName"> | null }): {
+  clis: HandoffCli[];
+  machine: { id: string; name: string } | null;
+} {
+  const held = task.hold ?? null;
+  const settings = useSettings().data;
+  const local = useHandoffClis();
+  const machines = useMachines(held !== null).data?.machines;
+  if (!held)
+    return { clis: local.length ? local.map((harness) => ({ harness, unavailable: null })) : ALWAYS, machine: null };
+  const machine = machines?.find((m) => m.id === held.machineId);
+  return {
+    clis: heldHandoffClis(settings, machine),
+    machine: { id: held.machineId, name: machine?.name ?? held.machineName },
+  };
 }
 
 /**

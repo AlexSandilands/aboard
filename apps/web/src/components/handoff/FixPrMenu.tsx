@@ -3,14 +3,13 @@ import {
   AUTOPILOT_FIX_PRS,
   prProblems,
   prRowSlot,
-  type AgentHarness,
   type PrFixInfo,
   type PrRowSlot,
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
 import { ClipboardCopyIcon } from "lucide-react";
-import { HarnessIcon, T3Icon, useHandoffClis } from "~/components/sessions/SessionParts";
+import { T3Icon, useTaskHandoffClis } from "~/components/sessions/SessionParts";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
@@ -20,11 +19,12 @@ import { useDialogs } from "~/state/ui";
 import { canStartT3Thread } from "./handoff.logic";
 import { prAutopilotState } from "./fixPr.logic";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
+import { SessionLaunchItems } from "./SessionLaunchItems";
 
 type PrLink = Extract<TaskLink, { kind: "pr" }>;
 type SlotTask = Pick<
   TaskSummary,
-  "id" | "kind" | "status" | "archivedAt" | "projectId" | "parent" | "attention" | "links"
+  "id" | "kind" | "status" | "archivedAt" | "projectId" | "parent" | "attention" | "links" | "hold"
 >;
 
 /**
@@ -53,18 +53,16 @@ export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
   return prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, autopilot });
 }
 
-/** Where "Fix in →" can start a session: T3 Code, and each CLI the board can start. */
-function useFixInTargets(task: Pick<TaskSummary, "status" | "archivedAt" | "projectId">): {
-  t3: boolean;
-  clis: AgentHarness[];
-} {
+/** Where "Fix in →" can start a session: T3 Code, and each CLI the board can start (on the holder, for a held task). */
+function useFixInTargets(task: Pick<TaskSummary, "status" | "archivedAt" | "projectId" | "hold">) {
   const board = useBoard().data;
   const settings = useSettings().data;
-  const clis = useHandoffClis();
+  const { clis, machine } = useTaskHandoffClis(task);
   const project = board?.projects.find((p) => p.id === task.projectId);
   return {
     t3: !!board && canStartT3Thread(task, project, board.integrations.t3, settings),
     clis,
+    machine,
   };
 }
 
@@ -87,7 +85,7 @@ export async function copyFixPrompt(linkId: string) {
  * pre-filled with Fix PRs' prompt and working on the PR's own branch), or the prompt to paste into any other agent.
  */
 export function FixInMenuItems({ task, link }: { task: SlotTask; link: PrLink }) {
-  const { t3, clis } = useFixInTargets(task);
+  const { t3, clis, machine } = useFixInTargets(task);
   return (
     <>
       {t3 ? <PrefetchT3LaunchOptions taskId={task.id} /> : null}
@@ -98,12 +96,12 @@ export function FixInMenuItems({ task, link }: { task: SlotTask; link: PrLink })
           T3 Code thread…
         </MenuItem>
       ) : null}
-      {clis.map((harness) => (
-        <MenuItem key={harness} onClick={() => useDialogs.getState().openSessionLaunch(task.id, harness, link.id)}>
-          <HarnessIcon harness={harness} />
-          {AGENT_HARNESSES[harness].label} session…
-        </MenuItem>
-      ))}
+      <SessionLaunchItems
+        clis={clis}
+        machine={machine}
+        label={(harness) => `${AGENT_HARNESSES[harness].label} session…`}
+        onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness, link.id)}
+      />
       <MenuItem onClick={() => void copyFixPrompt(link.id)}>
         <ClipboardCopyIcon />
         Copy fix prompt
