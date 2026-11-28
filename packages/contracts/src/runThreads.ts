@@ -1,4 +1,7 @@
-import type { AutopilotRun } from "./autopilot.ts";
+import { AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS, type AutopilotRun } from "./autopilot.ts";
+import { customAutomationId } from "./customAutomations.ts";
+import { AUTOPILOT_FIX_PRS } from "./prReview.ts";
+import { prWaitsForLocalReview } from "./reviews.ts";
 import type { TaskLink, TaskSummary } from "./schemas.ts";
 
 // What the board can tell about a T3 thread an Autopilot run handed work to. A T3 run ends once its thread has
@@ -68,24 +71,74 @@ export function implementingThread(task: Pick<TaskSummary, "links">, now = Date.
   );
 }
 
+type BusyLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
+
+/**
+ * Whether a link is an agent at work on the task: a T3 thread that is busy (or linked too recently for the poll to have
+ * read it), or an agent session the board reads as `busy`. A follow-up thread (the user asking about finished work) and
+ * an archived or settled thread don't count; nor does an agent session's health, which reads an idle session as working.
+ */
+const isBusyLink = (l: TaskLink, now: number): l is BusyLink =>
+  (l.kind === "t3_thread" &&
+    l.role !== "followup" &&
+    (l.snapshot
+      ? !l.snapshot.settled && !l.snapshot.archived && BUSY_THREAD.has(l.snapshot.status)
+      : now - Date.parse(l.createdAt) < JUST_STARTED_MS)) ||
+  (l.kind === "agent_session" && l.snapshot?.status === "busy");
+
+/** Every link on the task that is an agent at work on it (`isBusyLink`), oldest first. */
+export const busyLinks = (task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink[] =>
+  task.links.filter((l): l is BusyLink => isBusyLink(l, now));
+
 /**
  * What is at work on the task now, so a new session shouldn't start: its newest busy T3 thread (or one linked too
  * recently for the poll to have read it), or a linked agent session that is busy. A follow-up thread (the user asking
  * about finished work) and an archived or settled thread don't count. Null when nothing is.
  */
-export function agentAtWorkOn(
-  task: Pick<TaskSummary, "links">,
-  now = Date.now(),
-): Extract<TaskLink, { kind: "t3_thread" | "agent_session" }> | null {
-  return (
-    task.links.findLast(
-      (l): l is Extract<TaskLink, { kind: "t3_thread" | "agent_session" }> =>
-        (l.kind === "t3_thread" &&
-          l.role !== "followup" &&
-          (l.snapshot
-            ? !l.snapshot.settled && !l.snapshot.archived && BUSY_THREAD.has(l.snapshot.status)
-            : now - Date.parse(l.createdAt) < JUST_STARTED_MS)) ||
-        (l.kind === "agent_session" && l.snapshot?.status === "busy"),
-    ) ?? null
+export function agentAtWorkOn(task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink | null {
+  return task.links.findLast((l): l is BusyLink => isBusyLink(l, now)) ?? null;
+}
+
+/** How long Review PRs leaves a PR after its head moved, so a run of pushes settles before it is reviewed. */
+export const PR_SETTLE_MS = 2 * 60_000;
+
+/**
+ * How long the task's agent being at work holds Review PRs back, from the later of the latest local round's submission
+ * and the PR's head move: a session left busy (or a thread the board can't read) doesn't block reviews for ever.
+ */
+export const AGENT_WAIT_CEILING_MS = 45 * 60_000;
+
+/** The automations whose runs put an agent to work on the task's code. Custom automations' runs count too. */
+const AGENT_RUNS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_FIX_PRS, AUTOPILOT_TASK_SESSIONS]);
+
+const isAgentRun = (run: AutopilotRun) =>
+  !run.dryRun && (AGENT_RUNS.has(run.automation) || customAutomationId(run.automation) !== null);
+
+export interface PrAgentWaitInput {
+  task: Pick<TaskSummary, "links" | "status" | "review">;
+  autoReview: boolean;
+  /** The task's runs, any automation (the newest few hundred are plenty). */
+  runs: readonly AutopilotRun[];
+  /** When the board first saw the PR at its current head (`headSeenSince`), ms since the epoch. */
+  headSince: number;
+  now: number;
+}
+
+/**
+ * Whether Review PRs holds off on a task's PR because its head is about to move: the local loop is still going
+ * (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a busy link,
+ * or a Start planned, Fix PRs, Task sessions or custom automation run that is queued, running or whose T3 thread is
+ * still busy). A submitted round with minors left open counts as an ended loop, but the agent is told to fix them,
+ * so it is the agent being at work that holds the PR, with auto-review on or off. That stops holding 45 minutes after
+ * the later of the round's submission and the head move.
+ */
+export function prWaitsForAgent({ task, autoReview, runs, headSince, now }: PrAgentWaitInput): boolean {
+  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return true;
+  if (now - headSince < PR_SETTLE_MS) return true;
+  const submitted = task.review?.completedAt ? Date.parse(task.review.completedAt) : Number.NEGATIVE_INFINITY;
+  if (now - Math.max(headSince, submitted) >= AGENT_WAIT_CEILING_MS) return false;
+  if (busyLinks(task, now).length > 0) return true;
+  return runs.some(
+    (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || t3RunWorking(task, r, now)),
   );
 }
