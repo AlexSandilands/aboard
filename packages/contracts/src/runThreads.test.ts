@@ -222,12 +222,31 @@ describe("prWaitsForAgent", () => {
     expect(wait({ task: { links: [], status: "review", review: { ...minorsLeft, state: "running" } } })).toBe(true);
   });
 
+  /** A thread the live poll read a minute ago. */
+  const seen = (id: string, status: T3ThreadSnapshot["status"], syncedAt = "2026-11-03T11:59:00Z"): TaskLink => ({
+    ...thread(id, { snapshot: { status } }),
+    syncedAt,
+  });
+
   it("waits while a thread or session of the task's is busy, with auto-review on or off", () => {
-    expect(wait({ links: [thread("impl", { snapshot: { status: "working" } })] })).toBe(true);
+    expect(wait({ links: [seen("impl", "working")] })).toBe(true);
+    // Linked a moment ago, before the poll read it.
+    expect(wait({ links: [thread("new", { snapshot: null, createdAt: "2026-11-03T11:59:30Z" })] })).toBe(true);
     expect(wait({ links: [session("s", "busy")], autoReview: false })).toBe(true);
     expect(
       wait({ task: { links: [session("s", "busy")], status: "in_progress", review: null }, autoReview: false }),
     ).toBe(true);
+  });
+
+  it("doesn't wait on a thread waiting on subagents, a monitor or the user: it may be waiting on this review", () => {
+    for (const status of ["waiting", "input", "approval"] as const) {
+      expect(wait({ links: [seen("impl", status)] })).toBe(false);
+    }
+  });
+
+  it("doesn't wait on a working thread the poll stopped refreshing", () => {
+    expect(wait({ links: [seen("impl", "working", "2026-11-03T11:45:00Z")] })).toBe(false);
+    expect(wait({ links: [thread("impl", { snapshot: { status: "working" } })] })).toBe(false);
   });
 
   it("doesn't wait on a busy follow-up thread", () => {
@@ -250,6 +269,9 @@ describe("prWaitsForAgent", () => {
     expect(wait({ links })).toBe(false);
     const runs = [run({ automation: "fix_prs", runner: "t3", threadUrl: url, finishedAt: "2026-11-03T11:55:00Z" })];
     expect(wait({ links, runs })).toBe(true);
+    // Once the poll reads it waiting on CI after the run ended, it no longer holds the PR.
+    const waiting = [{ ...thread("fix", { snapshot: { status: "waiting" } }), url, syncedAt: "2026-11-03T11:58:00Z" }];
+    expect(wait({ links: waiting, runs })).toBe(false);
   });
 
   it("waits for the head to settle", () => {

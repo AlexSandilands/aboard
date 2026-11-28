@@ -658,6 +658,17 @@ describe("review PRs: waiting for the task's agent", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("isn't held by a thread waiting on CI or the user", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    turnOn();
+    setPr();
+    const thread = s.links.add(task.id, { value: "t3code://threads/env/impl" }, "agent");
+    s.links.setSnapshot(thread.id, { title: "Implementing", status: "waiting", settled: false });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
   it("isn't held by a busy follow-up thread", async () => {
     const { s, task, setPr, pass, turnOn, requests } = setup();
     turnOn();
@@ -688,8 +699,15 @@ describe("review PRs: waiting for the task's agent", () => {
     const { s, task, setPr, pass, turnOn, requests, setClockOffset } = setup();
     turnOn();
     setPr();
-    const thread = s.links.add(task.id, { value: "t3code://threads/env/impl" }, "agent");
-    s.links.setSnapshot(thread.id, { title: "Implementing", status: "working", settled: false });
+    // A session the board keeps reading as busy (a T3 thread's snapshot would go stale long before the ceiling).
+    const session = s.links.add(
+      task.id,
+      {
+        agentSession: { harness: "claude-code", sessionId: "22222222-2222-4222-8222-222222222222", cwd: "/work/alpha" },
+      },
+      "agent",
+    );
+    s.links.setSnapshot(session.id, { status: "busy", inApp: false });
     s.tasks.move(task.id, { status: "review" }, "agent");
     setPr({ headOid: SHA_B });
     setClockOffset(44 * 60_000);

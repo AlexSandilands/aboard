@@ -23,6 +23,7 @@ import {
   prReviewMarker,
   prReviewOutput,
   prWaitsForAgent,
+  prWaitsForLocalReview,
   type PrReviewBasis,
   type PrReviewHandoff,
   type PrReviewIssue,
@@ -556,23 +557,33 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
         return [];
       }
       if (task.kind === "epic" || task.manual || task.archivedAt !== null || task.status === "done") return [];
-      const autoReview = services.reviews.effectiveAutoReview(task.id);
-      const allRuns = services.autopilot.runsForTask(task.id, 500);
-      const prLinks = task.links.filter(isPrLink);
-      const changes = services.links.prChanges(prLinks.map((l) => l.id));
-      const links = prLinks.flatMap((link) => {
+      const reviewable = task.links.filter(isPrLink).flatMap((link) => {
         if (!link.snapshot) return [];
         const { state, headOid, headRef, isCrossRepository } = link.snapshot;
         // Merged and closed PRs are never reviewed; a draft only when asked for. A fork's branch isn't on origin.
         if (state === "merged" || state === "closed" || (state === "draft" && !config.reviewDrafts)) return [];
         if (isCrossRepository) return [];
-        // The head is about to move: the local loop is still going (a PR opened before it ended would be reviewed
-        // twice), the task's agent is still at work (fixing the minors a round left open, say), or the head moved a
-        // moment ago. Without auto-review there is no loop to wait for, but the agent is waited for all the same.
-        const headSince = headSeenSince(link, changes.get(link.id));
-        if (prWaitsForAgent({ task, autoReview, runs: allRuns, headSince, now: now.getTime() })) return [];
         return headOid && headRef ? [{ link, ref: link.ref, snapshot: link.snapshot, headOid, headRef }] : [];
       });
+      if (reviewable.length === 0) return [];
+      // The head is about to move: the local loop is still going (a PR opened before it ended would be reviewed
+      // twice), the task's agent is still at work (fixing the minors a round left open, say), or the head moved a
+      // moment ago. Without auto-review there is no loop to wait for, but the agent is waited for all the same.
+      const autoReview = services.reviews.effectiveAutoReview(task.id);
+      if (prWaitsForLocalReview(task.status, task.review, autoReview)) return [];
+      const allRuns = services.autopilot.runsForTask(task.id, 500);
+      const changes = services.links.prChanges(reviewable.map((r) => r.link.id));
+      const at = now.getTime();
+      const links = reviewable.filter(
+        ({ link }) =>
+          !prWaitsForAgent({
+            task,
+            autoReview,
+            runs: allRuns,
+            headSince: headSeenSince(link, changes.get(link.id)),
+            now: at,
+          }),
+      );
       if (links.length === 0) return [];
       const runs = allRuns.filter((r) => r.automation === AUTOPILOT_REVIEW_PRS && !r.dryRun);
       return links.flatMap(({ link, ref, snapshot, headOid, headRef }): Candidate[] => {
