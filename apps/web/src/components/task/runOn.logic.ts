@@ -1,4 +1,5 @@
 import {
+  machineOptionOf,
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
@@ -6,6 +7,8 @@ import {
   runOnLocked,
   taskNumberText,
   type Machine,
+  type MachineOption,
+  type MachineProjectView,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -95,6 +98,9 @@ export function canChooseRunOn(
   return !runOnLocked(task);
 }
 
+/** Which part of the menu a machine sits in (docs/features/remote-machines.md#choosing-the-machine). */
+export type RunOnGroup = "ready" | "set-up" | "offline";
+
 export interface RunOnOption {
   /** What `PUT run-on` takes: null follows the project, `here`, or a machine's id. */
   value: string | null;
@@ -103,6 +109,11 @@ export interface RunOnOption {
   /** A machine that can't be worked with now; still shown, so the user sees why. */
   disabled: boolean;
   machine?: MachineLike;
+  /** The machine's state for the project; absent for the project default and this machine. */
+  state?: MachineOption;
+  group?: RunOnGroup;
+  /** Picking it opens Set up first: the project isn't set up there, so the board would refuse it as it is. */
+  needsSetUp: boolean;
 }
 
 const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
@@ -113,8 +124,39 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
   unpaired: "Needs pairing again",
 };
 
-/** The menu: the project's default, this machine, then each connected machine with how it is. */
-export function runOnOptions(project: RunOnProject | undefined, machines: readonly MachineLike[]): RunOnOption[] {
+/** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */
+export type CheckoutOf = (machineId: string) => Pick<MachineProjectView, "state" | "path"> | undefined;
+
+function machineDetail(machine: MachineLike, state: MachineOption): string {
+  // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
+  const noSessions = cliSessionsBlocked(machine);
+  switch (state.state) {
+    case "ready":
+      if (!state.folder) break;
+      return noSessions ? `${state.folder} · no CLI sessions until it's fixed` : state.folder;
+    case "not-set-up":
+      return `${state.reason ?? "Not set up"} · Set up…`;
+    case "unavailable":
+      return state.reason ?? CONNECTION_DETAIL[machine.connection];
+    case "offline":
+      return CONNECTION_DETAIL[machine.connection];
+    case "unknown":
+      break;
+  }
+  return noSessions ? "Connected · no CLI sessions until it's fixed" : CONNECTION_DETAIL[machine.connection];
+}
+
+/**
+ * The menu: the project's default, this machine, then each machine with the project's state there. A machine it isn't
+ * set up on is picked through Set up; one that can't say (an older runner, not heard from yet) can be picked as it is.
+ */
+export function runOnOptions(
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+  /** A machine whose Projects view is still being read: shown as checking, and not picked until it is known. */
+  loading: (machineId: string) => boolean = () => false,
+): RunOnOption[] {
   const fallback = machines.find((m) => m.id === project?.runOn);
   return [
     {
@@ -122,24 +164,67 @@ export function runOnOptions(project: RunOnProject | undefined, machines: readon
       label: "Project default",
       detail: fallback ? fallback.name : "This machine",
       disabled: false,
+      needsSetUp: false,
     },
     {
       value: RUN_HERE,
       label: "This machine",
       detail: "Where the board runs",
       disabled: false,
+      needsSetUp: false,
     },
-    ...machines.map((machine) => ({
-      value: machine.id,
-      label: machine.name,
-      // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
-      detail: cliSessionsBlocked(machine)
-        ? "Connected · no CLI sessions until it's fixed"
-        : CONNECTION_DETAIL[machine.connection],
-      disabled: machineOffline(machine),
-      machine,
-    })),
+    ...machines.map((machine): RunOnOption => {
+      const state = machineOptionOf(machineOffline(machine), checkoutOf(machine.id));
+      if (state.state === "unknown" && loading(machine.id)) {
+        return {
+          value: machine.id,
+          label: machine.name,
+          detail: "Checking…",
+          disabled: true,
+          machine,
+          state,
+          group: "ready",
+          needsSetUp: false,
+        };
+      }
+      return {
+        value: machine.id,
+        label: machine.name,
+        detail: machineDetail(machine, state),
+        disabled: state.state === "offline" || state.state === "unavailable",
+        machine,
+        state,
+        group:
+          state.state === "offline" || state.state === "unavailable"
+            ? "offline"
+            : state.state === "not-set-up"
+              ? "set-up"
+              : "ready",
+        needsSetUp: state.state === "not-set-up",
+      };
+    }),
   ];
+}
+
+const GROUP_LABELS: Record<RunOnGroup, string> = {
+  ready: "Ready",
+  "set-up": "Needs setting up",
+  offline: "Can't be reached",
+};
+
+/**
+ * The menu in its parts: the project default and this machine first, then machines under Ready, Needs setting up and
+ * Can't be reached, each in the board's order. Empty parts are left out.
+ */
+export function runOnGroups(options: readonly RunOnOption[]): Array<{ label: string | null; options: RunOnOption[] }> {
+  const groups: Array<{ label: string | null; options: RunOnOption[] }> = [
+    { label: null, options: options.filter((o) => !o.group) },
+  ];
+  for (const group of ["ready", "set-up", "offline"] as const) {
+    const inGroup = options.filter((o) => o.group === group);
+    if (inGroup.length > 0) groups.push({ label: GROUP_LABELS[group], options: inGroup });
+  }
+  return groups;
 }
 
 /**
@@ -299,4 +384,41 @@ export function launchElsewhere(
     `This task runs on ${name}.`,
     "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
   );
+}
+
+/**
+ * What a Run on choice waiting for a clone does with the machine's latest view of the project: `save` once the folder
+ * is ready and the clone gone, `drop` once the clone failed or was cancelled, `wait` otherwise. `fresh` is whether the
+ * view was read after the clone started (or showed it running): until then a failed entry is one from an earlier try
+ * (the server keeps it until dismissed), and no entry is the view from before the clone.
+ */
+export function pendingCloneOutcome(
+  view: Pick<MachineProjectView, "state" | "clone"> | undefined,
+  fresh: boolean,
+): "save" | "drop" | "wait" {
+  if (!view || view.clone?.state === "running") return "wait";
+  if (view.state === "ready" && !view.clone) return "save";
+  if (!fresh) return "wait";
+  return "drop";
+}
+
+/** Where a Run on choice is saved: one task's Run on, or its project's Runs on. */
+export interface RunOnPlace {
+  projectId: string;
+  target: { kind: "task"; taskId: string } | { kind: "project" };
+}
+
+/** Whether two choices are for the same task (or the same project's Runs on), whichever machine they pick. */
+export function samePlace(a: RunOnPlace, b: RunOnPlace): boolean {
+  if (a.projectId !== b.projectId || a.target.kind !== b.target.kind) return false;
+  return a.target.kind === "project" || (b.target.kind === "task" && a.target.taskId === b.target.taskId);
+}
+
+/**
+ * The choices still waiting for a clone once another choice is made for `place`: a later choice for the same task or
+ * project replaces the waiting one, whether it waits too (another Set up) or is saved at once (a Ready machine, This
+ * machine, Project default), so a clone finishing later never undoes it.
+ */
+export function withoutPlace<T extends RunOnPlace>(pending: readonly T[], place: RunOnPlace): T[] {
+  return pending.filter((p) => !samePlace(p, place));
 }

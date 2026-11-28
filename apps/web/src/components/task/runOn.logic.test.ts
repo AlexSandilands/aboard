@@ -9,9 +9,13 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  pendingCloneOutcome,
   ranLabel,
+  runOnGroups,
   runOnOptions,
   withFolder,
+  withoutPlace,
+  type CheckoutOf,
   type Placement,
 } from "./runOn.logic";
 
@@ -182,6 +186,67 @@ describe("choosing the machine", () => {
   });
 });
 
+describe("runOnOptions with each machine's checkout", () => {
+  const box = machine("box");
+  const nas = machine("nas", "unreachable");
+  const all = [engine, machine("studio"), box, nas];
+  const checkouts: CheckoutOf = (id) =>
+    ({
+      engine: { state: "ready", path: "~/code/app" },
+      studio: { state: "not-set-up", path: null },
+      nas: { state: "ready", path: "~/src/app" },
+    })[id] as ReturnType<CheckoutOf>;
+
+  it("shows the folder where the project is set up, and Set up where it isn't", () => {
+    expect(runOnOptions(project, all, checkouts).slice(2)).toMatchObject([
+      { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
+      { value: "studio", detail: "Not set up · Set up…", group: "set-up", needsSetUp: true, disabled: false },
+      // An older runner, or one not heard from yet, can't say: it can be chosen as it is.
+      { value: "box", detail: "Connected", group: "ready", needsSetUp: false, state: { state: "unknown" } },
+      { value: "nas", detail: "Can't be reached", group: "offline", needsSetUp: false, disabled: true },
+    ]);
+  });
+
+  it("holds a machine back while its projects are still being read", () => {
+    const [, , option] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      (id) => id === "engine",
+    );
+    expect(option).toMatchObject({ detail: "Checking…", disabled: true, needsSetUp: false });
+    // Once read, an older runner that can't say is a choice like any other.
+    const [, , known] = runOnOptions(
+      project,
+      [engine],
+      () => undefined,
+      () => false,
+    );
+    expect(known).toMatchObject({ detail: "Connected", disabled: false });
+  });
+
+  it("asks for Set up again when the chosen folder is gone", () => {
+    const [, , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
+    expect(option).toMatchObject({
+      detail: "~/old/app isn't there any more · Set up…",
+      group: "set-up",
+      needsSetUp: true,
+      state: { state: "not-set-up", folder: "~/old/app" },
+    });
+  });
+
+  it("groups the machines under Ready, Needs setting up and Can't be reached, leaving out empty groups", () => {
+    const groups = runOnGroups(runOnOptions(project, all, checkouts));
+    expect(groups.map((g) => [g.label, g.options.map((o) => o.value)])).toEqual([
+      [null, [null, "here"]],
+      ["Ready", ["engine", "box"]],
+      ["Needs setting up", ["studio"]],
+      ["Can't be reached", ["nas"]],
+    ]);
+    expect(runOnGroups(runOnOptions(project, [engine], checkouts)).map((g) => g.label)).toEqual([null, "Ready"]);
+  });
+});
+
 describe("a machine that can't open CLI sessions", () => {
   it("stays a choice, saying so, since its runs and threads still work", () => {
     const noTmux = {
@@ -314,5 +379,66 @@ describe("stripShowsMachine", () => {
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
+  });
+});
+
+describe("pendingCloneOutcome", () => {
+  const clone = (state: "running" | "failed") => ({ state, path: "~/app", progress: null, error: null });
+  const notSetUp = { state: "not-set-up" as const, clone: null };
+
+  it("waits for the view, and while the clone runs", () => {
+    expect(pendingCloneOutcome(undefined, false)).toBe("wait");
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("running") }, true)).toBe("wait");
+  });
+
+  it("saves once the folder is ready and the clone has gone", () => {
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, true)).toBe("save");
+    // A clone so quick the watch never saw it running.
+    expect(pendingCloneOutcome({ state: "ready", clone: null }, false)).toBe("save");
+  });
+
+  it("drops the choice once the clone it watched failed or was cancelled", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
+    expect(pendingCloneOutcome(notSetUp, true)).toBe("drop");
+  });
+
+  it("drops a clone that failed before it was ever seen running, once the view is read after it started", () => {
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
+  });
+
+  it("ignores what the view showed before this clone started", () => {
+    // An earlier try's failure, kept until dismissed, and the view from before the new clone began.
+    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, false)).toBe("wait");
+    expect(pendingCloneOutcome(notSetUp, false)).toBe("wait");
+  });
+});
+
+describe("withoutPlace", () => {
+  const taskChoice = (taskId: string, machineId: string) => ({
+    projectId: "p1",
+    machineId,
+    target: { kind: "task" as const, taskId },
+  });
+  const projectChoice = (projectId: string) => ({
+    projectId,
+    machineId: "studio",
+    target: { kind: "project" as const },
+  });
+
+  it("drops the waiting choice for the task a later choice is made for, and nothing else", () => {
+    const waiting = [taskChoice("t1", "studio"), taskChoice("t2", "studio"), projectChoice("p1")];
+    // The user picks This machine for t1 while its clone on studio still runs.
+    expect(withoutPlace(waiting, { projectId: "p1", target: { kind: "task", taskId: "t1" } })).toEqual([
+      taskChoice("t2", "studio"),
+      projectChoice("p1"),
+    ]);
+  });
+
+  it("drops the waiting choice for a project's Runs on, not its tasks' or another project's", () => {
+    const waiting = [taskChoice("t1", "studio"), projectChoice("p1"), projectChoice("p2")];
+    expect(withoutPlace(waiting, { projectId: "p1", target: { kind: "project" } })).toEqual([
+      taskChoice("t1", "studio"),
+      projectChoice("p2"),
+    ]);
   });
 });

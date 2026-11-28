@@ -28,7 +28,6 @@ import { toLink } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
-import { machineChoice } from "./projects.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
 import type { AttachmentsService } from "./attachments.ts";
@@ -868,7 +867,9 @@ export function createTasksService(
                 : `; move it back to Planned to choose again`),
           );
         }
-        const next = runOn === null || runOn === RUN_HERE ? runOn : machineChoice(repos, runOn);
+        if (runOn === current.runOn) return;
+        const next =
+          runOn === null || runOn === RUN_HERE ? runOn : deps.projects.machineChoice(current.projectId, runOn);
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
         fx.log(id, actor, "run_on", {
