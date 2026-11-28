@@ -8,6 +8,7 @@ import {
 import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
+import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { HarnessIcon, SessionMenuItems, T3Icon, useHarnessAvailable } from "~/components/sessions/SessionParts";
 import {
   folderName,
@@ -152,6 +153,7 @@ function T3ThreadRow({
       {status.label}
     </span>
   ) : null;
+  const machineLabel = link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null;
   return (
     <PanelSplitGroup className={cn(dimmed && "opacity-60 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
       <PanelControl
@@ -168,6 +170,7 @@ function T3ThreadRow({
               <PanelLabel className={cn("flex-1", showOpenLabel && "font-normal text-muted-foreground")}>
                 {title}
               </PanelLabel>
+              {machineLabel}
               {statusBadge}
             </span>
             {details.length > 0 ? (
@@ -180,6 +183,7 @@ function T3ThreadRow({
           <>
             <PanelLabel className="shrink-0">Open in T3 Code</PanelLabel>
             <PanelLabel className="flex-1 font-normal text-muted-foreground">{title}</PanelLabel>
+            {machineLabel}
             {statusBadge}
           </>
         )}
@@ -288,6 +292,7 @@ function SessionRow({ taskId, link, onRemove }: { taskId: string; link: SessionL
         <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
           {folderName(link.ref.cwd)}
         </PanelLabel>
+        {link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null}
         <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
           <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
           {link.snapshot?.inApp && !isSettledSession(link.snapshot) ? `${status.label} in T3` : status.label}

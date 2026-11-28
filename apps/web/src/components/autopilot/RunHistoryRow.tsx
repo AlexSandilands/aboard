@@ -1,6 +1,7 @@
 import { canRetryRun, type AutopilotRun } from "@repo/contracts";
 import { ChevronRightIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { isWebUrl } from "~/components/task/links.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -14,11 +15,7 @@ import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.lo
 
 /** Where a run a connected machine's Autopilot made ran, beside its automation. */
 export function RunMachineBadge({ name }: { name: string }) {
-  return (
-    <Badge variant="outline" size="sm" title={`Ran on ${name}, by its own Autopilot`}>
-      on {name}
-    </Badge>
-  );
+  return <MachineLabel name={name} title={`Ran on ${name}, by its own Autopilot`} />;
 }
 
 /** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */

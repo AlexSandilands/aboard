@@ -14,7 +14,8 @@ export interface T3LinkTargets {
 
 /**
  * Builds "Open in T3 Code" targets for a thread. The desktop deep link always works when the
- * T3 desktop app is installed; the browser link needs a known T3 origin (from discovery).
+ * T3 desktop app is installed; the browser link needs a known T3 origin (from discovery). A thread on a connected
+ * machine has no browser link: the origin we know is the board's own T3, not the machine's (which is loopback there).
  */
 export function t3LinkTargets(
   ref: T3ThreadRef,
@@ -22,7 +23,8 @@ export function t3LinkTargets(
   settings: Pick<AppSettings, "t3LinkTarget"> | undefined,
 ): T3LinkTargets {
   const desktop = { href: t3DesktopThreadUrl(ref), label: "Open in T3 Code desktop" };
-  const browser = t3.origin ? { href: t3BrowserThreadUrl(t3.origin, ref), label: "Open in browser" } : null;
+  const browser =
+    t3.origin && !ref.machine ? { href: t3BrowserThreadUrl(t3.origin, ref), label: "Open in browser" } : null;
   if (settings?.t3LinkTarget === "browser" && browser) return { primary: browser, secondary: desktop };
   return { primary: desktop, secondary: browser };
 }

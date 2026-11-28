@@ -815,6 +815,14 @@ export const RETRIED_PREFIX = "retried:";
 
 export const isRetried = (dedupeKey: string): boolean => dedupeKey.startsWith(RETRIED_PREFIX);
 
+/**
+ * A board's Start planned run that handed its task to a machine running Autopilot itself takes this key
+ * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
+ * itself and nothing retires either (remote-machines.md#handing-over-at-start). It started no agent, and has no Retry:
+ * the machine starts the task.
+ */
+export const HANDOVER_KEY_PREFIX = "handover:";
+
 /** The key a retired one (`retried:<runId>:<key>`) had before it was retired. */
 export const unretiredKey = (dedupeKey: string): string =>
   isRetried(dedupeKey) ? dedupeKey.slice(dedupeKey.indexOf(":", RETRIED_PREFIX.length) + 1) : dedupeKey;
@@ -844,8 +852,8 @@ export function isSupersededRun(
 }
 
 /**
- * Whether a run can be retried: a real run that ended failed or skipped (but not a skipped task session), hasn't been
- * retried already and, given the runs around it, hasn't been superseded by a later run of its automation.
+ * Whether a run can be retried: a real run that ended failed or skipped (but not a skipped task session or a hand-over
+ * to a machine), hasn't been retried already and, given the runs around it, hasn't been superseded by a later run of its automation.
  */
 export const canRetryRun = (
   run: Pick<
@@ -859,6 +867,7 @@ export const canRetryRun = (
   // A skipped task session did nothing: Orchestrate asks for a new one instead (taskSessions.ts' retryRefusal).
   !(run.automation === AUTOPILOT_TASK_SESSIONS && run.status === "skipped") &&
   !isRetried(run.dedupeKey) &&
+  !run.dedupeKey.startsWith(HANDOVER_KEY_PREFIX) &&
   !isSupersededRun(run, others);
 
 /** The activity line for an `autopilot_run` event (after the actor), shared by the panel and MCP results. */

@@ -68,19 +68,28 @@ export interface MachineSyncDeps {
    * (null). Dependents of a flagged task handed to a machine that resolve to the same one go with it.
    */
   machineFor?: (taskId: string) => string | null;
+  /** After each read of a machine's log, with what it applied; null when the machine couldn't be read. */
+  afterRead?: (machineId: string, result: ApplyResult | null) => void;
   /** Told how each round ended, so what judges a held task waits for its log after a wake. */
   freshness?: HeldFreshness;
   now?: () => Date;
   log?: Logger;
 }
 
+export interface HandOverOptions {
+  forRun?: string;
+  /** Called once the board holds the task, before anything else is awaited. */
+  onHeld?: () => void;
+}
+
 export interface MachineSync {
   /**
    * Hands a task to a connected machine, which then orders every change to it. A task flagged for Autopilot takes
    * the tasks it blocks (and theirs) that resolve to the same machine along, so the machine can start each when its
-   * blockers finish while the board is off.
+   * blockers finish while the board is off. Refused while a board Autopilot run on the task is going, except
+   * `forRun`: the Start planned run doing this hand-over. `onHeld` runs in the same step that records the hold.
    */
-  handOver(taskId: string, machineId: string, actor: string): Promise<TaskDetail>;
+  handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
   /**
    * Takes a task back. The machine gives it up and its last changes are applied first; with `force` the board
    * doesn't wait for a machine it can't reach, and what that machine changed since is lost.
@@ -230,14 +239,17 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
 
   async function pump(machineId: string, opts: { wait?: number } = {}): Promise<ApplyResult> {
     const startedAt = now();
+    let result: ApplyResult | null = null;
     try {
-      const result = await round(machineId, opts);
+      result = await round(machineId, opts);
       // An entry the board can't read holds replay where it is: the rest is as current as it will get for now.
       deps.freshness?.round(machineId, startedAt, result.more && !result.error ? "behind" : "caught_up");
       return result;
     } catch (error) {
       deps.freshness?.round(machineId, startedAt, "unreachable");
       throw error;
+    } finally {
+      deps.afterRead?.(machineId, result);
     }
   }
 
@@ -388,11 +400,21 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     }
   }
 
-  async function handOverOne(taskId: string, machineId: string, actor: string): Promise<TaskDetail> {
+  async function handOverOne(
+    taskId: string,
+    machineId: string,
+    actor: string,
+    opts: HandOverOptions = {},
+  ): Promise<TaskDetail> {
     const task = services().tasks.summary(taskId);
     const project = services().projects.get(task.projectId);
     const machine = services().machines.get(machineId);
-    const request = services().holds.prepare(taskId, machineId, await remoteOf(project.workspaceRoot));
+    const request = services().holds.prepare(
+      taskId,
+      machineId,
+      await remoteOf(project.workspaceRoot),
+      opts.forRun ? { forRun: opts.forRun } : {},
+    );
     // A runner from before ADR 0019 would clone the project by itself, into a folder the user never chose. A board's
     // own runner still does, and says so by updating with its app.
     // Not heard from since the board started (Autopilot starting a task right after a restart): asked now, not guessed.
@@ -421,6 +443,11 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       try {
         const { head } = LogPosition.parse(await res.json());
         const detail = services().holds.confirm(taskId, machineId, request.state, head, actor);
+        try {
+          opts.onHeld?.();
+        } catch (error) {
+          log.warn(`[machines] after handing ${taskLabel(task)} over: ${messageOf(error)}`);
+        }
         await afterHandOver(taskId, machine.id, machine.name);
         return detail;
       } catch (error) {
@@ -467,8 +494,8 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   };
 
   return {
-    async handOver(taskId, machineId, actor) {
-      const detail = await handOverOne(taskId, machineId, actor);
+    async handOver(taskId, machineId, actor, opts = {}) {
+      const detail = await handOverOne(taskId, machineId, actor, opts);
       if (detail.autopilot === true) await handOverDependents(taskId, machineId, actor);
       return detail;
     },
