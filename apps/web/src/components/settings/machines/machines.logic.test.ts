@@ -1,8 +1,9 @@
-import type { Machine } from "@repo/contracts";
+import type { Machine, MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   asSentence,
   checkoutLine,
+  checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
   directRouteFrom,
@@ -326,5 +327,71 @@ describe("a project's folder on a machine", () => {
     expect(cloneUrlNote({ transport: "ssh", pushes: true }, "engine")).toBe("pushes work from engine");
     expect(cloneUrlNote({ transport: "https", pushes: false }, "engine")).toBe("pushes fail from engine");
     expect(cloneUrlNote({ transport: "https", pushes: null }, "engine")).toBeNull();
+  });
+});
+
+describe("checkoutT3Line", () => {
+  const ready = { state: "ready" as const, clone: null };
+  const t3 = (over: Partial<MachineProjectT3>): MachineProjectT3 => ({
+    state: "in-t3",
+    t3Project: null,
+    via: null,
+    canAdd: false,
+    detail: null,
+    ...over,
+  });
+
+  it("says nothing for a checkout that isn't set up or is being cloned", () => {
+    expect(checkoutT3Line({ state: "not-set-up", clone: null }, undefined, "engine", false)).toBeNull();
+    expect(
+      checkoutT3Line(
+        { state: "ready", clone: { state: "running", path: "~/app", progress: null, error: null } },
+        undefined,
+        "engine",
+        false,
+      ),
+    ).toBeNull();
+  });
+
+  it("says the checkout is in T3 Code, naming another clone it was matched by", () => {
+    expect(checkoutT3Line(ready, t3({ via: "folder" }), "engine", false)?.text).toBe("In T3 Code on engine.");
+    const byRepo = checkoutT3Line(
+      ready,
+      t3({ via: "repository", t3Project: { id: "p", title: "app-main", path: "~/src/app" } }),
+      "engine",
+      false,
+    );
+    expect(byRepo?.text).toBe("In T3 Code on engine as app-main, ~/src/app: another clone of the same repository.");
+    expect(byRepo?.action).toBeNull();
+  });
+
+  it("offers Add, Add again and Connect where each is the one thing to do", () => {
+    expect(checkoutT3Line(ready, t3({ state: "not-in-t3", canAdd: true }), "engine", false)).toMatchObject({
+      text: "Not in T3 Code on engine.",
+      action: "add",
+    });
+    expect(checkoutT3Line(ready, t3({ state: "gone", canAdd: true }), "engine", false)?.action).toBe("add-again");
+    expect(
+      checkoutT3Line(ready, t3({ state: "not-connected", detail: "T3 Code isn't running on engine" }), "engine", false),
+    ).toMatchObject({ text: "T3 Code isn't running on engine.", action: "connect" });
+  });
+
+  it("offers no Add over a read-only connection, and says why", () => {
+    const line = checkoutT3Line(
+      ready,
+      t3({ state: "not-in-t3", canAdd: false, detail: "This connection can only read" }),
+      "engine",
+      false,
+    );
+    expect(line).toMatchObject({ text: "Not in T3 Code on engine. This connection can only read.", action: null });
+  });
+
+  it("shows checking and adding as under way", () => {
+    expect(checkoutT3Line(ready, undefined, "engine", false)).toMatchObject({ pending: true, action: null });
+    expect(checkoutT3Line(ready, t3({ state: "not-in-t3", canAdd: true }), "engine", true)).toMatchObject({
+      text: "Adding it to T3 Code on engine…",
+      pending: true,
+      action: null,
+    });
   });
 });

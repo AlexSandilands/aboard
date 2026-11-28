@@ -4,13 +4,14 @@ import {
   canChooseRunOn,
   heldLabel,
   launchElsewhere,
-  machineT3Blocker,
+  sessionMachine,
   stripShowsMachine,
   machineNumberParts,
   placementOf,
   placementTitle,
   ranLabel,
   runOnOptions,
+  withFolder,
   type Placement,
 } from "./runOn.logic";
 
@@ -130,6 +131,18 @@ describe("the chip's words", () => {
     expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
     expect(placementTitle({ state: "here" })).toBeNull();
   });
+
+  it("names the folder the task works in where it runs, once it is known", () => {
+    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+      "Held there. Its folder there: ~/Projects/aboard.",
+    );
+    expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
+    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    // Back from its machine, it runs here again: the folder is this board's.
+    expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
+      "Runs here. Folder: /home/me/aboard.",
+    );
+  });
 });
 
 describe("choosing the machine", () => {
@@ -222,19 +235,6 @@ describe("launchElsewhere", () => {
     );
   });
 
-  it("refuses a T3 thread on a machine whose T3 Code can't start one, saying why", () => {
-    const off = { ...engine, t3: { state: "not-connected" as const, detail: null } };
-    const { blocker, status } = launchElsewhere({ ...atLaunch, machine: off }, true, "t3");
-    expect(status?.level).toBe("error");
-    expect(blocker).toBe(
-      "This thread would start on engine. engine's T3 Code isn't connected: connect it under Settings › Machines › engine.",
-    );
-    // A CLI session doesn't need it; nor does a thread for a Planned task, which starts here.
-    expect(launchElsewhere({ ...atLaunch, machine: off }, true).blocker).toBeNull();
-    expect(launchElsewhere({ ...will, machine: off }, true, "t3").blocker).toBeNull();
-    expect(launchElsewhere({ ...held, machine: off }, true, "t3").blocker).toContain("isn't connected");
-  });
-
   it("lets a planning thread on a Planned task run here, with a warning that it runs here", () => {
     const { blocker, status } = launchElsewhere(will, true);
     expect(blocker).toBeNull();
@@ -263,34 +263,27 @@ describe("launchElsewhere", () => {
   });
 });
 
-describe("machineT3Blocker", () => {
-  const withT3 = (state: NonNullable<Machine["t3"]>["state"] | null) => ({
-    ...engine,
-    t3: state ? { state, detail: null } : null,
-  });
-
-  it("is null while the machine's T3 Code is connected, or not known", () => {
-    expect(machineT3Blocker({ state: "will", machine: withT3("connected"), atLaunch: true })).toBeNull();
-    expect(machineT3Blocker({ state: "will", machine: withT3(null), atLaunch: true })).toBeNull();
-    expect(machineT3Blocker({ state: "here" })).toBeNull();
-  });
-
-  it("names the machine and why, for a held task or a Backlog one handed over at launch", () => {
-    expect(machineT3Blocker({ state: "will", machine: withT3("not-running"), atLaunch: true })).toEqual({
+describe("sessionMachine", () => {
+  it("is the machine holding the task, or the one a Backlog task is handed to at launch", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: true })).toEqual({
+      machineId: "engine",
       machineName: "engine",
-      reason: "T3 Code isn't running on engine",
     });
     expect(
-      machineT3Blocker({
+      sessionMachine({
         state: "held",
-        machineId: "engine",
-        machineName: "engine",
-        machine: withT3("read-only"),
+        machineId: "studio",
+        machineName: "studio",
+        machine: studio,
         waiting: 0,
-        offline: false,
-      })?.reason,
-    ).toContain("read-only");
-    expect(machineT3Blocker({ state: "will", machine: withT3("error"), atLaunch: false })).toBeNull();
+        offline: true,
+      }),
+    ).toEqual({ machineId: "studio", machineName: "studio" });
+  });
+
+  it("is null for a Planned task, which starts here until Autopilot hands it over, and for one that runs here", () => {
+    expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
+    expect(sessionMachine({ state: "here" })).toBeNull();
   });
 });
 

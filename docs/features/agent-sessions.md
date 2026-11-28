@@ -120,7 +120,9 @@ polling until the server restarted.
   ([remote machines](remote-machines.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
   ssh ([On a machine](#on-a-machine)).
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
-  label as an Autopilot run (`MachineLabel`). A machine's thread offers only Open in T3 Code: the browser link is
+  label as an Autopilot run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
+  the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
+  names only the machine. A machine's thread offers only Open in T3 Code: the browser link is
   built from the board's own T3 origin, which isn't the machine's, so `t3LinkTargets` leaves it out.
 
 ### Opening a session

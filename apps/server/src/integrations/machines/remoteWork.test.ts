@@ -118,6 +118,10 @@ describe("a run for a task a machine holds", () => {
       expect(git(jobs[0]!.cwd, "rev-parse", "HEAD")).toBe(git(jobs[0]!.cwd, "rev-parse", "origin/main"));
       expect(patches.some((p) => p.sessionId === session)).toBe(true);
       expect(patches.some((p) => p.worktreePath === out.worktreePath)).toBe(true);
+      // The folder it ran in is the machine's checkout, which the machine says itself, not the board's folder.
+      const there = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot;
+      expect(there).not.toBe(board.services.projects.get(task.projectId).workspaceRoot);
+      expect(patches.findLast((p) => "checkoutPath" in p)?.checkoutPath).toBe(there);
       // The machine kept the run as its own while it went, and ended it quietly.
       expect(runner.services.autopilot.status().active).toEqual([]);
       expect(runner.services.tasks.detail(task.id).events.some((e) => e.type === "autopilot_run")).toBe(false);

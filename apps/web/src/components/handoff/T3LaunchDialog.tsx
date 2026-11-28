@@ -58,10 +58,11 @@ import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { usePlanPrompt } from "./PlanTasksDialog";
 import { RefPicker } from "./BranchPicker";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
+import { useHeldT3Entry } from "./useHeldT3Entry";
 import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
 import { useRunOn } from "~/components/task/RunOn";
-import { launchElsewhere, type Placement } from "~/components/task/runOn.logic";
+import { launchElsewhere, sessionMachine, type Placement } from "~/components/task/runOn.logic";
 
 /**
  * What the dialog starts a thread for: a task, which the thread is linked to, a project's Suggest epics, or a plan
@@ -436,9 +437,25 @@ function Composer({
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
-  const elsewhere = subject.placement
+  const placed = subject.placement
     ? launchElsewhere(subject.placement, planWithMe, "t3")
     : { blocker: null, status: null };
+  // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
+  // the project's checkout there. When loading the options already failed with the machine's own refusal (and its
+  // Retry), that says it: the strip doesn't repeat it.
+  const sessionOn = subject.placement ? sessionMachine(subject.placement) : null;
+  const heldEntry = useHeldT3Entry({ hold: sessionOn, projectId: subject.runOnTask?.projectId ?? "" });
+  const elsewhere =
+    heldEntry && !heldEntry.enabled && heldEntry.reason && !failure
+      ? {
+          blocker: `${heldEntry.reason}.`,
+          status: {
+            level: "error" as const,
+            headline: `This thread can't start on ${sessionOn?.machineName ?? "the machine"} yet.`,
+            detail: `${heldEntry.reason}.`,
+          },
+        }
+      : placed;
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.

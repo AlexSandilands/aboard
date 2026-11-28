@@ -195,7 +195,12 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   machine is connected to it. Run T3 Code on the machine, then connect it from **Settings → Integrations →
   Machines**: open the machine, and under **T3 Code on the machine** paste a pairing link made in T3 Code there under
   Settings → Connections (allow "Operate tasks", or threads can't be started). A machine that runs the board app
-  itself uses that app's T3 Code connection: connect it there.
+  itself uses that app's T3 Code connection: connect it there. Threads go in the project T3 Code there has for the
+  project's folder, so they sit with the threads you start yourself. Under each set-up folder in **Projects on
+  <machine>**, a line says whether T3 Code there has it: **In T3 Code on <machine>** (it finds the folder itself, or
+  another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes
+  the project in T3 Code for you. Nothing is added without you. Until it is, the hand-off menu's **New T3 Code thread
+  on <machine>** is off and says why.
 - **Some things wait until the task is back on the board**: archiving it, deleting it, moving it to another
   project, and moving it to another board. A finished task comes back by itself (below), so this only matters while
   it is still being worked on.

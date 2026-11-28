@@ -142,8 +142,11 @@ describe("Autopilot on a machine", () => {
         automation: AUTOPILOT_START_PLANNED,
         status: "succeeded",
         machine: { id: machine.id, name: "engine" },
+        // The folder it ran in there: the project's checkout on the machine, not the board's.
+        checkoutPath: runner.services.projects.get(runnerProject).workspaceRoot,
       },
     ]);
+    expect(runs[0]!.checkoutPath).not.toBe(board.services.projects.get(first.projectId).workspaceRoot);
     // The board's own limits don't count what ran on the machine.
     expect(board.services.autopilot.usage([AUTOPILOT_START_PLANNED], new Date(0).toISOString()).started).toBe(0);
     expect(

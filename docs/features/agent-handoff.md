@@ -271,9 +271,10 @@ A line under the chips shows only for a warning or an error, never a hint, and t
   with Plan with me.
 - **Warning, a Planned task being planned**: Plan with me (a planning session) doesn't start it, so it runs on this
   machine; the line says "This runs on this machine, not engine."
-- **Error, a T3 thread on a machine whose T3 Code can't start one** (a held task, or a Backlog task handed over at
-  launch): not connected, read-only, not running, or its token refused (`machineT3Unavailable`). The hand-off menu's
-  entry reads "New T3 Code thread on engine…", disabled with the same reason. Not known yet counts as able: the launch
+- **Error, a T3 thread on a machine that can't start it** (a held task, or a Backlog task handed over at launch:
+  `sessionMachine`): the machine isn't connected, its T3 Code is read-only, not running or not connected, or the
+  project's checkout isn't a project in T3 Code there (`useHeldT3Entry`, `heldT3Entry`). The hand-off menu's entry reads
+  "New T3 Code thread on engine…", disabled with the same reason. A runner too old to say counts as able: the launch
   then says.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and

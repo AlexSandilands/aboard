@@ -52,6 +52,8 @@ export const MachineCapability = z.enum([
    * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
    */
   "releaseIfIdle",
+  /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
+  "t3Projects",
   /**
    * `POST /machine/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).

@@ -13,12 +13,13 @@ import {
 } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
+import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachines } from "~/state/machines";
+import { useCheckMachine, useMachineProjects, useMachines } from "~/state/machines";
 import { usePullBack, useSetRunOn } from "~/state/mutations";
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
@@ -32,6 +33,7 @@ import {
   sinceText,
   stripShowsMachine,
   machineNumberParts,
+  withFolder,
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
@@ -46,6 +48,23 @@ type RunOnTask = Pick<
   Partial<Pick<TaskSummary, "ranOn">>;
 
 const NO_MACHINES: Machine[] = [];
+
+/**
+ * The folder the task works in where it runs: its project's checkout on the machine, as the machine last reported
+ * it (#202), or the project's folder here. Null while unknown.
+ */
+function useRunFolder(
+  placement: Placement,
+  projectId: string,
+  project: Pick<Project, "workspaceRoot"> | undefined,
+): string | null {
+  const machineId =
+    placement.state === "will" ? placement.machine.id : placement.state === "held" ? placement.machineId : null;
+  const projects = useMachineProjects(machineId);
+  if (!machineId) return project?.workspaceRoot ?? null;
+  const view = projects.data?.projects.find((p) => p.projectId === projectId);
+  return view && view.state !== "unknown" ? view.path : null;
+}
 
 /** The machines, the task's project and where the task is, read from the live queries. */
 export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn">) {
@@ -119,7 +138,8 @@ function RunOnItems({
 export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const setRunOn = useSetRunOn(task.id);
-  if (placement.state === "held") return <HeldChip task={task} placement={placement} />;
+  const folder = useRunFolder(placement, task.projectId, project);
+  if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (placement.state === "ran" && !choosable) {
     // History, not a control: nothing goes on there any more, so nothing to click.
     return (
@@ -141,7 +161,11 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           <button
             type="button"
             aria-label="Where it runs"
-            title={placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there."}
+            title={withFolder(
+              placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there.",
+              placement,
+              folder,
+            )}
             className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
           />
         }
@@ -162,7 +186,15 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
 }
 
 /** "On engine": the machine holding the task, and the way to take it back. */
-function HeldChip({ task, placement }: { task: RunOnTask; placement: Extract<Placement, { state: "held" }> }) {
+function HeldChip({
+  task,
+  placement,
+  folder,
+}: {
+  task: RunOnTask;
+  placement: Extract<Placement, { state: "held" }>;
+  folder: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
   const run = useTaskActiveRun(task.id);
@@ -193,7 +225,7 @@ function HeldChip({ task, placement }: { task: RunOnTask; placement: Extract<Pla
           <button
             type="button"
             aria-label={`Where it runs: ${heldLabel(placement)}`}
-            title={placementTitle(placement) ?? undefined}
+            title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
               tone,
@@ -419,10 +451,10 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
           ? "text-muted-foreground shadow-[inset_0_0_0_1px] shadow-violet-500/45"
           : offline
             ? "bg-muted text-muted-foreground"
-            : "bg-violet-500/14 text-foreground/80",
+            : cn(MACHINE_FILL, "text-foreground/80"),
       )}
     >
-      <b className={cn("font-bold", offline ? "line-through" : "text-violet-700 dark:text-violet-300")}>{letter}</b>
+      <b className={cn("font-bold", offline ? "line-through" : MACHINE_INK)}>{letter}</b>
       {rest}
       {waiting ? (
         <span aria-hidden className="absolute -end-1 -top-1 size-1.5 rounded-full bg-warning ring-2 ring-card" />

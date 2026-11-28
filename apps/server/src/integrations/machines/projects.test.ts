@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLONE_PROJECT_OPERATION } from "@repo/contracts";
+import { CLONE_PROJECT_OPERATION, machineProjectT3Path } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
+import { fakeSocket, success } from "../../test/fakeT3Socket.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
@@ -124,6 +125,8 @@ describe("a project's folder on a machine", () => {
     );
 
     await board.integrations.machineSync.release(task.id, {}, "user");
+    // What it was matched to in T3 Code there was the old folder's.
+    runner.services.projects.setT3Project(first.id, "t3-old-folder");
     await projects.set(machine.id, project.id, "~/Projects/app-next");
     const moved = runner.services.workingCopies.projectFor({
       id: project.id,
@@ -133,6 +136,7 @@ describe("a project's folder on a machine", () => {
     })!;
     expect(moved.id).toBe(first.id);
     expect(moved.workspaceRoot).toBe(join(home, "Projects", "app-next"));
+    expect(moved.t3ProjectId).toBeNull();
     expect(runner.services.projects.list().filter((p) => p.title === "App")).toHaveLength(1);
   });
 
@@ -318,5 +322,116 @@ describe("a project's folder on a machine", () => {
       workspaceRoot: join(home, "Projects"),
     });
     expect(runner.services.workingCopies.boardProjectId(outer.id)).toBeNull();
+  });
+});
+
+/** T3 Code running on the runner, with the projects it has and what `projects.mutate` made. */
+function fakeT3() {
+  const t3Home = mkdtempSync(join(tmpdir(), "machine-t3-"));
+  mkdirSync(join(t3Home, "userdata"));
+  const origin = "http://127.0.0.1:3773";
+  writeFileSync(join(t3Home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, origin }));
+  const projects: Array<{ id: string; title: string; workspaceRoot: string }> = [];
+  const fetch = (url: string) => {
+    if (url.endsWith("/.well-known/t3/environment"))
+      return Promise.resolve(Response.json({ environmentId: "env-engine" }));
+    if (url.endsWith("/api/auth/websocket-ticket"))
+      return Promise.resolve(Response.json({ ticket: "t", expiresAt: "x" }));
+    if (url.endsWith("/api/orchestration/shell")) return Promise.resolve(Response.json({ threads: [], projects }));
+    return Promise.resolve(Response.json({}, { status: 404 }));
+  };
+  const socket = fakeSocket((frame) => {
+    if (frame.tag !== "projects.mutate") return undefined;
+    const { projectId, title, workspaceRoot } = frame.payload as Record<string, string>;
+    const made = { id: projectId!, title: title!, workspaceRoot: workspaceRoot! };
+    projects.push(made);
+    return success(frame.id, made);
+  });
+  return { t3Home, projects, socket, overrides: { fetch, openSocket: socket.open } };
+}
+
+describe("a project's folder on a machine, in that machine's T3 Code", () => {
+  const withT3 = async () => {
+    const t3 = fakeT3();
+    stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
+    const pair = await setup({
+      runnerT3Home: t3.t3Home,
+      runner: { runnerHost: { home: () => home, operations: [fakeClone] }, ...t3.overrides },
+    });
+    pair.runner.services.settings.update({ t3Token: "tok" });
+    await pair.projects.set(pair.machine.id, pair.project.id, "~/Projects/app");
+    const copy = () =>
+      pair.runner.services.workingCopies.projectFor({ id: pair.project.id, title: "", remote: null, remoteUrl: null })!;
+    return { ...pair, t3, copy };
+  };
+
+  it("isn't there until the user adds it, which makes it once under the board's title", async () => {
+    const { board, machine, project, projects, t3, copy } = await withT3();
+    board.integrations.machines.update(machine.id, { name: "devbox" });
+    expect(await projects.t3(machine.id, project.id)).toMatchObject({ state: "not-in-t3", canAdd: true });
+
+    const added = await projects.addToT3(machine.id, project.id);
+    expect(added).toMatchObject({ state: "in-t3", via: "folder", t3Project: { title: "App", path: "~/Projects/app" } });
+    expect(t3.socket.sent.map((f) => f.payload)).toEqual([
+      expect.objectContaining({ type: "project.create", title: "App", workspaceRoot: join(home, "Projects", "app") }),
+    ]);
+    expect(copy().t3ProjectId).toBe(added.t3Project!.id);
+
+    // Added again: it is found, never made twice.
+    expect(await projects.addToT3(machine.id, project.id)).toMatchObject({ state: "in-t3" });
+    expect(t3.socket.sent).toHaveLength(1);
+  });
+
+  it("is found as another clone of the same repository there, and a removed one asks to be added again", async () => {
+    const { machine, project, projects, t3, copy } = await withT3();
+    t3.projects.push({ id: "t3-next", title: "app-next", workspaceRoot: join(home, "Projects", "app-next") });
+    expect(await projects.t3(machine.id, project.id)).toMatchObject({
+      state: "in-t3",
+      via: "repository",
+      t3Project: { id: "t3-next", path: "~/Projects/app-next" },
+    });
+    expect(copy().t3ProjectId).toBe("t3-next");
+
+    t3.projects.length = 0;
+    expect(await projects.t3(machine.id, project.id)).toMatchObject({ state: "gone", canAdd: true });
+  });
+
+  it("says T3 Code isn't connected there, in the board's name for the machine", async () => {
+    const { board, runner, machine, project, projects } = await withT3();
+    runner.services.settings.update({ t3Token: null });
+    await board.integrations.machines.refresh(machine.id);
+    board.integrations.machines.update(machine.id, { name: "devbox" });
+    expect(await projects.t3(machine.id, project.id)).toMatchObject({
+      state: "not-connected",
+      detail: "T3 Code on devbox isn't connected",
+    });
+  });
+
+  it("is unknown on a runner too old to tell, which is asked to update and sent no Add", async () => {
+    const { board, machine, project, projects, net, t3 } = await withT3();
+    net.rewrite = async (path, res) => {
+      if (path !== "/machine/descriptor") return res;
+      const body = (await res.json()) as { capabilities: string[] };
+      return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "t3Projects") });
+    };
+    await board.integrations.machines.check(machine.id);
+    expect(await projects.t3(machine.id, project.id)).toMatchObject({
+      state: "unavailable",
+      detail: "engine runs a version that can't tell whether its T3 Code has the project; update it",
+    });
+    await expect(projects.addToT3(machine.id, project.id)).rejects.toThrow("update it first");
+    expect(t3.socket.sent).toEqual([]);
+  });
+
+  it("refuses an Add whose project isn't the one in the path", async () => {
+    const { board, machine, project } = await withT3();
+    const res = await board.integrations.machines.request(machine.id, machineProjectT3Path("someone-else"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        project: { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl: null },
+      }),
+    });
+    expect(res.status).toBe(400);
   });
 });

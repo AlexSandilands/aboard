@@ -1,7 +1,6 @@
 import {
   RUN_HERE,
   handsOverAtLaunch,
-  machineT3Unavailable,
   resolveRunOn,
   runOnLocked,
   taskNumberText,
@@ -199,6 +198,17 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
   }
 }
 
+/**
+ * The chip's tooltip with the folder the task works in where it runs: the project's checkout on the machine, or its
+ * folder here. Left as it is when the folder isn't known (a machine that hasn't said, a project not set up there).
+ */
+export function withFolder(title: string, placement: Placement, folder: string | null): string {
+  if (!folder) return title;
+  // Back from a machine ("ran"), the task runs here again: its folder is this board's.
+  const there = placement.state === "will" || placement.state === "held";
+  return `${title} ${there ? "Its folder there" : "Folder"}: ${folder}.`;
+}
+
 /** "hasn't answered since 14:02", or "can't be reached" when it never has. */
 export function sinceText(lastSeenAt: string | null, now = Date.now()): string {
   if (!lastSeenAt) return "can't be reached";
@@ -224,20 +234,16 @@ export interface LaunchStatus {
 }
 
 /**
- * Why a T3 Code thread on the task can't start on the machine it would start on: the one that holds the task, or the
- * one a Backlog task is handed to at launch, when that machine's T3 Code can't start threads (machineT3Unavailable).
- * Null when it can, when that isn't known, and when the thread starts in this machine's own T3 Code.
+ * The machine a thread or session started on the task now runs on: the one that holds it, or the one a Backlog task is
+ * handed to at launch (ADR 0020). Null when it starts on this machine. Its T3 Code entry follows that machine's
+ * (useHeldT3Entry).
  */
-export function machineT3Blocker(placement: Placement): { machineName: string; reason: string } | null {
-  const machine =
-    placement.state === "held"
-      ? placement.machine
-      : placement.state === "will" && placement.atLaunch
-        ? placement.machine
-        : undefined;
-  if (!machine) return null;
-  const reason = machineT3Unavailable(machine.name, machine.t3);
-  return reason ? { machineName: machine.name, reason } : null;
+export function sessionMachine(placement: Placement): { machineId: string; machineName: string } | null {
+  if (placement.state === "held") return { machineId: placement.machineId, machineName: placement.machineName };
+  if (placement.state === "will" && placement.atLaunch) {
+    return { machineId: placement.machine.id, machineName: placement.machine.name };
+  }
+  return null;
 }
 
 /**
@@ -250,7 +256,8 @@ export function machineT3Blocker(placement: Placement): { machineName: string; r
  *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
  * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
  *
- * A T3 Code thread that would start on a machine whose T3 Code can't start one is refused with why (`kind: "t3"`).
+ * `kind` only words it ("thread" or "session"); whether that machine's T3 Code can start the thread is the T3 window's
+ * to say (useHeldT3Entry).
  */
 export function launchElsewhere(
   placement: Placement,
@@ -261,8 +268,6 @@ export function launchElsewhere(
     blocker: `${headline} ${detail}`,
     status: { level: "error" as const, headline, detail },
   });
-  const t3 = kind === "t3" ? machineT3Blocker(placement) : null;
-  if (t3) return refused(`This thread would start on ${t3.machineName}.`, `${t3.reason}.`);
   if (placement.state !== "will") return { blocker: null, status: null };
   const name = placement.machine.name;
   if (placement.atLaunch) {
