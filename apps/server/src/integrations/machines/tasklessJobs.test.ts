@@ -153,7 +153,7 @@ describe("a job on a machine without a task", () => {
       const pidFile = join(home, "pid");
       await expect(
         work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { timeoutMs: 1_500 }),
-      ).rejects.toThrow(/stopped after 2 s/);
+      ).rejects.toThrow("It was stopped after 1.5 s");
       const pid = Number(readFileSync(pidFile, "utf8"));
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
     },
@@ -175,6 +175,26 @@ describe("a job on a machine without a task", () => {
       cancel.abort();
       await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "cancels one whose cancel goes out before the machine has it, so the first DELETE stops nothing",
+    async () => {
+      const { work, machine, home, runner, net } = await setup();
+      const pidFile = join(home, "pid");
+      const cancel = new AbortController();
+      const running = work.taskless(machine.id, { scope: "machine" }, HANG, { pidFile }, { signal: cancel.signal });
+      running.catch(() => {});
+      // Before the POST has reached the machine.
+      cancel.abort();
+      await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
+      expect(net.sent.filter((r) => r.method === "DELETE").length).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(runner.integrations.runnerHost.jobs.inFlight()).toBe(0), { timeout: 15_000 });
+      // The cancel may have stopped it before it started anything; what it did start is gone.
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null;
+      await vi.waitFor(() => expect(pid === null || !alive(pid)).toBe(true), { timeout: 10_000 });
     },
     PROCESS_TEST_TIMEOUT,
   );

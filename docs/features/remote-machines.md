@@ -757,6 +757,8 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
   at most). Past it, or when the board cancels (`DELETE` while it runs), the job's signal aborts: what it started
   through `exec` is killed with its whole tree (SIGTERM, then SIGKILL 5 seconds on), and the job ends `failed`
   ("It was stopped after …") or `cancelled`. An operation that ignores its signal is given up on 10 seconds later.
+  The board sends the `DELETE` again (2 seconds, doubling to 30) until the job has ended, since one can be lost or
+  reach the machine before the job does; a call that was cancelled rejects even when the job finished first.
 - **Output.** `exec` runs a program without a shell, with the server's environment less the board's own variables.
   It keeps the last 8,000 characters of the interleaved output and the first 64,000 of stdout, with secrets taken
   out by the transcript redactor; an operation's error is redacted the same way.

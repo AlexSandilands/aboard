@@ -396,13 +396,27 @@ export function createRemoteWork(deps: {
       args: parsed.data as Record<string, unknown>,
       timeoutMs: Math.min(opts.timeoutMs ?? spec.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS),
     };
-    // The machine stops it and the read that follows it sees it cancelled.
-    const cancel = () => forgetJob(machine.id, job.id);
-    opts.signal?.addEventListener("abort", cancel, { once: true });
+    const call = { settled: false };
+    /**
+     * Asks the machine to stop it until the job has ended: one DELETE can be lost, or reach the machine before the
+     * POST does (it then cancels nothing). The read that follows it sees it cancelled.
+     */
+    const cancel = async () => {
+      for (let delay = RETRY_MIN_MS; !call.settled; delay = Math.min(delay * 2, RETRY_MAX_MS)) {
+        await deps.machines.request(machine.id, machineJobPath(job.id), { method: "DELETE" }).catch(() => {});
+        if (!call.settled) await sleep(delay);
+      }
+    };
+    const onAbort = () => void cancel();
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      return await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate);
+      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate);
+      // Ended before the cancel reached it: the caller asked to stop, so it isn't handed a result it gave up on.
+      if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
+      return result;
     } finally {
-      opts.signal?.removeEventListener("abort", cancel);
+      call.settled = true;
+      opts.signal?.removeEventListener("abort", onAbort);
     }
   };
 

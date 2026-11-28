@@ -75,7 +75,11 @@ class JobCancelledError extends Error {
 }
 
 const durationOf = (ms: number): string =>
-  ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`;
+  ms >= 60_000 && ms % 60_000 === 0
+    ? `${ms / 60_000} min`
+    : ms >= 1000
+      ? `${Number((ms / 1000).toFixed(1))} s`
+      : `${ms} ms`;
 
 /** An error as it travels: the ones a board's automations branch on keep what they carry. */
 export function jobError(error: unknown): MachineJobError {
