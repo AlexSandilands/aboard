@@ -69,10 +69,16 @@ function CheckLine({ ok, text, pending }: { ok: boolean | null; text: string; pe
 export function SetUpCheckoutDialog({
   machine,
   view,
+  then,
+  onSetUp,
   onClose,
 }: {
   machine: Machine;
   view: MachineProjectView;
+  /** What happens once it is set up, for a dialog opened to choose the machine (Run on). */
+  then?: string;
+  /** Called once the folder is set (`used`), or the clone has started (`cloning`); before `onClose`. */
+  onSetUp?: (how: "used" | "cloning") => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("use");
@@ -98,12 +104,25 @@ export function SetUpCheckoutDialog({
   const submit = () => {
     if (mode === "use") {
       if (!checked?.ok) return;
-      save.mutate({ machineId: machine.id, projectId: view.projectId, path: path.trim() }, { onSuccess: onClose });
+      save.mutate(
+        { machineId: machine.id, projectId: view.projectId, path: path.trim() },
+        {
+          onSuccess: () => {
+            onSetUp?.("used");
+            onClose();
+          },
+        },
+      );
     } else {
       if (!dest.trim() || !url) return;
       clone.mutate(
         { machineId: machine.id, projectId: view.projectId, path: dest.trim(), url },
-        { onSuccess: onClose },
+        {
+          onSuccess: () => {
+            onSetUp?.("cloning");
+            onClose();
+          },
+        },
       );
     }
   };
@@ -119,6 +138,7 @@ export function SetUpCheckoutDialog({
             Agents on {machine.name} work in this folder's worktrees, and in the folder itself for scripts and current
             checkout sessions. It must be a clone of {view.remote}.
           </DialogDescription>
+          {then ? <p className="rounded-md bg-accent/60 px-2.5 py-1.5 text-xs text-foreground/85">{then}</p> : null}
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
           <ToggleGroup

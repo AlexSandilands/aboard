@@ -135,6 +135,12 @@ Once a machine is connected, a task that hasn't started can be set to run on it:
 - **For a whole project**, Settings › Projects › General › **Runs on** sets where its tasks run unless a task picks
   another machine.
 
+The menu sorts the machines under **Ready** (the project's folder there is shown), **Needs setting up** and **Can't
+be reached**. Picking one under Needs setting up opens **Set up** for that machine first
+([Projects](#projects)): once the folder is chosen, or the clone finishes, the
+task (or project) is set to run there. Cancel leaves the choice as it was. A machine on an older version, which can't
+say, sits under Ready and can be picked as it is.
+
 The choice is shown only for a project with a folder, and only while the task is in Backlog or Planned. A task set to
 run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts on the
 machine whose prefix is E.
