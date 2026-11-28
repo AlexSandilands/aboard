@@ -93,6 +93,11 @@ export function folderName(cwd: string): string {
   );
 }
 
+/** A machine label's text: "on Engine", or "on Engine · aboard" with the folder it works in there. */
+export function machineLabelText(name: string, folder?: string | null): string {
+  return folder ? `on ${name} · ${folderName(folder)}` : `on ${name}`;
+}
+
 /** What the session is called: the label it was linked with, else the title its harness keeps for it. */
 export function sessionName(link: SessionLink): string | null {
   return link.label?.trim() || link.snapshot?.title?.trim() || null;

@@ -17,7 +17,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } fro
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachines } from "~/state/machines";
+import { useCheckMachine, useMachineProjects, useMachines } from "~/state/machines";
 import { usePullBack, useSetRunOn } from "~/state/mutations";
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
@@ -30,6 +30,7 @@ import {
   sinceText,
   stripShowsMachine,
   machineNumberParts,
+  withFolder,
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
@@ -43,6 +44,23 @@ type RunOnTask = Pick<
 >;
 
 const NO_MACHINES: Machine[] = [];
+
+/**
+ * The folder the task works in where it runs: its project's checkout on the machine, as the machine last reported
+ * it (#202), or the project's folder here. Null while unknown.
+ */
+function useRunFolder(
+  placement: Placement,
+  projectId: string,
+  project: Pick<Project, "workspaceRoot"> | undefined,
+): string | null {
+  const machineId =
+    placement.state === "will" ? placement.machine.id : placement.state === "held" ? placement.machineId : null;
+  const projects = useMachineProjects(machineId);
+  if (!machineId) return project?.workspaceRoot ?? null;
+  const view = projects.data?.projects.find((p) => p.projectId === projectId);
+  return view && view.state !== "unknown" ? view.path : null;
+}
 
 /** The machines, the task's project and where the task is, read from the live queries. */
 export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn">) {
@@ -116,7 +134,8 @@ function RunOnItems({
 export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const setRunOn = useSetRunOn(task.id);
-  if (placement.state === "held") return <HeldChip task={task} placement={placement} />;
+  const folder = useRunFolder(placement, task.projectId, project);
+  if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
   return (
@@ -126,7 +145,11 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           <button
             type="button"
             aria-label="Where it runs"
-            title={placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there."}
+            title={withFolder(
+              placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there.",
+              placement,
+              folder,
+            )}
             className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
           />
         }
@@ -147,7 +170,15 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
 }
 
 /** "On engine": the machine holding the task, and the way to take it back. */
-function HeldChip({ task, placement }: { task: RunOnTask; placement: Extract<Placement, { state: "held" }> }) {
+function HeldChip({
+  task,
+  placement,
+  folder,
+}: {
+  task: RunOnTask;
+  placement: Extract<Placement, { state: "held" }>;
+  folder: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
   const run = useTaskActiveRun(task.id);
@@ -178,7 +209,7 @@ function HeldChip({ task, placement }: { task: RunOnTask; placement: Extract<Pla
           <button
             type="button"
             aria-label={`Where it runs: ${heldLabel(placement)}`}
-            title={placementTitle(placement) ?? undefined}
+            title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
               "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
               tone,

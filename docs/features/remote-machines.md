@@ -769,7 +769,9 @@ machine), then this machine. A machine the board no longer has counts as no choi
   ([interactive work](#interactive-work)).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
   devbox", a menu of the project's default, this machine and each machine with how it is) and, once held, is the hold
-  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. The hand-off window has the
+  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. Its tooltip names the
+  folder the task works in there: the project's checkout as the machine last reported it (`useMachineProjects`), or
+  the project's folder for a task that runs here; nothing while it isn't known. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
   prefix (`D182`): outlined for a task that will start there, tinted while held, with an amber dot while edits wait,
   greyed and struck through while the machine can't be reached. Project settings › General has Runs on. All of it

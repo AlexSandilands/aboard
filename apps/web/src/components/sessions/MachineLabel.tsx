@@ -1,19 +1,33 @@
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
+import { machineLabelText } from "./sessions.logic";
 
 /**
- * Where something ran, when that's a connected machine rather than this board: "on Engine". Used on session and T3
- * thread rows and, with its own tooltip, on Autopilot run rows.
+ * Where something ran, when that's a connected machine rather than this board: "on Engine", or "on Engine · aboard"
+ * with the folder it used there (its last segment; the full path is in the tooltip). Used on session and T3 thread
+ * rows and, with its own tooltip, on Autopilot run rows.
  */
-export function MachineLabel({ name, title, className }: { name: string; title?: string; className?: string }) {
+export function MachineLabel({
+  name,
+  folder,
+  title,
+  className,
+}: {
+  name: string;
+  folder?: string | null | undefined;
+  title?: string;
+  className?: string;
+}) {
+  const where = title ?? `Runs on ${name}`;
   return (
     <Badge
       variant="outline"
       size="sm"
-      className={cn("max-w-32 truncate", className)}
-      title={title ?? `Runs on ${name}`}
+      // The badge centres its content and won't shrink: a long folder is cut at its end, with the tooltip for the rest.
+      className={cn(folder ? "max-w-48" : "max-w-32", "min-w-0 shrink justify-start", className)}
+      title={folder ? `${where}, in ${folder}` : where}
     >
-      on {name}
+      <span className="truncate">{machineLabelText(name, folder)}</span>
     </Badge>
   );
 }

@@ -216,7 +216,11 @@ hide work it only previewed.
 ### Runs
 
 `autopilot_runs` holds one row per run: `queued → running → succeeded | failed | skipped`. The runner fills in
-`runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. An action can leave a structured result in
+`runner`, `session_id`, `thread_url`, `worktree_path` and `cost_usd`. Starting a run records `checkout_path`
+(`AutopilotRun.checkoutPath`, migration 062): its project's folder as it is then, found through its task when the run
+names no project, null with none. On a runner that folder is the checkout the user chose there
+([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so a machine's run says which checkout it used;
+the run's details show it as **Folder**, and it stays right after the project moves. An action can leave a structured result in
 `output_json` (`ActionResult.output`, `AutopilotRun.output`) for a later automation to read; Review PRs leaves its
 verdict there. A custom automation's shell or script action fills in `exit_code` and `detail` (the output's tail); a dry run
 of a custom automation keeps in `detail` what it would have run (`Candidate.preview`). The UI labels a dry run
@@ -233,7 +237,7 @@ leave them out.
   once for a dry-run preview.
 - A run a connected machine's own Autopilot made is kept on the board under its id with `machine` set (`machine_id`,
   `machine_name`, migration 057), replayed from that machine's log; the run history and the task's Autopilot section
-  show it as "on <machine>". The board doesn't recover such a run after its own restart, clean up its worktree, or
+  show it as "on <machine> · <folder>". The board doesn't recover such a run after its own restart, clean up its worktree, or
   count it against its limits.
 - Every change to a run publishes `autopilot.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `autopilot` object, so lanes, epic bands and cards can show what's running. Each run

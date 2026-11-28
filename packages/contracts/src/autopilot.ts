@@ -476,6 +476,11 @@ export const AutopilotRun = z.object({
   updatedAt: z.string(),
   /** The connected machine whose Autopilot made the run; absent or null for a run made here. */
   machine: RunMachine.nullable().optional(),
+  /**
+   * The folder the run worked from on the machine it ran on: its project's checkout there when it started. Absent or
+   * null for a run with no project folder, and for runs from before it was kept (or from a machine that doesn't).
+   */
+  checkoutPath: z.string().nullable().optional(),
 });
 export type AutopilotRun = z.infer<typeof AutopilotRun>;
 

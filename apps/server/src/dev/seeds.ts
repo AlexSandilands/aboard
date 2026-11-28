@@ -635,6 +635,58 @@ const threads: Scenario = (s, opts) => {
     AGENT,
   );
   s.links.setSnapshot(machineOnlySession.id, { status: "busy", inApp: false });
+  // Runs Engine's own Autopilot made on these tasks, as the board keeps them from its log: they name the machine and
+  // the folder there, one of them deep enough to be cut short. And one of the board's, in the project's folder here.
+  const ranAt = new Date(Date.now() - 20 * 60_000).toISOString();
+  const engineRun = (id: string, taskId: string, automation: string, summary: string, checkoutPath: string) =>
+    s.autopilot.keepFromMachine(
+      {
+        id,
+        automation,
+        taskId,
+        projectId: project.id,
+        dedupeKey: `${automation}:${taskId}`,
+        status: "succeeded",
+        summary,
+        dryRun: false,
+        runner: "headless",
+        sessionId: null,
+        threadUrl: null,
+        worktreePath: null,
+        costUsd: 0.31,
+        detail: null,
+        exitCode: null,
+        error: null,
+        deferred: null,
+        needsAttention: false,
+        dismissedAt: null,
+        output: null,
+        model: null,
+        createdAt: ranAt,
+        startedAt: ranAt,
+        finishedAt: ranAt,
+        updatedAt: ranAt,
+        checkoutPath,
+      },
+      engine,
+    );
+  engineRun("sandbox-engine-run-1", onMachine, "start_planned", "Started the cart on Engine", "/home/engine/work/shop");
+  engineRun(
+    "sandbox-engine-run-2",
+    sessionsOnly,
+    "review_prs",
+    "Reviewed the pull request",
+    "/home/engine/clients/acme/storefront-monorepo-with-a-long-name",
+  );
+  const boardRun = s.autopilot.record({
+    automation: "start_planned",
+    candidate: { dedupeKey: `start:${sessionsOnly}`, summary: "start the cart here", taskId: sessionsOnly },
+    dryRun: false,
+  });
+  if (boardRun) {
+    s.autopilot.start(boardRun.id);
+    s.autopilot.finish(boardRun.id, { summary: "Started a Claude Code session", runner: "headless" });
+  }
   const hereSession = s.links.add(
     sessionsOnly,
     {
