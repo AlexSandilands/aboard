@@ -722,6 +722,21 @@ describe("T3 thread launch", () => {
     expect(socket.closed).toBe(true);
   });
 
+  it("picks the model for a project's options as for the task a runner doesn't hold yet (projectOptions)", async () => {
+    const reply = (frame: SentFrame) =>
+      frame.tag === "server.getConfig"
+        ? success(frame.id, SERVER_CONFIG)
+        : success(frame.id, { isRepo: false, refs: [] });
+    const { t3 } = setup(reply);
+    const plain = await t3.projectLaunchOptions("proj-acme");
+    const asTask = await t3.projectLaunchOptions("proj-acme", {
+      task: { labels: [], suggestedModel: { tier: "deep", reason: "Risky" } },
+    });
+    expect(plain.suggestion).toBeNull();
+    expect(asTask.suggestion).toMatchObject({ reason: "Risky" });
+    expect(asTask.t3ProjectId).toBe(plain.t3ProjectId);
+  });
+
   it("opens the session and reads T3's config while the shell is still loading", async () => {
     const inner = t3Fetch();
     let releaseShell: () => void = () => {};
