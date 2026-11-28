@@ -160,17 +160,27 @@ export function createRunnerT3Projects(deps: {
     return answer(found.own.t3ProjectId ? "gone" : "not-in-t3", { canAdd: !readOnly, detail });
   };
 
+  const add = async (project: CopiedProject, machine: string): Promise<MachineProjectT3> => {
+    const now = await state(project, machine);
+    if (now.state === "in-t3") return now;
+    if (!now.canAdd) throw new AppError("CONFLICT", now.detail ?? `Can't add it to T3 Code on ${machine} now`);
+    const found = local(project, machine);
+    if ("error" in found) throw new AppError("CONFLICT", found.error);
+    const made = await deps.t3.createProject({ title: project.title, workspaceRoot: found.checkout });
+    return matched(found.own, { project: made, via: "folder" });
+  };
+  /** Adds under way, by the board's project: a second Add (two windows, a double click) waits for the first. */
+  const adding = new Map<string, Promise<MachineProjectT3>>();
+
   return {
     state,
 
-    async add(project, machine) {
-      const now = await state(project, machine);
-      if (now.state === "in-t3") return now;
-      if (!now.canAdd) throw new AppError("CONFLICT", now.detail ?? `Can't add it to T3 Code on ${machine} now`);
-      const found = local(project, machine);
-      if ("error" in found) throw new AppError("CONFLICT", found.error);
-      const made = await deps.t3.createProject({ title: project.title, workspaceRoot: found.checkout });
-      return matched(found.own, { project: made, via: "folder" });
+    add(project, machine) {
+      const going = adding.get(project.id);
+      if (going) return going;
+      const run = add(project, machine).finally(() => adding.delete(project.id));
+      adding.set(project.id, run);
+      return run;
     },
 
     async findForLaunch(project, projects) {

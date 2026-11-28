@@ -198,16 +198,17 @@ export function useDismissMachineClone() {
 export function useMachineProjectT3(
   machineId: string,
   projectId: string,
-  options: { enabled: boolean; t3State: string | null },
+  options: { enabled: boolean; t3State: string | null; folder?: string | null },
 ) {
   return useQuery({
-    queryKey: ["machineProjectT3", machineId, projectId, options.t3State],
+    // The checkout's folder too: another folder is matched afresh on the machine, so the old answer doesn't stand.
+    queryKey: ["machineProjectT3", machineId, projectId, options.t3State, options.folder ?? null],
     queryFn: ({ signal }) =>
       api<MachineProjectT3>(`/api/machines/${enc(machineId)}/projects/${enc(projectId)}/t3`, { signal }),
     enabled: options.enabled,
     staleTime: 30_000,
     retry: false,
-    placeholderData: keepPreviousData,
+    // No previous answer while a new key loads: it was another folder's, or another state of T3 Code's.
   });
 }
 

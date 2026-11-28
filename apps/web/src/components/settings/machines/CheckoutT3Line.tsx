@@ -15,6 +15,7 @@ export function CheckoutT3Line({ machine, view }: { machine: Machine; view: Mach
   const t3 = useMachineProjectT3(machine.id, view.projectId, {
     enabled: connected && settled,
     t3State: machine.t3?.state ?? null,
+    folder: view.path,
   });
   const add = useAddMachineProjectToT3();
   const openSettings = useOpenSettings();

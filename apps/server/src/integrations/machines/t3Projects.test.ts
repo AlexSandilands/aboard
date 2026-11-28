@@ -196,6 +196,14 @@ describe("createRunnerT3Projects", () => {
     expect(setT3Project).toHaveBeenCalledWith("local-app", "own");
   });
 
+  it("makes one project for two Adds at once", async () => {
+    const { service, createProject } = setup({});
+    const app = { id: BOARD_ID, title: "App", remote: REPO, remoteUrl: null };
+    const [a, b] = await Promise.all([service.add(app, "engine"), service.add(app, "engine")]);
+    expect(createProject).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+  });
+
   it("finds another clone for a launch, and names where to add one when there is none", async () => {
     const { service, setT3Project } = setup({ projects: [t3("main", "/home/u/src/app")] });
     expect(await service.findForLaunch(local(null), [t3("main", "/home/u/src/app")])).toEqual(
