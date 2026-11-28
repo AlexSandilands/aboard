@@ -434,9 +434,10 @@ function Composer({
     [loaded, fixing],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
-  // A planning thread doesn't start the task, so it may run here whatever machine the task will start on.
+  // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
+  // handed to it first; a Planned one is only planned here.
   const elsewhere = subject.placement
-    ? launchElsewhere(subject.placement, planWithMe)
+    ? launchElsewhere(subject.placement, planWithMe, "t3")
     : { blocker: null, status: null };
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's

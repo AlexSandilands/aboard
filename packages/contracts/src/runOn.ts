@@ -46,3 +46,18 @@ export function resolveRunOn(
 export function runOnLocked(task: { status: string; hold?: unknown }): boolean {
   return !!task.hold || (task.status !== "backlog" && task.status !== "planned");
 }
+
+/**
+ * Whether a session started on the task hands it to the machine it is set to run on first (ADR 0020): a code task in
+ * Backlog that no machine holds. A Planned task starts the normal way (Autopilot's Start planned), and a started one
+ * stays where it started.
+ */
+export function handsOverAtLaunch(task: {
+  status: string;
+  hold?: unknown;
+  kind?: string;
+  manual?: boolean;
+  archivedAt?: string | null;
+}): boolean {
+  return task.status === "backlog" && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
+}

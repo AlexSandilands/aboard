@@ -70,6 +70,15 @@ export interface RemoteWork {
    * task the board holds. Throws an AppError with the machine's own sentence when it refuses.
    */
   t3(taskId: string, request: MachineT3Request): Promise<unknown> | null;
+  /**
+   * The launch dialog's T3 options from a machine for a task it doesn't hold yet (`projectOptions`, ADR 0020): the
+   * board hands the task over only once a thread is started from them. Throws an AppError saying so for a machine too
+   * old to answer, one that can't be reached, and with the machine's own sentence for a refusal.
+   */
+  t3Before(
+    machine: { id: string; name: string },
+    request: Extract<MachineT3Request, { op: "projectOptions" }>,
+  ): Promise<unknown>;
   /** Has the machine holding the task make a CLI session's folder and link it; null for a task the board holds. */
   prepareSession(
     taskId: string,
@@ -215,6 +224,8 @@ export function createRemoteWork(deps: {
     what: string,
     path: string,
     body: unknown,
+    /** Said when the machine can't be reached, before the error. */
+    unreachable = `${machine.name} holds this task and can't be reached`,
   ): Promise<unknown> => {
     if (deps.machines.can(machine.id, capability) === false) {
       throw new AppError("CONFLICT", `${machine.name} runs a version that can't ${what}; update it first`);
@@ -224,7 +235,7 @@ export function createRemoteWork(deps: {
       // Long enough for T3 Code to make a worktree, or git to fetch before one.
       res = await deps.machines.request(machine.id, path, json("POST", body), { timeoutMs: 90_000 });
     } catch (error) {
-      throw new AppError("CONFLICT", `${machine.name} holds this task and can't be reached: ${messageOf(error)}`);
+      throw new AppError("CONFLICT", `${unreachable}: ${messageOf(error)}`);
     }
     if (!res.ok) {
       const refused = ApiErrorBody.safeParse(
@@ -665,6 +676,16 @@ export function createRemoteWork(deps: {
         return askNow(machine, "t3", "start T3 Code threads", MACHINE_T3_PATH, request);
       })();
     },
+
+    t3Before: (machine, request) =>
+      askNow(
+        machine,
+        "launchHandOver",
+        "start a T3 Code thread for a task it doesn't hold yet",
+        MACHINE_T3_PATH,
+        request,
+        `${machine.name} can't be reached`,
+      ),
 
     prepareSession(taskId, request) {
       const machine = holderOf(taskId);

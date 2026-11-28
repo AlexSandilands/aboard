@@ -25,6 +25,8 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/compone
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { HarnessIcon, T3Icon, useHandoffClis } from "~/components/sessions/SessionParts";
 import { copyToClipboard } from "~/components/task/InlineInput";
+import { useRunOn } from "~/components/task/RunOn";
+import { machineT3Blocker } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
@@ -206,6 +208,8 @@ export function HandoffMenu({
   const modelSettings = useSettings().data;
   const sessionClis = useHandoffClis();
   const epicBranch = useFollowupEpicBranch(task);
+  // A thread on a task a machine holds, or that a Backlog task is handed to at launch, starts in that machine's T3 Code.
+  const t3Blocked = machineT3Blocker(useRunOn(task).placement);
   return (
     <Menu>
       <Tooltip>
@@ -227,12 +231,23 @@ export function HandoffMenu({
         <TooltipPopup>Hand off to an agent</TooltipPopup>
       </Tooltip>
       <MenuPopup align={variant === "card" ? "start" : "end"} {...cardHandlers}>
-        {canStartT3 ? <PrefetchT3LaunchOptions taskId={task.id} /> : null}
+        {canStartT3 && !t3Blocked ? <PrefetchT3LaunchOptions taskId={task.id} /> : null}
         {sessionClis.length ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
         {canStartT3 ? (
-          <MenuItem onClick={() => useDialogs.getState().openT3Launch(task.id)}>
+          <MenuItem
+            disabled={!!t3Blocked}
+            onClick={() => useDialogs.getState().openT3Launch(task.id)}
+            className={t3Blocked ? "items-start" : undefined}
+          >
             <T3Icon className="size-4.5 sm:size-4" />
-            New T3 Code thread…
+            {t3Blocked ? (
+              <span className="flex min-w-0 flex-col">
+                <span>New T3 Code thread on {t3Blocked.machineName}…</span>
+                <span className="max-w-64 text-xs whitespace-normal text-muted-foreground">{t3Blocked.reason}</span>
+              </span>
+            ) : (
+              "New T3 Code thread…"
+            )}
           </MenuItem>
         ) : null}
         {sessionClis.map((harness) => (

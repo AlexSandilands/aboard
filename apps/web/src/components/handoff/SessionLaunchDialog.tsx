@@ -253,9 +253,9 @@ function Composer({
   const model = ready?.model ?? "";
   const levels = modelLevels(scanned.data, harness, model.trim() || null);
   const badModel = modelError(model);
-  // A task set to run on another machine starts there, not in a session here (remote-machines.md#choosing-the-machine).
+  // Where the session runs (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
+  // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
-  // A planning session doesn't start the task, so it may run here whatever machine the task will start on.
   const elsewhere = task.kind === "epic" ? { blocker: null, status: null } : launchElsewhere(placement, plan);
   const blocker = !ready
     ? failure

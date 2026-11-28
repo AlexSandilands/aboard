@@ -227,6 +227,11 @@ export function createSessionLaunch(deps: {
   linked?: (linkId: string) => void;
   /** The machine holding a task, which makes a session's folder and link there; a board's only. */
   remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "can">;
+  /**
+   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
+   * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
+   */
+  launchTarget?: (taskId: string) => { id: string; name: string } | null;
   /** Runs `ssh` to ask a machine whether a session can open there. */
   spawnSsh?: SpawnSsh;
   log?: Logger;
@@ -541,8 +546,8 @@ export function createSessionLaunch(deps: {
         typed(harness) ? cliEffortFor(harness, typed(harness)?.effort) : profileCliEffort(profile, harness);
       const resolved = terminal(settings, h);
       // A task a machine holds runs its session there: the CLI is that machine's (checked before it opens), and the
-      // worktrees of this machine's checkout aren't there.
-      const holder = deps.remote?.().holder(task.id) ?? null;
+      // worktrees of this machine's checkout aren't there. So does a Backlog task that is handed over when it starts.
+      const holder = deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? { harness, available: true, path: null } : cliStatus(settings, harness, h),

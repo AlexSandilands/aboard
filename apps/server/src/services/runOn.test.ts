@@ -82,6 +82,18 @@ describe("where a task runs, in get_task", () => {
     expect(renderTaskDetail(detail, undefined)).not.toContain("Machine:");
   });
 
+  it("says a Backlog task goes to its machine with the first session the user starts on it", () => {
+    const { s, project } = setup();
+    const backlog = s.tasks.create({ projectId: project.id, title: "Shape it", actor: "u" });
+    expect(s.tasks.summary(backlog.id).status).toBe("backlog");
+    const text = renderTaskDetail(s.tasks.detail(backlog.id), undefined, {
+      startsOn: { machineName: "engine", source: "task" },
+    });
+    expect(text).toContain(
+      "Machine: engine (the user's choice; a session the user starts on it from the board hands the task to it first",
+    );
+  });
+
   it("says a held task stays on its machine until the user pulls it back", () => {
     const { s, task } = setup();
     const held = { ...s.tasks.detail(task.id), hold: { machineId: "m", machineName: "engine", since: "", waiting: 0 } };

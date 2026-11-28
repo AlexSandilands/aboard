@@ -1,5 +1,7 @@
 import {
   RUN_HERE,
+  handsOverAtLaunch,
+  machineT3Unavailable,
   resolveRunOn,
   runOnLocked,
   taskNumberText,
@@ -13,7 +15,7 @@ import {
 
 type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold">;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
-type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt">;
+type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> & Partial<Pick<Machine, "t3">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -24,8 +26,11 @@ export function machineOffline(machine: Pick<Machine, "connection">): boolean {
 export type Placement =
   /** It runs here: nothing to show. */
   | { state: "here" }
-  /** It hasn't started, and will start on this machine. */
-  | { state: "will"; machine: MachineLike }
+  /**
+   * It hasn't started, and will start on this machine. `atLaunch`: a Backlog task, which a session started on it now
+   * hands to the machine first (ADR 0020); a Planned one goes when Autopilot's Start planned starts it.
+   */
+  | { state: "will"; machine: MachineLike; atLaunch: boolean }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -56,7 +61,7 @@ export function placementOf(
   if (runOnLocked(task) || task.kind === "epic" || task.manual || task.archivedAt) return { state: "here" };
   const { machineId } = resolveRunOn(task.runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
   const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
-  return machine ? { state: "will", machine } : { state: "here" };
+  return machine ? { state: "will", machine, atLaunch: handsOverAtLaunch(task) } : { state: "here" };
 }
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
@@ -159,7 +164,9 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
     case "here":
       return null;
     case "will":
-      return `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
+      return placement.atLaunch
+        ? `Runs on ${placement.machine.name}: a session started on it from here hands it over first, and Autopilot starts it there.`
+        : `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
     case "held": {
       const name = placement.machineName;
       const head = placement.offline
@@ -197,30 +204,69 @@ export interface LaunchStatus {
 }
 
 /**
- * What the hand-off windows say about a task that runs on another machine: `blocker` when a thread or session from
- * here would do its work on this machine (the window's Send is off), and the `status` line under the strip. Planning
- * doesn't start the task (it stays in Backlog or Planned), so a planning launch goes ahead for a task that will start on
- * a machine, with a warning that it runs here, not there. A task a machine already holds gets its threads and sessions
- * there, so they go ahead with nothing to say: the strip's machine chip names the machine.
+ * Why a T3 Code thread on the task can't start on the machine it would start on: the one that holds the task, or the
+ * one a Backlog task is handed to at launch, when that machine's T3 Code can't start threads (machineT3Unavailable).
+ * Null when it can, when that isn't known, and when the thread starts in this machine's own T3 Code.
+ */
+export function machineT3Blocker(placement: Placement): { machineName: string; reason: string } | null {
+  const machine =
+    placement.state === "held"
+      ? placement.machine
+      : placement.state === "will" && placement.atLaunch
+        ? placement.machine
+        : undefined;
+  if (!machine) return null;
+  const reason = machineT3Unavailable(machine.name, machine.t3);
+  return reason ? { machineName: machine.name, reason } : null;
+}
+
+/**
+ * What the hand-off windows say about a task that runs on another machine (ADR 0020): `blocker` when the session can't
+ * start from here (the window's Send is off), and the `status` line under the strip.
+ *
+ * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there: said as a
+ *   warning, since the task stays there until it is pulled back.
+ * - A Planned task goes to its machine when Autopilot's Start planned starts it. Planning it doesn't start it, so a
+ *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
+ * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
+ *
+ * A T3 Code thread that would start on a machine whose T3 Code can't start one is refused with why (`kind: "t3"`).
  */
 export function launchElsewhere(
   placement: Placement,
   planning: boolean,
+  kind: "t3" | "session" = "session",
 ): { blocker: string | null; status: LaunchStatus | null } {
+  const refused = (headline: string, detail: string) => ({
+    blocker: `${headline} ${detail}`,
+    status: { level: "error" as const, headline, detail },
+  });
+  const t3 = kind === "t3" ? machineT3Blocker(placement) : null;
+  if (t3) return refused(`This thread would start on ${t3.machineName}.`, `${t3.reason}.`);
   if (placement.state !== "will") return { blocker: null, status: null };
   const name = placement.machine.name;
+  if (placement.atLaunch) {
+    return {
+      blocker: null,
+      status: {
+        level: "warning",
+        headline: `This hands the task to ${name}.`,
+        detail: `The ${kind === "t3" ? "thread" : "session"} runs on ${name}, and the task stays there until you pull it back.`,
+      },
+    };
+  }
   if (planning) {
     return {
       blocker: null,
       status: {
         level: "warning",
-        headline: "This runs on this machine.",
-        detail: `${name} is where the task starts when Autopilot starts it.`,
+        headline: `This runs on this machine, not ${name}.`,
+        detail: `A Planned task goes to ${name} when Autopilot's Start planned starts it.`,
       },
     };
   }
-  const headline = `This task runs on ${name}.`;
-  const detail =
-    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.";
-  return { blocker: `${headline} ${detail}`, status: { level: "error", headline, detail } };
+  return refused(
+    `This task runs on ${name}.`,
+    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
+  );
 }

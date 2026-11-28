@@ -73,6 +73,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchTokens",
   "taskSessions",
   "tasklessJobs",
+  "launchHandOver",
 ];
 
 /**

@@ -166,11 +166,18 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
     opts,
   );
 /** Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). */
-export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
-  useApiMutation(
+export const useSetRunOn = (taskId: string, opts?: MutationOpts) => {
+  const queryClient = useQueryClient();
+  return useApiMutation(
     (runOn: string | null) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body: { runOn } }),
     opts,
+    // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
+    () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
+    },
   );
+};
 /**
  * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached,
  * and loses what it changed since. The server refuses while a run for the task is going there; the caller shows why.
