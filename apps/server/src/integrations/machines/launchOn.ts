@@ -24,20 +24,29 @@ export interface LaunchHandOver {
   /** The T3 launch dialog's options from the target machine's own T3 Code, before the task is handed over. */
   t3Options(taskId: string, choice?: Parameters<RemoteWork["t3Before"]>[1]["choice"]): Promise<T3LaunchOptions>;
   /**
-   * Runs `launch`, first handing the task to its target machine when it has one (after `check`). A launch that fails
-   * once the task is there takes it back, and the error says so.
+   * Runs `launch`, first handing the task to its target machine when it has one (after `check`, and `validate`, which
+   * refuses what the launch would refuse whatever machine it ran on). A launch that fails once the task is there takes
+   * it back, and the error says so. One launch at a time hands a task over.
    */
-  around<T>(taskId: string, kind: LaunchKind, actor: string, launch: () => Promise<T>): Promise<T>;
+  around<T>(
+    taskId: string,
+    kind: LaunchKind,
+    actor: string,
+    launch: () => Promise<T>,
+    validate?: () => void,
+  ): Promise<T>;
 }
 
 export function createLaunchHandOver(deps: {
   services: () => Services;
   machines: () => Pick<MachinesIntegration, "list" | "can" | "checkouts">;
-  sync: () => Pick<MachineSync, "handOver" | "release">;
+  sync: () => Pick<MachineSync, "handOver" | "handOverDependents" | "release">;
   remote: () => Pick<RemoteWork, "t3Before">;
   log?: Logger;
 }): LaunchHandOver {
   const log = deps.log ?? console;
+  /** Tasks a launch is handing over: a second launch meanwhile would race it for the same hold. */
+  const launching = new Set<string>();
 
   const target = (taskId: string): { id: string; name: string } | null => {
     const s = deps.services();
@@ -132,25 +141,45 @@ export function createLaunchHandOver(deps: {
       })) as T3LaunchOptions;
     },
 
-    async around(taskId, kind, actor, launch) {
+    async around(taskId, kind, actor, launch, validate) {
       const machine = target(taskId);
       if (!machine) return launch();
+      validate?.();
       check(taskId, kind);
-      await deps.sync().handOver(taskId, machine.id, actor);
-      try {
-        return await launch();
-      } catch (error) {
+      if (launching.has(taskId)) {
         const label = taskLabel(deps.services().tasks.summary(taskId));
-        const back = await takeBack(taskId, machine.name, actor);
-        const after = back
-          ? `${label} was taken back from ${machine.name}.`
-          : `${label} is still on ${machine.name}; pull it back from the task's panel.`;
-        const said = `${messageOf(error).replace(/[.\s]+$/, "")}. ${after}`;
-        if (error instanceof AppError) throw new AppError(error.code, said, error.details);
-        throw new AppError("CONFLICT", said);
+        throw new AppError("CONFLICT", `A session is already starting on ${label}; try again once it has`);
+      }
+      launching.add(taskId);
+      try {
+        // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
+        await deps.sync().handOver(taskId, machine.id, actor, { alone: true });
+        const launched = await launch().catch(async (error: unknown) => {
+          throw await tookBack(taskId, machine, actor, error);
+        });
+        await deps.sync().handOverDependents(taskId, machine.id, actor);
+        return launched;
+      } finally {
+        launching.delete(taskId);
       }
     },
   };
+
+  /** The launch's error, once the task is taken back, saying where the task is now. */
+  async function tookBack(
+    taskId: string,
+    machine: { id: string; name: string },
+    actor: string,
+    error: unknown,
+  ): Promise<AppError> {
+    const label = taskLabel(deps.services().tasks.summary(taskId));
+    const back = await takeBack(taskId, machine.name, actor);
+    const after = back
+      ? `${label} was taken back from ${machine.name}.`
+      : `${label} is still on ${machine.name}; pull it back from the task's panel.`;
+    const said = `${messageOf(error).replace(/[.\s]+$/, "")}. ${after}`;
+    return error instanceof AppError ? new AppError(error.code, said, error.details) : new AppError("CONFLICT", said);
+  }
 }
 
 /** A runner's: it holds no task for another machine, so every session starts where it is. */

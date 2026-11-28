@@ -1,7 +1,10 @@
 import type { StartSessionResult, StartT3ThreadInput } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createTestHarness } from "../../test/harness.ts";
 import type { LaunchSpec } from "../terminal.ts";
+import { createLaunchHandOver } from "./launchOn.ts";
 import type { SpawnSsh } from "./ssh.ts";
 
 // Hand-over at launch (ADR 0020): a session from the hand-off window on a Backlog task set to run on a machine hands
@@ -124,6 +127,81 @@ describe("a session on a Backlog task set to run on a machine", () => {
   });
 });
 
+describe("handing a Backlog task over at launch", () => {
+  /** A flagged Backlog task with a task it blocks, both set to run on engine. */
+  async function withDependent(sshOut?: string) {
+    const s = await setup(sshOut);
+    const { board, backlog, machine } = s;
+    board.services.tasks.update(backlog.id, { autopilot: true }, "user");
+    const dependent = board.services.tasks.create({ projectId: backlog.projectId, title: "After it" });
+    board.services.tasks.update(dependent.id, { addBlockedBy: [backlog.id] }, "user");
+    board.services.tasks.setRunOn(dependent.id, machine.id, "user");
+    return { ...s, dependent };
+  }
+
+  it("sends what a flagged task blocks only once the session has started", async () => {
+    const { board, backlog, dependent, machine } = await withDependent();
+    const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
+    expect(res.status).toBe(201);
+    expect(board.services.holds.get(dependent.id)).toMatchObject({ machineId: machine.id });
+  });
+
+  it("leaves what it blocks here when the session doesn't start and the task comes back", async () => {
+    const { board, backlog, dependent } = await withDependent("no-tmux\nchecked\n");
+    const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
+    expect(res.status).toBe(400);
+    expect(board.services.holds.get(backlog.id)).toBeNull();
+    expect(board.services.holds.get(dependent.id)).toBeNull();
+  });
+
+  it("refuses a second launch while one is handing the task over", async () => {
+    const { board, backlog, machine } = await setup();
+    const send = () => board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.status, second.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    const refused = first.status === 409 ? first : second;
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(
+      "A session is already starting",
+    );
+    expect(board.services.holds.get(backlog.id)).toMatchObject({ machineId: machine.id });
+  });
+
+  it("hands nothing over for a session the machine would refuse anyway", async () => {
+    const { board, backlog } = await setup();
+    const res = await board.request(`/api/tasks/${backlog.id}/sessions`, {
+      method: "POST",
+      json: { ...planSession, workspace: { mode: "existing_worktree", worktreePath: "/w/x", branch: "x" } },
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain(
+      "a session there starts in a new worktree or in its checkout",
+    );
+    expect(board.services.tasks.detail(backlog.id).events.map((e) => e.type)).not.toContain("handed_over");
+  });
+
+  it("goes the same way for a custom hand-off that starts a session", async () => {
+    const { board, backlog, machine } = await setup();
+    board.services.settings.update({
+      providers: [{ id: "claude-code", enabled: true }],
+      customHandoffs: [
+        {
+          id: "shape",
+          name: "Shape it",
+          prompt: "{{task}}",
+          target: "claude-code",
+          skipDialog: true,
+          model: "inherit",
+          workspace: "current",
+          projectIds: null,
+        },
+      ],
+    });
+    const res = await board.request(`/api/tasks/${backlog.id}/custom-handoffs/shape`, { method: "POST", json: {} });
+    expect(res.status).toBe(201);
+    expect(board.services.holds.get(backlog.id)).toMatchObject({ machineId: machine.id });
+  });
+});
+
 describe("a session on a Planned task set to run on a machine", () => {
   it("isn't handed over at launch: Autopilot's Start planned does that", async () => {
     const { board, planned } = await setup();
@@ -131,5 +209,62 @@ describe("a session on a Planned task set to run on a machine", () => {
     expect(((await options.json()) as { machine: unknown }).machine).toBeNull();
     await board.request(`/api/tasks/${planned.id}/sessions`, { method: "POST", json: planSession });
     expect(board.services.holds.get(planned.id)).toBeNull();
+  });
+});
+
+describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can start it", () => {
+  function unit(launchFails: boolean) {
+    const h = createTestHarness();
+    const s = h.services;
+    const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const engine = s.machines.add({
+      instanceId: randomUUID(),
+      name: "engine",
+      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
+    });
+    const task = s.tasks.create({ projectId: project.id, title: "Shape it" });
+    s.tasks.setRunOn(task.id, engine.id, "user");
+    const calls: string[] = [];
+    const launchOn = createLaunchHandOver({
+      services: () => s,
+      machines: () => ({
+        list: () =>
+          ({
+            machines: [{ id: engine.id, connection: "connected", t3: { state: "connected", detail: null } }],
+          }) as never,
+        can: () => true,
+        checkouts: () => null,
+      }),
+      sync: () => ({
+        handOver: async (_id, _machine, _actor, opts) => {
+          calls.push(`handOver${opts?.alone ? " alone" : ""}`);
+          return {} as never;
+        },
+        handOverDependents: async () => void calls.push("dependents"),
+        release: async () => {
+          calls.push("release");
+          return {} as never;
+        },
+      }),
+      remote: () => ({ t3Before: async () => ({}) }),
+    });
+    const launched = launchOn.around(task.id, "t3", "user", async () => {
+      calls.push("launch");
+      if (launchFails) throw new Error("engine isn't a project in T3 Code");
+      return "thread";
+    });
+    return { launched, calls };
+  }
+
+  it("hands the task over alone, starts the thread there, then sends what it blocks", async () => {
+    const { launched, calls } = unit(false);
+    await expect(launched).resolves.toBe("thread");
+    expect(calls).toEqual(["handOver alone", "launch", "dependents"]);
+  });
+
+  it("takes the task back when the thread doesn't start there", async () => {
+    const { launched, calls } = unit(true);
+    await expect(launched).rejects.toThrow("engine isn't a project in T3 Code. #1 was taken back from engine.");
+    expect(calls).toEqual(["handOver alone", "launch", "release"]);
   });
 });

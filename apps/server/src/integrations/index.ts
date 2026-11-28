@@ -1,7 +1,14 @@
 import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { randomUUID } from "node:crypto";
-import { taskLabel, epicBranchName, planningSessionLabel, type AutopilotRun, type T3ThreadRef } from "@repo/contracts";
+import {
+  taskLabel,
+  epicBranchName,
+  planningSessionLabel,
+  type AutopilotRun,
+  type StartSessionInput,
+  type T3ThreadRef,
+} from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
 import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
 import { createDigestGenerator } from "../autopilot/digest.ts";
@@ -283,6 +290,21 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  /**
+   * A CLI session, on the machine a Backlog task is handed to first when it is set to run on one (ADR 0020); its input
+   * is checked before the hand-over, so a launch refused anyway hands nothing over.
+   */
+  const startSessionThere = (taskId: string, input: StartSessionInput, actor: string) =>
+    launchOn.around(
+      taskId,
+      "session",
+      actor,
+      () => sessionLaunch.start(taskId, input, actor),
+      () => {
+        const machine = launchOn.target(taskId);
+        if (machine) sessionLaunch.checkOnMachine(taskId, input, machine);
+      },
+    );
   // A custom hand-off on a Backlog task set to run on a machine hands it there first (ADR 0020), as the dialogs do.
   const customHandoffs = createCustomHandoffLauncher({
     services: deps.services,
@@ -292,8 +314,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       launchOn.around(taskId, "t3", actor, () => integrations.launchT3TaskThread(taskId, input, actor)),
     taskBranches: (taskId) => sessionLaunch.taskBranches(taskId),
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
-    startSession: (taskId, input, actor) =>
-      launchOn.around(taskId, "session", actor, () => sessionLaunch.start(taskId, input, actor)),
+    startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
   });
   const agentModels = createAgentModels({
     services: deps.services,
@@ -757,8 +778,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sessionLaunchOptions: (taskId, handoffId) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),
-    startSession: (taskId, input, actor) =>
-      launchOn.around(taskId, "session", actor, () => sessionLaunch.start(taskId, input, actor)),
+    startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
     autopilotPass() {
       if (started) void autopilot.pass();

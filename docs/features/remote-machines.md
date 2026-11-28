@@ -774,7 +774,10 @@ machine), then this machine. A machine the board no longer has counts as no choi
   with why: the machine isn't connected; the project's folder there is `not-set-up` or `missing` (as the machine last
   reported; not known yet is left to the hand-over); for a CLI session, a runner without `sessions` or no SSH route; for
   a T3 thread, a runner without `launchHandOver` or a T3 Code that can't start threads (`machineT3Unavailable`). Then
-  `machineSync.handOver` (as the user), and the launch goes through the held routes. A launch that fails after that takes
+  `machineSync.handOver` (as the user, `alone`: a flagged task's dependents follow only once the launch has started,
+  `handOverDependents`), and the launch goes through the held routes. One launch at a time hands a task over; a second
+  meanwhile is refused. A CLI session's input (its mode, images, workspace) is checked before the hand-over
+  (`sessionLaunch.checkOnMachine`), so a launch refused anyway hands nothing over. A launch that fails after that takes
   the task back (`release`, by force when the machine doesn't answer) and the error ends "#N was taken back from
   engine."; a thread or session the machine did start before the failure stays there. The dialog's options for such a
   task are the machine's: the CLI session's as for a held task, and the T3 thread's from the machine's T3 Code by the
