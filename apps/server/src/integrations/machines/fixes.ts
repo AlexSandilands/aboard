@@ -98,10 +98,13 @@ export function createMachineFixes(deps: {
             opts,
           );
     const result = MachineFixResult.parse(raw);
+    // A command that exits 0 but leaves the check failing (npm installing outside the login shell's PATH) didn't
+    // fix it: it counts as a failed Fix, so the agent is offered next.
+    const ok = result.ok && result.verified !== false;
     entry.output = result.output || null;
     entry.verified = result.verified;
-    entry.state = result.ok ? "done" : "failed";
-    entry.error = result.ok
+    entry.state = ok ? "done" : "failed";
+    entry.error = ok
       ? null
       : result.exitCode !== null && result.exitCode !== 0
         ? `It exited ${result.exitCode}`
@@ -168,7 +171,11 @@ export function createMachineFixes(deps: {
       const entry = entries?.get(fix);
       if (!entries || !entry) return;
       if (entry.state === "running") entry.abort.abort();
-      else entries.delete(fix);
+      else {
+        entries.delete(fix);
+        // Dismissed is forgotten: the card then offers what it would before any Fix, and so does the board.
+        commandFailures.delete(failureKey(machineId, fix));
+      }
       changed();
     },
 

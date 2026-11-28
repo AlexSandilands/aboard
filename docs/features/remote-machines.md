@@ -628,8 +628,9 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
   check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
   forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
-  printed) until a Fix of that item works, so the agent stays offered, and told it, after an agent's try fails too
-  (`commandFailed` on each entry). When one ends the board reads the machine's
+  printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
+  an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
+  (npm installing outside the login shell's `PATH`) counts as failed. When one ends the board reads the machine's
   status again, so the card's row shows the check's new answer at once.
 - **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
   offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.

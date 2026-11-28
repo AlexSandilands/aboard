@@ -126,7 +126,7 @@ describe.skipIf(process.platform === "win32")("fixing a machine's prerequisites 
  * A machine whose fix operations are stand-ins: Fix of codex fails with npm's EACCES (or waits to be stopped), and
  * Fix with agent records what the board sent it. Claude Code is logged in there and sudo asks for a password.
  */
-async function withStandIns(command: "fails" | "waits") {
+async function withStandIns(command: "fails" | "waits" | "unverified") {
   const agentArgs: unknown[] = [];
   const pair = await createBoardAndRunner({
     runner: {
@@ -149,12 +149,14 @@ async function withStandIns(command: "fails" | "waits") {
             run: ({ signal }) =>
               command === "waits"
                 ? new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped"))))
-                : Promise.resolve({
-                    ok: false,
-                    exitCode: 243,
-                    output: "npm error code EACCES",
-                    verified: false,
-                  } satisfies MachineFixResult),
+                : command === "unverified"
+                  ? Promise.resolve({ ok: true, exitCode: 0, output: "added 1 package", verified: false })
+                  : Promise.resolve({
+                      ok: false,
+                      exitCode: 243,
+                      output: "npm error code EACCES",
+                      verified: false,
+                    } satisfies MachineFixResult),
           }),
           defineOperation({
             spec: FIX_WITH_AGENT_OPERATION,
@@ -217,5 +219,22 @@ describe("following a fix on the board", () => {
     expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(202);
     await vi.waitFor(() => expect(agentArgs).toHaveLength(2), { timeout: 10_000 });
     expect(agentArgs[1]).toMatchObject({ failedOutput: "npm error code EACCES" });
+  });
+
+  it("counts a Fix that exits 0 with its check still failing as failed, and offers the agent", async () => {
+    const { start, fixes } = await withStandIns("unverified");
+    expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("failed"), { timeout: 10_000 });
+    expect((await fixes())[0]).toMatchObject({ commandFailed: true, error: "It ended, but the check still fails" });
+    expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(202);
+  });
+
+  it("forgets a failed Fix once its result is dismissed, as the card does", async () => {
+    const { machine, board, start, fixes } = await withStandIns("fails");
+    expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
+    await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("failed"), { timeout: 10_000 });
+    await board.request(`/api/machines/${machine.id}/fixes/install-codex`, { method: "DELETE" });
+    expect(await fixes()).toEqual([]);
+    expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(409);
   });
 });
