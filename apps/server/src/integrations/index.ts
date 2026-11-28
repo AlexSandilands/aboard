@@ -62,7 +62,13 @@ import { createMachineProjects } from "./machines/projects.ts";
 import { createRemoteWork } from "./machines/remoteWork.ts";
 import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
 import { withMachineThreads } from "./machines/remoteT3.ts";
-import { createMachineRunner, createRunnerWork, createT3Blocker, isOwnThread } from "./machines/runnerWork.ts";
+import {
+  agentMcpBlocker,
+  createMachineRunner,
+  createRunnerWork,
+  createT3Blocker,
+  isOwnThread,
+} from "./machines/runnerWork.ts";
 import { machineOperations, type MachineOperation } from "./machines/operations.ts";
 import type { FolderRules } from "./machines/projectFolders.ts";
 import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
@@ -406,6 +412,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3: ownT3,
     status: () => runnerHost.interactive.t3Status(),
     hosted: Boolean(deps.config.hostedBy),
+    // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
+    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.status()) }),
   });
   // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
   const machineRunner = createMachineRunner({

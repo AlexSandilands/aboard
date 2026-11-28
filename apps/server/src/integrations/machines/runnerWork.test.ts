@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { AutopilotRun, MachineT3Status, TaskLink } from "@repo/contracts";
+import type { AutopilotRun, MachineT3Status, ProvidersStatus, TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { asRunnerRequest, createMachineRunner, createT3Blocker, isOwnThread, t3StateBlocker } from "./runnerWork.ts";
+import {
+  agentMcpBlocker,
+  asRunnerRequest,
+  createMachineRunner,
+  createT3Blocker,
+  isOwnThread,
+  t3StateBlocker,
+} from "./runnerWork.ts";
 
 // The runner every run on a machine goes through (docs/features/remote-machines.md#work-on-the-machine): a run set to
 // T3 Code starts a thread in the machine's own T3 Code when it can, else runs headless and says why; a nudge reaches
@@ -150,15 +157,25 @@ describe("a run on a machine", () => {
     expect(patches[0]?.detail).toBe("Started afresh on engine: the task's T3 Code thread is in another T3 Code.");
   });
 
-  it("starts afresh headless when its own T3 Code can't be reached to nudge", async () => {
-    const { sent, start, thread } = setup("T3 Code isn't running there");
-    thread("engine-env");
-    const { result, patches } = await start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
-    expect(sent[0]).toMatchObject({ kind: "start", options: { runner: "headless" } });
-    expect(result.runner).toBe("headless");
-    expect(patches[0]?.detail).toBe(
-      "Started afresh on engine: the task's T3 Code thread can't be reached.\nRan headless on engine: T3 Code isn't running there.",
-    );
+  it("nudges its own thread while its T3 Code is down or lacks the project, never starting a second agent", async () => {
+    // Briefly down (a restart): the nudge goes to the local runner, which waits for T3 Code as a board does.
+    const down = setup("T3 Code isn't running there");
+    down.thread("engine-env");
+    const { result, patches } = await down.start({
+      kind: "nudge",
+      workspace: { branch: "feat/x" },
+      expectHead: "abc",
+    });
+    expect(down.sent).toMatchObject([{ kind: "nudge" }]);
+    expect(result).toMatchObject({ runner: "t3", threadUrl: "nudged" });
+    expect(patches).toEqual([]);
+    // Nothing about T3 Code's state or the project is asked: messaging a thread needs neither.
+    expect(down.asked).toEqual([]);
+
+    const unmapped = setup("its T3 Code has no project for App");
+    unmapped.thread("engine-env");
+    await unmapped.start({ kind: "nudge", workspace: { branch: "feat/x" }, expectHead: "abc" });
+    expect(unmapped.sent).toMatchObject([{ kind: "nudge" }]);
   });
 
   it("refuses a nudge it can't deliver that names no branch to start afresh on", async () => {
@@ -204,38 +221,48 @@ describe("t3StateBlocker", () => {
   });
 });
 
-describe("createT3Blocker", () => {
-  const blockerFor = (opts: {
-    states: MachineT3Status["state"][];
-    project?: "found" | "none" | "unreachable";
-    hosted?: boolean;
-  }) => {
-    const s = createTestHarness().services;
-    const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const states = [...opts.states];
-    const looked: string[] = [];
-    const blocker = createT3Blocker({
-      services: () => s,
-      t3: {
-        test: () => {
-          looked.push("test");
-          states.shift();
-          return Promise.resolve({} as never);
-        },
-        projectFor: (id) => {
-          looked.push(`project ${id === project.id ? "App" : id}`);
-          if (opts.project === "unreachable") return Promise.reject(new Error("T3 Code is not running"));
-          return Promise.resolve(
-            opts.project === "none" ? null : { id: "t3-app", title: "App", workspaceRoot: "/work/app" },
-          );
-        },
+/** A blocker over a fake T3 Code whose state goes through `states` (one per look), and what it asked. */
+const blockerFor = (opts: {
+  states: MachineT3Status["state"][];
+  project?: "found" | "none" | "unreachable";
+  hosted?: boolean;
+  agentMcp?: string | null;
+}) => {
+  const s = createTestHarness().services;
+  const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
+  const states = [...opts.states];
+  const looked: string[] = [];
+  const blocker = createT3Blocker({
+    services: () => s,
+    t3: {
+      test: () => {
+        looked.push("test");
+        states.shift();
+        return Promise.resolve({} as never);
       },
-      status: () => ({ state: states[0]!, detail: null }),
-      ...(opts.hosted ? { hosted: true } : {}),
-    });
-    return { blocker: () => blocker({ projectId: project.id }), looked };
-  };
+      projectFor: (id) => {
+        looked.push(`project ${id === project.id ? "App" : id}`);
+        if (opts.project === "unreachable") return Promise.reject(new Error("T3 Code is not running"));
+        return Promise.resolve(
+          opts.project === "none" ? null : { id: "t3-app", title: "App", workspaceRoot: "/work/app" },
+        );
+      },
+    },
+    status: () => ({ state: states[0]!, detail: null }),
+    ...(opts.hosted ? { hosted: true } : {}),
+    ...(opts.agentMcp !== undefined
+      ? {
+          agentMcp: () => {
+            looked.push("mcp");
+            return Promise.resolve(opts.agentMcp!);
+          },
+        }
+      : {}),
+  });
+  return { blocker: () => blocker({ projectId: project.id }), looked };
+};
 
+describe("createT3Blocker", () => {
   it("lets a run be a T3 thread when T3 Code is connected and has the project", async () => {
     const { blocker, looked } = blockerFor({ states: ["connected"] });
     expect(await blocker()).toBeNull();
@@ -263,6 +290,49 @@ describe("createT3Blocker", () => {
     );
     expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
       "its T3 Code couldn't say whether it has App (T3 Code is not running)",
+    );
+  });
+});
+
+describe("a T3 Code thread's agent reaching this runner's MCP", () => {
+  it("is asked last, once T3 Code can take the run, and its reason sends the run headless", async () => {
+    const { blocker, looked } = blockerFor({ states: ["connected"], agentMcp: "none of its CLIs has an MCP server" });
+    expect(await blocker()).toBe("none of its CLIs has an MCP server");
+    expect(looked).toEqual(["project App", "mcp"]);
+    expect(await blockerFor({ states: ["connected"], agentMcp: null }).blocker()).toBeNull();
+    // Not asked when the project is missing anyway.
+    const none = blockerFor({ states: ["connected"], project: "none", agentMcp: "no" });
+    await none.blocker();
+    expect(none.looked).not.toContain("mcp");
+  });
+
+  it("counts a CLI found here with an MCP server pointing at this runner", async () => {
+    const status = (providers: Array<{ found: boolean; registered: boolean }>) => () =>
+      Promise.resolve({
+        mcpUrl: "http://127.0.0.1:4318/mcp",
+        checkedAt: "2026-11-29T00:00:00.000Z",
+        providers: providers.map(({ found, registered }, i) => ({
+          id: i === 0 ? "claude-code" : "codex",
+          cli: { found, path: null, version: null, error: null },
+          mcp: { registered, connected: null, scope: null, name: null, detail: null },
+          t3: null,
+          models: null,
+        })),
+      } as ProvidersStatus);
+    expect(
+      await agentMcpBlocker(
+        status([
+          { found: true, registered: false },
+          { found: true, registered: true },
+        ]),
+      ),
+    ).toBeNull();
+    // Registered for a CLI that isn't installed here doesn't count.
+    expect(await agentMcpBlocker(status([{ found: false, registered: true }]))).toMatch(
+      /^none of its CLIs has an MCP server for .+ on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code$/,
+    );
+    expect(await agentMcpBlocker(() => Promise.reject(new Error("timed out")))).toBe(
+      "its CLIs' MCP servers couldn't be checked (timed out)",
     );
   });
 });

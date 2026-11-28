@@ -176,7 +176,9 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   machine's own logins. Push the task's branch before you hand it over; the board tells you when a branch of the task
   has commits that aren't pushed, since the machine can't see them. An automation set to T3 Code (or Auto) starts a
   thread in the machine's own T3 Code, which shows in your T3 app like any other, once T3 Code there is connected and
-  has the project (its Projects list says, and adds it). Until then the run goes headless, and its detail says why.
+  has the project (its Projects list says, and adds it), and a CLI there has an MCP server pointing at the runner
+  (as in [connecting agents](connect-agents.md), with the runner's port), so the agent can read its task. Until
+  then the run goes headless, and its detail says why.
 - **To keep a chain going while this computer is off**, hand over the tasks of the chain that should run there. A
   task the board keeps waits for the board.
 - **Each machine has its own limits.** In **Settings → Autopilot → Limits & safety**, pick the machine under

@@ -1386,12 +1386,19 @@ picked, and one pinned before that was known runs on the board, as **Runs on** s
 #### T3 Code threads from Autopilot
 
 An automation set to T3 Code or Auto starts its run on the machine as a thread in the machine's own T3 Code, which
-shows in the user's T3 app like any thread there, when both hold (`createT3Blocker` in `runnerWork.ts`):
+shows in the user's T3 app like any thread there, when all of these hold, checked in this order (`createT3Blocker` in
+`runnerWork.ts`):
 
 - the machine's T3 Code is `connected` ([its states](#connecting-it-from-the-board)), looked at again first when it
   isn't, since the cached status can be a minute stale and is empty just after a restart;
 - it has the task's project, found as a launch finds it (`T3Integration.projectFor`: by folder, the stored one, then
-  another clone, [its project in T3 Code](#its-project-in-t3-code)).
+  another clone, [its project in T3 Code](#its-project-in-t3-code));
+- an agent in the thread can reach this runner's MCP server, which its prompt needs to read the task: a thread gets
+  only the servers the user's CLI config there names, unlike a headless run, which is given the runner's own. So some
+  CLI found on the machine must have an entry pointing at the runner (`agentMcpBlocker`, from the providers' check,
+  cached a minute). Which CLI T3 Code will run isn't known before the launch, so any one counts. One pointing at a
+  board on the same machine doesn't. A board's own runner skips this: its board passes such calls on to it
+  ([a board that is also a runner](#a-board-that-is-also-a-runner)).
 
 Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
 
@@ -1402,6 +1409,7 @@ Otherwise the run goes headless and its detail's first line says why, above what
 | Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
 | Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
 | Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
 
 A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
 may not run T3 Code there at all and the work still gets done. A run that can only be headless (read-only, with tools
@@ -1411,15 +1419,18 @@ its slot taken while the thread works (`workingAgents`: its own runs have no `ma
 (`prWaitsForAgent`), and the board counts it against the machine's limits (`machineAgentHold`).
 
 **Nudges.** Fix PRs on the machine nudges the task's thread (`implementingThread`) through the machine's own T3 Code
-when that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3 Code
-reports, as a board's own runner's threads are) and it can be reached. A thread in another T3 Code (the board's, from
-before the hand-over) or one its T3 Code can't reach now can't be messaged from there, so the fix starts afresh from
-the PR's branch, which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail
-says "Started afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or
-`headless`, not `nudge`.
+whenever that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3
+Code reports, as a board's own runner's threads are). It is nudged as a board nudges one, whatever T3 Code's state or
+the project mapping: a T3 Code that is briefly down (restarting) is waited for, up to ten minutes, and one that refuses
+fails the run. It never starts a second agent on the PR's branch beside a thread that may pick up again, and a stale
+thread isn't nudged at all (Fix PRs' `liveThread` needs a snapshot seen lately). Only a thread in another T3 Code (the
+board's, from before the hand-over) can never be messaged from there, so the fix starts afresh from the PR's branch,
+which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail says "Started
+afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or `headless`, not
+`nudge`.
 
 An agent in such a thread uses whatever MCP servers the user's CLI config on the machine names, like a thread the user
-starts there: the runner's own MCP endpoint is passed only to its headless runs.
+starts there: the runner's own MCP endpoint is passed only to its headless runs, hence the check above.
 
 #### Orchestrate while the board is away
 

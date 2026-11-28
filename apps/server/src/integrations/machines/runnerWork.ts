@@ -7,11 +7,13 @@ import {
   MachineOperationRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
+  BRAND,
   implementingThread,
   taskLabel,
   type AppSettings,
   type MachineJobState,
   type MachineT3Status,
+  type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
@@ -104,21 +106,46 @@ export function createT3Blocker(deps: {
   status: () => MachineT3Status;
   /** A board's own runner: it shares that board's T3 Code and has no Projects card to add a project from. */
   hosted?: boolean;
+  /**
+   * Why an agent in a T3 Code thread here couldn't reach this runner's MCP server, or null when it can. The thread
+   * gets only the servers the user's CLI config names, unlike a headless run, which is given this runner's; without
+   * one, it couldn't read its task. Left out on a board's own runner, whose board passes such calls on to it.
+   */
+  agentMcp?: () => Promise<string | null>;
 }): (task: Pick<TaskSummary, "projectId">) => Promise<string | null> {
   return async (task) => {
     if (t3StateBlocker(deps.status())) await deps.t3.test().catch(() => null);
     const off = t3StateBlocker(deps.status());
     if (off) return off;
     const project = deps.services().projects.get(task.projectId);
+    let found: boolean;
     try {
-      if (await deps.t3.projectFor(project.id)) return null;
+      found = (await deps.t3.projectFor(project.id)) !== null;
     } catch (error) {
       return `its T3 Code couldn't say whether it has ${project.title} (${messageOf(error)})`;
     }
-    return deps.hosted
-      ? `its T3 Code has no project for ${project.title}`
-      : `its T3 Code has no project for ${project.title}; add it under Settings › Machines, in its Projects`;
+    if (!found) {
+      return deps.hosted
+        ? `its T3 Code has no project for ${project.title}`
+        : `its T3 Code has no project for ${project.title}; add it under Settings › Machines, in its Projects`;
+    }
+    return deps.agentMcp ? deps.agentMcp() : null;
   };
+}
+
+/**
+ * Why an agent in a T3 Code thread on this runner couldn't reach its MCP server, from the providers' check: no CLI
+ * found here has an entry pointing at it. Which CLI T3 Code will run isn't known before the launch, so any one counts.
+ */
+export async function agentMcpBlocker(status: () => Promise<ProvidersStatus>): Promise<string | null> {
+  let providers: ProvidersStatus;
+  try {
+    providers = await status();
+  } catch (error) {
+    return `its CLIs' MCP servers couldn't be checked (${messageOf(error)})`;
+  }
+  if (providers.providers.some((p) => p.cli?.found && p.mcp?.registered)) return null;
+  return `none of its CLIs has an MCP server for ${BRAND.name} on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code`;
 }
 
 /**
@@ -157,23 +184,22 @@ export function createMachineRunner(deps: {
       const task = request.run.taskId ? s.tasks.summary(request.run.taskId) : null;
       const { runner } = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
       const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
-      const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
       const notes: string[] = [];
       if (request.kind === "nudge") {
         const thread = task ? implementingThread(task) : null;
-        if (thread && deps.ownThread(thread) && wantsT3 && !blocker) return deps.local.start(request, update);
+        // A thread in this machine's own T3 Code is nudged as a board nudges one: a T3 Code that is briefly down is
+        // waited for, and one that refuses fails the run. Never a second agent on the branch beside a thread that may
+        // pick up again; the thread needs no project mapping to be messaged either.
+        if (thread && deps.ownThread(thread)) return deps.local.start(request, update);
         if (!request.workspace?.branch) {
-          throw new Error(
-            `The task's T3 Code thread can't be reached on ${name}, and nothing names a branch to work on`,
-          );
+          throw new Error(`The task's T3 Code thread is in another T3 Code than ${name}'s, and nothing names a branch`);
         }
-        const why = !thread
-          ? "the task has no T3 Code thread to nudge"
-          : deps.ownThread(thread)
-            ? "the task's T3 Code thread can't be reached"
-            : "the task's T3 Code thread is in another T3 Code";
-        notes.push(`Started afresh on ${name}: ${why}.`);
+        // Only another T3 Code's thread (the board's, from before the hand-over) can never be messaged from here.
+        notes.push(
+          `Started afresh on ${name}: ${thread ? "the task's T3 Code thread is in another T3 Code" : "the task has no T3 Code thread to nudge"}.`,
+        );
       }
+      const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
       const keep = wantsT3 && !blocker;
       if (wantsT3 && blocker) notes.push(`Ran headless on ${name}: ${blocker}.`);
       const sent = asRunnerRequest(request, keep);
