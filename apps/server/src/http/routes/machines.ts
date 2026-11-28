@@ -59,6 +59,11 @@ export function registerMachinesRoutes(app: Hono, { integrations, hostedRunner }
     "/api/machines/:id/check",
     handle(async (c) => c.json(await machines.check(idParam(c)))),
   );
+  // Checks again now what the machine is ready for (its ssh login and status), when the card or a menu opens.
+  app.post(
+    "/api/machines/:id/readiness",
+    handle(async (c) => c.json(await machines.checkReadiness(idParam(c)))),
+  );
   app.post(
     "/api/machines/:id/pair",
     handle(async (c) => c.json(await machines.repair(idParam(c), (await parseBody(c, RepairMachineInput)).code))),

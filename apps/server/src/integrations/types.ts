@@ -57,6 +57,7 @@ import type { BridgeChannel } from "./machines/bridgeChannel.ts";
 import type { Checkouts } from "./machines/checkouts.ts";
 import type { MachineJobs } from "./machines/jobs.ts";
 import type { LoginDetector } from "./machines/logins.ts";
+import type { ReadinessDetector } from "./machines/readiness.ts";
 import type { RemoteWork } from "./machines/remoteWork.ts";
 import type { RunnerWork } from "./machines/runnerWork.ts";
 import type { AutopilotSync } from "./machines/autopilotSync.ts";
@@ -72,6 +73,8 @@ import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 /** A runner's own state, for the machine API (docs/features/remote-machines.md#status-and-logins). */
 export interface RunnerHost {
   logins: LoginDetector;
+  /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
+  readiness: ReadinessDetector;
   updater: SelfUpdater;
   /** How this runner asks its board something: carried back on the board's own polls. */
   bridge: BridgeChannel;

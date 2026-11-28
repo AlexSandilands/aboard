@@ -1,12 +1,13 @@
 // Pure helpers for Settings › Integrations › Machines: what a machine's closed row says, and the sentences in it.
 import {
   BRAND,
-  MACHINE_PUSH_CHECKING,
+  machineReadiness,
   type Machine,
-  type MachineLogin,
-  type MachinePush,
   type MachineRoute,
   type MachineT3State,
+  type ProviderId,
+  type ReadinessGroupView,
+  type ReadinessRow,
 } from "@repo/contracts";
 import type { StatusTone } from "../settingsLayout";
 
@@ -24,39 +25,21 @@ export interface MachineSummary {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** A login the machine doesn't have. `unknown` isn't counted: the check failed, which says nothing of the login. */
-export const loginMissing = (login: MachineLogin): boolean => login.state === "logged-out" || login.state === "missing";
+/** "a", "a and b", "a, b and c". */
+export const listWords = (words: readonly string[]): string =>
+  words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
-/**
- * The logins the card shows. Once the machine checks each project's push, those rows stand for git, and the
- * machine-wide git check (which passes on any helper or key) is dropped: it said "logged in" where a push failed.
- */
-export function shownLogins(machine: Machine): MachineLogin[] {
-  const logins = machine.logins ?? [];
-  // Only a push that was actually tried says more than the git login; until then (not cloned, still being checked)
-  // the machine-wide check is all there is.
-  const tried = machine.pushes?.some((push) => push.state === "ok" || push.state === "failing");
-  return tried ? logins.filter((login) => login.name !== "git") : logins;
+/** A check as a tile names it: short, since the tile lists every one that needs the user. */
+const shortName = (row: ReadinessRow): string =>
+  row.id === "ssh" ? "ssh login" : row.id.startsWith("push:") ? "git push" : row.name;
+
+/** A tile's second line: what the group unlocks when it is ready, else what stands in its way. */
+export function groupNeeds(group: ReadinessGroupView): string {
+  if (group.state === "ready") return group.what;
+  if (group.missing.length === 0) return "Can't tell yet";
+  const names = [...new Set(group.missing.map(shortName))];
+  return `${listWords(names)} ${group.missing.every((r) => r.state === "missing") ? "missing" : "to fix"}`;
 }
-
-/** A project the machine can't push from. `unknown` and `not-cloned` aren't counted: nothing was refused. */
-export const pushFailing = (push: MachinePush): boolean => push.state === "failing";
-
-/** How a project's push reads beside its name. */
-export const PUSH_WORDS: Record<MachinePush["state"], string> = {
-  ok: "Can push",
-  failing: "Can't push",
-  "not-cloned": "Not cloned yet",
-  unknown: "Couldn't check",
-};
-
-/** How a project's push reads, telling a first check still running from one that couldn't be made. */
-export const pushWords = (push: MachinePush): string =>
-  push.state === "unknown" && push.detail === MACHINE_PUSH_CHECKING ? "Checking" : PUSH_WORDS[push.state];
-
-/** "git push · aboard (https)": the project, and the transport when known. */
-export const pushName = (push: MachinePush): string =>
-  `git push · ${push.title}${push.transport && push.transport !== "other" ? ` (${push.transport})` : ""}`;
 
 /** Whether a route's URL is a Tailscale address (100.64.0.0/10) or MagicDNS name. */
 function onTailnet(url: string): boolean {
@@ -70,7 +53,7 @@ function onTailnet(url: string): boolean {
   return host.endsWith(".ts.net") || (a === 100 && b !== undefined && b >= 64 && b <= 127);
 }
 
-export function machineSummary(machine: Machine): MachineSummary {
+export function machineSummary(machine: Machine, providersInUse?: readonly ProviderId[]): MachineSummary {
   const route = machine.activeRoute === null ? undefined : machine.routes[machine.activeRoute];
   const via = route
     ? route.kind === "ssh"
@@ -79,8 +62,11 @@ export function machineSummary(machine: Machine): MachineSummary {
         ? " over Tailscale"
         : " directly"
     : "";
-  const missing = shownLogins(machine).filter(loginMissing).length;
-  const failingPushes = (machine.pushes ?? []).filter(pushFailing).length;
+  const view = machineReadiness(machine, providersInUse);
+  const headless = view.groups.find((g) => g.id === "headless")?.missing ?? [];
+  const missing = headless.filter((row) => row.id.startsWith("login:")).length;
+  const failingPushes = headless.filter((row) => row.id.startsWith("push:")).length;
+  const noSessions = view.groups.find((g) => g.id === "cli")?.state === "unavailable";
   const badges: MachineSummary["badges"] = [];
   if (machine.connection === "connected" && missing > 0) {
     badges.push({ tone: "warning", label: `${plural(missing, "login")} missing` });
@@ -88,6 +74,7 @@ export function machineSummary(machine: Machine): MachineSummary {
   if (machine.connection === "connected" && failingPushes > 0) {
     badges.push({ tone: "warning", label: `Can't push ${plural(failingPushes, "project")}` });
   }
+  if (machine.connection === "connected" && noSessions) badges.push({ tone: "error", label: "No CLI sessions" });
   const update = machine.update?.state;
   if (update === "waiting") badges.push({ tone: "info", label: "Update waiting" });
   if (update === "downloading" || update === "restarting") badges.push({ tone: "info", label: "Updating" });
@@ -118,17 +105,6 @@ export function machineSummary(machine: Machine): MachineSummary {
 
 /** `text` as a sentence to carry on from: one full stop at its end, whether or not it came with one. */
 export const asSentence = (text: string): string => `${text.trim().replace(/[.!?]+$/, "")}.`;
-
-/** How a login reads beside its name. */
-export const LOGIN_WORDS: Record<MachineLogin["state"], string> = {
-  ok: "Logged in",
-  "logged-out": "Not logged in",
-  missing: "Not installed",
-  unknown: "Couldn't check",
-};
-
-/** The name a login is shown under: git's is about pushing. */
-export const loginName = (login: MachineLogin): string => (login.name === "git" ? "git push" : login.name);
 
 /** "40s", "2m", "1m 20s": how long until `at`, from `now`; "a moment" once it is due. */
 export function untilLabel(at: string | null, now: number): string {
@@ -309,4 +285,28 @@ export function t3Line(machine: Machine): T3Line {
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };
   return { badge, text: texts[machine.t3.state], connect: true };
+}
+
+/** How long after a machine is first connected its row says what it can do yet. */
+export const CONNECT_SUMMARY_MS = 24 * 60 * 60_000;
+
+/**
+ * Whether the row shows what a newly connected machine can and can't do yet: once it answered with its logins, within
+ * a day of being connected, until the user dismisses it.
+ */
+export const showConnectSummary = (
+  machine: Pick<Machine, "connection" | "logins" | "createdAt">,
+  dismissed: boolean,
+  now: number,
+): boolean =>
+  !dismissed &&
+  machine.connection === "connected" &&
+  machine.logins !== null &&
+  now - Date.parse(machine.createdAt) < CONNECT_SUMMARY_MS;
+
+/** A group's line in that summary: ready, what it still needs, or that it can't be told yet. */
+export function connectLine(group: ReadinessGroupView): string {
+  if (group.state === "ready") return "Ready.";
+  if (group.missing.length === 0) return "Can't tell yet.";
+  return `Needs ${listWords([...new Set(group.missing.map(shortName))])}.`;
 }

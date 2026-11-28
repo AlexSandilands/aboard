@@ -123,6 +123,20 @@ describe("machine status", () => {
     expect(MachineStatus.parse({ ...base, pushes: [push, { ...push, state: "levitating" }] }).pushes).toEqual([push]);
   });
 
+  it("reads the OS and readiness items of a newer runner, dropping what it can't, and none from an older one", () => {
+    expect(MachineStatus.parse(base)).toMatchObject({ os: null, readiness: null });
+    const tmux = { id: "tmux", group: "cli", state: "missing", detail: null, fix: null };
+    const status = MachineStatus.parse({
+      ...base,
+      os: { id: "arch", name: "Arch Linux", packageManager: "pkgsrc" },
+      readiness: [tmux, { ...tmux, id: "x", group: "telepathy" }, { ...tmux, id: "y", state: "meh" }],
+    });
+    // A package manager this board has no command for reads as unknown; the rest of the OS stays.
+    expect(status.os).toEqual({ id: "arch", name: "Arch Linux", packageManager: null });
+    expect(status.readiness).toEqual([tmux]);
+    expect(MachineStatus.parse({ ...base, readiness: "yes" }).readiness).toBeNull();
+  });
+
   it("drops only the T3 part when its state is one this version doesn't know", () => {
     const status = MachineStatus.parse({ ...base, t3: { state: "sleeping", detail: null } });
     expect(status.t3).toBeNull();

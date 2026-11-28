@@ -25,6 +25,11 @@ export const AgentCliStatus = z.object({
   available: z.boolean(),
   /** The executable found, when it was. */
   path: z.string().nullable(),
+  /**
+   * Why it can't start, when that is more than "not installed here": for a task a machine holds, what the machine's
+   * checks found (cliSessionAvailability). Absent from older servers.
+   */
+  reason: z.string().nullable().optional(),
 });
 export type AgentCliStatus = z.infer<typeof AgentCliStatus>;
 

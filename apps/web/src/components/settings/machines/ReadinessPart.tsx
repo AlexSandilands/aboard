@@ -1,0 +1,256 @@
+import {
+  PROVIDERS,
+  storageKey,
+  machineReadiness,
+  type AppSettings,
+  type Machine,
+  type MachineCheckState,
+  type ProviderId,
+  type ReadinessGroupState,
+  type ReadinessGroupView,
+  type ReadinessRow,
+} from "@repo/contracts";
+import { useState, type Ref } from "react";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
+import { useCheckMachineReadiness } from "~/state/machines";
+import { useSettingsSelect } from "~/state/queries";
+import { CopyButton } from "../settingsLayout";
+import { Part } from "./MachinePart";
+import { connectLine, groupNeeds, listWords, showConnectSummary } from "./machines.logic";
+
+// The machine card's "Ready for" part (docs/features/remote-machines.md#ready-for): a tile per kind of work the board
+// starts there, then only what needs the user, each with the command that fixes it; every check behind "Show all".
+
+type Mark = { variant: "success" | "warning" | "error" | "outline"; mark: string };
+
+const CHECK_MARKS: Record<MachineCheckState, Mark> = {
+  ok: { variant: "success", mark: "✓" },
+  failing: { variant: "warning", mark: "!" },
+  missing: { variant: "error", mark: "✕" },
+  unknown: { variant: "outline", mark: "?" },
+};
+
+const GROUP_MARKS: Record<ReadinessGroupState, Mark> = {
+  ready: CHECK_MARKS.ok,
+  partial: CHECK_MARKS.failing,
+  unavailable: CHECK_MARKS.missing,
+  unknown: CHECK_MARKS.unknown,
+};
+
+const TILE_TONES: Record<ReadinessGroupState, string> = {
+  ready: "border-border",
+  partial: "border-warning/40 bg-warning/8 dark:bg-warning/12",
+  unavailable: "border-destructive/40 bg-destructive/8 dark:bg-destructive/12",
+  unknown: "border-border",
+};
+
+function MarkBadge({ mark }: { mark: Mark }) {
+  return (
+    <Badge variant={mark.variant} aria-hidden className="w-6 shrink-0 justify-center">
+      {mark.mark}
+    </Badge>
+  );
+}
+
+/** One check: its mark, name and state, why, and the command that fixes it with where to run it. */
+export function CheckRow({ row, machineName }: { row: ReadinessRow; machineName: string }) {
+  return (
+    <li className="flex min-w-0 items-start gap-2">
+      <MarkBadge mark={CHECK_MARKS[row.state]} />
+      <div className="min-w-0">
+        <span className="font-mono text-xs break-words">{row.name}</span>{" "}
+        <span className="text-xs text-muted-foreground">{row.words}</span>
+        {row.detail ? <p className="text-xs break-words text-muted-foreground">{row.detail}</p> : null}
+        {row.fix ? (
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
+            <code className="min-w-0 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-xs break-all">
+              {row.fix.command}
+            </code>
+            <CopyButton text={row.fix.command} label="Copy command" />
+            <span className="text-2xs text-muted-foreground">
+              {row.fix.where === "here" ? "on this machine" : `on ${machineName}`}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function Tile({ group }: { group: ReadinessGroupView }) {
+  return (
+    <div className={cn("flex min-w-0 items-start gap-2 rounded-lg border px-2.5 py-2", TILE_TONES[group.state])}>
+      <MarkBadge mark={GROUP_MARKS[group.state]} />
+      <div className="min-w-0">
+        <p className="text-xs font-semibold">{group.title}</p>
+        <p className="text-xs break-words text-muted-foreground">{groupNeeds(group)}</p>
+      </div>
+    </div>
+  );
+}
+
+const NO_PROVIDERS: ProviderId[] = [];
+const activeIds = (settings: AppSettings): ProviderId[] => settings.providers.filter((p) => p.enabled).map((p) => p.id);
+
+const providerNames = (ids: readonly ProviderId[]) => listWords(ids.map((id) => PROVIDERS[id].label));
+
+/** The part, for a machine the board has heard from. `providersInUse` is the server's (MachinesResponse). */
+export function ReadinessPart({
+  machine,
+  providersInUse,
+  anchorRef,
+}: {
+  machine: Machine;
+  providersInUse: readonly ProviderId[] | undefined;
+  /** Where the connect summary's "See what's missing" scrolls to. */
+  anchorRef?: Ref<HTMLDivElement>;
+}) {
+  const check = useCheckMachineReadiness();
+  const [all, setAll] = useState(false);
+  const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
+  if (machine.connection === "needs-update" || !machine.logins) {
+    return (
+      <Part title="Ready for" ref={anchorRef}>
+        <p className="text-xs text-muted-foreground">
+          {machine.connection === "needs-update"
+            ? "Not read while the machine can't be talked to."
+            : "Read once the machine is connected."}
+        </p>
+      </Part>
+    );
+  }
+  const view = machineReadiness(machine, providersInUse, active);
+  const missing = view.groups.flatMap((g) => g.missing);
+  const unknown = view.groups.every((g) => g.state === "unknown" || g.state === "ready") && missing.length === 0;
+  return (
+    <Part
+      title="Ready for"
+      ref={anchorRef}
+      action={
+        <Button size="xs" variant="ghost" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          {check.isPending ? "Checking…" : "Check now"}
+        </Button>
+      }
+    >
+      <div className="grid gap-1.5 sm:grid-cols-3">
+        {view.groups.map((group) => (
+          <Tile key={group.id} group={group} />
+        ))}
+      </div>
+      {missing.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-medium">Needs you</p>
+          <ul className="grid gap-y-2">
+            {missing.map((row) => (
+              <CheckRow key={row.id} row={row} machineName={machine.name} />
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {unknown && view.groups.some((g) => g.state === "unknown")
+            ? `Some checks can't be made yet; nothing is turned off meanwhile.`
+            : `Everything the board uses on ${machine.name} is in place.`}
+        </p>
+      )}
+      <div>
+        <Button size="xs" variant="ghost" className="-ms-1.5" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Hide the checks" : "Show all checks"}
+        </Button>
+      </div>
+      {all ? (
+        <div className="flex flex-col gap-3">
+          {view.groups.map((group) => (
+            <div key={group.id} className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium">
+                {group.title} <span className="font-normal text-muted-foreground">· {group.what}</span>
+              </p>
+              <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+                {group.rows.map((row) => (
+                  <CheckRow key={row.id} row={row} machineName={machine.name} />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        {view.notChecked.length > 0
+          ? `${providerNames(view.notChecked)} ${view.notChecked.length === 1 ? "isn't" : "aren't"} checked: nothing that runs on ${machine.name} uses ${view.notChecked.length === 1 ? "it" : "them"}. `
+          : ""}
+        Agents on {machine.name} use its own logins and tools. Fix things there yourself; the board checks again within
+        a minute.
+      </p>
+    </Part>
+  );
+}
+
+const dismissedKey = (id: string) => storageKey(`machine-connected-seen:${id}`);
+
+function readDismissed(id: string): boolean {
+  try {
+    return localStorage.getItem(dismissedKey(id)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The first day after a machine is connected, a callout on its row says what it can do so far, per kind of work, so
+ * nothing is a surprise on the first launch. Got it hides it for good on this browser.
+ */
+export function ConnectSummary({
+  machine,
+  providersInUse,
+  onShowAll,
+}: {
+  machine: Machine;
+  providersInUse: readonly ProviderId[] | undefined;
+  onShowAll: () => void;
+}) {
+  const [dismissed, setDismissed] = useState(() => readDismissed(machine.id));
+  // When the card was opened: the day it shows for is counted from there, not on every render.
+  const [now] = useState(() => Date.now());
+  if (!showConnectSummary(machine, dismissed, now)) return null;
+  const view = machineReadiness(machine, providersInUse);
+  const dismiss = () => {
+    try {
+      localStorage.setItem(dismissedKey(machine.id), "1");
+    } catch {
+      // Not kept: it shows again next time, and stops after a day anyway.
+    }
+    setDismissed(true);
+  };
+  return (
+    <div className="px-3 pt-3 sm:px-4">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm">
+        <p>
+          <strong className="font-semibold">{machine.name} is connected.</strong> Here is what it can do so far.
+        </p>
+        <ul className="grid gap-1.5">
+          {view.groups.map((group) => (
+            <li key={group.id} className="flex min-w-0 items-start gap-2">
+              <MarkBadge mark={GROUP_MARKS[group.state]} />
+              <span className="min-w-0 pt-px text-xs">
+                <span className="font-semibold">{group.title}</span>{" "}
+                <span className="text-muted-foreground">{connectLine(group)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-center gap-2">
+          {view.groups.some((g) => g.missing.length > 0) ? (
+            <Button size="xs" variant="outline" onClick={onShowAll}>
+              See what's missing
+            </Button>
+          ) : null}
+          <Button size="xs" variant="ghost" onClick={dismiss}>
+            Got it
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

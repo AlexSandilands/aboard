@@ -1,6 +1,13 @@
 import { createUsageSweep } from "./usageSweep.ts";
 import { randomUUID } from "node:crypto";
-import { taskLabel, epicBranchName, planningSessionLabel, type AutopilotRun, type T3ThreadRef } from "@repo/contracts";
+import {
+  cliSessionAvailability,
+  taskLabel,
+  epicBranchName,
+  planningSessionLabel,
+  type AutopilotRun,
+  type T3ThreadRef,
+} from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
 import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
 import { createDigestGenerator } from "../autopilot/digest.ts";
@@ -55,6 +62,7 @@ import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./machines/logins.ts";
+import { createReadinessDetector, type ReadinessProbes } from "./machines/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./machines/selfUpdate.ts";
 import { createRouteOpener, type TunnelDeps } from "./machines/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
@@ -136,6 +144,7 @@ export interface IntegrationOverrides {
   /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
   runnerHost?: {
     logins?: Partial<LoginProbes>;
+    readiness?: Partial<ReadinessProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
     /** The operations task-less jobs may name, instead of MACHINE_OPERATIONS. */
@@ -272,6 +281,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner ? {} : { remote: () => remoteWork }),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    sessionAvailability: (machineId, harness) => {
+      const machine = machines.list().machines.find((m) => m.id === machineId);
+      return machine ? cliSessionAvailability(machine, harness) : { state: "unknown", reason: null };
+    },
     linked: (linkId) => {
       sessions.refresh(deps.services().links.get(linkId)).catch((error: unknown) => {
         (overrides.log ?? console).warn(`[sessions] couldn't refresh ${linkId}: ${messageOf(error)}`);
@@ -518,6 +531,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           .filter(({ remoteUrl }) => remoteUrl !== null)
           .map(({ boardId, project }) => ({ projectId: boardId, title: project.title, dir: project.workspaceRoot })),
     }),
+    readiness: createReadinessDetector(
+      {
+        enabledProviders: () =>
+          deps
+            .services()
+            .settings.get()
+            .providers.filter((p) => p.enabled)
+            .map((p) => p.id),
+      },
+      overrides.runnerHost?.readiness,
+    ),
     updater: createSelfUpdater({
       runsInFlight: workInFlight,
       ...(deps.config.hostedBy ? { withApp: true } : {}),

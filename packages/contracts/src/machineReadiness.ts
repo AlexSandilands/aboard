@@ -1,0 +1,461 @@
+import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
+import type { RunnerChoice } from "./autopilot.ts";
+import type {
+  Machine,
+  MachineCheckState,
+  MachineFix,
+  MachineLogin,
+  MachineOs,
+  MachinePush,
+  MachineReadinessGroup,
+  MachineReadinessItem,
+  PackageManager,
+} from "./machines.ts";
+import { MACHINE_PUSH_CHECKING } from "./machines.ts";
+import type { ModelChoice } from "./modelProfiles.ts";
+import { MODEL_TIERS } from "./modelTiers.ts";
+import { OPERATIONS, resolveOperationModel, type OperationId, type OperationNeed } from "./operations.ts";
+import { PROVIDERS, type ProviderId } from "./providers.ts";
+import type { AppSettings } from "./schemas.ts";
+
+// What a connected machine is ready for (docs/features/remote-machines.md#ready-for): which providers are worth
+// checking there, the fix command for what is missing, and the card's three groups (headless runs, T3 Code threads,
+// CLI sessions) built from what the machine reported and the board's own ssh check. The hand-off menu and the launch
+// options read the CLI sessions group to stop offering a session that would fail.
+
+// ── Fix commands ─────────────────────────────────────────────────────────
+
+/** What a fix command can install: a package, or a CLI harness. */
+export type InstallTool = "tmux" | "gh" | "git" | AgentHarness;
+
+/** Each tool's package name, where a package manager calls it something else. */
+const PACKAGE_NAMES: Record<"tmux" | "gh" | "git", Partial<Record<PackageManager, string>>> = {
+  tmux: {},
+  gh: { pacman: "github-cli", apk: "github-cli" },
+  git: {},
+};
+
+const INSTALLS: Record<PackageManager, (pkg: string) => string> = {
+  pacman: (pkg) => `sudo pacman -S ${pkg}`,
+  apt: (pkg) => `sudo apt install ${pkg}`,
+  dnf: (pkg) => `sudo dnf install ${pkg}`,
+  zypper: (pkg) => `sudo zypper install ${pkg}`,
+  apk: (pkg) => `sudo apk add ${pkg}`,
+  brew: (pkg) => `brew install ${pkg}`,
+};
+
+/** Each CLI's own install, the same wherever npm is: no package manager carries all three. */
+const CLI_INSTALLS: Record<AgentHarness, string> = {
+  "claude-code": "npm install -g @anthropic-ai/claude-code",
+  codex: "npm install -g @openai/codex",
+  "copilot-cli": "npm install -g @github/copilot",
+};
+
+/**
+ * The command that installs `tool` on a machine with `os`, or null when its package manager isn't known. Nothing here
+ * runs it: the user does, on the machine.
+ */
+export function installFix(tool: InstallTool, os: MachineOs | null): MachineFix | null {
+  if (AgentHarness.safeParse(tool).success) return { command: CLI_INSTALLS[tool as AgentHarness], where: "machine" };
+  const pm = os?.packageManager;
+  if (!pm) return null;
+  const name = tool as "tmux" | "gh" | "git";
+  return { command: INSTALLS[pm](PACKAGE_NAMES[name][pm] ?? name), where: "machine" };
+}
+
+/** What a login's own fix is: the command that logs it in on the machine. */
+const LOGIN_COMMANDS: Partial<Record<MachineLogin["name"], string>> = {
+  claude: "claude",
+  codex: "codex login",
+  gh: "gh auth login",
+  git: "gh auth setup-git",
+};
+
+const LOGIN_TOOLS: Record<MachineLogin["name"], InstallTool> = {
+  claude: "claude-code",
+  codex: "codex",
+  gh: "gh",
+  git: "git",
+};
+
+// ── Which providers are in use ───────────────────────────────────────────
+
+/** An automation switched on at some scope, as its config there resolves. */
+export interface AutomationInUse {
+  operation: OperationId;
+  /** Its model choice there; null or `inherit` takes the board's setting for the operation, then the task's. */
+  choice: ModelChoice | null;
+  /** What its runs ask beyond the operation's needs (a custom automation's tools). */
+  needs?: readonly OperationNeed[];
+  /** Where its runs go: `t3` and `auto` may start T3 Code threads. Null for one with no runner choice. */
+  runner: RunnerChoice | null;
+}
+
+export type ProvidersInUseSettings = Pick<
+  AppSettings,
+  | "providers"
+  | "handoffMenus"
+  | "customHandoffs"
+  | "operationModels"
+  | "modelTiers"
+  | "modelProfiles"
+  | "headlessReviewEnabled"
+>;
+
+/**
+ * The providers worth checking on a machine: added and on in Settings → Agents → Providers, and used by something that
+ * would run there. That is a hand-off the menus show (its own target, or a custom hand-off's), or a run an automation
+ * starts (or the board reviewer), resolved as resolveOperationModel would for a task on each tier and each custom
+ * model a label picks, since a task's own model is what `inherit` comes down to. T3 Code counts for a T3 hand-off, or
+ * an automation whose runner may start a thread. In the user's Providers order.
+ */
+export function configuredProviders(
+  settings: ProvidersInUseSettings,
+  automations: readonly AutomationInUse[],
+): ProviderId[] {
+  const active = settings.providers.filter((p) => p.enabled).map((p) => p.id);
+  const used = new Set<ProviderId>();
+  for (const id of active) {
+    const target = PROVIDERS[id].handoff;
+    if (target && settings.handoffMenus[target]) used.add(id);
+  }
+  for (const handoff of settings.customHandoffs) used.add(handoff.target);
+
+  const runs: AutomationInUse[] = [
+    ...automations,
+    ...(settings.headlessReviewEnabled ? [{ operation: "boardReviewer" as const, choice: null, runner: null }] : []),
+  ];
+  // What `inherit` can come down to on a task: no model (the light tier), each tier, each custom model a label picks.
+  const tasks = [
+    null,
+    ...MODEL_TIERS.map((t) => ({ labels: [], suggestedModel: { tier: t.value, reason: null } })),
+    ...settings.modelProfiles.flatMap((p) => (p.labels[0] ? [{ labels: [p.labels[0]], suggestedModel: null }] : [])),
+  ];
+  for (const run of runs) {
+    if (run.runner === "t3" || run.runner === "auto") used.add("t3-code");
+    if (run.runner === "t3") continue;
+    for (const task of OPERATIONS[run.operation].taskScoped ? tasks : [null]) {
+      const resolved = resolveOperationModel(
+        run.operation,
+        { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}) },
+        settings,
+      );
+      if (resolved.ok) used.add(resolved.provider);
+    }
+  }
+  return active.filter((id) => used.has(id));
+}
+
+// ── The card's groups ────────────────────────────────────────────────────
+
+/** One line of a group: what was checked, how it is, and what fixes it. */
+export interface ReadinessRow {
+  id: string;
+  group: MachineReadinessGroup;
+  /** `claude`, `git push · aboard (https)`, `ssh engine`, `tmux`. */
+  name: string;
+  state: MachineCheckState;
+  /** How the state reads beside the name: "Logged in", "Not installed". */
+  words: string;
+  detail: string | null;
+  fix: MachineFix | null;
+}
+
+/**
+ * `ready`: every check passed. `partial`: something to fix, but it still works for some things (one provider's login,
+ * one CLI). `unavailable`: it can't do this at all until fixed. `unknown`: not known yet, or the runner can't tell.
+ */
+export type ReadinessGroupState = "ready" | "partial" | "unavailable" | "unknown";
+
+export interface ReadinessGroupView {
+  id: MachineReadinessGroup;
+  title: string;
+  /** What it unlocks, in a few words. */
+  what: string;
+  state: ReadinessGroupState;
+  rows: ReadinessRow[];
+  /** The rows that need the user (missing or failing). */
+  missing: ReadinessRow[];
+}
+
+export interface MachineReadinessView {
+  groups: ReadinessGroupView[];
+  /** Providers added and on that nothing on the machine uses, so they aren't checked there. */
+  notChecked: ProviderId[];
+}
+
+type ReadinessMachine = Pick<
+  Machine,
+  "name" | "version" | "connection" | "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh"
+>;
+
+const GROUP_INFO: Record<MachineReadinessGroup, { title: string; what: string }> = {
+  headless: { title: "Headless runs", what: "Autopilot and automations" },
+  t3: { title: "T3 Code threads", what: "New T3 Code thread" },
+  cli: { title: "CLI sessions", what: "A CLI session in a terminal" },
+};
+
+const bad = (row: ReadinessRow) => row.state === "missing" || row.state === "failing";
+
+const LOGIN_STATES: Record<MachineLogin["state"], [MachineCheckState, string]> = {
+  ok: ["ok", "Logged in"],
+  "logged-out": ["failing", "Not logged in"],
+  missing: ["missing", "Not installed"],
+  unknown: ["unknown", "Couldn't check"],
+};
+
+const PUSH_STATES: Record<MachinePush["state"], [MachineCheckState, string]> = {
+  ok: ["ok", "Can push"],
+  failing: ["failing", "Can't push"],
+  // Nothing was refused: it is checked once there is a checkout.
+  "not-cloned": ["unknown", "Not cloned yet"],
+  unknown: ["unknown", "Couldn't check"],
+};
+
+/** "git push · aboard (https)": the project, and the transport when known. */
+export const pushName = (push: Pick<MachinePush, "title" | "transport">): string =>
+  `git push · ${push.title}${push.transport && push.transport !== "other" ? ` (${push.transport})` : ""}`;
+
+/** The headless providers whose login a machine reports. Copilot CLI has no login check. */
+const HARNESS_LOGINS: Partial<Record<AgentHarness, MachineLogin["name"]>> = { "claude-code": "claude", codex: "codex" };
+
+function headlessRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): ReadinessRow[] {
+  const logins = machine.logins ?? [];
+  // Once a project's push was actually tried, those rows stand for git: the machine-wide check passes on any helper.
+  const tried = machine.pushes?.some((push) => push.state === "ok" || push.state === "failing");
+  const shown = logins.filter((login) => {
+    if (login.name === "git") return !tried;
+    if (login.name === "gh") return true;
+    return AgentHarness.options.some((h) => HARNESS_LOGINS[h] === login.name && inUse.has(h));
+  });
+  const rows: ReadinessRow[] = shown.map((login) => {
+    const [state, words] = LOGIN_STATES[login.state];
+    const fix =
+      login.state === "missing"
+        ? installFix(LOGIN_TOOLS[login.name], machine.os)
+        : login.state === "logged-out" && LOGIN_COMMANDS[login.name]
+          ? { command: LOGIN_COMMANDS[login.name]!, where: "machine" as const }
+          : null;
+    return {
+      id: `login:${login.name}`,
+      group: "headless",
+      name: login.name === "git" ? "git push" : login.name,
+      state,
+      words,
+      detail: login.detail,
+      fix,
+    };
+  });
+  for (const push of machine.pushes ?? []) {
+    const [state, words] = PUSH_STATES[push.state];
+    rows.push({
+      id: `push:${push.projectId}`,
+      group: "headless",
+      name: pushName(push),
+      state,
+      words: push.state === "unknown" && push.detail === MACHINE_PUSH_CHECKING ? "Checking" : words,
+      detail: push.detail,
+      fix: push.state === "failing" && push.command ? { command: push.command, where: "machine" } : null,
+    });
+  }
+  return rows;
+}
+
+function headlessState(rows: readonly ReadinessRow[], inUse: ReadonlySet<ProviderId>): ReadinessGroupState {
+  // Every row unknown, or none at all: nothing to go by.
+  if (rows.every((r) => r.state === "unknown")) return "unknown";
+  if (!rows.some(bad)) return "ready";
+  // No provider in use can log in: nothing can run there at all.
+  const providerRows = rows.filter((r) =>
+    AgentHarness.options.some((h) => inUse.has(h) && r.id === `login:${HARNESS_LOGINS[h]}`),
+  );
+  return providerRows.length > 0 && providerRows.every(bad) ? "unavailable" : "partial";
+}
+
+function t3Row(machine: ReadinessMachine): ReadinessRow {
+  const base = { id: "t3", group: "t3" as const, name: "T3 Code", fix: null };
+  const t3 = machine.t3;
+  if (!t3) {
+    return {
+      ...base,
+      state: "unknown",
+      words: "Couldn't check",
+      detail: machine.connection === "connected" ? olderRunner(machine) : null,
+    };
+  }
+  switch (t3.state) {
+    case "connected":
+      return { ...base, state: "ok", words: "Connected", detail: null };
+    case "read-only":
+      return {
+        ...base,
+        state: "failing",
+        words: "Read-only",
+        detail: "Its connection can't start threads. Connect it again with a link that allows operating.",
+      };
+    case "not-connected":
+      return { ...base, state: "missing", words: "Not connected", detail: "Connect it under T3 Code on the machine." };
+    case "not-running":
+      return { ...base, state: "missing", words: "Not running", detail: t3.detail };
+    case "error":
+      return { ...base, state: "failing", words: "Refused", detail: t3.detail };
+  }
+}
+
+const olderRunner = (machine: ReadinessMachine) =>
+  `${machine.name}'s runner${machine.version ? ` (${machine.version})` : ""} doesn't report this. Update it to check.`;
+
+function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): ReadinessRow[] {
+  const ssh = machine.ssh;
+  const sshRow: ReadinessRow = {
+    id: "ssh",
+    group: "cli",
+    name: ssh?.target ? `ssh ${ssh.target}` : "ssh",
+    ...(!ssh
+      ? { state: "unknown" as const, words: "Not checked yet", detail: null, fix: null }
+      : ssh.state === "ok"
+        ? { state: "ok" as const, words: "Key login works", detail: null, fix: null }
+        : ssh.state === "none"
+          ? {
+              state: "missing" as const,
+              words: "No SSH route",
+              detail:
+                ssh.detail ??
+                `Sessions on ${machine.name} open over SSH. Add an SSH route under Routes, or reach it over Tailscale.`,
+              fix: null,
+            }
+          : {
+              state: ssh.state === "failing" ? ("failing" as const) : ("unknown" as const),
+              words: ssh.state === "failing" ? "Can't log in" : "Couldn't check",
+              detail: ssh.detail,
+              fix: ssh.fix,
+            }),
+  };
+  const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
+  const fromRunner = (id: string, name: string): ReadinessRow => {
+    const item: MachineReadinessItem | undefined = items.get(id);
+    if (!item) {
+      return {
+        id,
+        group: "cli",
+        name,
+        state: "unknown",
+        words: "Couldn't check",
+        detail: machine.readiness === null && machine.connection === "connected" ? olderRunner(machine) : null,
+        fix: null,
+      };
+    }
+    const words =
+      item.state === "ok"
+        ? "Installed"
+        : item.state === "missing"
+          ? "Not installed"
+          : item.state === "failing"
+            ? "Not usable"
+            : "Couldn't check";
+    return { id, group: "cli", name, state: item.state, words, detail: item.detail, fix: item.fix };
+  };
+  return [
+    sshRow,
+    fromRunner("tmux", "tmux"),
+    ...AgentHarness.options.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli)),
+  ];
+}
+
+/** ssh and tmux: without either, no CLI session opens there at all. */
+const BLOCKS_ALL_CLIS = new Set(["ssh", "tmux"]);
+
+function cliState(rows: readonly ReadinessRow[]): ReadinessGroupState {
+  if (rows.some((r) => BLOCKS_ALL_CLIS.has(r.id) && bad(r))) return "unavailable";
+  const clis = rows.filter((r) => r.id.startsWith("cli:"));
+  if (clis.length > 0 && clis.every(bad)) return "unavailable";
+  if (rows.some(bad)) return "partial";
+  return rows.every((r) => r.state === "ok") ? "ready" : "unknown";
+}
+
+/** Every provider, when the server didn't say which are in use. */
+const ALL_PROVIDERS: readonly ProviderId[] = Object.keys(PROVIDERS) as ProviderId[];
+
+/**
+ * The card's groups for a machine, from what it last reported and the board's ssh check. Only the providers in use are
+ * listed (all when `providersInUse` is unknown); T3 Code's group only when it is one of them.
+ */
+export function machineReadiness(
+  machine: ReadinessMachine,
+  providersInUse: readonly ProviderId[] | undefined,
+  activeProviders: readonly ProviderId[] = [],
+): MachineReadinessView {
+  const inUse = new Set(providersInUse ?? ALL_PROVIDERS);
+  const group = (id: MachineReadinessGroup, rows: ReadinessRow[], state: ReadinessGroupState): ReadinessGroupView => ({
+    id,
+    ...GROUP_INFO[id],
+    state,
+    rows,
+    missing: rows.filter(bad),
+  });
+  const headless = headlessRows(machine, inUse);
+  const cli = cliRows(machine, inUse);
+  const groups = [group("headless", headless, headlessState(headless, inUse))];
+  if (inUse.has("t3-code")) {
+    const t3 = t3Row(machine);
+    groups.push(group("t3", [t3], t3.state === "ok" ? "ready" : bad(t3) ? "unavailable" : "unknown"));
+  }
+  groups.push(group("cli", cli, cliState(cli)));
+  return { groups, notChecked: activeProviders.filter((id) => !inUse.has(id)) };
+}
+
+// ── Before a session is offered ──────────────────────────────────────────
+
+/**
+ * Whether a CLI session of `harness` can open on the machine: `unavailable` with the reason when a check says it
+ * can't, `unknown` when nothing is known for sure (an older runner, a machine not connected now, a check not made
+ * yet). Only `unavailable` turns a session off: the launch's own check still runs for everything else.
+ */
+export type SessionAvailability =
+  | { state: "available"; reason: null }
+  | { state: "unknown"; reason: null }
+  | { state: "unavailable"; reason: string };
+
+/** How long a passing or failing ssh check is believed; past that it reads as unknown. */
+export const SSH_CHECK_FRESH_MS = 15 * 60_000;
+
+type SessionMachine = Pick<Machine, "name" | "connection"> & Partial<Pick<Machine, "ssh" | "readiness">>;
+
+const freshSsh = (machine: SessionMachine, now: number): boolean =>
+  machine.ssh?.checkedAt ? now - Date.parse(machine.ssh.checkedAt) < SSH_CHECK_FRESH_MS : false;
+
+/**
+ * Why no CLI session at all can open on the machine (no SSH route, an ssh login that asks for a password, no tmux),
+ * or null when nothing known stops them. What isn't known for sure (a machine not connected now, a check gone stale)
+ * stops nothing.
+ */
+export function cliSessionsBlocked(machine: SessionMachine, now: number = Date.now()): string | null {
+  if (machine.connection !== "connected") return null;
+  if (machine.ssh?.state === "none") return `There's no SSH route to ${machine.name}`;
+  if (machine.ssh?.state === "failing" && freshSsh(machine, now)) {
+    return `The board can't log in to ${machine.name} over SSH without a password`;
+  }
+  if (machine.readiness?.find((item) => item.id === "tmux")?.state === "missing") {
+    return `tmux isn't installed on ${machine.name}`;
+  }
+  return null;
+}
+
+export function cliSessionAvailability(
+  machine: SessionMachine,
+  harness: AgentHarness,
+  now: number = Date.now(),
+): SessionAvailability {
+  const unknown = { state: "unknown", reason: null } as const;
+  if (machine.connection !== "connected") return unknown;
+  const blocked = cliSessionsBlocked(machine, now);
+  if (blocked) return { state: "unavailable", reason: blocked };
+  const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
+  const cli = items.get(`cli:${harness}`);
+  if (cli?.state === "missing") {
+    return { state: "unavailable", reason: `${AGENT_HARNESSES[harness].cli} isn't installed on ${machine.name}` };
+  }
+  const known =
+    machine.ssh?.state === "ok" && freshSsh(machine, now) && items.get("tmux")?.state === "ok" && cli?.state === "ok";
+  return known ? { state: "available", reason: null } : unknown;
+}

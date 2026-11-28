@@ -1,5 +1,6 @@
 import {
   RUN_HERE,
+  cliSessionsBlocked,
   resolveRunOn,
   runOnLocked,
   taskNumberText,
@@ -13,7 +14,8 @@ import {
 
 type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold">;
 type RunOnProject = Pick<Project, "workspaceRoot" | "runOn">;
-type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt">;
+type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
+  Partial<Pick<Machine, "ssh" | "readiness">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -115,7 +117,10 @@ export function runOnOptions(project: RunOnProject | undefined, machines: readon
     ...machines.map((machine) => ({
       value: machine.id,
       label: machine.name,
-      detail: CONNECTION_DETAIL[machine.connection],
+      // No CLI session opens there (no tmux, no ssh login), but its runs and threads do: it stays a choice.
+      detail: cliSessionsBlocked(machine)
+        ? "Connected · no CLI sessions until it's fixed"
+        : CONNECTION_DETAIL[machine.connection],
       disabled: machineOffline(machine),
       machine,
     })),

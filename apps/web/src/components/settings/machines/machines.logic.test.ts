@@ -1,14 +1,14 @@
-import type { Machine } from "@repo/contracts";
+import { machineReadiness, pushName, type Machine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   asSentence,
+  connectLine,
+  groupNeeds,
+  showConnectSummary,
   directRouteFrom,
   machineSummary,
   moveRoute,
   nameFromTarget,
-  pushName,
-  pushWords,
-  shownLogins,
   t3Line,
   untilLabel,
   versionLine,
@@ -42,6 +42,9 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   selfUpdate: true,
   t3: { state: "connected", detail: null },
   pushes: null,
+  os: null,
+  readiness: null,
+  ssh: null,
   updatesWithApp: false,
   update: null,
   versionState: "same",
@@ -257,15 +260,19 @@ describe("each project's push on a machine", () => {
     ],
   });
 
+  // The headless group's rows: logins, then each project's push.
+  const headless = (m: Machine) => machineReadiness(m, undefined).groups.find((g) => g.id === "headless")!.rows;
+  const names = (m: Machine) => headless(m).map((r) => r.name);
+
   it("stand for git once one was tried, dropping the machine-wide git check", () => {
-    expect(shownLogins(withGit).map((l) => l.name)).toEqual(["gh", "git"]);
-    expect(shownLogins({ ...withGit, pushes: [] }).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(names(withGit)).toEqual(["gh", "git push"]);
+    expect(names({ ...withGit, pushes: [] })).toEqual(["gh", "git push"]);
     // Not cloned or still being checked: the machine-wide check is all there is, and still counts.
     const untried = { ...withGit, pushes: [push({ state: "not-cloned" }), push({ state: "unknown" })] };
-    expect(shownLogins(untried).map((l) => l.name)).toEqual(["gh", "git"]);
+    expect(names(untried).slice(0, 2)).toEqual(["gh", "git push"]);
     expect(machineSummary(untried).badges).toEqual([{ tone: "warning", label: "1 login missing" }]);
-    expect(shownLogins({ ...withGit, pushes: [push()] }).map((l) => l.name)).toEqual(["gh"]);
-    expect(shownLogins({ ...withGit, pushes: [push({ state: "failing" })] }).map((l) => l.name)).toEqual(["gh"]);
+    expect(names({ ...withGit, pushes: [push()] })).toEqual(["gh", "git push · aboard (https)"]);
+    expect(names({ ...withGit, pushes: [push({ state: "failing" })] })).toEqual(["gh", "git push · aboard (https)"]);
     expect(machineSummary({ ...withGit, pushes: [push()] })).toMatchObject({ badges: [], attention: false });
   });
 
@@ -278,16 +285,49 @@ describe("each project's push on a machine", () => {
   });
 
   it("say a first check is running rather than that it couldn't be made", () => {
-    expect(pushWords(push({ state: "unknown", detail: "Being checked." }))).toBe("Checking");
-    expect(pushWords(push({ state: "unknown", detail: "A dry-run push didn't finish within 20s." }))).toBe(
+    const words = (p: ReturnType<typeof push>) => headless(machine({ pushes: [p] })).at(-1)!.words;
+    expect(words(push({ state: "unknown", detail: "Being checked." }))).toBe("Checking");
+    expect(words(push({ state: "unknown", detail: "A dry-run push didn't finish within 20s." }))).toBe(
       "Couldn't check",
     );
-    expect(pushWords(push({ state: "failing" }))).toBe("Can't push");
+    expect(words(push({ state: "failing" }))).toBe("Can't push");
   });
 
   it("are named by project and transport", () => {
     expect(pushName(push())).toBe("git push · aboard (https)");
     expect(pushName(push({ transport: "other" }))).toBe("git push · aboard");
     expect(pushName(push({ transport: null }))).toBe("git push · aboard");
+  });
+});
+
+describe("what the card's tiles and the connect summary say", () => {
+  const noTmux = machine({
+    readiness: [{ id: "tmux", group: "cli", state: "missing", detail: null, fix: null }],
+    ssh: { target: "alex@engine", state: "failing", detail: null, fix: null, checkedAt: new Date().toISOString() },
+  });
+  const cli = (m: Machine) => machineReadiness(m, ["claude-code"]).groups.find((g) => g.id === "cli")!;
+
+  it("name what stands in the way, or what the group unlocks when it is ready", () => {
+    expect(groupNeeds(cli(noTmux))).toBe("ssh login and tmux to fix");
+    expect(connectLine(cli(noTmux))).toBe("Needs ssh login and tmux.");
+    const headless = machineReadiness(noTmux, ["claude-code"]).groups[0]!;
+    expect(groupNeeds(headless)).toBe("Autopilot and automations");
+    expect(connectLine(headless)).toBe("Ready.");
+    // An older runner: nothing to blame, nothing known.
+    expect(groupNeeds(cli(machine()))).toBe("Can't tell yet");
+  });
+
+  it("show the summary for a day after a machine connects, until dismissed", () => {
+    const now = Date.parse("2026-11-29T10:00:00Z");
+    const fresh = machine({ createdAt: "2026-11-29T09:00:00Z" });
+    expect(showConnectSummary(fresh, false, now)).toBe(true);
+    expect(showConnectSummary(fresh, true, now)).toBe(false);
+    expect(showConnectSummary({ ...fresh, createdAt: "2026-11-27T09:00:00Z" }, false, now)).toBe(false);
+    // Not before it has answered with what it has.
+    expect(showConnectSummary({ ...fresh, logins: null }, false, now)).toBe(false);
+  });
+
+  it("badge a machine that can't open CLI sessions on its closed row", () => {
+    expect(machineSummary(noTmux, ["claude-code"]).badges).toContainEqual({ tone: "error", label: "No CLI sessions" });
   });
 });

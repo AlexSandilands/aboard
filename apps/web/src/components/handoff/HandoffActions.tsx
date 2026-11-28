@@ -23,11 +23,12 @@ import type { SyntheticEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { HarnessIcon, T3Icon, useHandoffClis } from "~/components/sessions/SessionParts";
+import { HarnessIcon, T3Icon, useHandoffClis, useTaskHandoffClis } from "~/components/sessions/SessionParts";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
+import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import { useBoard, useFollowupEpicBranch, useSettings } from "~/state/queries";
 import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
@@ -204,7 +205,9 @@ export function HandoffMenu({
 }) {
   const suggested = defaultHandoffMode(task);
   const modelSettings = useSettings().data;
-  const sessionClis = useHandoffClis();
+  const { clis: taskClis, machine } = useTaskHandoffClis(task);
+  // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
+  const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   const epicBranch = useFollowupEpicBranch(task);
   return (
     <Menu>
@@ -235,14 +238,14 @@ export function HandoffMenu({
             New T3 Code thread…
           </MenuItem>
         ) : null}
-        {sessionClis.map((harness) => (
-          <MenuItem key={harness} onClick={() => useDialogs.getState().openSessionLaunch(task.id, harness)}>
-            <HarnessIcon harness={harness} />
-            New {AGENT_HARNESSES[harness].label} session…
-          </MenuItem>
-        ))}
+        <SessionLaunchItems
+          clis={taskClis}
+          machine={machine}
+          label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
+          onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
+        />
         <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
-        {canStartT3 || sessionClis.length ? <MenuSeparator /> : null}
+        {canStartT3 || taskClis.length ? <MenuSeparator /> : null}
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>
