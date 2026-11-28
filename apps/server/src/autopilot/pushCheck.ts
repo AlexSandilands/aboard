@@ -106,9 +106,10 @@ function entriesSince(start: ReflogEntry[] | null, now: ReflogEntry[], fromSecon
 
 /**
  * HEAD reflog entries that only move HEAD to a commit that already existed (a checkout, a reset, a fast-forward, the
- * worktree's creation), so they say nothing about what the run made. Anything else counts as the run's own commit.
+ * start of a rebase or of a `git pull --rebase`, the worktree's creation), so they say nothing about what the run made.
+ * Anything else counts as the run's own commit.
  */
-const MOVED_ONLY = /^($|checkout:|reset:|branch:|clone:|.*: Fast-forward$|rebase \(start\)|rebase -i \(start\))/;
+const MOVED_ONLY = /^($|checkout:|reset:|branch:|clone:)|: Fast-forward$|\(start\)/;
 
 const short = (oid: string | null) => (oid ? oid.slice(0, 7) : "nothing");
 
