@@ -386,6 +386,16 @@ export function createWorkingCopiesService(
       return named;
     });
 
+  /**
+   * The mapping of one of the board's projects: its own, or one the runner made for the same repository that no board
+   * project has named yet (an agent's). Never another board project's of the same repository, which the lookup by
+   * repository would otherwise hand back.
+   */
+  const ownMapping = (project: CopiedProject) => {
+    const mapping = copies.projectFor(project.id, project.remote);
+    return mapping && (mapping.boardId === project.id || mapping.boardId === null) ? mapping : null;
+  };
+
   /** The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it). */
   const projectAt = (folder: string): Project | null => {
     try {
@@ -427,8 +437,7 @@ export function createWorkingCopiesService(
     adoptProject: adopt,
 
     checkoutOf(project) {
-      const mapping = copies.projectFor(project.id, project.remote);
-      return mapping?.checkout ?? null;
+      return ownMapping(project)?.checkout ?? null;
     },
 
     checkouts() {
@@ -446,7 +455,7 @@ export function createWorkingCopiesService(
 
     setCheckout(project, folder, machineName) {
       return core.write(() => {
-        const mapping = copies.projectFor(project.id, project.remote);
+        const mapping = ownMapping(project);
         const machine = machineName || deps.services().settings.get().machineName;
         // A project of this runner's already at that folder: one an agent made there, or another of the board's.
         const existing = projectAt(folder);

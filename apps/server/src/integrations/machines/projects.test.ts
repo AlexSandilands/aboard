@@ -274,4 +274,29 @@ describe("a project's folder on a machine", () => {
     await vi.waitFor(() => expect(stopped.value).toBe(true));
     await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull());
   });
+
+  it("keeps two of the board's projects of one repository apart, each with its own folder", async () => {
+    const { board, runner, machine, project, task, projects } = await setup({
+      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
+    });
+    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
+    await projects.set(machine.id, fork.id, "~/Projects/app");
+    // App, never set up there, is not the fork's: its task isn't handed into the fork's folder.
+    await expect(board.integrations.machineSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
+      "App isn't set up on engine",
+    );
+
+    await projects.set(machine.id, project.id, "~/Projects/app-next");
+    const view = await projects.view(machine.id);
+    expect(view.projects.find((p) => p.projectId === fork.id)).toMatchObject({ path: "~/Projects/app" });
+    expect(view.projects.find((p) => p.projectId === project.id)).toMatchObject({ path: "~/Projects/app-next" });
+    expect(
+      runner.services.workingCopies.checkoutOf({
+        id: fork.id,
+        title: "Fork",
+        remote: "github.com/acme/app",
+        remoteUrl: null,
+      }),
+    ).toBe(join(home, "Projects", "app"));
+  });
 });
