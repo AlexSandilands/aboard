@@ -35,12 +35,6 @@ export interface ShellResult {
 export type RunShell = (request: ShellRequest) => Promise<ShellResult>;
 
 /**
- * The server's environment without the board's own variables, so a command can't read the API token, and without
- * inherited git config. See childEnvironment.
- */
-export const shellEnvironment = childEnvironment;
-
-/**
  * The PowerShell script that runs a command and exits with its status: a failing native program's exit code, 1 for
  * a failing cmdlet, else 0 (PowerShell's own `-Command` exit code would lose the program's).
  */
@@ -74,7 +68,7 @@ export const runShellCommand: RunShell = async (request) => {
     exe,
     args,
     cwd: request.cwd,
-    env: shellEnvironment(request.env),
+    env: childEnvironment(request.env),
     timeoutMs: request.timeoutMs,
     tail: SHELL_OUTPUT_TAIL,
   });

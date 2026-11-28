@@ -1,18 +1,17 @@
-import { brandEnv } from "@repo/contracts";
+import { isInheritedGitConfig, isServerOnlyVariable } from "../integrations/childEnv.ts";
 
 /**
- * Variables a parent may pass down that would point the fixtures' git somewhere else: an Autopilot push guard
- * (core.hooksPath in GIT_CONFIG_PARAMETERS refuses the fixtures' `git push origin main`), another repository, an
- * ssh command. Named one by one, not all GIT_*: the fixture sets GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM itself.
+ * Variables a parent may pass down that would point the fixtures' git somewhere else, besides the git config
+ * childEnvironment drops (an Autopilot push guard, whose core.hooksPath refuses the fixtures' `git push origin main`):
+ * another repository or an ssh command. Named one by one, not all GIT_*: the fixture sets GIT_CONFIG_GLOBAL and
+ * GIT_CONFIG_NOSYSTEM itself.
  */
-export const GIT_REDIRECTS = /^GIT_(CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)|DIR|WORK_TREE|INDEX_FILE|SSH_COMMAND)$/;
+const GIT_REPOSITORY_ENV = /^GIT_(DIR|WORK_TREE|INDEX_FILE|SSH_COMMAND)$/;
 
-/** Whether a test's process should not inherit `name`: a git redirect or one of the board's own variables. */
-const isInheritedOnly = (name: string): boolean => {
-  const upper = name.toUpperCase();
-  return GIT_REDIRECTS.test(upper) || upper.startsWith(brandEnv("").toUpperCase());
-};
+/** Whether `name` would point a test's git somewhere other than its fixture. */
+export const isGitRedirect = (name: string): boolean =>
+  isInheritedGitConfig(name) || GIT_REPOSITORY_ENV.test(name.toUpperCase());
 
-/** `process.env` without the variables a test's processes must not inherit. */
+/** `process.env` without git redirects and the board's own variables, for the processes a test starts. */
 export const testEnv = (): NodeJS.ProcessEnv =>
-  Object.fromEntries(Object.entries(process.env).filter(([key]) => !isInheritedOnly(key)));
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !isGitRedirect(key) && !isServerOnlyVariable(key)));

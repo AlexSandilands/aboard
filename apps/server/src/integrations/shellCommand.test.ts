@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { runShellCommand, shellEnvironment, shellInvocation } from "./shellCommand.ts";
+import { runShellCommand, shellInvocation } from "./shellCommand.ts";
 
 // A real shell: PowerShell on Windows, /bin/sh elsewhere. node is on PATH wherever the tests run, and a script in
 // double quotes with no `$` in it reads the same to both.
@@ -74,15 +74,5 @@ describe("shellInvocation", () => {
 
   it("hands the command to /bin/sh elsewhere", () => {
     expect(shellInvocation("make check", "linux")).toEqual(["/bin/sh", ["-c", "make check"]]);
-  });
-});
-
-describe("shellEnvironment", () => {
-  it("drops the board's own variables, whatever their case, and adds the action's", () => {
-    const env = shellEnvironment(
-      { [brandEnv("TASK_ID")]: "t1" },
-      { PATH: "/bin", [brandEnv("TOKEN")]: "secret", [brandEnv("HOME").toLowerCase()]: "/x" },
-    );
-    expect(env).toEqual({ PATH: "/bin", [brandEnv("TASK_ID")]: "t1" });
   });
 });

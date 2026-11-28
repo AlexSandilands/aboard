@@ -9,10 +9,12 @@ import { brandEnv } from "@repo/contracts";
 /** Inherited git config given by environment (`git -c` passes it as GIT_CONFIG_PARAMETERS). */
 const GIT_CONFIG_ENV = /^GIT_CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$/;
 
+/** Whether `name` is git config passed down by environment. Case-insensitive, as Windows treats names. */
+export const isInheritedGitConfig = (name: string): boolean => GIT_CONFIG_ENV.test(name.toUpperCase());
+
 /** Whether `name` is one the child must not inherit. Case-insensitive, as Windows treats names. */
 export function isServerOnlyVariable(name: string): boolean {
-  const upper = name.toUpperCase();
-  return upper.startsWith(brandEnv("").toUpperCase()) || GIT_CONFIG_ENV.test(upper);
+  return name.toUpperCase().startsWith(brandEnv("").toUpperCase()) || isInheritedGitConfig(name);
 }
 
 /**

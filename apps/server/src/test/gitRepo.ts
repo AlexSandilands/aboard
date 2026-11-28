@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterAll } from "vitest";
-import { GIT_REDIRECTS, testEnv } from "./gitEnv.ts";
+import { isGitRedirect, testEnv } from "./gitEnv.ts";
 
 export const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: testEnv() }).trim();
@@ -16,7 +16,7 @@ export const git = (cwd: string, ...args: string[]): string =>
  */
 function isolateGitEnv(own: Record<string, string>): () => void {
   const saved: Record<string, string | undefined> = {};
-  const inherited = Object.keys(process.env).filter((name) => GIT_REDIRECTS.test(name.toUpperCase()));
+  const inherited = Object.keys(process.env).filter(isGitRedirect);
   for (const key of [...inherited, ...Object.keys(own)]) saved[key] = process.env[key];
   for (const key of Object.keys(saved)) delete process.env[key];
   Object.assign(process.env, own);
