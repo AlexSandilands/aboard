@@ -2093,8 +2093,33 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
     workspace, and still let `echo > file` write inside it) and a `--settings` permission deny rule (agy accepts any
     rule name, and `write(*)` didn't stop `write_file`). So it lacks `readOnly`, and with it `untrusted` and `noTools`.
   - **No run tools.** `--settings` takes only `settings.json` keys and refuses others (`unknown setting
-    "mcpServers"`). MCP servers live in the user's `mcp_config.json`, which the board doesn't write, so agy can't be
-    pointed at one run's endpoint. `agy acp`, whose sessions take MCP servers, would need a driver of its own.
+    "mcpServers"`). MCP servers live in the user's `mcp_config.json`, which the board doesn't write, so print mode
+    can't be pointed at one run's endpoint.
+  - **`agy acp` doesn't change that enough to build on.** Its Agent Client Protocol sessions (JSON-RPC on stdio) were
+    tried as a second driver, on agy 1.5.19:
+    - Run tools work. `session/new` takes `mcpServers` (`{type: "http", name, url, headers}`, so the token goes in a
+      header), and agy called the endpoint. The user's own servers load too unless `--gemini-dir` names a fresh
+      folder. The login still works from an empty one, so the board would write nothing under `~/.gemini`. Every MCP
+      call asks the client first (`session/request_permission`), even for a tool marked `readOnlyHint`.
+    - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
+      workspace without asking; deny rules in that folder's `settings.json` have no effect over ACP, and agy never
+      calls the client's `fs/*` methods. With `"toolPermission": "strict"` there, every file read and write (inside
+      the workspace or not), shell command, `run_workflow` script, MCP call and subagent write asks first, with its
+      `kind` and path. The client can refuse each one, and nothing was written.
+    - But the hosted `search_web` tool never asks, and nothing turns it off: no setting, deny rule or the session's
+      `disableBuiltInTools` field had any effect. Given a URL as its query, it returned the page. `readOnly` means no
+      network, and both other read-only drivers turn web search off, so `agy acp` doesn't give `readOnly` either, and
+      with it `untrusted` and `noTools`.
+    - Run tools alone would move nothing onto Antigravity. Every operation that needs `runTools` also needs
+      `untrusted` (PR review, Orchestrate), and the structured read-only ones (the board reviewer, Ask) need
+      `readOnly`. So no ACP driver was built. Should agy add a way to turn `search_web` off, the rest is known:
+      - Structured output would be a result run tool. agy checks a call's arguments against the tool's input schema
+        and refuses ones that don't match.
+      - The session id is the conversation id, known as soon as `session/new` returns. `agy --conversation <id>`
+        reopens it, unless it was run in a temporary `--gemini-dir`.
+      - A bad model id is a JSON-RPC error on `session/set_model`. `session/cancel` ends the turn with
+        `stopReason: "cancelled"`.
+      - A killed `agy acp` exits 0, so a prompt that never answered has to fail the run.
   - **Structured output:** `--json-schema <file>` with the schema as given (`schemaFile: "as-is"`; agy wants an object
     at the root). The result carries `structured_output`. One without it fails the run.
   - **Model and effort.** `agy models` lists ids that name a level (`gemini-4-neon-high`), and agy refuses one of
@@ -2118,8 +2143,9 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   codex-cli 0.166.0: a `codex exec` pointed at a run endpoint called `pr_overview` and `pr_diff` (`mcp_tool_call`
   items, no approval asked) and answered from the diff; and with `--ignore-user-config` a stdio server named in a
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
-  CLI can't yet be held to one given MCP server, and Antigravity can't be given one for a run, so they lack the
-  capability.
+  CLI can't yet be held to one given MCP server, and Antigravity's print mode can't be given one for a run, so they
+  lack the capability. (`agy acp` can, but nothing needs run tools without the read-only lockdown it can't give; see
+  Antigravity above.)
 - **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
