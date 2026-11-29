@@ -11,8 +11,15 @@ import {
   formatStatsValue,
   isQuiet,
   niceDurationScale,
+  formatLogDurationTick,
+  keepUndrawnHidden,
+  niceLogDurationScale,
   niceScale,
+  parseChartPrefs,
   parseStatsPeriod,
+  resolveHidden,
+  seriesInUse,
+  toggleHidden,
   runsByAutomation,
   runsByStatusWeekly,
   runsInStatuses,
@@ -58,6 +65,66 @@ describe("niceDurationScale", () => {
   it("covers the maximum, and keeps an axis for none", () => {
     expect(niceDurationScale(100 * D).max).toBeGreaterThanOrEqual(100 * D);
     expect(niceDurationScale(0).ticks).toEqual([0, 60_000]);
+  });
+});
+
+describe("niceLogDurationScale", () => {
+  const M = 60_000;
+  const H = 60 * M;
+  const D = 24 * H;
+  it("spans the ticks around the values", () => {
+    expect(niceLogDurationScale(22 * M, 6 * D)).toEqual({
+      min: 5 * M,
+      max: 7 * D,
+      ticks: [5 * M, 30 * M, 2 * H, 12 * H, 2 * D, 7 * D],
+    });
+  });
+  it("starts on a tick that equals the smallest value", () => {
+    expect(niceLogDurationScale(30 * M, 2 * H).ticks).toEqual([30 * M, 2 * H]);
+  });
+  it("puts values below a minute on the floor", () => {
+    expect(niceLogDurationScale(10_000, 3 * M)).toMatchObject({ min: M, ticks: [M, 5 * M] });
+  });
+  it("keeps two ticks when every value is the same", () => {
+    expect(niceLogDurationScale(2 * H, 2 * H).ticks).toEqual([2 * H, 12 * H]);
+  });
+  it("covers values past the last tick, and keeps an axis for none", () => {
+    expect(niceLogDurationScale(D, 400 * D).max).toBe(400 * D);
+    expect(niceLogDurationScale(Infinity, -Infinity).ticks).toEqual([M, 5 * M, 30 * M]);
+  });
+});
+
+describe("chart series", () => {
+  const s = (key: string, values: Array<number | null>) => ({ key, values });
+  it("leaves out series with nothing in the period", () => {
+    expect(seriesInUse([s("a", [0, 0]), s("b", [null, 2]), s("c", [null, null])]).map((x) => x.key)).toEqual(["b"]);
+  });
+  it("keeps every series of a quiet chart", () => {
+    expect(seriesInUse([s("a", [0]), s("b", [null])])).toHaveLength(2);
+  });
+  it("resolves stored hidden keys against the drawn series", () => {
+    expect(resolveHidden(["a", "gone", "a"], ["a", "b"])).toEqual(["a"]);
+    expect(resolveHidden(["a", "b"], ["a", "b"])).toEqual([]);
+  });
+  it("toggles a series but never hides the last one on", () => {
+    expect(toggleHidden([], "a", ["a", "b"])).toEqual(["a"]);
+    expect(toggleHidden(["a"], "a", ["a", "b"])).toEqual([]);
+    expect(toggleHidden(["a"], "b", ["a", "b"])).toBeNull();
+  });
+  it("keeps hidden series that aren't drawn this period", () => {
+    expect(keepUndrawnHidden(["gone", "a"], ["b"], ["a", "b"])).toEqual(["gone", "b"]);
+    expect(keepUndrawnHidden(["gone"], ["gone"], ["a"])).toEqual(["gone"]);
+  });
+  it("labels whole weeks on the log axis", () => {
+    expect(formatLogDurationTick(7 * 86_400_000)).toBe("1w");
+    expect(formatLogDurationTick(28 * 86_400_000)).toBe("4w");
+    expect(formatLogDurationTick(2 * 86_400_000)).toBe("2d");
+    expect(formatLogDurationTick(30 * 60_000)).toBe("30m");
+  });
+  it("reads stored preferences defensively", () => {
+    expect(parseChartPrefs(null)).toEqual({ hidden: [], scale: "linear" });
+    expect(parseChartPrefs("{bad")).toEqual({ hidden: [], scale: "linear" });
+    expect(parseChartPrefs('{"hidden":["a",3],"scale":"log"}')).toEqual({ hidden: ["a"], scale: "log" });
   });
 });
 

@@ -60,6 +60,109 @@ export function niceDurationScale(max: number, count = 4): { max: number; ticks:
   return { max: top, ticks };
 }
 
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+
+/** The log axis' ticks: each about a few times the last, so they spread evenly and read as round durations. */
+const LOG_DURATION_TICKS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 12 * HOUR, 2 * DAY, WEEK, 4 * WEEK, 16 * WEEK];
+
+/**
+ * A log scale for durations: from the tick at or below the smallest value to the tick at or above the largest, with
+ * the ticks between. Values below the floor sit on it. Always spans at least two ticks, so the axis has a height.
+ */
+export function niceLogDurationScale(min: number, max: number): { min: number; max: number; ticks: number[] } {
+  const ticks = LOG_DURATION_TICKS;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= 0)
+    return { min: ticks[0]!, max: ticks[2]!, ticks: ticks.slice(0, 3) };
+  let lo = ticks.findLastIndex((t) => t <= Math.max(min, 0));
+  if (lo < 0) lo = 0;
+  let hi = ticks.findIndex((t) => t >= max);
+  if (hi < 0) hi = ticks.length - 1;
+  if (hi <= lo) {
+    if (hi < ticks.length - 1) hi = lo + 1;
+    else lo = hi - 1;
+  }
+  const top = Math.max(ticks[hi]!, max);
+  return { min: ticks[lo]!, max: top, ticks: ticks.slice(lo, hi + 1) };
+}
+
+/** A log axis tick: whole weeks as weeks ("1w", "4w"), anything shorter as a duration. */
+export function formatLogDurationTick(ms: number): string {
+  return ms >= WEEK && ms % WEEK === 0 ? `${ms / WEEK}w` : formatDuration(ms);
+}
+
+/** Whether a series has anything to draw in the period: a value that isn't null or zero. */
+export function hasData(values: ReadonlyArray<number | null>): boolean {
+  return values.some((v) => v !== null && v !== 0);
+}
+
+/**
+ * The series a chart draws and lists: those with something in the period. When none has, all of them, so a quiet
+ * chart keeps its axis, legend and table.
+ */
+export function seriesInUse<T extends { values: ReadonlyArray<number | null> }>(series: ReadonlyArray<T>): T[] {
+  const used = series.filter((s) => hasData(s.values));
+  return used.length > 0 ? used : [...series];
+}
+
+/**
+ * Stored hidden series resolved against the ones drawn now: keys for series no longer drawn are dropped, and if
+ * that would hide everything, nothing is hidden.
+ */
+export function resolveHidden(stored: ReadonlyArray<string>, drawn: ReadonlyArray<string>): string[] {
+  const hidden = stored.filter((key, i) => drawn.includes(key) && stored.indexOf(key) === i);
+  return hidden.length >= drawn.length ? [] : hidden;
+}
+
+/**
+ * What to store after a legend click: the new hidden list, plus stored keys for series not drawn this period, so a
+ * series hidden before stays hidden when it has data again.
+ */
+export function keepUndrawnHidden(
+  stored: ReadonlyArray<string>,
+  next: ReadonlyArray<string>,
+  drawn: ReadonlyArray<string>,
+): string[] {
+  return [...new Set([...stored.filter((key) => !drawn.includes(key)), ...next])];
+}
+
+/**
+ * A legend click: hides `key` or shows it again. Null when it would hide the last series still on, which is refused.
+ */
+export function toggleHidden(
+  hidden: ReadonlyArray<string>,
+  key: string,
+  drawn: ReadonlyArray<string>,
+): string[] | null {
+  if (hidden.includes(key)) return hidden.filter((k) => k !== key);
+  const on = drawn.filter((k) => !hidden.includes(k));
+  if (on.length <= 1 && on.includes(key)) return null;
+  return [...hidden, key];
+}
+
+export type ChartScale = "linear" | "log";
+
+export type ChartPrefs = { hidden: string[]; scale: ChartScale };
+
+export const DEFAULT_CHART_PREFS: ChartPrefs = { hidden: [], scale: "linear" };
+
+/** A chart's stored preferences, tolerating anything a hand edit or an older build left behind. */
+export function parseChartPrefs(raw: string | null): ChartPrefs {
+  if (!raw) return DEFAULT_CHART_PREFS;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return DEFAULT_CHART_PREFS;
+  }
+  if (typeof value !== "object" || value === null) return DEFAULT_CHART_PREFS;
+  const { hidden, scale } = value as Record<string, unknown>;
+  return {
+    hidden: Array.isArray(hidden) ? hidden.filter((k): k is string => typeof k === "string") : [],
+    scale: scale === "log" ? "log" : "linear",
+  };
+}
+
 /** A duration as its two leading units: "2d 4h", "3h 20m", "45m", "30s". */
 export function formatDuration(ms: number): string {
   if (ms < MINUTE) return `${Math.round(ms / 1000)}s`;

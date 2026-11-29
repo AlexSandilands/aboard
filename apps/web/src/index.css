@@ -1940,3 +1940,19 @@ code {
 html[data-task-docking] [data-panel-contents] > * {
   opacity: 0;
 }
+
+/* A stats legend entry that can't be turned off (the last series on): a short shake. */
+@media (prefers-reduced-motion: no-preference) {
+  .legend-refused {
+    animation: legend-refused 0.3s;
+  }
+}
+
+@keyframes legend-refused {
+  25% {
+    translate: -3px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
