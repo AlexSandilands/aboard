@@ -412,13 +412,18 @@ describe("github poller", () => {
     expect(gh.requests).toEqual([]);
   });
 
-  it("refuses to create a repo without running gh while the REST limit is used up", async () => {
-    const { github, resetAt, ran, refusal } = rateLimited("core");
+  it("refuses to create a repo without running gh while the GraphQL limit is used up", async () => {
+    const { github, resetAt, ran, refusal } = rateLimited("graphql");
     await github.checkStatus();
     const refused = await github.host.createRepo("backup", { description: "d" }).catch((e: unknown) => e);
     expect((refused as Error).message).toBe(refusal);
     expect(rateLimitOf(refused)).toEqual({ host: "github.com", resetAt });
     expect(ran.some((args) => args[0] === "repo")).toBe(false);
+    // With only REST used up, gh is asked to make it.
+    const rest = rateLimited("core");
+    await rest.github.checkStatus();
+    await rest.github.host.createRepo("backup", { description: "d" }).catch(() => {});
+    expect(rest.ran.some((args) => args[0] === "repo")).toBe(true);
   });
 });
 

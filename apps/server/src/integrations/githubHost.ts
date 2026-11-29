@@ -658,8 +658,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       return [...new Set(urls)];
     },
     async createRepo(name, opts) {
-      // `gh repo create` spends the REST limit.
-      requireLimitLeft(GITHUB, "rest");
+      // `gh repo create` makes the repo with GraphQL's createRepository mutation, so it spends the GraphQL limit.
+      requireLimitLeft(GITHUB, "graphql");
       let stdout: string;
       try {
         stdout = await runGh(["repo", "create", name, "--private", "--description", opts.description]);

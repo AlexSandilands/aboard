@@ -43,8 +43,8 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   `graphql` → `graphql`; other resources aren't seeded), so only the requests that spend that limit are refused, with
   "GitHub API rate limit reached on github.com, resets at HH:MM" rather than "run `gh auth login`" (see Rate limits
   below). REST and GraphQL count separately, and nearly every action (reviews, merges, threads, the poll) spends
-  GraphQL, so a used-up `core` holds only the REST reads (milestones, branch rules, compares) and `gh repo create`,
-  which checks `exhausted(host, "rest")` itself. Settings → Integrations shows the host as signed in with a **Rate
+  GraphQL, so a used-up `core` holds only the REST reads (milestones, branch rules, compares). `gh repo create`, which
+  runs outside the API client, checks `exhausted(host, "graphql")` itself, as gh makes the repo over GraphQL. Settings → Integrations shows the host as signed in with a **Rate
   limited** badge, which limit it is and the reset time, without a sign-in hint.
 
 ### Rate limits
