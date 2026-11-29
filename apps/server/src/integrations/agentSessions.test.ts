@@ -7,6 +7,7 @@ import { createTestHarness } from "../test/harness.ts";
 import {
   createAgentSessionsIntegration,
   createSessionStatusReader,
+  lockedInodesOf,
   parseProcLocks,
   scanClaudeSessions,
   SESSION_INTERVAL_MS,
@@ -224,16 +225,17 @@ describe("Antigravity session status", () => {
 
   it("reads the held locks once a poll, and not at all with no Antigravity session", async () => {
     const home = tempHome();
-    const lockedInodes = vi.fn<() => ReadonlySet<number> | null>(() => new Set<number>());
+    const lockedInodes = vi.fn<(command: string) => ReadonlySet<number> | null>(() => new Set<number>());
     const probe = { ...fakeProbe([]).probe, lockedInodes };
     const reader = createSessionStatusReader({ dirs: home.dirs, probe });
     await reader.read([copilot(A)]);
     expect(lockedInodes).not.toHaveBeenCalled();
     await reader.read([antigravity(A), antigravity(B)]);
     expect(lockedInodes).toHaveBeenCalledTimes(1);
+    expect(lockedInodes).toHaveBeenCalledWith("agy");
   });
 
-  it("reads the inodes a process holds locks on from /proc/locks, not those it waits for", () => {
+  it("reads the locks processes hold from /proc/locks, not those they wait for", () => {
     const text = [
       "1: POSIX  ADVISORY  WRITE 1543579 00:23:8768324 1073741825 1073741825",
       "2: FLOCK  ADVISORY  WRITE 2903 00:2a:13518174 0 EOF",
@@ -241,7 +243,26 @@ describe("Antigravity session status", () => {
       "3: OFDLCK ADVISORY  READ  -1 fd:01:77 0 EOF",
       "",
     ].join("\n");
-    expect(parseProcLocks(text)).toEqual(new Set([8768324, 13518174, 77]));
+    expect(parseProcLocks(text)).toEqual([
+      { pid: 1543579, inode: 8768324 },
+      { pid: 2903, inode: 13518174 },
+      { pid: -1, inode: 77 },
+    ]);
+  });
+
+  it("counts only the locks agy holds, so another program's lock on a same-numbered file elsewhere doesn't", () => {
+    const names: Record<number, string> = { 10: "agy", 20: "postgres" };
+    const nameOf = vi.fn<(pid: number) => string | null>((pid) => names[pid] ?? null);
+    const locks = [
+      { pid: 10, inode: 111 },
+      { pid: 10, inode: 222 },
+      { pid: 20, inode: 333 },
+      { pid: 30, inode: 444 },
+      { pid: -1, inode: 555 },
+    ];
+    expect(lockedInodesOf(locks, "agy", nameOf)).toEqual(new Set([111, 222]));
+    // Each holder's name is read once.
+    expect(nameOf).toHaveBeenCalledTimes(3);
   });
 });
 

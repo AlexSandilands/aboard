@@ -84,10 +84,10 @@ export interface ProcessProbe {
    */
   startTimes(pids: readonly number[]): Promise<Map<number, string> | null>;
   /**
-   * The inodes of the files some process holds a lock on now. Null where the board can't tell (only Linux's
-   * /proc/locks is read), so a session known only by a lock it holds reads as unknown there.
+   * The inodes of the files a process whose name starts with `command` holds a lock on now. Null where the board can't
+   * tell (only Linux's /proc/locks is read), so a session known only by a lock it holds reads as unknown there.
    */
-  lockedInodes(): ReadonlySet<number> | null;
+  lockedInodes(command: string): ReadonlySet<number> | null;
 }
 
 const ClaudeSessionFile = z.object({
@@ -241,8 +241,8 @@ export function createSessionStatusReader(deps: {
 
   /**
    * `<antigravityDir>/presence/<id>.lock`: agy holds a lock on it while the conversation is open and leaves the file
-   * when it exits (agy 1.5.19), so only a held lock says it runs. Matched by inode alone: /proc/locks names the
-   * filesystem's device, which on btrfs isn't the one stat gives.
+   * when it exits (agy 1.5.19), so only a lock agy holds says it runs. Matched by inode, and not device: /proc/locks
+   * names the filesystem's device, which on btrfs isn't the one stat gives.
    */
   const antigravity = (ref: AgentSessionRef, locked: ReadonlySet<number> | null): AgentSessionSnapshot => {
     if (!locked) return SNAPSHOT_UNKNOWN;
@@ -274,7 +274,8 @@ export function createSessionStatusReader(deps: {
             out.set(sessionKey(ref), copilot(ref));
             break;
           case "antigravity":
-            if (locked === undefined) locked = deps.probe.lockedInodes();
+            // agy holds its lock itself (a FLOCK under its own pid, agy 1.5.19).
+            if (locked === undefined) locked = deps.probe.lockedInodes(AGENT_HARNESSES.antigravity.cli);
             out.set(sessionKey(ref), antigravity(ref, locked));
             break;
           // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
@@ -330,25 +331,54 @@ function windowsStartTimes(pids: readonly number[]): Promise<Map<number, string>
 }
 
 /**
- * The inodes in Linux's /proc/locks, one lock a line: `1: FLOCK  ADVISORY  WRITE 1234 00:23:8768324 0 EOF`. A line with
- * `->` is a process waiting for a lock, which holds nothing.
+ * The locks held in Linux's /proc/locks, one a line: `1: FLOCK  ADVISORY  WRITE 1234 00:23:8768324 0 EOF`, with the pid
+ * that holds each (-1 for an open file description's lock, which no one pid holds). A line with `->` is a process
+ * waiting for a lock, which holds nothing.
  */
-export function parseProcLocks(text: string): Set<number> {
-  const inodes = new Set<number>();
+export function parseProcLocks(text: string): { pid: number; inode: number }[] {
+  const locks: { pid: number; inode: number }[] = [];
   for (const line of text.split("\n")) {
-    const match = /^\d+:\s+(?!->)\S+\s+\S+\s+\S+\s+-?\d+\s+[0-9a-f]+:[0-9a-f]+:(\d+)\s/i.exec(line);
-    if (match) inodes.add(Number(match[1]));
+    const match = /^\d+:\s+(?!->)\S+\s+\S+\s+\S+\s+(-?\d+)\s+[0-9a-f]+:[0-9a-f]+:(\d+)\s/i.exec(line);
+    if (match) locks.push({ pid: Number(match[1]), inode: Number(match[2]) });
+  }
+  return locks;
+}
+
+/**
+ * The inodes locked by a process whose name starts with `command`. A lock is matched to a file by its inode alone (see
+ * the Antigravity reader), so the holder's name keeps another program's lock on a same-numbered file elsewhere out.
+ */
+export function lockedInodesOf(
+  locks: readonly { pid: number; inode: number }[],
+  command: string,
+  nameOf: (pid: number) => string | null,
+): Set<number> {
+  const names = new Map<number, string | null>();
+  const inodes = new Set<number>();
+  for (const { pid, inode } of locks) {
+    if (pid <= 0) continue;
+    if (!names.has(pid)) names.set(pid, nameOf(pid));
+    if (names.get(pid)?.startsWith(command)) inodes.add(inode);
   }
   return inodes;
 }
 
-function procLockedInodes(): Set<number> | null {
+function procLockedInodes(command: string): Set<number> | null {
   if (process.platform !== "linux") return null;
+  let text: string;
   try {
-    return parseProcLocks(readFileSync("/proc/locks", "utf8"));
+    text = readFileSync("/proc/locks", "utf8");
   } catch {
     return null;
   }
+  return lockedInodesOf(parseProcLocks(text), command, (pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+    } catch {
+      // Gone since /proc/locks was read.
+      return null;
+    }
+  });
 }
 
 export const systemProcessProbe: ProcessProbe = {

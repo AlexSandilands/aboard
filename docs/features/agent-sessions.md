@@ -122,10 +122,12 @@ polling until the server restarted.
   is the app's). Codex leaves nothing the board reads, so a Codex session is `unknown` unless an Autopilot run says
   how it is. No format is documented, so anything unexpected reads as unknown rather than a guess.
 - agy makes `presence/<id>.lock` when a conversation opens and leaves the empty file behind when it exits, so the
-  file says nothing; agy holds a lock on it while the conversation is open (agy 1.5.19). The board reads Linux's
-  `/proc/locks` once a poll (`ProcessProbe.lockedInodes`) and matches the file's inode alone: `/proc/locks` names the
-  filesystem's device, which on btrfs isn't the one `stat` gives. macOS and Windows have no such list, so an
-  Antigravity session is `unknown` there.
+  file says nothing; agy holds a lock on it (a FLOCK under its own pid) while the conversation is open (agy 1.5.19).
+  The board reads Linux's `/proc/locks` once a poll (`ProcessProbe.lockedInodes("agy")`), keeps the locks whose holder's
+  `/proc/<pid>/comm` starts with `agy`, and matches the file by inode but not device: `/proc/locks` names the
+  filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
+  lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
+  `unknown` there.
 - A pid counts only while `process.kill(pid, 0)` finds it. Claude Code removes its file on a clean exit; after
   a crash the file stays and the pid can be reused. On Windows `procStart` is the process's creation time as a
   FILETIME, compared with `Get-Process`'s start time in one PowerShell call for all pids, cached for five
