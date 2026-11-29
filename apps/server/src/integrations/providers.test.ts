@@ -402,9 +402,9 @@ describe("providers: refresh", () => {
 describe("providers: Antigravity", () => {
   const agyOf = (status: ProvidersStatus) => status.providers.find((p) => p.id === "antigravity")!;
 
-  it("finds the board in mcp_config.json under GEMINI_HOME, by its serverUrl, and never writes it", async () => {
+  it("finds the board in ~/.gemini/config/mcp_config.json by its serverUrl, whatever GEMINI_HOME says", async () => {
     const read = vi.fn<ProviderProbes["readFile"]>((path) =>
-      path === join("/gem", "config", "mcp_config.json")
+      path === join("/home/u", ".gemini", "config", "mcp_config.json")
         ? JSON.stringify({
             mcpServers: { tasks: { serverUrl: "http://localhost:4317/mcp/" }, other: { command: "x" } },
           })

@@ -484,6 +484,12 @@ export function resolveOperationModel(
 
   if (choice.explicit) {
     const { provider, model, effort } = choice.explicit;
+    if (!HEADLESS_HARNESSES.includes(provider)) {
+      return {
+        ok: false,
+        reason: `${info.label} is set to run ${model} on ${harnessLabel(provider)}, which can't run it yet.`,
+      };
+    }
     if (!active.includes(provider)) {
       return {
         ok: false,

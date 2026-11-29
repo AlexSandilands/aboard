@@ -220,8 +220,9 @@ project (local scope), so `~/.claude.json` is also read for those (reported as l
 `--scope user`); if the CLI fails or times out, that file is all there is. Copilot CLI has no such command, so `~/.copilot/mcp-config.json` (or
 `$COPILOT_HOME/mcp-config.json`) is read, and for Codex `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
 `codexMcpEntries` reads only its `[mcp_servers.<name>]` headers and their `url` lines. Antigravity's is
-`config/mcp_config.json` under `$GEMINI_HOME`, else `~/.gemini` (agy writes `mcpServers.<name>.serverUrl`; agy 1.5.19
-writes to `~/.gemini` even with `GEMINI_HOME` set); an empty or missing file is nothing set up yet. The board never
+`~/.gemini/config/mcp_config.json` (agy writes `mcpServers.<name>.serverUrl`). `GEMINI_HOME` is not followed: agy 1.5.19
+wrote its `mcp add` entry to `~/.gemini` with it set elsewhere, and T3 Code points it at a private copy of its own. An
+empty or missing file is nothing set up yet. The board never
 writes it: the row shows the `agy mcp add` command. Config files are only read for
 server names and `url` strings, never headers or env, and no URL or token is put in the result.
 

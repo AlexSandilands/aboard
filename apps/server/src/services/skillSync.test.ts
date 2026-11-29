@@ -277,16 +277,16 @@ describe("skill sync", () => {
     });
   });
 
-  it("installs Antigravity's skills under its config folder, which GEMINI_HOME moves", () => {
+  it("installs Antigravity's skills under ~/.gemini/config, which GEMINI_HOME doesn't move (agy ignores it)", () => {
     const home = mkdtempSync(join(tmpdir(), "skill-sync-home-"));
-    const geminiHome = mkdtempSync(join(tmpdir(), "skill-sync-gemini-"));
-    const homes = harnessHomesFrom({ GEMINI_HOME: geminiHome }, home);
-    expect(homes.antigravity).toBe(join(geminiHome, "config"));
+    const homes = harnessHomesFrom({ GEMINI_HOME: "/somewhere/else" }, home);
+    expect(homes.antigravity).toBe(join(home, ".gemini", "config"));
 
     const h = createTestHarness({ userHome: home, harnessHomes: homes });
     const status = h.services.skillSync.enable("antigravity").harnesses.find((s) => s.harness === "antigravity")!;
-    expect(status.path).toBe(join(geminiHome, "config", "skills"));
-    expect(readFileSync(join(geminiHome, "config", "skills", BRAND.id, "SKILL.md"), "utf8")).toBe(boardSkillFile());
-    expect(existsSync(join(home, ".gemini"))).toBe(false);
+    expect(status.path).toBe(join(home, ".gemini", "config", "skills"));
+    expect(readFileSync(join(home, ".gemini", "config", "skills", BRAND.id, "SKILL.md"), "utf8")).toBe(
+      boardSkillFile(),
+    );
   });
 });

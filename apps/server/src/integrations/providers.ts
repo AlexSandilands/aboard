@@ -214,9 +214,11 @@ const mtimeOf = (path: string): number | null => {
   }
 };
 
-/** Antigravity's own folder: $GEMINI_HOME, else ~/.gemini. Its config, MCP servers and skills are under `config/`. */
-export const geminiHome = (env: NodeJS.ProcessEnv, userHome: string): string =>
-  env.GEMINI_HOME || join(userHome, ".gemini");
+/**
+ * Antigravity's own folder: ~/.gemini, with its config, MCP servers and skills under `config/`. Not GEMINI_HOME: agy
+ * 1.5.19 wrote `mcp add` to ~/.gemini with it set elsewhere, and T3 Code points it at a private copy of its own.
+ */
+export const geminiHome = (userHome: string): string => join(userHome, ".gemini");
 
 const readText = (path: string): string | null => {
   try {
@@ -386,7 +388,7 @@ export function createProviders(deps: {
    * config. An empty or missing file is no servers yet (agy creates it empty).
    */
   const antigravityMcp = (boardUrl: string): ProviderMcpStatus => {
-    const path = join(geminiHome(deps.host().env, deps.userHome), "config", "mcp_config.json");
+    const path = join(geminiHome(deps.userHome), "config", "mcp_config.json");
     const text = probes.readFile(path);
     if (text === null || !text.trim()) return NOT_REGISTERED("No MCP servers set up for Antigravity yet");
     const found = matching(entriesInFile(probes.readFile, path), boardUrl);

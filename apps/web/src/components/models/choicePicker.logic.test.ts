@@ -150,6 +150,14 @@ describe("choicePickerModel", () => {
       "Only Claude Code models can be picked here.",
     );
   });
+
+  it("greys out Antigravity for operations, added and on, as it has no headless driver yet", () => {
+    const agy = settings({ providers: [{ id: "antigravity", enabled: true }] });
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "taskRun", lockedProvider: null })).toBe(
+      "Antigravity can't run the board's operations yet.",
+    );
+    expect(providerDisabledReason("antigravity", { settings: agy, op: null, lockedProvider: null })).toBeNull();
+  });
 });
 
 describe("visibleRows", () => {

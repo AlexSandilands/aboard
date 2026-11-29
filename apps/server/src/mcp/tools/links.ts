@@ -13,6 +13,8 @@ import {
   SELF_LINK_SUBAGENT,
   SELF_LINK_T3_REFUSED,
   SELF_LINK_WHEN,
+  SELF_LINKING_HARNESSES,
+  harnessIdEnvVar,
   selfLinkHostLine,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -20,7 +22,8 @@ import { AppError } from "../../errors.ts";
 import { linkText } from "../format.ts";
 import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
-const HARNESS_NAMES = orList(Object.values(AGENT_HARNESSES).map((h) => h.label));
+// Only the harnesses whose sessions can link themselves: one with no known id variable would read "$null".
+const HARNESS_NAMES = orList(SELF_LINKING_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
 export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {
@@ -53,14 +56,17 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         t3Thread: t3ThreadField.optional(),
         agentSession: z
           .object({
-            harness: AgentHarness.describe(
-              `${orList(AgentHarness.options.map((h) => `"${h}"`))}: the CLI you are running in.`,
+            // Antigravity's sessions can't link themselves yet (#251): the link service refuses them too.
+            harness: AgentHarness.exclude(["antigravity"]).describe(
+              `${orList(SELF_LINKING_HARNESSES.map((h) => `"${h}"`))}: the CLI you are running in.`,
             ),
-            sessionId: z.string().describe(
-              `Your session id, a UUID: ${Object.values(AGENT_HARNESSES)
-                .map((h) => `$${h.idEnvVar} in ${h.label}`)
-                .join(", ")}. Read that one variable with the shell; don't guess it.`,
-            ),
+            sessionId: z
+              .string()
+              .describe(
+                `Your session id, a UUID: ${SELF_LINKING_HARNESSES.map(
+                  (h) => `$${harnessIdEnvVar(h)} in ${AGENT_HARNESSES[h].label}`,
+                ).join(", ")}. Read that one variable with the shell; don't guess it.`,
+              ),
             cwd: z.string().describe("Absolute path of the folder the session runs in (your cwd)."),
             launch: z
               .string()

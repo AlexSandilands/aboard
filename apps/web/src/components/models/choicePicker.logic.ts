@@ -5,6 +5,7 @@ import {
   AGENT_HARNESSES,
   AgentHarness,
   CliModel,
+  HEADLESS_HARNESSES,
   INHERIT,
   MODEL_TIERS,
   ModelTier,
@@ -139,6 +140,7 @@ export function providerDisabledReason(
   if (!setting) return `${label} isn't added. Add it in Settings → Agents → Providers.`;
   if (!setting.enabled) return `${label} is switched off in Settings → Agents → Providers.`;
   if (!input.op) return null;
+  if (!HEADLESS_HARNESSES.includes(harness)) return `${label} can't run the board's operations yet.`;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
   const missing = missingNeeds(harness, needs);
   return missing.length > 0

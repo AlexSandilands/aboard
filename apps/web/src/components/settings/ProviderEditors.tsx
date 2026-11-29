@@ -573,7 +573,7 @@ function AntigravityEditor(props: ProviderEditorProps) {
           id="antigravity"
           rowId="agents.providers.antigravity.mcp"
           title="MCP server"
-          info="agy adds it to mcp_config.json in ~/.gemini/config (or $GEMINI_HOME/config). The board only reads that file."
+          info="agy adds it to ~/.gemini/config/mcp_config.json. The board only reads that file."
           status={status}
         />
         <BoardSkillRow id="agents.providers.antigravity.skill" harness="antigravity" title="Antigravity" />

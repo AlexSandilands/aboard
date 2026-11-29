@@ -420,6 +420,20 @@ describe("resolveOperationModel: picking a provider", () => {
       reason:
         "Orchestrate is set to run gpt-5.5 on Copilot CLI, which isn't added and switched on in Settings → Agents → Providers.",
     });
+    // Added and on, Antigravity still can't run one: it has no headless driver yet.
+    expect(
+      resolveOperationModel(
+        "taskRun",
+        {},
+        settings({
+          providers: [{ id: "antigravity", enabled: true, cliPath: null }],
+          operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high" } },
+        }),
+      ),
+    ).toEqual({
+      ok: false,
+      reason: "Task runs is set to run gemini-4-neon-high on Antigravity, which can't run it yet.",
+    });
   });
 });
 

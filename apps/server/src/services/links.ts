@@ -1,5 +1,7 @@
 import {
+  AGENT_HARNESSES,
   agentSessionUrl,
+  SELF_LINKING_HARNESSES,
   classifyLink,
   rejectedValueText,
   nextPrChanges,
@@ -30,6 +32,11 @@ export function classifyLinkInput(input: LinkInput, ticketSystems: readonly Tick
     return { kind: "t3_thread", url: t3DesktopThreadUrl(input.t3Thread), ref: input.t3Thread };
   }
   if (input.agentSession) {
+    const { harness } = input.agentSession;
+    // Its sessions can't be resumed or opened from the board yet (#251), so a link would only offer actions that fail.
+    if (!SELF_LINKING_HARNESSES.includes(harness)) {
+      throw new AppError("VALIDATION", `The board can't link ${AGENT_HARNESSES[harness].label} sessions yet.`);
+    }
     const ref = { ...input.agentSession, sessionId: input.agentSession.sessionId.toLowerCase() };
     return { kind: "agent_session", url: agentSessionUrl(ref), ref };
   }
