@@ -244,6 +244,9 @@ leave them out.
   task's activity says it will try again now the limit has reset), and the candidate comes back. Until then the host
   stays held: a candidate naming that host (`Candidate.gitHost`, set by the PR automations) isn't recorded. The engine
   also sets a timer for a pass just after the reset. Only the board's own runs hold a host; a machine's runs don't.
+  A limit `gh auth status` reports doesn't hold the host by itself: only an action that actually spends it is
+  refused and deferred, so with GitHub's REST limit used up, GraphQL actions (posting reviews, merging) still run.
+  Once one is deferred, the hold is host-wide, since a candidate doesn't know which API it will spend.
 
 - A task's runs log `autopilot_run` activity under the actor `autopilot`: when it starts, when it ends, and
   once for a dry-run preview.

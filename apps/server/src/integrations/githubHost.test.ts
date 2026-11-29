@@ -339,11 +339,14 @@ describe("github poller", () => {
     );
   });
 
-  it("says the rate limit ran out, not that gh is signed out, when gh can't check its login for it", async () => {
+  /** gh signed in, but `gh auth status` can't check the login because `resource`'s limit is used up. */
+  function rateLimited(resource: "core" | "graphql") {
     const gh = createFakeGithub();
     gh.prs.set("o/r#1", fakePr());
     const resetAt = new Date(Math.ceil(Date.now() / 1000 + 1800) * 1000).toISOString();
+    const ran: string[][] = [];
     const runGh: RunGh = async (args, opts) => {
+      ran.push(args);
       if (args[0] === "auth" && args[1] === "status") {
         const authStatus = readFileSync(
           new URL("./fixtures/gh/auth-status-rate-limited.json", import.meta.url),
@@ -353,30 +356,74 @@ describe("github poller", () => {
       }
       if (args[0] === "api" && args[1] === "rate_limit") {
         const reset = Date.parse(resetAt) / 1000;
-        return JSON.stringify({ resources: { core: { limit: 5000, used: 5000, remaining: 0, reset } } });
+        return JSON.stringify({ resources: { [resource]: { limit: 5000, used: 5000, remaining: 0, reset } } });
       }
       return gh.runGh(args, opts);
     };
-    const link = ghLink("l1", 1);
-    const { services } = fakeServices([link]);
+    const { services } = fakeServices([ghLink("l1", 1)]);
     const github = createGithubStack({ services: () => services, runGh, fetch: gh.fetch });
+    const refusal = `GitHub API rate limit reached on github.com, resets at ${clockTime(resetAt)}`;
+    return { gh, github, resetAt, ran, refusal };
+  }
+  const pr1 = { host: "github.com", repo: "o/r", number: 1 };
+  const milestone1 = { host: "github.com", repo: "o/r", number: 1 };
+
+  it("says the rate limit ran out, not that gh is signed out, and refuses only what spends it", async () => {
+    const { gh, github, resetAt, refusal } = rateLimited("core");
     expect(await github.checkStatus()).toMatchObject({
       authenticated: true,
       error: null,
       accounts: [{ host: "github.com", login: "octo", authenticated: true, rateLimit: { resource: "core", resetAt } }],
     });
-    const refused = await github.prHead({ host: "github.com", repo: "o/r", number: 1 }).catch((e: unknown) => e);
+    // REST `core` is used up, but GraphQL has a limit of its own: the PR's head is read over it.
+    expect(await github.prHead(pr1)).toBe(fakePr().headRefOid);
+    expect(gh.requests.map((r) => r.operation)).toEqual(["PullRequestActionState"]);
+    // A REST read is refused on the spot: nothing goes to GitHub, as it would only be refused.
+    const refused = await github.getMilestone(milestone1).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(AppError);
-    expect((refused as AppError).message).toBe(
-      `GitHub API rate limit reached on github.com, resets at ${clockTime(resetAt)}`,
-    );
+    expect((refused as AppError).message).toContain(refusal);
     expect(rateLimitOf(refused)).toEqual({ host: "github.com", resetAt });
     expect(isTransientHostError(refused)).toBe(true);
-    // Nothing went to GitHub: it would only be refused.
-    expect(gh.requests).toEqual([]);
+    expect(gh.requests).toHaveLength(1);
     // Still signed in, so the poll doesn't drop the host and its tasks stay held.
     expect(github.holdsTasks("github.com")).toBe(true);
     expect(github.host.reaches("github.com")).toBe(true);
+  });
+
+  it("posts a review and merges over GraphQL while only the REST limit is used up", async () => {
+    const { gh, github } = rateLimited("core");
+    await github.checkStatus();
+    gh.prs.set("o/r#1", fakePr({ headRefOid: "abcdef1234567890" }));
+    const posted = await github.postReview(pr1, { reviewedSha: "abcdef1", body: "Fine", comments: [] });
+    expect(posted.headOid).toBe("abcdef1234567890");
+    await github.merge(
+      { ...ghLink("l1", 1), snapshot: mapPrSnapshot(fakePr({ headRefOid: "abcdef1234567890" }), repo) },
+      { action: "merge", method: "squash" },
+    );
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["PostPullRequestReview", "MergePullRequest"]);
+  });
+
+  it("refuses GraphQL actions when GraphQL's limit is the one used up", async () => {
+    const { gh, github, resetAt, refusal } = rateLimited("graphql");
+    await github.checkStatus();
+    const refused = await github.prHead(pr1).catch((e: unknown) => e);
+    expect((refused as Error).message).toBe(refusal);
+    expect(rateLimitOf(refused)).toEqual({ host: "github.com", resetAt });
+    expect(gh.requests).toEqual([]);
+  });
+
+  it("refuses to create a repo without running gh while the GraphQL limit is used up", async () => {
+    const { github, resetAt, ran, refusal } = rateLimited("graphql");
+    await github.checkStatus();
+    const refused = await github.host.createRepo("backup", { description: "d" }).catch((e: unknown) => e);
+    expect((refused as Error).message).toBe(refusal);
+    expect(rateLimitOf(refused)).toEqual({ host: "github.com", resetAt });
+    expect(ran.some((args) => args[0] === "repo")).toBe(false);
+    // With only REST used up, gh is asked to make it.
+    const rest = rateLimited("core");
+    await rest.github.checkStatus();
+    await rest.github.host.createRepo("backup", { description: "d" }).catch(() => {});
+    expect(rest.ran.some((args) => args[0] === "repo")).toBe(true);
   });
 });
 

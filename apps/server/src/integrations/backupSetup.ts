@@ -12,7 +12,7 @@ import { AppError } from "../errors.ts";
 import { isBackupRepo, machineFolders } from "../services/backup/repo.ts";
 import type { Services } from "../services/types.ts";
 import { REPO_BOILERPLATE, type RunGit } from "./backup.ts";
-import type { GitHost } from "./gitHost.ts";
+import { rateLimitOf, type GitHost } from "./gitHost.ts";
 
 /** The guided backup setup: what the dialog starts from, creating a private repo on the git host, and checking a remote. */
 export interface BackupSetup {
@@ -84,7 +84,8 @@ export function createBackupSetup(deps: {
       const repo = await host.createRepo(name, { description: `Backups of the ${BRAND.name} board` });
       return { url: repo.webUrl, remote: repo.pushUrl };
     } catch (error) {
-      if (error instanceof AppError && error.code === "CONFLICT") {
+      // A used-up rate limit is a CONFLICT too, and says itself when it resets.
+      if (error instanceof AppError && error.code === "CONFLICT" && !rateLimitOf(error)) {
         throw new AppError(
           "CONFLICT",
           `${login ?? "Your account"} already has a repo named ${name}: use it as an existing repo, or choose another name`,

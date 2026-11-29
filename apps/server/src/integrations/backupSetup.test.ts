@@ -6,10 +6,12 @@ import { BRAND, type GitHostStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { testEnv } from "../test/gitEnv.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { AppError } from "../errors.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { defaultRunGit } from "./backup.ts";
 import { createBackupSetup, remoteFailure } from "./backupSetup.ts";
 import { GhError, type RunGh } from "./gh.ts";
+import type { GitHost } from "./gitHost.ts";
 import { createGithubHost } from "./githubHost.ts";
 
 const dirs: string[] = [];
@@ -34,7 +36,7 @@ const noGh: GitHostStatus = {
   accounts: [],
 };
 
-function setup(opts: { gh?: GitHostStatus; runGh?: RunGh } = {}) {
+function setup(opts: { gh?: GitHostStatus; runGh?: RunGh; createRepo?: GitHost["createRepo"] } = {}) {
   const h = createTestHarness();
   const calls: string[][] = [];
   const runGh: RunGh = async (args, o) => {
@@ -44,7 +46,11 @@ function setup(opts: { gh?: GitHostStatus; runGh?: RunGh } = {}) {
   };
   const backupSetup = createBackupSetup({
     services: () => h.services,
-    host: { ...createGithubHost({ runGh }), checkStatus: async () => opts.gh ?? signedIn },
+    host: {
+      ...createGithubHost({ runGh }),
+      checkStatus: async () => opts.gh ?? signedIn,
+      ...(opts.createRepo ? { createRepo: opts.createRepo } : {}),
+    },
     runGit: defaultRunGit,
     defaultDir: "/data/backup",
     instanceId: "11111111-1111-4111-8111-111111111111",
@@ -125,6 +131,15 @@ describe("creating a GitHub repo", () => {
       code: "CONFLICT",
       message: expect.stringContaining("octocat already has a repo named board-backup"),
     });
+  });
+
+  it("passes a used-up rate limit on as it is, not as a taken name", async () => {
+    const resetAt = "2026-11-28T19:54:00.000Z";
+    const limited = new AppError("CONFLICT", "GitHub API rate limit reached on github.com, resets at 19:54", {
+      rateLimit: { host: "github.com", resetAt },
+    });
+    const { setup: s } = setup({ createRepo: () => Promise.reject(limited) });
+    await expect(s.createRepo("board-backup")).rejects.toBe(limited);
   });
 
   it("refuses without gh or its sign-in, without running gh", async () => {

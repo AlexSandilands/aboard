@@ -55,8 +55,9 @@ and a click tries again.
 - GitHub, Ticket systems and Terminal each have a dot by their name: green when working, amber when something needs
   fixing.
 - When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
-  as still signed in, with **Rate limited** and the time it resets. Signing in again won't help. Autopilot's work and
-  the board's actions on that host wait until the reset, then carry on by themselves.
+  as still signed in, with **Rate limited**, which limit it is (REST or GraphQL) and the time it resets. Signing in
+  again won't help. Only the requests that use that limit wait until the reset, then carry on by themselves: GitHub
+  counts REST and GraphQL separately, so posting reviews and merging still work while the REST limit is used up.
 - A session whose CLI isn't available here has no **Open in terminal** or **Fork in terminal** in its menus, only
   the copy commands.
 - On the Autopilot page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
