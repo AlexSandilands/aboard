@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { StatusStay } from "./activity.ts";
 import {
   compareModels,
+  labelPhase,
+  linkPhase,
   recordedModel,
   runPhase,
   statusAt,
@@ -60,6 +62,28 @@ describe("phases", () => {
     expect(statusAt(stays, "2026-10-01T12:00:00.000Z")).toBe("planned");
     expect(statusAt(stays, "2026-10-02T09:00:00.000Z")).toBe("in_progress");
     expect(statusAt(stays, "2026-10-05T09:00:00.000Z")).toBe("done");
+  });
+
+  it("counts a session linked while Planned as the build when the task went In Progress within minutes", () => {
+    const stays: StatusStay[] = [
+      { status: "planned", since: "2026-10-01T09:00:00.000Z", until: "2026-10-02T09:10:00.000Z" },
+      { status: "in_progress", since: "2026-10-02T09:10:00.000Z", until: null },
+    ];
+    // Linked at pickup, ten minutes before the move.
+    expect(linkPhase(stays, "2026-10-02T09:00:00.000Z")).toBe("build");
+    // Linked the day before: planning.
+    expect(linkPhase(stays, "2026-10-01T12:00:00.000Z")).toBe("plan");
+    expect(linkPhase(stays, "2026-10-02T10:00:00.000Z")).toBe("build");
+  });
+
+  it("reads the phase from the labels the board gives the sessions it starts", () => {
+    expect(labelPhase("Planning #12")).toBe("plan");
+    expect(labelPhase("Implementing #E7")).toBe("build");
+    expect(labelPhase("Orchestrating #3")).toBe("build");
+    expect(labelPhase("Fixing the PR of #12")).toBe("fixes");
+    expect(labelPhase("Follow-up on #12")).toBe("review");
+    expect(labelPhase("Codex second pass")).toBeNull();
+    expect(labelPhase(null)).toBeNull();
   });
 
   it("takes a run's recorded model only when it names a generation", () => {

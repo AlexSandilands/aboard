@@ -14,7 +14,7 @@ import {
   type StatsUnit,
   type TaskEvent,
 } from "@repo/contracts";
-import type { LinkRow } from "../db/repos/links.ts";
+import { toLink, type LinkRow } from "../db/repos/links.ts";
 import { notFound } from "../errors.ts";
 import { localDay } from "../integrations/usageFiles.ts";
 import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
@@ -23,12 +23,12 @@ import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./activity.
 import type { Core } from "./core.ts";
 import {
   compareModels,
+  labelPhase,
+  linkPhase,
   median,
   modelKey,
   recordedModel,
   runPhase,
-  statusAt,
-  statusPhase,
   type ComparedTask,
   type PhaseSpend,
 } from "./modelComparison.ts";
@@ -568,8 +568,14 @@ export function createStatsService(
       const comparedIds = compared.map((t) => t.id);
       const linkById = new Map<string, LinkRow>(repos.links.forTasks(comparedIds).map((l) => [l.id, l]));
       const prLinksOf = new Map<string, string[]>();
+      // The label each task gave each of its sessions (the first that has one), keyed by task and session id.
+      const sessionLabels = new Map<string, string>();
       for (const l of linkById.values()) {
         if (l.kind === "pr") prLinksOf.set(l.task_id, [...(prLinksOf.get(l.task_id) ?? []), l.id]);
+        const link = toLink(l);
+        if (link.kind !== "agent_session" || !link.label || !link.ref.sessionId) continue;
+        const key = `${l.task_id}\0${link.ref.sessionId.toLowerCase()}`;
+        if (!sessionLabels.has(key)) sessionLabels.set(key, link.label);
       }
       const seriousOf = new Map<string, number>();
       for (const f of repos.reviews.findingsFor(comparedIds)) {
@@ -600,16 +606,22 @@ export function createStatsService(
             const purpose = entry.row.purpose ?? run?.automation ?? null;
             const byPurpose = purpose === null ? null : runPhase(purpose);
             if (byPurpose) return byPurpose;
-            // A session or thread, or a run that carries on the work: by where the task was when it began.
+            // A session or thread, or a run that carries on the work: by the label the board or the agent gave it
+            // ("Planning #12"), else by where the task was when it began.
+            const byLabel =
+              labelPhase(sessionLabels.get(`${task.id}\0${entry.row.sessionId.toLowerCase()}`)) ??
+              labelPhase(link?.label);
+            if (byLabel) return byLabel;
             const began = purpose === null ? link?.created_at : (run?.startedAt ?? run?.createdAt ?? link?.created_at);
-            return began ? statusPhase(statusAt(stays, began)) : "other";
+            return began ? linkPhase(stays, began) : "other";
           };
           const builds = runs.filter((r) => r.automation === AUTOPILOT_START_PLANNED && r.status === "succeeded");
+          // The last build's model, or none: an older build's model says nothing about what built it last.
+          const lastBuild = builds.at(-1);
           const started = lastStart(moves, done);
           return {
             tier: task.suggestedModel?.tier ?? null,
-            recordedBuildModel:
-              builds.map((r) => recordedModel(r.model?.model)).findLast((m): m is string => m !== null) ?? null,
+            recordedBuildModel: lastBuild ? recordedModel(lastBuild.model?.model) : null,
             builtByAutopilot: builds.length > 0,
             spend: (usageOfFinished.get(task.id) ?? []).map((entry) => ({
               phase: phaseOf(entry),

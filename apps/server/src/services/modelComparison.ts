@@ -5,8 +5,10 @@ import {
   AUTOPILOT_TASK_SESSIONS,
   MODEL_PHASES,
   normalizeModelName,
+  sessionLabel,
   type ModelComparisonGroup,
   type ModelPhase,
+  type StartSessionInput,
   type StatsModelComparison,
   type TaskStatus,
 } from "@repo/contracts";
@@ -64,9 +66,53 @@ export function statusPhase(status: TaskStatus): ModelPhase {
 
 /** Where a task was at `at`, from its stays (activity.ts `statusStays`). A move at that very instant has happened. */
 export function statusAt(stays: readonly StatusStay[], at: string): TaskStatus {
+  return stayAt(stays, at).stay.status;
+}
+
+function stayAt(stays: readonly StatusStay[], at: string): { stay: StatusStay; next: StatusStay | null } {
   const when = Date.parse(at);
-  for (const stay of stays) if (stay.until === null || when < Date.parse(stay.until)) return stay.status;
-  return stays.at(-1)!.status;
+  const found = stays.findIndex((stay) => stay.until === null || when < Date.parse(stay.until));
+  const i = found === -1 ? stays.length - 1 : found;
+  return { stay: stays[i]!, next: stays[i + 1] ?? null };
+}
+
+/**
+ * How soon after a session is linked the task must go In Progress for the session to count as building it. An agent
+ * links itself when it picks a task up and moves it a moment later, and the hand-off menu links the session it starts
+ * before the agent in it moves the task; a planning session leaves the task where it is.
+ */
+export const PICKUP_MS = 15 * 60_000;
+
+/**
+ * The phase of a session or thread linked at `at`, by the task's status then: Backlog or Planned is planning, unless
+ * the task went In Progress within `PICKUP_MS` (the session picked it up), In Progress building, Review or Done review.
+ */
+export function linkPhase(stays: readonly StatusStay[], at: string): ModelPhase {
+  const { stay, next } = stayAt(stays, at);
+  const phase = statusPhase(stay.status);
+  if (phase !== "plan" || next?.status !== "in_progress") return phase;
+  return Date.parse(next.since) - Date.parse(at) <= PICKUP_MS ? "build" : "plan";
+}
+
+/** What each kind of session the board starts is for, by the mode its label is made from (`sessionLabel`). */
+const MODE_PHASES: Record<StartSessionInput["mode"], ModelPhase> = {
+  plan: "plan",
+  work: "build",
+  orchestrate: "build",
+  fix: "fixes",
+  followup: "review",
+};
+
+/**
+ * The phase a session's label names, when it is one the board and its prompts give ("Planning #12", "Implementing #12",
+ * "Fixing the PR of #12"); null for any other label. It says what the session was started for, whenever it was linked.
+ */
+export function labelPhase(label: string | null | undefined): ModelPhase | null {
+  if (!label) return null;
+  for (const [mode, phase] of Object.entries(MODE_PHASES)) {
+    if (label.startsWith(sessionLabel(mode as StartSessionInput["mode"], ""))) return phase;
+  }
+  return null;
 }
 
 /** A model name as the comparison groups it (`Anthropic/Claude-Opus-5-5[1m]` → `claude-opus-5-5`); null for none. */

@@ -1194,6 +1194,87 @@ describe("model comparison", () => {
     expect(group!.phases.plan).toEqual({ meanCostUsd: 0, models: [] });
   });
 
+  it("counts a hand-off session linked while Planned as the build, by its label or by the move that followed", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    const built = (title: string, sessionId: string, label: string | undefined, moveAfterMs: number) => {
+      clock(at(12, 8));
+      const t = s.tasks.create({ projectId: alpha.id, title, plan });
+      s.links.add(
+        t.id,
+        { agentSession: { harness: "claude-code", sessionId, cwd: "/w" }, ...(label ? { label } : {}) },
+        "agent",
+      );
+      clock(new Date(at(12, 8).getTime() + moveAfterMs));
+      s.tasks.move(t.id, { status: "in_progress" }, "agent");
+      clock(at(13, 9));
+      finish(t.id);
+    };
+    // Started from the hand-off menu, whose agent moved the task an hour later.
+    built("Handed off", ids.build, "Implementing #1", HOUR);
+    // An agent that linked itself as it picked the task up.
+    built("Picked up", ids.deep, undefined, 60_000);
+    // A planning session the task waited a day after: still planning, so nothing built it here.
+    built("Planned only", ids.plan, undefined, 20 * HOUR);
+    repos.sessionUsage.add([
+      spent(ids.build, "claude-sonnet-5-5", 2),
+      spent(ids.deep, "claude-opus-5-5", 3),
+      spent(ids.plan, "claude-opus-5-5", 1),
+    ]);
+    clock(at(14, 12));
+
+    const { models } = await stats();
+    expect(models.byBuild.map((g) => [g.buildModel, g.tasks, g.phases.build.meanCostUsd])).toEqual([
+      ["claude-opus-5-5", 1, 3],
+      ["claude-sonnet-5-5", 1, 2],
+    ]);
+    expect(models.skipped).toBe(1);
+  });
+
+  it("counts Orchestrate's task sessions by where the task was when they began, and the last build's model", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "E", plan });
+    const run = (automation: string, key: string, patch: Parameters<typeof s.autopilot.update>[1]) => {
+      const r = s.autopilot.record({
+        automation,
+        candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
+        dryRun: false,
+      })!;
+      s.autopilot.start(r.id);
+      s.autopilot.update(r.id, patch);
+      s.autopilot.finish(r.id, { status: "succeeded" });
+    };
+    const model = (name: string) => ({ provider: "claude-code", model: name, effort: null, source: "tier" });
+    // Built on Sonnet first, then built again on the tier's default, which recorded no generation.
+    run("start_planned", "start:1", { sessionId: ids.plan, model: model("claude-sonnet-5-5") });
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    run("start_planned", "start:2", { sessionId: ids.build, model: model("inherit") });
+    clock(at(12, 10));
+    run("task_sessions", "session:1", { sessionId: ids.deep });
+    s.links.add(t.id, { agentSession: { harness: "claude-code", sessionId: ids.deep, cwd: "/w" } }, "agent");
+    clock(new Date(2026, 9, 12, 10, 30));
+    s.tasks.move(t.id, { status: "review" }, "agent");
+    clock(at(12, 11));
+    run("task_sessions", "session:2", { sessionId: ids.reviewer });
+    clock(at(13, 9));
+    finish(t.id);
+    repos.sessionUsage.add([
+      spent(ids.plan, "claude-sonnet-5-5", 1, { taskId: t.id, purpose: "start_planned" }),
+      spent(ids.build, "claude-opus-5-5", 4, { taskId: t.id, purpose: "start_planned" }),
+      spent(ids.deep, "claude-haiku-5-5", 2),
+      spent(ids.reviewer, "claude-haiku-5-5", 0.5, { taskId: t.id, purpose: "task_sessions" }),
+    ]);
+    clock(at(14, 12));
+
+    const [group] = (await stats()).models.byBuild;
+    // The last build recorded no model, so the build phase's top spender names it, not the older Sonnet build.
+    expect(group!.buildModel).toBe("claude-opus-5-5");
+    expect(group!.phases.build.meanCostUsd).toBe(7);
+    expect(group!.phases.review).toEqual({ meanCostUsd: 0.5, models: [{ model: "claude-haiku-5-5", share: 1 }] });
+  });
+
   it("compares only the projects asked for, and only the period shown", async () => {
     const { stats, beta, clock } = scenario();
     const { models } = await stats(4, beta.id);
