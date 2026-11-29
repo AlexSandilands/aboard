@@ -49,6 +49,13 @@ such as PRs merged or runs are shown neutrally, since more or fewer isn't good o
   LiteLLM's list, fetched daily, or the board's built-in ones; the section says which, and past usage is priced at
   today's prices.
   A task's own usage is in its panel's **Usage** section.
+- **Models**: the period's finished tasks compared by the model that built them, within each suggested tier, so a
+  cheaper model is weighed with the review and fixes its work needed. Each row has the tasks, the median cost per
+  task (the whole task: planning, building, review and fixes, with a bar splitting it by phase) and one measure
+  you pick in the last column's header: time from In progress to done, review rounds, blocking and major findings,
+  how often tasks were sent back from review, or fix attempts. **Group by** switches between the build model and
+  the plan → build pair. Click a row for every measure and what each phase cost, by model. Groups of fewer than 5
+  tasks are greyed out, since they're too few to compare; a longer period gives more.
 - **Breakdowns**: the whole period split by category, largest first, each with the previous period beside it:
   finished tasks by label (a task with several labels counts under each) and by suggested model tier, and
   sessions by what ran them (Claude Code, Copilot CLI or a T3 Code thread). Labels and tiers are as they are now.

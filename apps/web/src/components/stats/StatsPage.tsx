@@ -40,6 +40,7 @@ import {
   valuesOrZero,
 } from "./stats.logic";
 import { CostBarCell } from "./CostBarCell";
+import { ModelsTable } from "./ModelsTable";
 import { SortedBars } from "./SortedBars";
 import {
   hasStatsCharts,
@@ -577,6 +578,19 @@ function StatsSections({ data }: { data: StatsResponse }) {
             format={usd}
           />
         </ChartCard>
+      </StatsSection>
+
+      <StatsSection
+        id="stats.models"
+        description="The period's finished tasks by the model that built them, within each suggested tier, so a cheaper model is weighed with the review and fixes it needed."
+      >
+        <div
+          id="stats.models.compared"
+          data-stats-nav="stats.models.compared"
+          className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}
+        >
+          <ModelsTable models={data.models} />
+        </div>
       </StatsSection>
 
       <StatsSection
