@@ -1,7 +1,14 @@
-import type { HeldIntent, Machine, TaskHold } from "@repo/contracts";
+import type { HeldIntent, Machine, MoveCheck, TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canChooseRunOn,
+  canMoveForSession,
+  moveBlocker,
+  moveOptions,
+  moveStartBranch,
+  moveStatus,
+  withMoveSessionBranch,
+  withMoveT3Branch,
   heldLabel,
   launchElsewhere,
   sessionMachine,
@@ -546,6 +553,137 @@ describe("withoutPlace", () => {
     expect(withoutPlace(waiting, { projectId: "p1", target: { kind: "project" } })).toEqual([
       taskChoice("t1", "studio"),
       projectChoice("p2"),
+    ]);
+  });
+});
+
+describe("moving a started task for a session that writes code (#234)", () => {
+  const started = task({ status: "in_progress" as never });
+  const held = task({
+    status: "in_progress" as never,
+    hold: { machineId: "engine", machineName: "engine" } as TaskHold,
+  });
+
+  it("offers the move only to a session that writes code on a started task, with a machine to go to", () => {
+    expect(canMoveForSession(started, project, machines, true)).toBe(true);
+    expect(canMoveForSession(started, project, machines, false)).toBe(false);
+    expect(canMoveForSession(task(), project, machines, true)).toBe(false);
+    expect(canMoveForSession(started, { workspaceRoot: null, runOn: null }, machines, true)).toBe(false);
+    expect(canMoveForSession(started, project, [], true)).toBe(false);
+  });
+
+  it("lists this machine and the machines, saying which has the code and which move it", () => {
+    const options = moveOptions(held, "#7", project, machines);
+    expect(options.map((o) => [o.value, o.detail, o.disabled])).toEqual([
+      ["here", "Where the board runs · moves #7 here", false],
+      ["engine", "Has #7's code now", false],
+      ["studio", "Can't be reached", true],
+    ]);
+    // No project default: a started task only moves to a machine the user names.
+    expect(options.some((o) => o.value === null)).toBe(false);
+    const fromHere = moveOptions(started, "#7", project, machines);
+    expect(fromHere.find((o) => o.value === "here")?.detail).toBe("Has #7's code now");
+    expect(fromHere.find((o) => o.value === "engine")?.detail).toBe("Connected · moves #7 here");
+  });
+
+  it("doesn't offer a machine the project isn't set up on", () => {
+    const checkoutOf: CheckoutOf = () => ({ state: "not-set-up", path: null });
+    const option = moveOptions(started, "#7", project, [engine], checkoutOf).find((o) => o.value === "engine");
+    expect(option).toMatchObject({ disabled: true, needsSetUp: false });
+    expect(option?.detail).not.toContain("Set up…");
+  });
+
+  const check = (patch: Partial<MoveCheck> = {}): MoveCheck => ({
+    from: { machineId: "engine", name: "engine" },
+    to: { machineId: null, name: "this machine" },
+    branch: "aboard/7-abc",
+    refusal: null,
+    ...patch,
+  });
+
+  it("says the board is checking, and holds the launch meanwhile", () => {
+    const status = moveStatus({ data: undefined, pending: true, error: null }, "session", "#7", "engine");
+    expect(status).toMatchObject({ level: "checking", headline: "Checking engine…" });
+    expect(moveBlocker(status)).toContain("Checking engine…");
+  });
+
+  it("warns of the move, from or to this machine and between machines", () => {
+    expect(moveStatus({ data: check(), pending: false, error: null }, "session", "#7", "engine")).toEqual({
+      level: "warning",
+      headline: "This moves #7 back to this machine first.",
+      detail:
+        "engine's work is pushed; this machine fetches it, and the session runs here and carries on from aboard/7-abc.",
+    });
+    const toEngine = check({
+      from: { machineId: null, name: "this machine" },
+      to: { machineId: "engine", name: "engine" },
+    });
+    expect(moveStatus({ data: toEngine, pending: false, error: null }, "t3", "#7", "This machine").headline).toBe(
+      "This moves #7 to engine first.",
+    );
+    const between = check({ to: { machineId: "devbox", name: "devbox" }, branch: null });
+    const status = moveStatus({ data: between, pending: false, error: null }, "t3", "#7", "engine");
+    expect(status).toMatchObject({
+      level: "warning",
+      headline: "This moves #7 from engine to devbox first.",
+      detail: "engine's work is pushed; the thread runs on devbox.",
+    });
+    expect(moveBlocker(status)).toBeNull();
+  });
+
+  it("refuses with the server's words, offering to take the task back when its machine can't be reached", () => {
+    const refusal = {
+      reason: "offline" as const,
+      headline: "engine can't be reached, so its work can't be checked.",
+      detail: "Take #7 back without it, or wait until it's back.",
+    };
+    const status = moveStatus({ data: check({ refusal }), pending: false, error: null }, "session", "#7", "engine");
+    expect(status).toMatchObject({ level: "error", headline: refusal.headline, takeBack: { machineName: "engine" } });
+    expect(moveBlocker(status)).toBe(`${refusal.headline} ${refusal.detail}`);
+    const unpushed = {
+      reason: "unpushed" as const,
+      headline: "2 commits on engine aren't pushed.",
+      detail: "Push it.",
+    };
+    expect(
+      moveStatus({ data: check({ refusal: unpushed }), pending: false, error: null }, "session", "#7", "engine")
+        .takeBack,
+    ).toBeUndefined();
+  });
+
+  it("says the session carries on from the task's branch only while the workspace starts there", () => {
+    const between = check({ to: { machineId: "devbox", name: "devbox" } });
+    const line = (startsFrom: string | null) =>
+      moveStatus({ data: between, pending: false, error: null }, "session", "#7", "engine", startsFrom).detail;
+    expect(line("origin/aboard/7-abc")).toBe(
+      "engine's work is pushed; the session runs on devbox and carries on from aboard/7-abc.",
+    );
+    expect(line("origin/main")).toBe("engine's work is pushed; the session runs on devbox, starting from origin/main.");
+    expect(line(null)).toBe("engine's work is pushed; the session runs on devbox.");
+  });
+
+  it("starts a moved session from the task's open branch, else any it names", () => {
+    expect(
+      moveStartBranch([
+        { name: "old", inactive: true },
+        { name: "aboard/7-abc", inactive: false },
+      ]),
+    ).toBe("aboard/7-abc");
+    expect(moveStartBranch([{ name: "old", inactive: true }])).toBe("old");
+    expect(moveStartBranch([])).toBeNull();
+    expect(moveStartBranch(undefined)).toBeNull();
+  });
+
+  it("adds the branch the move check found to the options, from origin, when the links don't name it", () => {
+    const session = withMoveSessionBranch({ branches: ["origin/main"], taskBranches: [] } as never, "aboard/7-session");
+    expect(session?.branches).toEqual(["origin/aboard/7-session", "origin/main"]);
+    expect(session?.taskBranches).toMatchObject([{ name: "aboard/7-session", worktreePath: null }]);
+    const known = { branches: ["origin/aboard/7-pr"], taskBranches: [{ name: "aboard/7-pr" }] } as never;
+    expect(withMoveSessionBranch(known, "aboard/7-pr")).toMatchObject({ branches: ["origin/aboard/7-pr"] });
+    expect(withMoveSessionBranch(known, null)).toBe(known);
+    const t3 = withMoveT3Branch({ refs: [], taskBranches: [] } as never, "aboard/7-session");
+    expect(t3?.refs).toEqual([
+      { name: "origin/aboard/7-session", isRemote: true, current: false, isDefault: false, worktreePath: null },
     ]);
   });
 });

@@ -1,5 +1,7 @@
 import {
+  codeMachineOf,
   machineOptionOf,
+  movesForCode,
   RUN_HERE,
   cliSessionsBlocked,
   handsOverAtLaunch,
@@ -12,7 +14,11 @@ import {
   type WaitingOnHeld,
   type MachineOption,
   type MachineProjectView,
+  type MoveCheck,
   type Project,
+  type SessionLaunchOptions,
+  type T3LaunchOptions,
+  type TaskBranch,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -428,12 +434,17 @@ export function stripShowsMachine(placement: Placement, choosable: boolean): boo
   return placement.state === "held" || choosable;
 }
 
-/** The line under the hand-off strip's chips: only for a warning or an error, never a hint. */
+/**
+ * The line under the hand-off strip's chips: only for a warning or an error, never a hint, and while the board checks
+ * whether a started task can move (`checking`).
+ */
 export interface LaunchStatus {
-  level: "warning" | "error";
+  level: "warning" | "error" | "checking";
   /** The first sentence, set in bold. */
   headline: string;
   detail: string;
+  /** The machine with the code can't be reached: the line offers to take the task back without it. */
+  takeBack?: { machineName: string };
 }
 
 /**
@@ -537,6 +548,178 @@ export function withoutPlace<T extends RunOnPlace>(pending: readonly T[], place:
   return pending.filter((p) => !samePlace(p, place));
 }
 
+// Moving a started task (#234, ADR 0020): a session that writes code, started from the hand-off window on another
+// machine than the one with the task's code, moves the task there first. The strip's chip picks the machine.
+
+/**
+ * Whether the hand-off window's strip offers to move the task for this session: a started code task, a session that
+ * writes code, a project with a folder and a board with a usable machine.
+ */
+export function canMoveForSession(
+  task: RunOnTask,
+  project: RunOnProject | undefined,
+  machines: ReadonlyArray<Pick<Machine, "connection">>,
+  writesCode: boolean,
+): boolean {
+  return writesCode && movesForCode(task) && !!project?.workspaceRoot && machines.some(machineUsable);
+}
+
+/** The strip's value for where the task's code is now: the machine that holds it, or `here`. */
+export function codeValueOf(task: Pick<TaskSummary, "hold">): string {
+  return codeMachineOf(task) ?? RUN_HERE;
+}
+
+/**
+ * The move menu: this machine, then the machines under Ready, Needs setting up and Can't be reached. The one with the
+ * code says so; the others say they move the task. A machine the project isn't set up on can't be picked here: a
+ * started task isn't handed to a machine without its folder.
+ */
+export function moveOptions(
+  task: Pick<TaskSummary, "hold">,
+  taskNumber: string,
+  project: RunOnProject | undefined,
+  machines: readonly MachineLike[],
+  checkoutOf: CheckoutOf = () => undefined,
+  loading: (machineId: string) => boolean = () => false,
+): RunOnOption[] {
+  const code = codeValueOf(task);
+  return runOnOptions(project, machines, checkoutOf, loading)
+    .filter((o) => o.value !== null)
+    .map((o): RunOnOption => {
+      if (o.value === code) {
+        // Not its folder (set in the folder's type), but where the code is now.
+        const { state: _folder, ...rest } = o;
+        return { ...rest, detail: `Has ${taskNumber}'s code now`, disabled: false, needsSetUp: false };
+      }
+      if (o.value === RUN_HERE) return { ...o, detail: `Where the board runs · moves ${taskNumber} here` };
+      if (o.needsSetUp) return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
+      return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };
+    });
+}
+
+/**
+ * The line for a move the strip has picked: grey while the board checks the machine with the code, red when it
+ * refuses (with a take-back offer when that machine can't be reached), and the move warning when it can go.
+ */
+export function moveStatus(
+  check: { data: MoveCheck | undefined; pending: boolean; error: string | null },
+  kind: "t3" | "session",
+  taskNumber: string,
+  fromName: string,
+  /**
+   * The ref the window's workspace starts from (`origin/` or not), or null for the project's checkout. The line says
+   * the session carries on from the task's branch only while it does; left out, it is taken to.
+   */
+  startsFrom?: string | null,
+): LaunchStatus {
+  const what = kind === "t3" ? "thread" : "session";
+  if (check.error) return { level: "error", headline: `Couldn't check ${fromName}.`, detail: check.error };
+  if (check.pending || !check.data) {
+    return { level: "checking", headline: `Checking ${fromName}…`, detail: "for work that isn't pushed yet." };
+  }
+  const { from, to, branch, refusal } = check.data;
+  if (refusal) {
+    return {
+      level: "error",
+      headline: refusal.headline,
+      detail: refusal.detail,
+      ...(refusal.reason === "offline" ? { takeBack: { machineName: from.name } } : {}),
+    };
+  }
+  const start = startsFrom === undefined ? branch : startsFrom;
+  const carriesOn =
+    branch && start && start.replace(/^origin\//, "") === branch
+      ? ` and carries on from ${branch}`
+      : start
+        ? `, starting from ${start}`
+        : "";
+  if (!to.machineId) {
+    return {
+      level: "warning",
+      headline: `This moves ${taskNumber} back to this machine first.`,
+      detail: `${from.name}'s work is pushed; this machine fetches it, and the ${what} runs here${carriesOn}.`,
+    };
+  }
+  if (!from.machineId) {
+    return {
+      level: "warning",
+      headline: `This moves ${taskNumber} to ${to.name} first.`,
+      detail: `Its work here is pushed; the ${what} runs on ${to.name}${carriesOn}, and the task stays there until you pull it back.`,
+    };
+  }
+  return {
+    level: "warning",
+    headline: `This moves ${taskNumber} from ${from.name} to ${to.name} first.`,
+    detail: `${from.name}'s work is pushed; the ${what} runs on ${to.name}${carriesOn}.`,
+  };
+}
+
+/** Why the window's send is off for a move: while the board checks, and when it refuses. Null when it can go. */
+export function moveBlocker(status: LaunchStatus | null): string | null {
+  if (!status || status.level === "warning") return null;
+  return `${status.headline} ${status.detail}`;
+}
+
+/**
+ * The branch a moved session starts from by default (#234): the task's branch as its links name it (an open PR's head
+ * first, as the server lists them), which the new machine fetches from origin. Null when the task names none.
+ */
+export function moveStartBranch(
+  taskBranches: ReadonlyArray<{ name: string; inactive: boolean }> | undefined,
+): string | null {
+  const branches = taskBranches ?? [];
+  return (branches.find((b) => !b.inactive) ?? branches[0])?.name ?? null;
+}
+
+/** The branch a moved session's checks found, pinned with the task's branches when its links don't name it. */
+function withTaskBranch(taskBranches: readonly TaskBranch[] | undefined, branch: string): TaskBranch[] {
+  const list = taskBranches ?? [];
+  if (list.some((b) => b.name === branch)) return [...list];
+  return [
+    {
+      name: branch,
+      sources: [{ kind: "agent_session", label: "Its last work", inactive: false }],
+      worktreePath: null,
+      inactive: false,
+    },
+    ...list,
+  ];
+}
+
+/**
+ * A moved session's launch options with the branch to carry on from (`moveBranch`, from the move check or the task's
+ * links) on origin's refs, so the window starts from it even when its links name no branch (a CLI session's) or this
+ * checkout hasn't fetched it (#234). The new machine fetches origin before it makes the worktree.
+ */
+export function withMoveSessionBranch(
+  options: SessionLaunchOptions | undefined,
+  branch: string | null,
+): SessionLaunchOptions | undefined {
+  if (!options || !branch) return options;
+  const ref = `origin/${branch}`;
+  return {
+    ...options,
+    branches: options.branches.includes(ref) ? options.branches : [ref, ...options.branches],
+    taskBranches: withTaskBranch(options.taskBranches, branch),
+  };
+}
+
+/** The same for the T3 window's options. */
+export function withMoveT3Branch(
+  options: T3LaunchOptions | undefined,
+  branch: string | null,
+): T3LaunchOptions | undefined {
+  if (!options || !branch) return options;
+  const ref = `origin/${branch}`;
+  const has = options.refs.some((r) => r.isRemote && r.name === ref);
+  return {
+    ...options,
+    refs: has
+      ? options.refs
+      : [{ name: ref, isRemote: true, current: false, isDefault: false, worktreePath: null }, ...options.refs],
+    taskBranches: withTaskBranch(options.taskBranches, branch),
+  };
+}
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** "a", "a and b", "a, b and c". */
 export const listText = (items: readonly string[]) =>

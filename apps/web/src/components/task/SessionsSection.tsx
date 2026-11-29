@@ -4,6 +4,8 @@ import {
   type T3IntegrationStatus,
   type TaskDetail,
   type TaskLink,
+  leftBehind,
+  taskLabel,
 } from "@repo/contracts";
 import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
@@ -34,6 +36,7 @@ import {
 import { openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
+import { useMachines } from "~/state/machines";
 import { useBoard, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
@@ -64,6 +67,15 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   const multiThread =
     threads.length > 1 ? { firstId: threads[0]!.id, showModel: threadModelsDiffer(threads) } : undefined;
   const { shown, hidden } = previewRows(sessionRows, showAll);
+  // A started task that moved to another machine since a session ran (#234): opening it would write code where the
+  // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
+  const machines = useMachines().data?.machines;
+  const holder = task.hold ? machines?.find((m) => m.id === task.hold!.machineId) : undefined;
+  const codeAt = task.hold ? holder?.instanceId : null;
+  const movedFrom = (link: SessionLink): string | null =>
+    codeAt !== undefined && leftBehind(task, link, codeAt)
+      ? `This session ran on ${link.ref.machine?.name ?? "this machine"}, and ${taskLabel(task)} has moved to ${holder?.name ?? "this machine"} since. Start a new session on it from the hand-off menu.`
+      : null;
 
   return (
     <TaskSection
@@ -90,7 +102,13 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
               onRemoveSession={remove}
             />
           ) : (
-            <SessionRow key={row.id} taskId={task.id} link={row} onRemove={() => remove(row.id)} />
+            <SessionRow
+              key={row.id}
+              taskId={task.id}
+              link={row}
+              movedFrom={movedFrom(row)}
+              onRemove={() => remove(row.id)}
+            />
           ),
         )}
         {sessionRows.length > SESSION_PREVIEW_COUNT ? (
@@ -269,20 +287,33 @@ function FoldedSession({
 }
 
 /** An agent session: its name, folder and live status; a click opens it in a terminal, the rest is in its menu. */
-function SessionRow({ taskId, link, onRemove }: { taskId: string; link: SessionLink; onRemove: () => void }) {
+function SessionRow({
+  taskId,
+  link,
+  movedFrom,
+  onRemove,
+}: {
+  taskId: string;
+  link: SessionLink;
+  /** Why it can't be opened again: the task has moved to another machine since it ran (#234); null when it can. */
+  movedFrom: string | null;
+  onRemove: () => void;
+}) {
   const { open, pending } = useSessionActions(taskId);
   const status = sessionStatusPresentation(link.snapshot);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
-  const available = useHarnessAvailable(link.ref.harness);
+  const available = useHarnessAvailable(link.ref.harness) && !movedFrom;
   return (
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
       <PanelControl
         part="primary"
         title={
-          available
-            ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
-            : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
+          movedFrom
+            ? movedFrom
+            : available
+              ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
+              : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
         }
         disabled={pending || !available}
         onClick={() => open(link)}
@@ -292,6 +323,9 @@ function SessionRow({ taskId, link, onRemove }: { taskId: string; link: SessionL
         {link.ref.machine ? (
           // On a machine the folder joins its name, so the row says which checkout there it works in.
           <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} className="max-w-[45%] shrink-0" />
+        ) : movedFrom ? (
+          // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
+          <MachineLabel name="This machine" folder={link.ref.cwd} className="max-w-[45%] shrink-0" />
         ) : (
           <PanelLabel className="max-w-[35%] shrink-0 font-normal text-muted-foreground">
             {folderName(link.ref.cwd)}

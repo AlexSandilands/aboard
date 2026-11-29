@@ -1,0 +1,97 @@
+import { existsSync } from "node:fs";
+import type { TaskCodeState, TaskSummary } from "@repo/contracts";
+import type { RunGit } from "./backup.ts";
+import { taskBranches } from "./taskBranches.ts";
+
+// What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
+// pushed, since machines share only what is pushed (ADR 0020). The board looks in its own checkout when the code is
+// here; a runner answers `GET /machine/tasks/:id/code` for a task it holds.
+
+export async function taskCodeState(input: {
+  task: Pick<TaskSummary, "links" | "integrationBranch">;
+  /** The project's checkout on this machine; null when it has none (then nothing here can be unpushed). */
+  root: string | null;
+  defaultBranch: string | null;
+  runGit: RunGit;
+  /** Worktrees this machine made for the task that its links may not name (a runner's Autopilot runs). */
+  worktrees?: readonly string[];
+}): Promise<TaskCodeState> {
+  const { root, runGit, defaultBranch } = input;
+  const found = await taskBranches({ task: input.task, root, defaultBranch, runGit });
+  // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
+  const active = found.filter((b) => !b.inactive);
+  const candidates = [...active.filter((b) => b.sources.some((s) => s.kind === "pr")), ...active, ...found].map(
+    (b) => b.name,
+  );
+  if (!root) return { branch: candidates[0] ?? null, unpushed: [], dirty: [] };
+
+  const git = (args: string[], cwd: string) =>
+    runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
+  // Only a branch origin has: the new machine starts from origin's copy, and a branch never pushed (one with no commits
+  // of its own yet) isn't there to start from. With none, the window starts from the default branch.
+  let branch: string | null = null;
+  for (const name of new Set(candidates)) {
+    if (name.startsWith("-")) continue;
+    const onOrigin = await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`], root);
+    if (onOrigin.code === 0) {
+      branch = name;
+      break;
+    }
+  }
+
+  const names = new Set(found.map((b) => b.name));
+  const paths = new Set<string>(found.flatMap((b) => (b.worktreePath ? [b.worktreePath] : [])));
+  for (const path of input.worktrees ?? []) paths.add(path);
+  // The project's own checkout, while it has one of the task's branches checked out (a session in This checkout).
+  const rootHead = await git(["rev-parse", "--abbrev-ref", "HEAD"], root);
+  if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root);
+
+  const dirty: TaskCodeState["dirty"] = [];
+  for (const path of paths) {
+    // A worktree already removed holds nothing.
+    if (!existsSync(path)) continue;
+    const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
+    const onBranch = head.code === 0 && head.stdout.trim() !== "HEAD" ? head.stdout.trim() : null;
+    if (onBranch) names.add(onBranch);
+    const status = await git(["status", "--porcelain"], path);
+    const files = status.code === 0 ? status.stdout.split("\n").filter((line) => line.trim()).length : 0;
+    if (files > 0) dirty.push({ path, branch: onBranch, files });
+  }
+
+  const unpushed: TaskCodeState["unpushed"] = [];
+  for (const name of names) {
+    if (name === defaultBranch || name.startsWith("-")) continue;
+    const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`], root);
+    if (exists.code !== 0) continue;
+    const count = await git(["rev-list", "--count", `refs/heads/${name}`, "--not", "--remotes=origin"], root);
+    const commits = count.code === 0 ? Number(count.stdout.trim()) || 0 : 0;
+    if (commits > 0) unpushed.push({ branch: name, commits });
+  }
+  return { branch, unpushed, dirty };
+}
+
+/** The refusal's words for what is left at `where` ("Engine", "this machine"); null when nothing is. */
+export function codeStateRefusal(
+  state: TaskCodeState,
+  where: string,
+): { reason: "unpushed" | "dirty"; headline: string; detail: string } | null {
+  const commits = state.unpushed.reduce((sum, b) => sum + b.commits, 0);
+  if (commits > 0) {
+    const branches = state.unpushed.map((b) => b.branch);
+    return {
+      reason: "unpushed",
+      headline: `${commits} commit${commits === 1 ? "" : "s"} on ${where} ${commits === 1 ? "isn't" : "aren't"} pushed.`,
+      detail: `Push ${branches.join(", ")} there first, then start again.`,
+    };
+  }
+  if (state.dirty.length > 0) {
+    const first = state.dirty[0]!;
+    const files = state.dirty.reduce((sum, d) => sum + d.files, 0);
+    return {
+      reason: "dirty",
+      headline: `${where === "this machine" ? "This machine" : where} has uncommitted changes${first.branch ? ` on ${first.branch}` : ""}.`,
+      detail: `${files} file${files === 1 ? "" : "s"} changed in ${first.path}${state.dirty.length > 1 ? ` and ${state.dirty.length - 1} more` : ""}: commit and push them first, then start again.`,
+    };
+  }
+  return null;
+}

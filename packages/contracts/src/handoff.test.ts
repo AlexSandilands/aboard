@@ -5,6 +5,7 @@ import {
   customHandoffWritesCode,
   defaultHandoffMode,
   handoffModeError,
+  isFollowUpThread,
   sessionWritesCode,
   suggestEpicsPrompt,
   taskBoardUrl,
@@ -449,5 +450,15 @@ describe("which sessions write code (ADR 0020)", () => {
     expect(customHandoffWritesCode({ workspace: "current" })).toBe(false);
     expect(customHandoffWritesCode({ workspace: "current", writesCode: true })).toBe(true);
     expect(customHandoffWritesCode({ workspace: "new_worktree", writesCode: false })).toBe(false);
+  });
+});
+
+describe("isFollowUpThread (#234)", () => {
+  it("counts a thread asked as a follow-up only on finished work, which then writes no code and moves nothing", () => {
+    expect(isFollowUpThread("review", true)).toBe(true);
+    expect(isFollowUpThread("done", true)).toBe(true);
+    expect(isFollowUpThread("in_progress", true)).toBe(false);
+    expect(isFollowUpThread("review", false)).toBe(false);
+    expect(isFollowUpThread("review", undefined)).toBe(false);
   });
 });

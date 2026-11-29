@@ -234,6 +234,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
           }) as never,
         can: () => true,
         checkouts: () => null,
+        request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
         handOver: async (_id, _machine, _actor, opts) => {
@@ -241,12 +242,14 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
           return {} as never;
         },
         handOverDependents: async () => void calls.push("dependents"),
+        pullBack: async () => ({}) as never,
         release: async () => {
           calls.push("release");
           return {} as never;
         },
       }),
       remote: () => ({ t3Before: async () => ({}) }),
+      runGit: async () => ({ code: 0, stdout: "", stderr: "" }),
     });
     const launched = launchOn.around(task.id, "t3", "user", async () => {
       calls.push("launch");
@@ -286,6 +289,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         list: () => ({ machines: [{ id: engine.id, connection: "connected", t3: null }] }) as never,
         can: () => true,
         checkouts: () => null,
+        request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
         handOver: async () => {
@@ -293,9 +297,11 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
           return {} as never;
         },
         handOverDependents: async () => {},
+        pullBack: async () => ({}) as never,
         release: async () => ({}) as never,
       }),
       remote: () => ({ t3Before: async () => ({}) }),
+      runGit: async () => ({ code: 0, stdout: "", stderr: "" }),
     });
     const first = launchOn.around(task.id, "session", "user", () => new Promise<void>((r) => (finish = r)));
     await new Promise((r) => setTimeout(r, 0));

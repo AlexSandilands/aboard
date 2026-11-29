@@ -916,9 +916,35 @@ machine), then this machine. A machine the board no longer has counts as no choi
   own runner, one without `checkouts`, one not heard from since the board started) is allowed, and so is any machine
   for a project with no repository, which needs no folder; the hand-over finds out. Re-saving the choice a task or
   project already has isn't checked, and a machine that can't be reached keeps the rule it has.
-- **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps where it is (CONFLICT):
-  one that started here stays here, and one held stays held until it is finished or pulled back. Moving a started
-  task for a session that writes code is #234; one that doesn't is #235, undecided (ADR 0020).
+- **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps its Run on (CONFLICT):
+  one that started here stays here, and one held stays held until it is finished, pulled back, or moved for a session
+  that writes code (below). A session that doesn't write code on another machine is #235, undecided (ADR 0020).
+- **Moving a started task for a session that writes code** (#234, ADR 0020). In a hand-off window for a session that
+  writes code (`sessionWritesCode`: work, a PR fix; a custom hand-off by `customHandoffWritesCode`) on a task
+  `movesForCode` (started, or held), the strip's machine chip is a menu headed "This session runs on"
+  (`MoveStripControl`, `moveOptions` in `runOn.logic.ts`): this machine, then the machines, the one with the code
+  saying "Has #N's code now" and the others that they move it; a machine the project isn't set up on can't be picked.
+  The pick (`useMovePick`) isn't saved onto the task: it goes with the launch as `moveTo` (a machine's id or `here`) on
+  `StartSessionInput` and `StartT3ThreadInput`, and the window's options are read for it (`?on=` on the launch-options
+  routes). While it moves the task the chip reads "Engine → Devbox", and the line under the strip (`moveStatus`) is
+  grey while the board checks (`GET /api/tasks/:id/move?to=&kind=`, `launchOn.moveCheck`), the move warning once it
+  can go, or the refusal; send is off meanwhile (`moveBlocker`). The check refuses, in this order: the new machine
+  can't take the task (the same checks as a Backlog hand-over); an Autopilot run queued or running for it; an agent at
+  work on it where the code is (`agentAtWorkOn(task, now, at)`); the machine with the code can't be reached (the line
+  offers "Take back without Engine…", the panel's forced pull-back with its words); a runner without the `codeState`
+  capability; commits on the task's branches that origin doesn't have, or uncommitted changes in its worktrees
+  (`integrations/codeState.ts` `taskCodeState`: a runner answers `GET /machine/tasks/:id/code` from its runs' and
+  sessions' worktrees, the board reads its own checkout). The launch checks again (`launchOn.around` →
+  `moveThenLaunch`), then pulls the task back when a machine holds it (`sync.pullBack`, which fetches here), hands it
+  to the new machine alone (not what it blocks), and starts the session; a launch that fails there takes the task
+  back, as for a Backlog hand-over. Moved, the session starts from what is pushed: the launch options list the branches
+  the task's links name (its PR's head first, `linkBranches`) as `origin/<name>` and no worktree either machine kept
+  (`withOriginBranches`, the T3 window's `movedT3Options`), and the window starts the worktree from the first of them
+  (`moveStartBranch`); the line says it "carries on from" the branch only while the workspace starts there. A move here
+  is checked for what would refuse the launch here (`sessionLaunch.checkHere`) before the task is pulled back. A session
+  or thread of a started task, not yet finished, linked on a machine it has since left (`leftBehind`) isn't its agent any
+  more, the panel marks a board-local one "This machine", and Open in terminal refuses it with why
+  (`agentSessions.resume`, `movedAway`); a finished task's sessions open where they ran, to ask about the work.
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:
@@ -1995,8 +2021,8 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 - **A task's code has one place, and a session on a Backlog task goes where the user picks by handing the task over**
   ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). Sessions are classed by whether they write
-  code (`sessionWritesCode`, `customHandoffWritesCode`); moving a started task for one is #234, and running one that
-  doesn't elsewhere is #235.
+  code (`sessionWritesCode`, `customHandoffWritesCode`); one that does moves a started task to where it runs, once
+  its work is pushed (#234), and running one that doesn't elsewhere is #235.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.

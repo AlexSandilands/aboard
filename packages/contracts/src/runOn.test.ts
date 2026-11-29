@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RUN_HERE, handsOverAtLaunch, resolveRunOn, runOnLocked } from "./runOn.ts";
+import { RUN_HERE, codeMachineOf, handsOverAtLaunch, movesForCode, resolveRunOn, runOnLocked } from "./runOn.ts";
 
 const known = (id: string) => id === "engine" || id === "mini";
 
@@ -45,5 +45,23 @@ describe("handsOverAtLaunch", () => {
     expect(handsOverAtLaunch({ status: "backlog", kind: "epic" })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", manual: true })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", archivedAt: "2026-11-01T00:00:00.000Z" })).toBe(false);
+  });
+});
+
+describe("movesForCode (#234)", () => {
+  it("moves a started code task, or one a machine holds, for a session that writes code", () => {
+    expect(movesForCode({ status: "in_progress" })).toBe(true);
+    expect(movesForCode({ status: "review" })).toBe(true);
+    expect(movesForCode({ status: "backlog", hold: { machineId: "engine" } })).toBe(true);
+    // Before it starts, Run on picks the machine.
+    expect(movesForCode({ status: "planned" })).toBe(false);
+    expect(movesForCode({ status: "in_progress", kind: "epic" })).toBe(false);
+    expect(movesForCode({ status: "in_progress", manual: true })).toBe(false);
+    expect(movesForCode({ status: "done", archivedAt: "2026-11-01T00:00:00Z" })).toBe(false);
+  });
+
+  it("finds the task's code with the machine that holds it, else the board", () => {
+    expect(codeMachineOf({ hold: { machineId: "engine" } })).toBe("engine");
+    expect(codeMachineOf({ hold: null })).toBeNull();
   });
 });

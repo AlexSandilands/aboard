@@ -27,6 +27,7 @@ import type {
   StatsPeriod,
   StatsResponse,
   SessionLaunchOptions,
+  MoveCheck,
   T3LaunchOptions,
   T3ModelCatalog,
   T3ProjectCandidate,
@@ -516,15 +517,29 @@ const LAUNCH_OPTIONS_GC_MS = 30_000;
 /** Opening the hand-off menu again within this long doesn't prefetch the launch options again. */
 const LAUNCH_OPTIONS_PREFETCH_STALE_MS = 15_000;
 
-/** `?handoff=<id>` for the launch options of a custom hand-off's dialog, which start on its model. */
-const handoffQuery = (handoffId: string | null | undefined) =>
-  handoffId ? `?handoff=${encodeURIComponent(handoffId)}` : "";
+/**
+ * `?handoff=<id>` for the launch options of a custom hand-off's dialog, which start on its model, and `on=<machine>`
+ * for a session that writes code moving a started task to another machine (#234): that machine's options.
+ */
+const handoffQuery = (handoffId: string | null | undefined, on?: string | null) => {
+  const params = new URLSearchParams();
+  if (handoffId) params.set("handoff", handoffId);
+  if (on) params.set("on", on);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+};
 
-const t3LaunchOptionsQuery = (taskId: string, handoffId?: string | null) => ({
-  // Under the task's key, so whatever drops the task's options drops a hand-off's too.
-  queryKey: handoffId ? [...queryKeys.t3LaunchOptions(taskId), handoffId] : queryKeys.t3LaunchOptions(taskId),
+/** Under the task's key, so whatever drops the task's options drops a hand-off's and a move's too. */
+const launchOptionsKey = (base: readonly unknown[], handoffId?: string | null, on?: string | null) => [
+  ...base,
+  ...(handoffId ? [handoffId] : []),
+  ...(on ? [{ on }] : []),
+];
+
+const t3LaunchOptionsQuery = (taskId: string, handoffId?: string | null, on?: string | null) => ({
+  queryKey: launchOptionsKey(queryKeys.t3LaunchOptions(taskId), handoffId, on),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<T3LaunchOptions>(`/api/tasks/${encodeURIComponent(taskId)}/t3-launch-options${handoffQuery(handoffId)}`, {
+    api<T3LaunchOptions>(`/api/tasks/${encodeURIComponent(taskId)}/t3-launch-options${handoffQuery(handoffId, on)}`, {
       signal,
     }),
   gcTime: LAUNCH_OPTIONS_GC_MS,
@@ -543,9 +558,9 @@ const projectT3LaunchOptionsQuery = (projectId: string) => ({
  * Models, refs and defaults for starting a T3 Code thread. Cached briefly (see prefetchT3LaunchOptions) but always
  * refreshed when the dialog opens, since T3 can change between two opens.
  */
-export function useT3LaunchOptions(taskId: string | null, handoffId?: string | null) {
+export function useT3LaunchOptions(taskId: string | null, handoffId?: string | null, on?: string | null) {
   return useQuery({
-    ...t3LaunchOptionsQuery(taskId ?? "", handoffId),
+    ...t3LaunchOptionsQuery(taskId ?? "", handoffId, on),
     enabled: !!taskId,
     staleTime: 0,
   });
@@ -560,11 +575,11 @@ export function useProjectT3LaunchOptions(projectId: string | null) {
   });
 }
 
-const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null) => ({
-  queryKey: handoffId ? [...queryKeys.sessionLaunchOptions(taskId), handoffId] : queryKeys.sessionLaunchOptions(taskId),
+const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on?: string | null) => ({
+  queryKey: launchOptionsKey(queryKeys.sessionLaunchOptions(taskId), handoffId, on),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     api<SessionLaunchOptions>(
-      `/api/tasks/${encodeURIComponent(taskId)}/session-launch-options${handoffQuery(handoffId)}`,
+      `/api/tasks/${encodeURIComponent(taskId)}/session-launch-options${handoffQuery(handoffId, on)}`,
       { signal },
     ),
   gcTime: LAUNCH_OPTIONS_GC_MS,
@@ -575,8 +590,30 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null) =>
  * CLIs, branches and the tier's models for the new-session dialog. Cached briefly like T3's (see
  * usePrefetchSessionLaunchOptions) but always refreshed when the dialog opens.
  */
-export function useSessionLaunchOptions(taskId: string | null, handoffId?: string | null) {
-  return useQuery({ ...sessionLaunchOptionsQuery(taskId ?? "", handoffId), enabled: !!taskId, staleTime: 0 });
+export function useSessionLaunchOptions(taskId: string | null, handoffId?: string | null, on?: string | null) {
+  return useQuery({ ...sessionLaunchOptionsQuery(taskId ?? "", handoffId, on), enabled: !!taskId, staleTime: 0 });
+}
+
+/**
+ * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234), read as
+ * the window's strip pick changes. Keyed on where the task is, so a pull-back or take-back asks again.
+ */
+export function useMoveCheck(
+  task: { id: string; hold?: { machineId: string } | null } | null,
+  to: string | null,
+  kind: "t3" | "session",
+) {
+  return useQuery({
+    queryKey: ["moveCheck", task?.id ?? "", task?.hold?.machineId ?? "here", to ?? "", kind] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      api<MoveCheck>(
+        `/api/tasks/${encodeURIComponent(task!.id)}/move?${new URLSearchParams({ to: to!, kind }).toString()}`,
+        { signal },
+      ),
+    enabled: !!task && !!to,
+    staleTime: 0,
+    retry: false,
+  });
 }
 
 /**

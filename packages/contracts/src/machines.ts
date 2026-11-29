@@ -66,6 +66,11 @@ export const MachineCapability = z.enum([
    */
   "launchHandOver",
   /**
+   * `GET /machine/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
+   * changes), which the board checks before it moves the task to another machine (#234).
+   */
+  "codeState",
+  /**
    * An Autopilot run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
    * and has the project, else runs headless and says why; the board sends a job's runner as the automation has it.
    */

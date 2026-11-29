@@ -41,6 +41,14 @@ const WRITES_CODE: Record<SessionKind, boolean> = {
 export const sessionWritesCode = (kind: SessionKind): boolean => WRITES_CODE[kind];
 
 /**
+ * Whether a T3 Code thread started with `followUp` is a follow-up: asked on a task in Review or Done, to ask about the
+ * work, so it writes no code (and doesn't move the task, #234). On a task still being worked on it does work. The board
+ * saves it as one, and the T3 window doesn't offer a move for it.
+ */
+export const isFollowUpThread = (status: string, followUp: boolean | undefined): boolean =>
+  !!followUp && (status === "review" || status === "done");
+
+/**
  * Whether a custom hand-off's session writes code: its own `writesCode`, else by where it starts. A worktree (new, or
  * the task's) is somewhere to write code; the project's checkout is the user's own tree, where a hand-off reads.
  */

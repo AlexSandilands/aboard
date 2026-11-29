@@ -8,6 +8,8 @@ import {
   taskHandoffPrompt,
   taskWindowName,
   defaultHandoffMode,
+  customHandoffWritesCode,
+  sessionWritesCode,
   type AgentHarness,
   type AppSettings,
   type CliEffort,
@@ -15,9 +17,10 @@ import {
   type PrFixInfo,
   type SessionLaunchOptions,
   type TaskSummary,
+  type SessionWorkspace,
 } from "@repo/contracts";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
@@ -35,6 +38,7 @@ import {
   useFollowupEpicBranch,
   usePrFix,
   useSessionLaunchOptions,
+  useMoveCheck,
   useSettingsSelect,
 } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
@@ -64,8 +68,14 @@ import {
   type SessionPicks,
   type SessionWhere,
 } from "./sessionLaunch.logic";
-import { useRunOn } from "~/components/task/RunOn";
-import { launchElsewhere } from "~/components/task/runOn.logic";
+import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
+import {
+  launchElsewhere,
+  moveBlocker,
+  moveStartBranch,
+  moveStatus,
+  withMoveSessionBranch,
+} from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
 const selectModelSettings = ({ modelTiers, modelProfiles, operationModels }: AppSettings) => ({
@@ -122,8 +132,21 @@ function SessionLaunch({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // A hand-off's options start on its model rather than the task's.
-  const options = useSessionLaunchOptions(task.id, preset?.id);
+  // Whether the session writes code, which decides whether the strip can move a started task for it (#234). The
+  // composer owns Plan with me and reports it here, where the launch options are read for wherever the pick is.
+  const [planning, setPlanning] = useState(() => !fixLinkId && !preset && defaultHandoffMode(task) === "plan");
+  const kind = fixLinkId
+    ? "fix"
+    : task.kind === "epic"
+      ? "orchestrate"
+      : defaultHandoffMode(task) === "followup"
+        ? "followup"
+        : planning
+          ? "plan"
+          : "work";
+  const move = useMovePick(task, preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind));
+  // A hand-off's options start on its model rather than the task's; a move's are the new machine's.
+  const options = useSessionLaunchOptions(task.id, preset?.id, move.moveTo);
   const fix = usePrFix(fixLinkId, harness);
   return (
     <>
@@ -162,6 +185,8 @@ function SessionLaunch({
             }
             fix={fixLinkId ? (fix.data ?? null) : null}
             preset={preset}
+            move={move}
+            onPlanChange={setPlanning}
             onDone={onDone}
           />
         )}
@@ -173,10 +198,12 @@ function SessionLaunch({
 function Composer({
   task,
   harness,
-  options,
+  options: rawOptions,
   failure,
   fix,
   preset,
+  move,
+  onPlanChange,
   onDone,
 }: {
   task: TaskSummary;
@@ -189,6 +216,9 @@ function Composer({
   fix: PrFixInfo | null;
   /** The custom hand-off the dialog opens on: its prompt, and its model and workspace picked. */
   preset: CustomHandoff | null;
+  /** Where this session runs when it moves a started task (#234). */
+  move: MovePick;
+  onPlanChange: (plan: boolean) => void;
   onDone: () => void;
 }) {
   // An epic's session orchestrates its tasks, which carry the plans, so it has no "Plan with me"; nor has a follow-up
@@ -217,7 +247,13 @@ function Composer({
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
-  const integrationBranch = followup ? epicBranch : task.integrationBranch;
+  // A session moving the task to another machine starts from the task's branch, from origin (#234).
+  // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
+  const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
+  // Once checked, its answer stands, none included: that machine names only a branch origin has.
+  const moveBranch = move.moveTo ? (check.data ? check.data.branch : moveStartBranch(rawOptions?.taskBranches)) : null;
+  const options = useMemo(() => withMoveSessionBranch(rawOptions, moveBranch), [rawOptions, moveBranch]);
+  const integrationBranch = moveBranch ?? (followup ? epicBranch : task.integrationBranch);
   const [pickState, setPickState] = useState(() =>
     syncSessionPicks(emptySessionPickState, options, harness, plan, integrationBranch, preset?.workspace ?? null),
   );
@@ -256,10 +292,22 @@ function Composer({
   // Where the session runs (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
+  // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).
+  const moveLine = move.moveTo
+    ? moveStatus(
+        { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
+        "session",
+        taskLabel(task),
+        move.fromName,
+        workspace ? workspaceStart(workspace) : undefined,
+      )
+    : null;
   const elsewhere =
     task.kind === "epic"
       ? { blocker: null, status: null }
-      : launchElsewhere(placement, plan, "session", taskLabel(task));
+      : move.offered
+        ? { blocker: moveBlocker(moveLine), status: moveLine }
+        : launchElsewhere(placement, plan, "session", taskLabel(task));
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"
@@ -294,6 +342,7 @@ function Composer({
       );
     }
     setPlan(next);
+    onPlanChange(next);
   };
 
   const submit = () => {
@@ -311,6 +360,7 @@ function Composer({
         // A model that takes no effort gets none, whatever was picked for the one before it.
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
+        ...(move.moveTo ? { moveTo: move.moveTo } : {}),
       },
       {
         onSuccess: (result) => {
@@ -398,7 +448,26 @@ function Composer({
           </div>
         </div>
       </div>
-      <HandoffWhereStrip runOnTask={task.kind === "epic" || fix ? undefined : task} status={elsewhere.status}>
+      <HandoffWhereStrip
+        runOnTask={task.kind === "epic" || (fix && !move.offered) ? undefined : task}
+        status={elsewhere.status}
+        move={move}
+        info={
+          options ? (
+            <>
+              {options.machine
+                ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
+                : null}
+              {options.namedWindow
+                ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`
+                : "Opens in the terminal chosen in Settings → Integrations → Terminal."}
+              {selfLinks
+                ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
+                : null}
+            </>
+          ) : undefined
+        }
+      >
         {!ready ? (
           failure ? null : (
             <>
@@ -429,32 +498,19 @@ function Composer({
           onCopy={() => copyToClipboard(prompt, fix ? "fix prompt" : "prompt")}
         />
       ) : null}
-      {options ? (
+      {options?.model && !plan ? (
         <p className="mt-2 px-1 text-xs text-muted-foreground">
-          {options.model && !plan ? (
-            <span className="block">
-              <span className="font-medium text-foreground">
-                {handoffPickedModel
-                  ? // The options were loaded for the hand-off, so this is the model it picked.
-                    `Model: ${options.model.name}${handoffPickedModel === "tier" ? " tier" : ""}, from the hand-off`
-                  : options.model.source === "label"
-                    ? `Model: ${options.model.name}, from label ${options.model.label}`
-                    : `Suggested model: ${options.model.name}`}
-              </span>
-              {options.models[harness]
-                ? null
-                : ` · no ${harnessLabel(harness)} model is set for ${options.model.source === "label" ? "it" : "this tier"} in Settings → Agents → Models`}
-            </span>
-          ) : null}
-          {options.machine
-            ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
-            : null}
-          {options.namedWindow
-            ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`
-            : "Opens in the terminal chosen in Settings → Integrations → Terminal."}
-          {selfLinks
-            ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
-            : null}
+          <span className="font-medium text-foreground">
+            {handoffPickedModel
+              ? // The options were loaded for the hand-off, so this is the model it picked.
+                `Model: ${options.model.name}${handoffPickedModel === "tier" ? " tier" : ""}, from the hand-off`
+              : options.model.source === "label"
+                ? `Model: ${options.model.name}, from label ${options.model.label}`
+                : `Suggested model: ${options.model.name}`}
+          </span>
+          {options.models[harness]
+            ? null
+            : ` · no ${harnessLabel(harness)} model is set for ${options.model.source === "label" ? "it" : "this tier"} in Settings → Agents → Models`}
         </p>
       ) : null}
       {preset ? <HandoffNote name={preset.name} /> : null}
@@ -546,4 +602,17 @@ function WhereStrip({
       )}
     </>
   );
+}
+
+/** The ref a session's workspace starts from, for the move line; null in the project's checkout. */
+function workspaceStart(workspace: SessionWorkspace): string | null {
+  switch (workspace.mode) {
+    case "current":
+      return null;
+    case "new_worktree":
+      return workspace.baseRef;
+    case "pr_branch":
+    case "existing_worktree":
+      return workspace.branch;
+  }
 }

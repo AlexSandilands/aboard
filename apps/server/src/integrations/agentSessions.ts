@@ -356,6 +356,11 @@ export function createAgentSessionsIntegration(deps: {
    * here, so nothing here reads or resumes it, and its status comes with that machine's changes to the task.
    */
   machineId?: string;
+  /**
+   * Why a session can't be opened again because its task has moved to another machine since (#234); null when it can.
+   * A board's: a runner holds only the tasks it was given.
+   */
+  movedAway?: (link: SessionLink) => string | null;
   /** Poll with no browser connected: a runner has none, and its board shows what it reads. */
   always?: boolean;
   /**
@@ -590,6 +595,8 @@ export function createAgentSessionsIntegration(deps: {
     async resume(linkId, input) {
       const { mode, force } = ResumeSessionInputSchema.parse(input);
       const { link, ref } = sessionOf(linkId, mode);
+      const moved = deps.movedAway?.(link);
+      if (moved) throw new AppError("CONFLICT", moved);
       if (!here(link)) return resumeOnMachine(link, ref, mode, force);
       if (!isDirectory(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
       // Check now rather than trust the last poll: opening a running session twice makes two writers on one history.
