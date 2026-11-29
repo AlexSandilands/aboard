@@ -72,7 +72,8 @@ export function RunHistoryRow({
   const where = [projectTitle, taskNumber !== null ? `#${taskNumber}` : null].filter(Boolean).join(" ");
   return (
     <li className="text-xs">
-      <div className="flex gap-2.5 px-3 py-2.5 sm:px-4">
+      {/* Below sm the actions wrap onto their own line (basis-full), so a long error keeps the row's width. */}
+      <div className="flex flex-wrap gap-x-2.5 gap-y-1.5 px-3 py-2.5 sm:flex-nowrap sm:px-4">
         {selecting ? (
           <input
             type="checkbox"
@@ -98,7 +99,12 @@ export function RunHistoryRow({
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              <Badge variant={runStatusVariant(run.status, run.deferred)} size="sm">
+              {/* At phone width a long status ("Deferred: API rate limit until 18:15") wraps inside the column instead of running under the age; sm and up keep the badge's fixed-height, single-line look. */}
+              <Badge
+                variant={runStatusVariant(run.status, run.deferred)}
+                size="sm"
+                className="max-w-full max-sm:h-auto max-sm:min-h-5 max-sm:whitespace-normal max-sm:py-px max-sm:text-left max-sm:leading-tight"
+              >
                 {runStatusLabel(run)}
               </Badge>
               <span className="min-w-0 truncate font-medium text-foreground">{automation}</span>
@@ -117,7 +123,13 @@ export function RunHistoryRow({
           </span>
         </button>
         {retryable || action ? (
-          <span className="flex shrink-0 flex-wrap items-start justify-end gap-1.5 self-start">
+          <span
+            className={cn(
+              // Lined up with the text: past the chevron (size-3.5 + gap-2) and, in select mode, the checkbox (size-3.5 + gap-2.5).
+              "flex basis-full flex-wrap items-start justify-start gap-1.5 ps-[1.375rem] sm:shrink-0 sm:basis-auto sm:justify-end sm:self-start sm:ps-0",
+              selecting && "ps-[2.875rem]",
+            )}
+          >
             {retryable ? <RetryButton runId={run.id} /> : null}
             {action}
           </span>
