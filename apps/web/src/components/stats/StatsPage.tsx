@@ -15,7 +15,8 @@ import { useLeaveWindow } from "~/components/settings/settingsNavigation";
 import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
@@ -85,10 +86,6 @@ export function StatsPage() {
     });
 
   const allIds = projects.map((project) => project.id);
-  const toggleProject = (id: string) => {
-    const next = projectIds.includes(id) ? projectIds.filter((p) => p !== id) : [...projectIds, id];
-    setSearch({ project: formatProjectScope(next, allIds) });
-  };
   // The hash makes the link land here again; replacing it keeps Back from stepping through every pick.
   const setHash = (id: string) =>
     void navigate({
@@ -112,34 +109,28 @@ export function StatsPage() {
           <header className={cn(APP_WINDOW_HEADER_CLASS, "max-sm:h-auto max-sm:flex-wrap max-sm:py-2")}>
             <h1 className="truncate text-sm font-medium max-sm:flex-1">Stats</h1>
             <div className="ms-auto flex min-w-0 shrink-0 items-center gap-2 max-sm:order-3 max-sm:ms-0 max-sm:w-full">
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-0 justify-between max-sm:flex-1 sm:w-44"
-                      aria-label="Projects"
-                    />
-                  }
-                >
+              <ProjectScopeCombobox
+                projects={projects}
+                selectedIds={projectIds}
+                onChange={(ids) => setSearch({ project: formatProjectScope(ids, allIds) })}
+                projectSettings={false}
+                trigger={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-w-0 justify-between max-sm:flex-1 sm:w-44"
+                    aria-label="Projects"
+                  />
+                }
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {chosen.length === 1 ? (
+                    <ProjectFavicon title={chosen[0]!.title} icon={chosen[0]!.icon} className="size-4 shrink-0" />
+                  ) : null}
                   <span className="truncate">{scopeLabel}</span>
-                  <ChevronDownIcon />
-                </MenuTrigger>
-                <MenuPopup align="start">
-                  <MenuItem onClick={() => setSearch({ project: undefined })}>All projects</MenuItem>
-                  <MenuSeparator />
-                  {projects.map((project) => (
-                    <MenuCheckboxItem
-                      key={project.id}
-                      checked={projectIds.includes(project.id)}
-                      onCheckedChange={() => toggleProject(project.id)}
-                    >
-                      {project.title}
-                    </MenuCheckboxItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
+                </span>
+                <ChevronDownIcon />
+              </ProjectScopeCombobox>
               <ToggleGroup
                 aria-label="Period"
                 value={[String(weeks)]}

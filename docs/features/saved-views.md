@@ -58,7 +58,7 @@ instead. The project scope doesn't count: it is set only from the sidebar's proj
 ### The project scope
 
 `?project=` is a list of project ids, like `?labels=`. One id is a list of one, so older URLs, bookmarks and saved
-views keep working. The sidebar's project menu (`ProjectScopeCombobox`) ticks and unticks projects and stays open
+views keep working. The sidebar's project menu (`ProjectScopeCombobox` in `components/project/`, which the Stats window's picker shares) ticks and unticks projects and stays open
 while you click; **All projects** clears the list, and so does unticking the last project or ticking every one, because
 nothing ticked and everything ticked are the same board. Ids of projects that don't exist are ignored (`parseProjectScope`
 with the board's projects), and the board writes the ids in lane order (`formatProjectScope`) so a subset always makes the
