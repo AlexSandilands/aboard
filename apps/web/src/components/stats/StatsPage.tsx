@@ -15,7 +15,8 @@ import { useLeaveWindow } from "~/components/settings/settingsNavigation";
 import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
@@ -50,6 +51,7 @@ import {
 } from "./statsNav.logic";
 import { StatsRail } from "./StatsRail";
 import { TrendLine } from "./TrendLine";
+import { ChartPrefsContext, useChartPrefs } from "./useChartPrefs";
 import { WeeklyBars } from "./WeeklyBars";
 
 /** Frames (about 60 a second) to wait for a URL hash's target to render. */
@@ -87,10 +89,6 @@ export function StatsPage() {
     });
 
   const allIds = projects.map((project) => project.id);
-  const toggleProject = (id: string) => {
-    const next = projectIds.includes(id) ? projectIds.filter((p) => p !== id) : [...projectIds, id];
-    setSearch({ project: formatProjectScope(next, allIds) });
-  };
   // The hash makes the link land here again; replacing it keeps Back from stepping through every pick.
   const setHash = (id: string) =>
     void navigate({
@@ -114,34 +112,28 @@ export function StatsPage() {
           <header className={cn(APP_WINDOW_HEADER_CLASS, "max-sm:h-auto max-sm:flex-wrap max-sm:py-2")}>
             <h1 className="truncate text-sm font-medium max-sm:flex-1">Stats</h1>
             <div className="ms-auto flex min-w-0 shrink-0 items-center gap-2 max-sm:order-3 max-sm:ms-0 max-sm:w-full">
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-0 justify-between max-sm:flex-1 sm:w-44"
-                      aria-label="Projects"
-                    />
-                  }
-                >
+              <ProjectScopeCombobox
+                projects={projects}
+                selectedIds={projectIds}
+                onChange={(ids) => setSearch({ project: formatProjectScope(ids, allIds) })}
+                projectSettings={false}
+                trigger={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-w-0 justify-between max-sm:flex-1 sm:w-44"
+                    aria-label="Projects"
+                  />
+                }
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {chosen.length === 1 ? (
+                    <ProjectFavicon title={chosen[0]!.title} icon={chosen[0]!.icon} className="size-4 shrink-0" />
+                  ) : null}
                   <span className="truncate">{scopeLabel}</span>
-                  <ChevronDownIcon />
-                </MenuTrigger>
-                <MenuPopup align="start">
-                  <MenuItem onClick={() => setSearch({ project: undefined })}>All projects</MenuItem>
-                  <MenuSeparator />
-                  {projects.map((project) => (
-                    <MenuCheckboxItem
-                      key={project.id}
-                      checked={projectIds.includes(project.id)}
-                      onCheckedChange={() => toggleProject(project.id)}
-                    >
-                      {project.title}
-                    </MenuCheckboxItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
+                </span>
+                <ChevronDownIcon />
+              </ProjectScopeCombobox>
               <ToggleGroup
                 aria-label="Period"
                 value={[String(weeks)]}
@@ -595,7 +587,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
           {kpi("In progress to done", "cycle_time.in_progress_to_done", "down")}
           {kpi("Created to done", "cycle_time.created_to_done", "down")}
         </Tiles>
-        <ChartCard id="stats.cycle-time.median" title={`Median cycle time per ${per}`}>
+        <ChartCard id="stats.cycle-time.median" scaleSwitch title={`Median cycle time per ${per}`}>
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -627,7 +619,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             ),
           )}
         </Tiles>
-        <ChartCard id="stats.flow.median-time" title="Median time in each status">
+        <ChartCard id="stats.flow.median-time" scaleSwitch title="Median time in each status">
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -638,7 +630,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             )}
           />
         </ChartCard>
-        <ChartCard id="stats.flow.average-time" title="Average time in each status">
+        <ChartCard id="stats.flow.average-time" scaleSwitch title="Average time in each status">
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -926,11 +918,40 @@ function Tiles({ children }: { children: ReactNode }) {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 }
 
-function ChartCard({ id, title, children }: { id: StatsCardId; title: string; children: ReactNode }) {
+/**
+ * A chart's card. It holds the chart's remembered choices (hidden series, scale), so the header's Linear / Log switch
+ * (`scaleSwitch`, for duration lines) and the chart's legend share them.
+ */
+function ChartCard({
+  id,
+  title,
+  scaleSwitch = false,
+  children,
+}: {
+  id: StatsCardId;
+  title: string;
+  scaleSwitch?: boolean;
+  children: ReactNode;
+}) {
+  const prefs = useChartPrefs(id);
   return (
     <div id={id} data-stats-nav={id} className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}>
-      <h3 className="mb-2 text-sm font-medium">{title}</h3>
-      {children}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {scaleSwitch ? (
+          <ToggleGroup
+            aria-label="Y-axis scale"
+            value={[prefs.prefs.scale]}
+            onValueChange={(next) => {
+              if (next[0] === "linear" || next[0] === "log") prefs.setScale(next[0]);
+            }}
+          >
+            <Toggle value="linear">Linear</Toggle>
+            <Toggle value="log">Log</Toggle>
+          </ToggleGroup>
+        ) : null}
+      </div>
+      <ChartPrefsContext value={prefs}>{children}</ChartPrefsContext>
     </div>
   );
 }

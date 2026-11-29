@@ -52,6 +52,7 @@ function config(overrides: Partial<Config> = {}): Config {
       copilotDir: "/nonexistent/.copilot",
       antigravityDir: "/nonexistent/.gemini/antigravity-cli",
       antigravityAppDir: "/nonexistent/.gemini/antigravity",
+      codexHome: "/nonexistent/.codex",
     },
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),

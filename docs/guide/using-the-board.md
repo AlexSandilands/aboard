@@ -78,8 +78,7 @@ A task can link to:
   linked by itself. A key no system matches stays plain text.
 - **T3 Code threads**, one click back to the conversation (see [T3 Code](t3-code.md)).
 - **Claude Code, Codex, Copilot CLI and Antigravity sessions**, which agents link themselves. The card shows whether a
-  Claude Code, Copilot CLI or Antigravity session is still running (a Codex session's status is unknown, and an
-  Antigravity session's outside Linux), and **Open in
+  session is still running (a Codex or Antigravity session's only on Linux), and **Open in
   terminal** resumes it in its folder (or forks it, for Claude Code, when it is still running). Choose the terminal in **Settings → Integrations → Terminal**; **Copy resume command**
   works anywhere.
 - **Any URL.**

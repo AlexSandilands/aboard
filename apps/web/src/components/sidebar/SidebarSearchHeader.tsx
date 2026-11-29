@@ -1,31 +1,12 @@
-// Layout adapted from T3 Code (SidebarThreadHeader.tsx and the project scope combobox in Sidebar.tsx), MIT — see NOTICE.
+// Layout adapted from T3 Code (SidebarThreadHeader.tsx), MIT — see NOTICE.
 import type { Project } from "@repo/contracts";
-import {
-  CheckIcon,
-  FolderIcon,
-  FolderPlusIcon,
-  ListFilterIcon,
-  SearchIcon,
-  SettingsIcon,
-  SquarePenIcon,
-  XIcon,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { FolderPlusIcon, ListFilterIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { Button } from "~/components/ui/button";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxSearchInput,
-  ComboboxTrigger,
-} from "~/components/ui/combobox";
 import { SidebarInput } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import {
   useBoardFilters,
   useProjectFilter,
@@ -33,7 +14,6 @@ import {
   useSetProjectScope,
 } from "~/components/board/boardNavigation";
 import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
-import { ALL_PROJECTS_VALUE, nextProjectScope } from "./projectScope.logic";
 
 /** Search field plus the segmented project-filter / add-project / new-task buttons. */
 export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Project> }) {
@@ -85,7 +65,7 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
       <div className="flex shrink-0 items-center">
         {projects.length > 0 ? (
           <>
-            <ProjectScopeCombobox projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
+            <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
             <SidebarHeaderIconButton
               label="Add project"
               onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
@@ -139,18 +119,8 @@ function useSearchText(): [string, (value: string) => void] {
   ];
 }
 
-interface ScopeItem {
-  value: string;
-  label: string;
-}
-
-const ALL_PROJECTS: ScopeItem = { value: ALL_PROJECTS_VALUE, label: "All projects" };
-
-/**
- * A multi-select over the projects, scoping the board through `?project=`. Nothing ticked is the whole board, which
- * the "All projects" row stands for.
- */
-function ProjectScopeCombobox({
+/** The board's project filter: an icon button whose popup lines up under the search field, scoping `?project=`. */
+function SidebarProjectFilter({
   projects,
   selectedIds,
   anchorRef,
@@ -159,106 +129,21 @@ function ProjectScopeCombobox({
   selectedIds: ReadonlyArray<string>;
   anchorRef: RefObject<HTMLDivElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
   const setProjectScope = useSetProjectScope();
-  const openSettings = useOpenSettings();
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const items = useMemo<ScopeItem[]>(
-    () => [ALL_PROJECTS, ...projects.map((p) => ({ value: p.id, label: p.title }))],
-    [projects],
-  );
-  const selectedProjects = useMemo(() => projects.filter((p) => selectedIds.includes(p.id)), [projects, selectedIds]);
-  // "All projects" counts as the selected row while no project is.
-  const value = useMemo(
-    () => (selectedProjects.length ? items.filter((item) => selectedIds.includes(item.value)) : [ALL_PROJECTS]),
-    [items, selectedIds, selectedProjects.length],
-  );
+  const selected = projects.filter((p) => selectedIds.includes(p.id));
   const label =
-    selectedProjects.length === 0
+    selected.length === 0
       ? "Filter board by project"
-      : `Filter board by projects: ${selectedProjects.map((p) => p.title).join(", ")}`;
-
+      : `Filter board by projects: ${selected.map((p) => p.title).join(", ")}`;
   return (
-    <Combobox
-      multiple
-      items={items}
-      autoHighlight
-      itemToStringLabel={(item: ScopeItem) => item.label}
-      isItemEqualToValue={(a: ScopeItem, b: ScopeItem) => a.value === b.value}
-      open={open}
-      onOpenChange={setOpen}
-      value={value}
-      onValueChange={(next: ScopeItem[]) =>
-        void setProjectScope(
-          nextProjectScope(
-            value.map((item) => item.value),
-            next.map((item) => item.value),
-          ),
-        )
-      }
+    <ProjectScopeCombobox
+      projects={projects}
+      selectedIds={selectedIds}
+      onChange={(ids) => void setProjectScope(ids)}
+      anchor={anchorRef}
+      trigger={<SidebarHeaderIconButton label={label} />}
     >
-      <ComboboxTrigger render={<SidebarHeaderIconButton label={label} />}>
-        <ListFilterIcon className="size-4" />
-      </ComboboxTrigger>
-      <ComboboxPopup
-        align="start"
-        anchor={anchorRef}
-        className="max-w-[min(18rem,var(--available-width))] overflow-hidden"
-      >
-        <ComboboxSearchInput aria-label="Search projects" placeholder="Search projects..." />
-        <ComboboxEmpty>No matching projects.</ComboboxEmpty>
-        <ComboboxList>
-          {(item: ScopeItem) => {
-            const project = projectById.get(item.value) ?? null;
-            const ticked = value.some((v) => v.value === item.value);
-            return (
-              <ComboboxItem
-                key={item.value}
-                hideIndicator
-                value={item}
-                onContextMenu={(event) => {
-                  if (!project) return;
-                  event.preventDefault();
-                  setOpen(false);
-                  openSettings("project", { project: project.id });
-                }}
-              >
-                {/* A plain tick in a fixed slot, so the icons and names line up whether or not a row is ticked. */}
-                <span
-                  aria-hidden="true"
-                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                >
-                  {ticked ? <CheckIcon className="size-4" /> : null}
-                </span>
-                {project ? (
-                  <ProjectFavicon title={project.title} icon={project.icon} className="size-4 shrink-0" />
-                ) : (
-                  <FolderIcon className="size-4 shrink-0" />
-                )}
-                <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
-                {project ? (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    title={`Project settings for ${project.title}`}
-                    className="ml-auto"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setOpen(false);
-                      openSettings("project", { project: project.id });
-                    }}
-                  >
-                    <SettingsIcon className="size-3.5" />
-                  </Button>
-                ) : null}
-              </ComboboxItem>
-            );
-          }}
-        </ComboboxList>
-      </ComboboxPopup>
-    </Combobox>
+      <ListFilterIcon className="size-4" />
+    </ProjectScopeCombobox>
   );
 }
