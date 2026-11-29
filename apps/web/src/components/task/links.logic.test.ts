@@ -344,6 +344,7 @@ describe("isClaudeArtifactUrl", () => {
   it("accepts both artifact URL forms", () => {
     expect(isClaudeArtifactUrl("https://claude.ai/artifact/abc123")).toBe(true);
     expect(isClaudeArtifactUrl("https://claude.ai/code/artifact/5f2a6c1e-0000-4000-8000-000000000000")).toBe(true);
+    expect(isClaudeArtifactUrl("https://claude.ai/public/artifacts/5f2a6c1e-0000-4000-8000-000000000000")).toBe(true);
     expect(isClaudeArtifactUrl("https://www.claude.ai/artifact/abc/")).toBe(true);
     expect(isClaudeArtifactUrl("https://claude.ai/artifact/abc?x=1#top")).toBe(true);
   });
@@ -352,6 +353,7 @@ describe("isClaudeArtifactUrl", () => {
     expect(isClaudeArtifactUrl("https://claude.ai/chat/abc")).toBe(false);
     expect(isClaudeArtifactUrl("https://claude.ai/artifact/")).toBe(false);
     expect(isClaudeArtifactUrl("https://claude.ai/artifact/abc/extra")).toBe(false);
+    expect(isClaudeArtifactUrl("https://claude.ai/public/artifacts/")).toBe(false);
     expect(isClaudeArtifactUrl("https://evilclaude.ai/artifact/abc")).toBe(false);
     expect(isClaudeArtifactUrl("https://claude.ai.evil.com/artifact/abc")).toBe(false);
     expect(isClaudeArtifactUrl("http://claude.ai/artifact/abc")).toBe(false);

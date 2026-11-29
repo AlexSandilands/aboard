@@ -40,14 +40,17 @@ export function describeLinkInput(
 /** What an unlabelled Claude artifact link reads as, instead of the hostname. */
 export const CLAUDE_ARTIFACT_LABEL = "Claude artifact";
 
-/** A published Claude artifact: https://claude.ai/artifact/<id> or https://claude.ai/code/artifact/<uuid>. */
+/**
+ * A published Claude artifact: https://claude.ai/artifact/<id>, https://claude.ai/code/artifact/<uuid> or a public
+ * share link, https://claude.ai/public/artifacts/<id>.
+ */
 export function isClaudeArtifactUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     return (
       parsed.protocol === "https:" &&
       (parsed.hostname === "claude.ai" || parsed.hostname === "www.claude.ai") &&
-      /^\/(?:code\/)?artifact\/[^/]+\/?$/.test(parsed.pathname)
+      /^\/(?:(?:code\/)?artifact|public\/artifacts)\/[^/]+\/?$/.test(parsed.pathname)
     );
   } catch {
     return false;
