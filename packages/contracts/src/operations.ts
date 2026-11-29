@@ -20,6 +20,7 @@ import {
   type CliEffort,
   cliEffortFor,
   modelTierDescription,
+  modelNamesItsEffort,
   modelTierLabel,
   type SuggestedModel,
 } from "./modelTiers.ts";
@@ -73,8 +74,9 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
- * isolated read-only, but can't confine its reads; the Copilot CLI only does work in a folder. Each claim was checked
- * against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
+ * isolated read-only, but can't confine its reads; Antigravity's `agy` returns structured output from work in a
+ * folder; the Copilot CLI only does work in a folder. Each claim was checked against the real CLI
+ * (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   "claude-code": {
@@ -92,8 +94,9 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   codex: { ...LIMITED, outputSchema: true, readOnly: true, presetSessionId: false, runTools: true },
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
-  // No headless driver yet (#252): nothing is claimed.
-  antigravity: { ...LIMITED, presetSessionId: false, runTools: false },
+  // `--json-schema` only. Neither `--mode plan` nor `--sandbox` stops its file tools writing, `--settings` can't add an
+  // MCP server for one run, and it picks its own conversation id.
+  antigravity: { ...LIMITED, outputSchema: true, presetSessionId: false, runTools: false },
 };
 
 /** What an operation can ask of the provider that runs it. */
@@ -430,10 +433,11 @@ const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
 /** Where a choice was made for the operation itself, so a provider it prefers may run it with a warning. */
 const CHOSEN_SOURCES: ReadonlySet<RunModelSource> = new Set(["task", "project", "automation", "board"]);
 
-/** The harnesses with a headless driver: every one but Antigravity, until #252 adds its driver. */
-export const HEADLESS_HARNESSES: readonly AgentHarness[] = AgentHarness.options.filter(
-  (harness) => harness !== "antigravity",
-);
+/**
+ * The harnesses with a headless driver: every one today. A harness added without a driver must be filtered out here, so
+ * no operation resolves to it and the pickers grey it out.
+ */
+export const HEADLESS_HARNESSES: readonly AgentHarness[] = AgentHarness.options;
 
 /** The headless providers the user added and switched on, in their order. */
 const activeHarnesses = (settings: { providers: readonly ProviderSetting[] }): AgentHarness[] =>
@@ -475,7 +479,8 @@ export function resolveOperationModel(
       ok: true,
       provider,
       model,
-      effort,
+      // What the run records and shows is what the CLI is given.
+      effort: modelNamesItsEffort(provider, model) ? null : effort,
       source: choice.source,
       choice,
       note: [...notes, warning].filter(Boolean).join("\n") || null,

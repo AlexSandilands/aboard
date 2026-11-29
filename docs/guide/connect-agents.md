@@ -63,8 +63,9 @@ server is registered: add it with the `agy mcp add` line above.
 **New Antigravity session…** in a task's hand-off menu opens `agy` in a terminal with the task's prompt. agy picks its
 own conversation id, so the session links itself to the task once it starts (with `$ANTIGRAVITY_CONVERSATION_ID`), and
 **Open in terminal** on the card reopens it with `agy --conversation <id>`. On Linux the card shows whether it is still
-running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. The board
-can't run Autopilot on Antigravity yet, or count its tokens.
+running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. Autopilot can run task
+runs, PR fixes and custom automations on a task with it ([Autopilot](autopilot.md)). The board can't count its tokens
+yet.
 
 **With T3 Code.** T3 Code gives Antigravity a private profile and links your `~/.gemini` skill folders into it each time
 it starts Antigravity. If a stray file sits where that link goes (such as an `IntxLNK` placeholder left by Cygwin or

@@ -28,8 +28,8 @@ var the agent reads with its shell:
 | Antigravity | `antigravity` | `$ANTIGRAVITY_CONVERSATION_ID` (checked on agy 1.5.19: the conversation's id, as stream-json's `conversation_id`) | `agy --conversation <id>` | none |
 
 Antigravity's CLI is `agy`, never `antigravity` (the Antigravity app). Like Codex it picks its own id
-(`presetSessionId` false), so a session the board starts links itself. It has no headless driver yet
-(`HEADLESS_HARNESSES`, #252). Every per-harness branch is an exhaustive `switch` or `Record` (`assertNever` in
+(`presetSessionId` false), so a session the board starts links itself. Autopilot's headless runs use it too
+([autopilot](autopilot.md#headless-drivers)). Every per-harness branch is an exhaustive `switch` or `Record` (`assertNever` in
 `packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
 
 **Antigravity inside T3 Code** links only its T3 thread, never an `agentSession`: every self-link text says so

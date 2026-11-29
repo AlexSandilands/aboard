@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLI_EFFORTS, CliEffort, cliEffortFor, ModelTierSetting } from "./modelTiers.ts";
+import { CLI_EFFORTS, CliEffort, cliEffortFor, ModelTierSetting, modelNamesItsEffort } from "./modelTiers.ts";
 import { ModelProfile } from "./modelProfiles.ts";
 
 describe("cli effort", () => {
@@ -28,6 +28,15 @@ describe("cli effort", () => {
     expect(cliEffortFor("copilot-cli", null)).toBeNull();
     expect(cliEffortFor("codex", "minimal")).toBe("minimal");
     expect(cliEffortFor("codex", "none")).toBe("none");
+  });
+
+  it("knows an Antigravity model id that names its own level", () => {
+    expect(modelNamesItsEffort("antigravity", "gemini-4-neon-high")).toBe(true);
+    expect(modelNamesItsEffort("antigravity", "gemini-3.8-flash-low")).toBe(true);
+    expect(modelNamesItsEffort("antigravity", "gemini-pro-orchestrator")).toBe(false);
+    expect(modelNamesItsEffort("antigravity", null)).toBe(false);
+    // Only agy's ids carry the level this way.
+    expect(modelNamesItsEffort("codex", "gpt-5.5-high")).toBe(false);
   });
 
   it("lists only valid levels for each harness", () => {

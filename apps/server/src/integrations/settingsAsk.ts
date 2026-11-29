@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { Services } from "../services/types.ts";
 import { resolveExecutable } from "./claudeCli.ts";
 import { runHeadlessAgent, type RunAgent } from "./headlessAgent.ts";
-import { headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
 import { messageOf } from "./util.ts";
 
 // The settings "Ask": answers "how do I…?" with a headless run on the Ask operation's model (the light tier by
@@ -121,7 +121,7 @@ export function createSettingsAsker(deps: { services: () => Services; runAgent?:
               command: driver.command,
               label: driver.label,
               cwd: folder,
-              prompt: askPrompt(input),
+              prompt: driverStdin(driver, askPrompt(input)),
               timeoutMs: ASK_TIMEOUT_MS,
               args,
             }),

@@ -1965,17 +1965,18 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   another reason, which fails the run with "T3 Code couldn't start the thread: …".
 
 **Headless.** A CLI in a worktree of its own (`autopilot/worktrees.ts`): `claude -p` by default, or `codex exec` or
-the Copilot CLI when the run's model says so ([Headless drivers](#headless-drivers)):
+the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless drivers](#headless-drivers)):
 
 1. `git worktree add --no-track -b autopilot/<task#>-<run8> <data dir>/worktrees/<repo>/<task#>-<run8> <start>`,
    where `<start>` is the base ref, `origin/<default branch>` or `origin/<branch>`, after a best-effort fetch.
    The new branch tracks nothing, so a bare `git push` can't land on the branch it started from. A worktree
    folder that overlaps the project's checkout is refused. The worktree then gets its [push guard](#the-push-guard).
-2. The board picks the session id and records it on the run, with the worktree, before the agent starts (Codex
-   picks its own: it is recorded and linked as soon as its first JSONL event names it). It
+2. The board picks the session id and records it on the run, with the worktree, before the agent starts (Codex and
+   Antigravity pick their own: it is recorded as soon as their first JSONL event names it). It
    also links the session to the task as an `agent_session` link ([agent sessions](agent-sessions.md)) with the
    run's name as its label and the worktree as its folder, under the harness that ran it, so the card offers Open
-   in terminal (`claude --resume <id>`, `codex resume <id>`, `copilot --resume=<id>`). Sessions are kept:
+   in terminal (`claude --resume <id>`, `codex resume <id>`, `copilot --resume=<id>`, `agy --conversation <id>`).
+   Sessions are kept:
    there is no `--no-session-persistence`. The link's status comes from the run, not the harness's files:
    Working while the run goes, then Finished or Failed with the time it ended
    ([agent sessions](agent-sessions.md#live-status)).
@@ -1996,18 +1997,19 @@ the Copilot CLI when the run's model says so ([Headless drivers](#headless-drive
 Each harness has a `HeadlessDriver` (`integrations/headlessAgent.ts` for Claude Code, `integrations/headlessDrivers.ts`
 for the others): the argv, a parser that turns its output into an outcome, and what it can be held to.
 
-| Capability                                        | Claude Code | Codex          | Copilot CLI |
-| ------------------------------------------------- | ----------- | -------------- | ----------- |
-| Structured output (`outputSchema`)                | yes         | yes            | no          |
-| Isolated read-only run (`readOnly`)               | yes         | yes            | no          |
-| Untrusted-input lockdown (`untrusted`)            | yes         | no, warns      | no          |
-| No tools (`access: "none"`)                       | yes         | no             | no          |
-| Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          |
-| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          |
-| Spending cap (`budgetUsd`) and cost               | yes         | no             | no          |
-| Session id given up front                         | yes         | no             | yes         |
+| Capability                                        | Claude Code | Codex          | Copilot CLI | Antigravity |
+| ------------------------------------------------- | ----------- | -------------- | ----------- | ----------- |
+| Structured output (`outputSchema`)                | yes         | yes            | no          | yes         |
+| Isolated read-only run (`readOnly`)               | yes         | yes            | no          | no          |
+| Untrusted-input lockdown (`untrusted`)            | yes         | no, warns      | no          | no          |
+| No tools (`access: "none"`)                       | yes         | no             | no          | no          |
+| Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          | no          |
+| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | no          |
+| Spending cap (`budgetUsd`) and cost               | yes         | no             | no          | no          |
+| Session id given up front                         | yes         | no             | yes         | no          |
 
-Each "yes" for Codex was checked against codex-cli 0.166.0; the findings are below. "No, warns": Codex has every other
+Each "yes" for Codex was checked against codex-cli 0.166.0, and each Antigravity cell against agy 1.5.19; the findings
+are below. "No, warns": Codex has every other
 part of the lockdown but can't confine its file reads, so an operation that reads text anyone can write runs on it only
 when the user chose it, with a warning ([Warnings](#capability-warnings)).
 
@@ -2018,7 +2020,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   added, it fails with the reason instead. Codex also runs the structured operations on the user's own input (the
   [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and, when the user chooses it, those that read
   text anyone can write (PR review, GitHub [issue import](issue-import.md)), with a [warning](#capability-warnings).
-  The Copilot CLI runs only edit and plain read-only runs. Every operation goes through `headlessDriverFor`: the
+  Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom automations on a
+  task). The Copilot CLI runs only edit and plain read-only runs. Every operation goes through `headlessDriverFor`: the
   Autopilot runner, the board reviewer (`headlessReview.ts`), Ask (`settingsAsk.ts`) and issue import
   (`headlessImport.ts`, through `structuredRun.ts`).
 - **Needs.** Each operation's needs are in `OPERATIONS` (contracts `operations.ts`): the board reviewer and Ask need
@@ -2070,6 +2073,40 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   `assistant.message` or `session.task_complete` summary as the answer, and `session.error` or a printed `Error:`
   line as the failure. Copilot's rules match a command's first-level subcommand (`git push`), so they can refuse
   merging but not a force-push alone: the push guard does that.
+- **Antigravity:** `agy --output-format stream-json --input-format stream-json --disable-slash-commands
+  --dangerously-skip-permissions [--json-schema <file>] [--model <m>] [--effort <e>]`, with the prompt on stdin as
+  one message, `{"event":"user","message":{"content":"<prompt>"}}` (`HeadlessDriver.stdin`, applied by
+  `driverStdin`). agy reads no plain-text prompt from stdin, and print mode with stream-json input needs no `-p`.
+  Checked against agy 1.5.19 (recorded output is in `integrations/fixtures/antigravity/`):
+  - **Permissions.** A headless agy asks nobody, so it soft-denies any action that needs approval and reports it in
+    `denied_actions`. With its terminal sandbox off (the default) that is every shell command, even `ls`. An edit run
+    therefore passes `--dangerously-skip-permissions`, the access a Codex or Claude Code edit run has, and the push
+    guard still applies. The driver refuses any run that isn't an edit (`antigravityArgs` throws), so a caller that
+    forgot to ask for `readOnly` fails instead of running unguarded.
+  - **Merging.** A `command(…)` deny rule passed with `--settings` holds even under `--dangerously-skip-permissions`
+    (`command(echo forbidden)` refused `echo forbidden now`; the rule matches the command's leading words, so
+    `git -C . status` passed `command(git status)`). But `--settings` replaces the user's own `permissions.deny` list
+    for the session rather than adding to it (checked with `/permissions`), so a `command(gh pr merge)` rule would
+    drop the user's deny rules. The board doesn't pass one: like Codex, agy is only told not to merge.
+  - **No read-only run.** Its file tools wrote a file in the working folder under every combination tried: the default
+    mode, `--mode plan` (which also has no effect with slash commands off), `--sandbox` (which confines commands to the
+    workspace, and still let `echo > file` write inside it) and a `--settings` permission deny rule (agy accepts any
+    rule name, and `write(*)` didn't stop `write_file`). So it lacks `readOnly`, and with it `untrusted` and `noTools`.
+  - **No run tools.** `--settings` takes only `settings.json` keys and refuses others (`unknown setting
+    "mcpServers"`). MCP servers live in the user's `mcp_config.json`, which the board doesn't write, so agy can't be
+    pointed at one run's endpoint. `agy acp`, whose sessions take MCP servers, would need a driver of its own.
+  - **Structured output:** `--json-schema <file>` with the schema as given (`schemaFile: "as-is"`; agy wants an object
+    at the root). The result carries `structured_output`. One without it fails the run.
+  - **Model and effort.** `agy models` lists ids that name a level (`gemini-4-neon-high`), and agy refuses one of
+    those with a different `--effort` ("conflicts with --effort=high"). So for a model id that ends in a level
+    (`modelNamesItsEffort`) the resolver drops the effort, which keeps the run's recorded model honest, and the driver
+    passes none either.
+  - **Parser.** `init` names the conversation (the session id). The final `result` event holds `response`, `status`
+    and, when the turn was cut short, `finished_reason`. A status other than `SUCCESS` or any `finished_reason` fails
+    the run with its `error`. A turn cut short by `--print-timeout` still says `SUCCESS` and exits 0, so the reason is
+    what counts. The board passes no `--print-timeout`; `timeoutMinutes` stops the run, which leaves no `result`
+    line, and that fails it too. A failed tool call (a step with `state: "ERROR"`) is the agent's to handle. The
+    token counts agy reports are ignored ([token usage](token-usage.md#antigravity)).
 - **Run tools:** Claude Code gets `--mcp-config <file>` naming only the run's server (`aboard-run`, `RUN_SERVER_NAME`)
   with its token in a header, and `mcp__<server>` allowed; a locked-down run keeps `--strict-mcp-config`, any other
   keeps the user's servers too. Codex gets `--ignore-user-config -c mcp_servers.<server>.url="…" -c
@@ -2081,8 +2118,9 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   codex-cli 0.166.0: a `codex exec` pointed at a run endpoint called `pr_overview` and `pr_diff` (`mcp_tool_call`
   items, no approval asked) and answered from the diff; and with `--ignore-user-config` a stdio server named in a
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
-  CLI can't yet be held to one given MCP server, so it lacks the capability.
-- **Cost:** Codex and Copilot report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
+  CLI can't yet be held to one given MCP server, and Antigravity can't be given one for a run, so they lack the
+  capability.
+- **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
 #### Capability warnings
@@ -2601,7 +2639,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/pushCheck.ts` | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch |
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
 | `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, the driver interface |
-| `apps/server/src/integrations/headlessDrivers.ts` | The Codex and Copilot CLI drivers, capabilities and the fallback to Claude Code |
+| `apps/server/src/integrations/headlessDrivers.ts` | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts` | Run tools: the tokens, `/mcp/run` and the tool sets |
 | `apps/server/src/integrations/gitHost.ts`, `githubReads.ts` | `GitHost`, the paging helpers, and GitHub's reads |
 | `apps/server/src/integrations/gitHosts.ts` | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is |
