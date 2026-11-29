@@ -312,27 +312,28 @@ export function createSessionUsageRepo(sql: Sql) {
     /**
      * The task each session counts under on the stats page: the live task that linked it first, directly or through a
      * T3 thread behind it (the same rule as agent_sessions_started), and whether any live task links a T3 thread it ran
-     * behind. An agent in T3 often links its own session before or beside its thread; it still ran in T3.
+     * behind. An agent in T3 often links its own session before or beside its thread; it still ran in T3. `linkId` is
+     * that first link.
      */
-    owners(): Map<string, { taskId: string; viaThread: boolean }> {
-      const rows = sql.all<{ harness: string; session_id: string; task_id: string; via: string }>(
-        `SELECT harness, session_id, task_id, via FROM (
+    owners(): Map<string, { taskId: string; viaThread: boolean; linkId: string }> {
+      const rows = sql.all<{ harness: string; session_id: string; task_id: string; via: string; id: string }>(
+        `SELECT harness, session_id, task_id, via, id FROM (
            SELECT json_extract(l.ref_json, '$.harness') AS harness, lower(json_extract(l.ref_json, '$.sessionId')) AS session_id,
-                  l.task_id, 'session' AS via, l.created_at AS at, l.rowid AS link_order
+                  l.task_id, 'session' AS via, l.id, l.created_at AS at, l.rowid AS link_order
            FROM task_links l JOIN tasks t ON t.id = l.task_id
            WHERE l.kind = 'agent_session' AND t.deleted_at IS NULL
            UNION ALL
-           SELECT m.harness, m.session_id, l.task_id, 'thread', l.created_at, l.rowid
+           SELECT m.harness, m.session_id, l.task_id, 'thread', l.id, l.created_at, l.rowid
            FROM task_links l JOIN tasks t ON t.id = l.task_id
            JOIN session_usage_thread m ON m.thread_id = json_extract(l.ref_json, '$.threadId')
            WHERE l.kind = 't3_thread' AND t.deleted_at IS NULL
          ) ORDER BY at, link_order`,
       );
-      const owners = new Map<string, { taskId: string; viaThread: boolean }>();
+      const owners = new Map<string, { taskId: string; viaThread: boolean; linkId: string }>();
       for (const r of rows) {
         const key = `${r.harness}:${r.session_id}`;
         const owner = owners.get(key);
-        if (!owner) owners.set(key, { taskId: r.task_id, viaThread: r.via === "thread" });
+        if (!owner) owners.set(key, { taskId: r.task_id, viaThread: r.via === "thread", linkId: r.id });
         else if (r.via === "thread") owner.viaThread = true;
       }
       return owners;

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { createContext } from "../context.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
-import { seedModelPrices, seedUsage } from "./usageSeed.ts";
+import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
 import type { Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 
@@ -1892,6 +1892,7 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
     if (scenario === "stats") {
       seedUsage(ctx.services, ctx.db, opts);
       spreadOverWeeks(ctx.db);
+      ageLinks(ctx.db);
     }
   } finally {
     ctx.db.close();

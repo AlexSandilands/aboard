@@ -1,6 +1,7 @@
 import {
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
+  AUTOPILOT_START_PLANNED,
   FIX_GAVE_UP_KEY_PREFIX,
   fixRunKeyPrefix,
   prReviewOutput,
@@ -13,13 +14,25 @@ import {
   type StatsUnit,
   type TaskEvent,
 } from "@repo/contracts";
+import type { LinkRow } from "../db/repos/links.ts";
 import { notFound } from "../errors.ts";
 import { localDay } from "../integrations/usageFiles.ts";
 import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./activity.ts";
 import type { Core } from "./core.ts";
-import type { UsageService } from "./usage.ts";
+import {
+  compareModels,
+  median,
+  modelKey,
+  recordedModel,
+  runPhase,
+  statusAt,
+  statusPhase,
+  type ComparedTask,
+  type PhaseSpend,
+} from "./modelComparison.ts";
+import type { AttributedUsage, UsageService } from "./usage.ts";
 
 /**
  * Weekly trends over the board's history, read from the activity log, reviews, Autopilot runs and links, and from git
@@ -60,6 +73,9 @@ interface SeriesBuilder {
 
 /** Resolutions that close a task without it being delivered here; they aren't finished work. */
 const NOT_DELIVERED = new Set(["wont_do", "duplicate"]);
+
+/** Usage rows are read from every day there is, for the whole cost of finished tasks. */
+const ALL_DAYS = ["0000-00-00", "9999-99-99"] as const;
 
 /** The newest runs read per task when counting what Autopilot did on its merged PRs; older ones are not counted. */
 const RUNS_PER_TASK = 2000;
@@ -113,12 +129,24 @@ const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 /** A date's local calendar day, YYYY-MM-DD, as usage rows store it. */
 const localDayOf = (d: Date): string => localDay(d.toISOString())!;
 
-function median(xs: readonly number[]): number | null {
-  if (xs.length === 0) return null;
-  const sorted = [...xs].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+/**
+ * When a finished task's last cycle began: its first move to In Progress since it was last finished before `done`. A
+ * task that was finished and reopened starts again. Null when it never went to In Progress.
+ */
+function lastStart(moves: readonly TaskEvent[], done: string): string | null {
+  let started: string | null = null;
+  for (const m of moves) {
+    const finishes = m.type === "closed" || m.payload.to === "done";
+    if (finishes && m.at >= done) break;
+    if (finishes) started = null;
+    else if (m.payload.to === "in_progress" && started === null) started = m.at;
+  }
+  return started;
 }
+
+/** A Fix PRs attempt on the PR link `linkId`. A skipped attempt did nothing; conflict-only ones are attempts too. */
+const isFixAttempt = (run: AutopilotRun, linkId: string): boolean =>
+  run.automation === AUTOPILOT_FIX_PRS && run.status !== "skipped" && run.dedupeKey.startsWith(fixRunKeyPrefix(linkId));
 
 function reduce(aggregate: Aggregate, xs: readonly number[]): number | null {
   if (aggregate === "sum") return sum(xs);
@@ -255,14 +283,7 @@ export function createStatsService(
         const doneAt = Date.parse(done);
         count("tasks_completed", done);
         add("cycle_time.created_to_done", "ms", "median", done, Math.max(0, doneAt - Date.parse(task.createdAt)));
-        // From the first move to In Progress of the last cycle: a task that was finished and reopened starts again.
-        let started: string | null = null;
-        for (const m of movesOf.get(task.id) ?? []) {
-          const finishes = m.type === "closed" || m.payload.to === "done";
-          if (finishes && m.at >= done) break;
-          if (finishes) started = null;
-          else if (m.payload.to === "in_progress" && started === null) started = m.at;
-        }
+        const started = lastStart(movesOf.get(task.id) ?? [], done);
         if (started) {
           add("cycle_time.in_progress_to_done", "ms", "median", done, Math.max(0, doneAt - Date.parse(started)));
         }
@@ -343,14 +364,7 @@ export function createStatsService(
           for (const run of realRunsOf(taskId)) {
             const review = prReviewOutput(run);
             if (review?.linkId === linkId) linkRounds = Math.max(linkRounds, review.round);
-            // A skipped attempt did nothing; conflict-only ones are attempts too.
-            if (
-              run.automation === AUTOPILOT_FIX_PRS &&
-              run.status !== "skipped" &&
-              run.dedupeKey.startsWith(fixRunKeyPrefix(linkId))
-            ) {
-              fixAttempts += 1;
-            }
+            if (isFixAttempt(run, linkId)) fixAttempts += 1;
           }
           reviewRounds += linkRounds;
         }
@@ -460,6 +474,7 @@ export function createStatsService(
       // Tokens and their API-equivalent cost (token-usage.md), by the local day they were used. Each session counts
       // once, under the task that linked it first; a board run under the task it was for; a task-less run only on the
       // whole board.
+      const usageOfFinished = new Map<string, AttributedUsage[]>(finishedIds.map((id) => [id, []]));
       const usageEntries: Record<string, { key: string | null; at: number; value: number }[]> = {
         model: [],
         harness: [],
@@ -488,10 +503,11 @@ export function createStatsService(
           return taskOf.get(id)!;
         };
         const usedLabels = new Map<string, string[]>();
-        for (const { row, taskId, harness, purpose, autopilot, costUsd: cost, tokens } of deps.usage.attributed(
-          firstDay,
-          lastDay,
-        )) {
+        // Every day, not only the period's: a task finished in the period is compared by all it cost.
+        for (const entry of deps.usage.attributed(ALL_DAYS[0], ALL_DAYS[1])) {
+          if (entry.taskId) usageOfFinished.get(entry.taskId)?.push(entry);
+          const { row, taskId, harness, purpose, autopilot, costUsd: cost, tokens } = entry;
+          if (row.day < firstDay || row.day >= lastDay) continue;
           const task = taskId ? ownerTask(taskId) : null;
           // A session no live task links any more, or a task-less run, only counts on the whole board.
           if (chosenIds.size > 0 && !(task && inScope(task.projectId))) continue;
@@ -547,6 +563,74 @@ export function createStatsService(
         cost_by_label: breakdown(usageEntries.label!, "usd"),
         cost_by_tier: breakdown(usageEntries.tier!, "usd"),
       };
+      // The tasks finished in the period shown, compared by the model that built them (stats.md#model-comparison).
+      const compared = finished.filter((t) => doneAt(t.id) >= boundary);
+      const comparedIds = compared.map((t) => t.id);
+      const linkById = new Map<string, LinkRow>(repos.links.forTasks(comparedIds).map((l) => [l.id, l]));
+      const prLinksOf = new Map<string, string[]>();
+      for (const l of linkById.values()) {
+        if (l.kind === "pr") prLinksOf.set(l.task_id, [...(prLinksOf.get(l.task_id) ?? []), l.id]);
+      }
+      const seriousOf = new Map<string, number>();
+      for (const f of repos.reviews.findingsFor(comparedIds)) {
+        if (f.severity === "blocking" || f.severity === "major")
+          seriousOf.set(f.taskId, (seriousOf.get(f.taskId) ?? 0) + 1);
+      }
+      const models = compareModels(
+        compared.map((task): ComparedTask => {
+          const done = lastFinish.get(task.id)!.at;
+          const moves = (movesOf.get(task.id) ?? []).filter((m) => m.at <= done);
+          const stays = statusStays(task.createdAt, moves, "done");
+          // Oldest first, so a session or thread maps to the run that started it, not a later one that went back to it
+          // (Fix PRs resumes the build's session or messages its thread).
+          const runs = [...realRunsOf(task.id)].reverse();
+          const runBySession = new Map<string, AutopilotRun>();
+          const runByThread = new Map<string, AutopilotRun>();
+          for (const run of runs) {
+            for (const id of [run.sessionId, run.id]) {
+              if (id && !runBySession.has(id.toLowerCase())) runBySession.set(id.toLowerCase(), run);
+            }
+            if (run.threadUrl && !runByThread.has(run.threadUrl)) runByThread.set(run.threadUrl, run);
+          }
+          const phaseOf = (entry: AttributedUsage): PhaseSpend["phase"] => {
+            const link = entry.linkId ? linkById.get(entry.linkId) : undefined;
+            const run =
+              runBySession.get(entry.row.sessionId.toLowerCase()) ??
+              (link?.kind === "t3_thread" ? runByThread.get(link.url) : undefined);
+            const purpose = entry.row.purpose ?? run?.automation ?? null;
+            const byPurpose = purpose === null ? null : runPhase(purpose);
+            if (byPurpose) return byPurpose;
+            // A session or thread, or a run that carries on the work: by where the task was when it began.
+            const began = purpose === null ? link?.created_at : (run?.startedAt ?? run?.createdAt ?? link?.created_at);
+            return began ? statusPhase(statusAt(stays, began)) : "other";
+          };
+          const builds = runs.filter((r) => r.automation === AUTOPILOT_START_PLANNED && r.status === "succeeded");
+          const started = lastStart(moves, done);
+          return {
+            tier: task.suggestedModel?.tier ?? null,
+            recordedBuildModel:
+              builds.map((r) => recordedModel(r.model?.model)).findLast((m): m is string => m !== null) ?? null,
+            builtByAutopilot: builds.length > 0,
+            spend: (usageOfFinished.get(task.id) ?? []).map((entry) => ({
+              phase: phaseOf(entry),
+              model: modelKey(entry.row.model),
+              costUsd: entry.costUsd,
+              tokens: entry.tokens,
+            })),
+            inProgressToDoneMs: started ? Math.max(0, Date.parse(done) - Date.parse(started)) : null,
+            reviewRounds: rounds.get(task.id) ?? 0,
+            seriousFindings: seriousOf.get(task.id) ?? 0,
+            sentBack: moves.some(
+              (m) => m.type === "status_changed" && m.payload.from === "review" && m.payload.to === "in_progress",
+            ),
+            fixAttempts: (prLinksOf.get(task.id) ?? []).reduce(
+              (n, linkId) => n + runs.filter((run) => isFixAttempt(run, linkId)).length,
+              0,
+            ),
+          };
+        }),
+      );
+
       // Commits that reached each project's default branch, by when they landed. A project without a folder has no
       // history to read (said so for the ones asked for; on the whole board it is just not counted).
       const notes: string[] = [];
@@ -601,6 +685,7 @@ export function createStatsService(
         buckets: shown.slice(0, -1).map((from, i) => ({ start: from, end: shown[i + 1]! })),
         series: out,
         breakdowns,
+        models,
         notes,
         prices: deps.usage.prices(),
       };

@@ -999,3 +999,210 @@ describe("token usage", () => {
     expect((await values("cost_usd.estimated", 4, beta.id)).total).toBe(0.5);
   });
 });
+
+describe("model comparison", () => {
+  const ids = {
+    plan: "11111111-1111-4111-8111-111111111111",
+    build: "22222222-2222-4222-8222-222222222222",
+    reviewer: "33333333-3333-4333-8333-333333333333",
+    late: "44444444-4444-4444-8444-444444444444",
+    deep: "55555555-5555-4555-8555-555555555555",
+  };
+
+  /** A row priced by what it reported, so costs are exact: a session's (no task) or a run's own (with its task). */
+  const spent = (sessionId: string, model: string, cost: number, own?: { taskId: string; purpose: string }) => ({
+    harness: "claude-code" as const,
+    sessionId,
+    sourceFile: "",
+    source: "run_output" as const,
+    taskId: own?.taskId ?? null,
+    purpose: own?.purpose ?? null,
+    reportedCostUsd: cost,
+    day: "2026-10-12",
+    model,
+    tokens: { ...EMPTY_TOKEN_USAGE, input: 10 },
+  });
+
+  function scenario() {
+    const h = setup();
+    const { s, alpha, beta, clock, finish } = h;
+    const repos = createRepos(h.db);
+    const session = (taskId: string, sessionId: string) =>
+      s.links.add(taskId, { agentSession: { harness: "claude-code", sessionId, cwd: "/w" } }, "agent");
+    const move = (taskId: string, status: "in_progress" | "review", when: Date) => {
+      clock(when);
+      s.tasks.move(taskId, { status }, "agent");
+    };
+    const run = (
+      automation: string,
+      taskId: string,
+      dedupeKey: string,
+      patch: Parameters<typeof s.autopilot.update>[1],
+    ) => {
+      const r = s.autopilot.record({
+        automation,
+        candidate: { dedupeKey, summary: "do it", projectId: alpha.id, taskId },
+        dryRun: false,
+      })!;
+      s.autopilot.start(r.id);
+      s.autopilot.update(r.id, patch);
+      s.autopilot.finish(r.id, { status: "succeeded" });
+      return r;
+    };
+
+    // A: planned by hand on Opus, built by Autopilot on Sonnet, reviewed, sent back and fixed.
+    clock(at(12, 8));
+    const a = s.tasks.create({ projectId: alpha.id, title: "A", plan });
+    s.tasks.update(a.id, { suggestedModel: { tier: "standard" } }, "user");
+    session(a.id, ids.plan);
+    clock(at(12, 9));
+    // Autopilot links the run's session before the task moves: the run, not the status, says it is the build.
+    run("start_planned", a.id, `start:${a.id}`, {
+      sessionId: ids.build,
+      model: { provider: "claude-code", model: "claude-sonnet-5-5", effort: null, source: "tier" },
+    });
+    session(a.id, ids.build);
+    move(a.id, "in_progress", at(12, 10));
+    move(a.id, "review", at(12, 11));
+    session(a.id, ids.reviewer);
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
+    s.reviews.submit(
+      a.id,
+      {
+        findings: [
+          { severity: "blocking", title: "a" },
+          { severity: "minor", title: "b" },
+        ],
+      },
+      "reviewer",
+    );
+    move(a.id, "in_progress", at(12, 12));
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/9", kind: "pr" }, "agent");
+    run("fix_prs", a.id, `fix:pr:${pr.id}:h:checks@h`, {});
+    clock(at(13, 9));
+    finish(a.id);
+
+    // B: worked on with no session linked until it was in Review, so nothing says what built it.
+    clock(at(12, 8));
+    const b = s.tasks.create({ projectId: alpha.id, title: "B", plan });
+    s.tasks.update(b.id, { suggestedModel: { tier: "standard" } }, "user");
+    move(b.id, "in_progress", at(12, 9));
+    move(b.id, "review", at(12, 12));
+    clock(at(12, 13));
+    session(b.id, ids.late);
+    finish(b.id);
+
+    // C, in Beta: built in a session the user linked while it was In Progress.
+    clock(at(12, 8));
+    const c = s.tasks.create({ projectId: beta.id, title: "C", plan });
+    s.tasks.update(c.id, { suggestedModel: { tier: "deep" } }, "user");
+    move(c.id, "in_progress", at(12, 9));
+    session(c.id, ids.deep);
+    clock(at(13, 10));
+    finish(c.id);
+
+    repos.sessionUsage.add([
+      spent(ids.plan, "claude-opus-5-5", 1),
+      // The recorded model names the build even where another model spent more in it.
+      spent(ids.build, "claude-opus-5-5", 5),
+      spent(ids.build, "claude-sonnet-5-5[1m]", 4),
+      spent(ids.reviewer, "gpt-5.6-codex", 2),
+      spent("run-review", "claude-opus-5-5", 0.5, { taskId: a.id, purpose: "review" }),
+      spent("run-fix", "claude-sonnet-5-5", 1.5, { taskId: a.id, purpose: "fix_prs" }),
+      spent("run-import", "claude-haiku-5-5", 0.25, { taskId: a.id, purpose: "import" }),
+      spent(ids.late, "claude-opus-5-5", 3),
+      spent(ids.deep, "claude-opus-5-5", 6),
+    ]);
+    clock(at(14, 12));
+    return h;
+  }
+
+  it("splits each finished task's whole cost by phase and model, grouped by tier and build model", async () => {
+    const { stats } = scenario();
+    const { models } = await stats();
+    expect(models.skipped).toBe(1);
+    expect(models.byBuild.map((g) => [g.tier, g.buildModel, g.tasks])).toEqual([
+      ["standard", "claude-sonnet-5-5", 1],
+      ["deep", "claude-opus-5-5", 1],
+    ]);
+    const [a] = models.byBuild;
+    expect(a).toMatchObject({
+      planModel: null,
+      medianCostUsd: 14.25,
+      inProgressToDoneMs: 23 * HOUR,
+      reviewRoundsPerTask: 1,
+      seriousFindingsPerTask: 1,
+      sentBackShare: 1,
+      fixAttemptsPerTask: 1,
+    });
+    expect(a!.phases).toEqual({
+      plan: { meanCostUsd: 1, models: [{ model: "claude-opus-5-5", share: 1 }] },
+      build: {
+        meanCostUsd: 9,
+        models: [
+          { model: "claude-opus-5-5", share: 5 / 9 },
+          { model: "claude-sonnet-5-5", share: 4 / 9 },
+        ],
+      },
+      review: {
+        meanCostUsd: 2.5,
+        models: [
+          { model: "gpt-5.6-codex", share: 0.8 },
+          { model: "claude-opus-5-5", share: 0.2 },
+        ],
+      },
+      fixes: { meanCostUsd: 1.5, models: [{ model: "claude-sonnet-5-5", share: 1 }] },
+      other: { meanCostUsd: 0.25, models: [{ model: "claude-haiku-5-5", share: 1 }] },
+    });
+    expect(models.byPlanAndBuild.map((g) => [g.tier, g.planModel, g.buildModel])).toEqual([
+      ["standard", "claude-opus-5-5", "claude-sonnet-5-5"],
+      ["deep", null, "claude-opus-5-5"],
+    ]);
+  });
+
+  it("counts a T3 thread Autopilot started as the build, its own model unrecorded", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "D", plan });
+    // The run's thread is linked while the task is still Planned, and the agent in it links its own session later.
+    const thread = s.links.add(t.id, { t3Thread: { environmentId: "env", threadId: "thread-d" } }, "autopilot");
+    const r = s.autopilot.record({
+      automation: "start_planned",
+      candidate: { dedupeKey: `start:${t.id}`, summary: "start", projectId: alpha.id, taskId: t.id },
+      dryRun: false,
+    })!;
+    s.autopilot.start(r.id);
+    s.autopilot.update(r.id, {
+      runner: "t3",
+      threadUrl: thread.url,
+      model: { provider: "t3", model: "inherit", effort: null, source: "tier" },
+    });
+    s.autopilot.finish(r.id, { status: "succeeded" });
+    clock(at(12, 9));
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    s.links.add(t.id, { agentSession: { harness: "claude-code", sessionId: ids.build, cwd: "/w" } }, "agent");
+    repos.sessionUsage.setThreadSessions("thread-d", [{ harness: "claude-code", sessionId: ids.build }]);
+    repos.sessionUsage.add([spent(ids.build, "claude-sonnet-5-5", 3), spent(ids.build, "claude-haiku-5-5", 1)]);
+    clock(at(13, 9));
+    finish(t.id);
+    clock(at(14, 12));
+
+    const [group] = (await stats()).models.byBuild;
+    expect(group).toMatchObject({ tier: null, buildModel: "claude-sonnet-5-5", tasks: 1, medianCostUsd: 4 });
+    expect(group!.phases.build.meanCostUsd).toBe(4);
+    expect(group!.phases.plan).toEqual({ meanCostUsd: 0, models: [] });
+  });
+
+  it("compares only the projects asked for, and only the period shown", async () => {
+    const { stats, beta, clock } = scenario();
+    const { models } = await stats(4, beta.id);
+    expect(models.byBuild.map((g) => [g.tier, g.buildModel, g.medianCostUsd])).toEqual([
+      ["deep", "claude-opus-5-5", 6],
+    ]);
+    expect(models.skipped).toBe(0);
+    // Five weeks on, the tasks finished in what is now the previous period: compared with, not compared.
+    clock(at(16, 12, 10));
+    expect((await stats(4)).models).toEqual({ byBuild: [], byPlanAndBuild: [], skipped: 0 });
+  });
+});

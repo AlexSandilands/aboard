@@ -84,6 +84,76 @@ export const StatsBreakdown = z.object({
 export type StatsBreakdown = z.infer<typeof StatsBreakdown>;
 
 /**
+ * The part of a task's life its usage went to (stats.md#model-comparison): planning, building, review (the user's,
+ * the board reviewer's and Review PRs'), Fix PRs' fixes, and other runs on it (import, ask, custom automations), which
+ * count toward the task's cost but have no bar of their own.
+ */
+export const MODEL_PHASES = ["plan", "build", "review", "fixes", "other"] as const;
+export const ModelPhase = z.enum(MODEL_PHASES);
+export type ModelPhase = z.infer<typeof ModelPhase>;
+
+/** One model's part of a phase's cost across a group's tasks. */
+export const ModelShare = z.object({
+  /** The model, normalised (`claude-opus-5-5`); null when the usage didn't name one. */
+  model: z.string().nullable(),
+  /** Its fraction of the phase's cost, 0 to 1; a phase's shares add up to 1. Largest first. */
+  share: z.number(),
+});
+export type ModelShare = z.infer<typeof ModelShare>;
+
+/** What one phase cost a group's tasks: the mean per task (0 for a task without it), and which models spent it. */
+export const ModelPhaseCost = z.object({
+  meanCostUsd: z.number(),
+  models: z.array(ModelShare),
+});
+export type ModelPhaseCost = z.infer<typeof ModelPhaseCost>;
+
+/**
+ * Tasks finished in the period with the same suggested tier and build model (and, grouped by pair, plan model), and
+ * what they cost and took. Costs are API-equivalent estimates of priced usage; unpriced tokens are left out.
+ */
+export const ModelComparisonGroup = z.object({
+  /** The tasks' suggested tier (`light`, `standard`, `deep`); null for tasks without one. */
+  tier: z.string().nullable(),
+  /** The model that did most of the planning; null in the build-model grouping, and for tasks with no planning cost. */
+  planModel: z.string().nullable(),
+  /** The model the task was built with; null when its build usage named none. */
+  buildModel: z.string().nullable(),
+  tasks: z.number().int(),
+  /** The median of the tasks' whole cost, every phase included. Null when none of them had a priced cost. */
+  medianCostUsd: z.number().nullable(),
+  /** The mean cost per task of each phase, with the models that spent it; the means add up to the mean whole cost. */
+  phases: z.record(ModelPhase, ModelPhaseCost),
+  /** The median time from the first move to In Progress of the task's last cycle to Done; null when none had one. */
+  inProgressToDoneMs: z.number().nullable(),
+  /** The mean number of local review rounds per task. */
+  reviewRoundsPerTask: z.number(),
+  /** The mean number of blocking and major findings per task, from its local reviews. */
+  seriousFindingsPerTask: z.number(),
+  /** The fraction of tasks moved from Review back to In Progress at least once, 0 to 1. */
+  sentBackShare: z.number(),
+  /** The mean number of Fix PRs attempts per task, on all its PRs. */
+  fixAttemptsPerTask: z.number(),
+});
+export type ModelComparisonGroup = z.infer<typeof ModelComparisonGroup>;
+
+/**
+ * Finished tasks compared by the model that built them, within each suggested tier, two ways so the client can switch
+ * without asking again. Groups are in tier order (light, standard, deep, none), most tasks first within a tier. Tasks
+ * with no build phase (no Start planned run and no session linked while In Progress) are left out; `skipped` says how
+ * many.
+ */
+export const StatsModelComparison = z.object({
+  /** One group per tier and build model. */
+  byBuild: z.array(ModelComparisonGroup),
+  /** One group per tier, plan model and build model. */
+  byPlanAndBuild: z.array(ModelComparisonGroup),
+  /** Tasks finished in the period that aren't compared, having no build phase. */
+  skipped: z.number().int(),
+});
+export type StatsModelComparison = z.infer<typeof StatsModelComparison>;
+
+/**
  * Stats by week, or by day for a one-week period. `series` is a map by name, so a new metric is a new key and never a change to the shape. Names are
  * stable ids (`tasks_completed`, `autopilot.runs.<automation>.<status>`); labels are the client's to write. Fixed
  * series are always present; per-automation ones only when the automation ran in the two periods. `breakdowns` is
@@ -103,6 +173,8 @@ export const StatsResponse = z.object({
   buckets: z.array(StatsBucket),
   series: z.record(z.string(), StatsSeries),
   breakdowns: z.record(z.string(), StatsBreakdown),
+  /** The tasks finished in the period compared by the model that built them (current period only). */
+  models: StatsModelComparison,
   /** Things a reader should know about the numbers, e.g. a project whose git history couldn't be read. */
   notes: z.array(z.string()),
   /** Where the cost series' prices came from, for the Tokens & cost footnote. */
