@@ -115,7 +115,10 @@ export type ModelPhaseCost = z.infer<typeof ModelPhaseCost>;
 export const ModelComparisonGroup = z.object({
   /** The tasks' suggested tier (`light`, `standard`, `deep`); null for tasks without one. */
   tier: z.string().nullable(),
-  /** The model that did most of the planning; null in the build-model grouping, and for tasks with no planning cost. */
+  /**
+   * The model that did most of the planning; null in the build-model grouping, for tasks with no planning cost, and when
+   * the planning usage named no model (then `phases.plan` has a cost).
+   */
   planModel: z.string().nullable(),
   /** The model the task was built with; null when its build usage named none. */
   buildModel: z.string().nullable(),

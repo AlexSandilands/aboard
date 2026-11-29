@@ -1,5 +1,5 @@
 import { storageKey, type ModelComparisonGroup, type StatsModelComparison } from "@repo/contracts";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -17,6 +17,7 @@ import {
   modelLabel,
   parseModelsPrefs,
   phaseShares,
+  planLabel,
   tierBands,
   tierGroupsPhrase,
   type ModelGrouping,
@@ -113,9 +114,9 @@ export function ModelsTable({ models }: { models: StatsModelComparison }) {
           <table className="w-full table-fixed text-xs">
             <colgroup>
               <col />
-              <col className="w-14 @max-[35rem]:w-10" />
-              <col className="w-48 @max-[35rem]:w-14" />
-              <col className="w-52 @max-[35rem]:w-22" />
+              <col className="w-14 @max-[35rem]:w-8" />
+              <col className="w-48 @max-[35rem]:w-12" />
+              <col className="w-52 @max-[35rem]:w-18" />
             </colgroup>
             <thead className="text-muted-foreground">
               <tr className="align-bottom">
@@ -222,8 +223,9 @@ function MetricPicker({ value, onChange }: { value: ModelMetric; onChange: (metr
     >
       <SelectTrigger
         size="sm"
-        className="ms-auto w-full min-w-0 text-xs font-normal sm:text-xs @max-[35rem]:px-1.5"
+        className="ms-auto w-full min-w-0 text-xs font-normal sm:text-xs @max-[35rem]:gap-0 @max-[35rem]:px-1"
         aria-label="Metric to compare"
+        icon={<ChevronDownIcon className="-me-1 size-3 opacity-50 @max-[35rem]:hidden" />}
       >
         {/* A short name on a narrow card, where the column has room for little more than the figures. */}
         <SelectValue className="truncate">
@@ -295,9 +297,8 @@ function GroupRows({
             <span className="min-w-0 break-words">
               {pair ? (
                 <>
-                  {group.planModel ?? "No planning"}
-                  <span className="mx-1 text-muted-foreground">→</span>
-                  {modelLabel(group.buildModel)}
+                  {/* Spaces around the arrow, so a narrow column wraps there rather than inside a name. */}
+                  {planLabel(group)} <span className="text-muted-foreground">→</span> {modelLabel(group.buildModel)}
                 </>
               ) : (
                 modelLabel(group.buildModel)

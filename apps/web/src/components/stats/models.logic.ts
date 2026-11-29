@@ -87,6 +87,15 @@ export function tierLabel(tier: string | null): string {
 /** A model as a row names it; null when the usage didn't name one. */
 export const modelLabel = (model: string | null): string => model ?? "Unknown model";
 
+/**
+ * The planning half of a plan → build pair. A null plan model is either no planning at all or planning whose usage
+ * named no model; the group's planning cost tells them apart.
+ */
+export function planLabel(group: ModelComparisonGroup): string {
+  if (group.planModel !== null) return group.planModel;
+  return (group.phases.plan?.meanCostUsd ?? 0) > 0 ? "Unknown model" : "No planning";
+}
+
 export interface TierBand {
   tier: string | null;
   label: string;

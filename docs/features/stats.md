@@ -278,7 +278,8 @@ until a pick or its close button, as in Settings; the icon rail keeps its room m
 
 `ModelsTable` draws `models` as one card, "Models compared", built to glance at, with the rest a click away. A
 **Group by** switch picks `byBuild` (Build model, the default) or `byPlanAndBuild` (Plan → build; a pair whose task
-had no planning reads "No planning → …"), and switching closes any open rows. The groups sit in a band per suggested
+had no planning reads "No planning → …", and one whose planning usage named no model "Unknown model → …", told apart by
+the plan phase's cost, `planLabel`), and switching closes any open rows. The groups sit in a band per suggested
 tier in the API's order (Light, Standard, Deep, then "No tier suggested").
 
 Four columns, with fixed widths so the table narrows rather than scrolling at any width: the model (the header is

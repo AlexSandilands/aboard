@@ -7,6 +7,7 @@ import {
   meanCost,
   parseModelsPrefs,
   phaseShares,
+  planLabel,
   tierBands,
   tierLabel,
 } from "./models.logic";
@@ -110,5 +111,16 @@ describe("tierLabel and groupKey", () => {
     expect(tierLabel(null)).toBe("No tier suggested");
     expect(groupKey(group({ planModel: "x" }))).toBe("standard|x|claude-sonnet-5-5");
     expect(groupKey(group({ tier: null, buildModel: null }))).toBe("||");
+  });
+});
+
+describe("planLabel", () => {
+  it("tells no planning from planning by an unnamed model", () => {
+    expect(planLabel(group({ planModel: "claude-opus-5-5" }))).toBe("claude-opus-5-5");
+    expect(planLabel(group())).toBe("Unknown model");
+    const zero = phase(0);
+    expect(planLabel(group({ phases: { plan: zero, build: phase(2), review: zero, fixes: zero, other: zero } }))).toBe(
+      "No planning",
+    );
   });
 });
