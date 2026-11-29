@@ -430,11 +430,12 @@ describe("resolveOperationModel: picking a provider", () => {
           operationModels: { [op]: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
         }),
       );
+    // The model id names its level, which agy takes instead of an effort: the run records none.
     expect(agy("taskRun")).toMatchObject({
       ok: true,
       provider: "antigravity",
       model: "gemini-4-neon-high",
-      effort: "high",
+      effort: null,
     });
     expect(agy("boardReviewer")).toEqual({
       ok: false,

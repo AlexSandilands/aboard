@@ -1,7 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, type AgentHarness, type OperationNeed } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  BRAND,
+  HEADLESS_CAPABILITIES,
+  modelNamesItsEffort,
+  type AgentHarness,
+  type OperationNeed,
+} from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { claudeDriver, type AgentArgsInput, type AgentOutcome, type HeadlessDriver } from "./headlessAgent.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
@@ -268,34 +275,35 @@ export const copilotDriver: HeadlessDriver = {
 // ── Antigravity ──────────────────────────────────────────────────────────
 
 /**
- * A model id that names its own level (`gemini-4-neon-high`, as `agy models` lists them): agy refuses it with any other
- * `--effort` ("conflicts with --effort=…"), so the effort is left to the model.
- */
-const AGY_LEVELLED_MODEL = /-(?:low|medium|high|xhigh|max)$/;
-
-/**
  * `agy` arguments for a print-mode run. The prompt goes over stdin as one stream-json message (antigravityStdin): agy
  * reads no plain-text prompt from stdin, and one on the command line has a length limit and shows in the process
  * list. Slash commands stay off, so a prompt that starts with `/` isn't run as a skill. A headless agy asks nobody, so
  * it refuses any shell command its terminal sandbox doesn't hold (every one where the sandbox is off): an edit run
  * approves its tools up front so it can run git, tests and push, the access a Codex or Claude Code edit run has; the
- * worktree's push guard still refuses force, delete and default-branch pushes. A read-only run approves nothing, but
- * agy's file tools still write in the workspace, which is why it has no `readOnly` capability and the resolver never
- * hands it a run that needs one. The schema goes in a file as given (`--json-schema`; agy wants an object at its
+ * worktree's push guard still refuses force, delete and default-branch pushes. Merging is only refused by the prompt: a
+ * `command(gh pr merge)` deny rule would hold, but `--settings` replaces the user's own deny list rather than adding to
+ * it. agy's file tools write in the workspace whatever mode it runs in, so it has no `readOnly` capability and refuses
+ * any run but an edit. The schema goes in a file as given (`--json-schema`; agy wants an object at its
  * root). No `--print-timeout`: the runner's timeout ends the run. Checked against agy 1.5.19
  * (docs/features/autopilot.md#headless-drivers).
  */
 export function antigravityArgs(input: AgentArgsInput): string[] {
+  // Its file tools write whatever it's told, so a run that mustn't edit can't be held to that: refuse it here rather
+  // than trust every caller to have asked for `readOnly`.
+  if (input.access !== "edit") {
+    throw new Error(`Antigravity can't be held to a ${input.access === "none" ? "no-tools" : "read-only"} run`);
+  }
   return [
     "--output-format",
     "stream-json",
     "--input-format",
     "stream-json",
     "--disable-slash-commands",
-    ...(input.access === "edit" ? ["--dangerously-skip-permissions"] : []),
+    "--dangerously-skip-permissions",
     ...(input.outputSchemaPath ? ["--json-schema", input.outputSchemaPath] : []),
     ...(input.model ? ["--model", input.model] : []),
-    ...(input.effort && !AGY_LEVELLED_MODEL.test(input.model ?? "") ? ["--effort", input.effort] : []),
+    // The resolver already drops it for such a model; a caller that didn't resolve one gets the same.
+    ...(input.effort && !modelNamesItsEffort("antigravity", input.model) ? ["--effort", input.effort] : []),
   ];
 }
 

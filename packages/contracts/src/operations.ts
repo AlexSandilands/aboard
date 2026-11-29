@@ -20,6 +20,7 @@ import {
   type CliEffort,
   cliEffortFor,
   modelTierDescription,
+  modelNamesItsEffort,
   modelTierLabel,
   type SuggestedModel,
 } from "./modelTiers.ts";
@@ -477,7 +478,8 @@ export function resolveOperationModel(
       ok: true,
       provider,
       model,
-      effort,
+      // What the run records and shows is what the CLI is given.
+      effort: modelNamesItsEffort(provider, model) ? null : effort,
       source: choice.source,
       choice,
       note: [...notes, warning].filter(Boolean).join("\n") || null,

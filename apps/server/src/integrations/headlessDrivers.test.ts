@@ -344,8 +344,9 @@ describe("the Antigravity driver", () => {
       "--model",
       "gemini-4-neon-high",
     ]);
-    // Headless agy refuses every unsandboxed shell command: a run that may not edit approves nothing.
-    expect(antigravityArgs(input({ access: "read-only" }))).not.toContain("--dangerously-skip-permissions");
+    // Its file tools write in every mode, so a run that mustn't edit is refused rather than run unguarded.
+    expect(() => antigravityArgs(input({ access: "read-only" }))).toThrow("can't be held to a read-only run");
+    expect(() => antigravityArgs(input({ access: "none" }))).toThrow("can't be held to a no-tools run");
     expect(driverStdin(antigravityDriver, 'Fix "it"\nthen push')).toBe(
       '{"event":"user","message":{"content":"Fix \\"it\\"\\nthen push"}}\n',
     );

@@ -69,6 +69,13 @@ export const CLI_EFFORTS: Record<AgentHarness, readonly CliEffort[]> = {
 export const cliEffortFor = (harness: AgentHarness, effort: CliEffort | null | undefined): CliEffort | null =>
   effort && CLI_EFFORTS[harness].includes(effort) ? effort : null;
 
+/**
+ * The model id names its own effort, so the CLI takes no other: `agy models` lists ids like `gemini-4-neon-high`, and
+ * agy refuses one with a different `--effort` ("conflicts with --effort=…", agy 1.5.19).
+ */
+export const modelNamesItsEffort = (harness: AgentHarness, model: string | null | undefined): boolean =>
+  harness === "antigravity" && /-(?:low|medium|high|xhigh|max)$/.test(model ?? "");
+
 /** Each harness's effort for a tier or custom model; a harness with none runs the CLI's default effort. */
 export const CliEfforts = z.partialRecord(AgentHarness, CliEffort);
 export type CliEfforts = z.infer<typeof CliEfforts>;

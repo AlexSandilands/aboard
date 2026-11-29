@@ -2074,14 +2074,20 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   line as the failure. Copilot's rules match a command's first-level subcommand (`git push`), so they can refuse
   merging but not a force-push alone: the push guard does that.
 - **Antigravity:** `agy --output-format stream-json --input-format stream-json --disable-slash-commands
-  [--dangerously-skip-permissions] [--json-schema <file>] [--model <m>] [--effort <e>]`, with the prompt on stdin as
+  --dangerously-skip-permissions [--json-schema <file>] [--model <m>] [--effort <e>]`, with the prompt on stdin as
   one message, `{"event":"user","message":{"content":"<prompt>"}}` (`HeadlessDriver.stdin`, applied by
   `driverStdin`). agy reads no plain-text prompt from stdin, and print mode with stream-json input needs no `-p`.
   Checked against agy 1.5.19 (recorded output is in `integrations/fixtures/antigravity/`):
   - **Permissions.** A headless agy asks nobody, so it soft-denies any action that needs approval and reports it in
     `denied_actions`. With its terminal sandbox off (the default) that is every shell command, even `ls`. An edit run
     therefore passes `--dangerously-skip-permissions`, the access a Codex or Claude Code edit run has, and the push
-    guard still applies. A run that may not edit doesn't pass it.
+    guard still applies. The driver refuses any run that isn't an edit (`antigravityArgs` throws), so a caller that
+    forgot to ask for `readOnly` fails instead of running unguarded.
+  - **Merging.** A `command(…)` deny rule passed with `--settings` holds even under `--dangerously-skip-permissions`
+    (`command(echo forbidden)` refused `echo forbidden now`; the rule matches the command's leading words, so
+    `git -C . status` passed `command(git status)`). But `--settings` replaces the user's own `permissions.deny` list
+    for the session rather than adding to it (checked with `/permissions`), so a `command(gh pr merge)` rule would
+    drop the user's deny rules. The board doesn't pass one: like Codex, agy is only told not to merge.
   - **No read-only run.** Its file tools wrote a file in the working folder under every combination tried: the default
     mode, `--mode plan` (which also has no effect with slash commands off), `--sandbox` (which confines commands to the
     workspace, and still let `echo > file` write inside it) and a `--settings` permission deny rule (agy accepts any
@@ -2092,8 +2098,9 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   - **Structured output:** `--json-schema <file>` with the schema as given (`schemaFile: "as-is"`; agy wants an object
     at the root). The result carries `structured_output`. One without it fails the run.
   - **Model and effort.** `agy models` lists ids that name a level (`gemini-4-neon-high`), and agy refuses one of
-    those with a different `--effort` ("conflicts with --effort=high"), so the effort is passed only with a model id
-    that doesn't end in a level.
+    those with a different `--effort` ("conflicts with --effort=high"). So for a model id that ends in a level
+    (`modelNamesItsEffort`) the resolver drops the effort, which keeps the run's recorded model honest, and the driver
+    passes none either.
   - **Parser.** `init` names the conversation (the session id). The final `result` event holds `response`, `status`
     and, when the turn was cut short, `finished_reason`. A status other than `SUCCESS` or any `finished_reason` fails
     the run with its `error`. A turn cut short by `--print-timeout` still says `SUCCESS` and exits 0, so the reason is
