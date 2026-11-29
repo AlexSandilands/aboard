@@ -1053,6 +1053,35 @@ describe("machines", () => {
     expect(alphaRows.map((r) => r.tasksFinished)).toEqual([1, 1, 0]);
   });
 
+  it("counts a task a machine created and finished under that machine, with no hand-over logged", async () => {
+    const { alpha, task, finish, stats, clock, db } = setup();
+    const repos = createRepos(db);
+    repos.machines.insert(machine("m1", "studio"));
+    clock(at(13, 9));
+    // What a machine's `created` entry leaves: the task numbered with the machine's prefix, held from the start.
+    const made = task(alpha.id, "Follow-up made on studio");
+    repos.tasks.update({ ...repos.tasks.get(made.id)!, numberPrefix: "S" });
+    // One made by a machine removed since keeps its row, named from where it ran.
+    const gone = task(alpha.id, "Made on a machine since removed");
+    repos.tasks.update({
+      ...repos.tasks.get(gone.id)!,
+      numberPrefix: "O",
+      ranOn: { machineId: "gone", name: "old box", prefix: "O" },
+    });
+    // Created on studio, then given back before it finished: this board's.
+    const back = task(alpha.id, "Handed back");
+    repos.tasks.update({ ...repos.tasks.get(back.id)!, numberPrefix: "S" });
+    repos.events.append(back.id, new Date().toISOString(), "studio", "released", { machine: "studio" });
+    clock(at(13, 10));
+    for (const t of [made, gone, back]) finish(t.id);
+
+    expect((await stats()).machines.map((r) => [r.id, r.name, r.tasksFinished])).toEqual([
+      [null, "This board", 1],
+      ["m1", "studio", 1],
+      ["gone", "old box", 1],
+    ]);
+  });
+
   it("sums cost by the machine that read the usage and runs by the machine that made them, in the period only", async () => {
     const { s, alpha, task, stats, clock, db } = setup();
     const repos = createRepos(db);

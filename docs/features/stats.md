@@ -123,7 +123,7 @@ before). It is empty when the board has no machines, and then the page has no Ma
 for it. It shares the series' scope: `projectIds` limits every column.
 
 - **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
-  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task handed
+  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. A task handed
   back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
   out), so a held task is matched to a machine by name. Two known limits follow: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row), and a machine removed

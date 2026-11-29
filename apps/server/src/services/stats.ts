@@ -19,6 +19,7 @@ import { localDay } from "../integrations/usageFiles.ts";
 import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./activity.ts";
+import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";
 import type { UsageService } from "./usage.ts";
 
@@ -164,16 +165,27 @@ export function createStatsService(
   /**
    * Where the period's work ran: this board, then each machine set up, then any removed since that did something. A
    * finished task counts under the machine that held it when it finished, read by replaying its hand-overs and
-   * returns up to the finishing event. None when no machine is set up.
+   * returns up to the finishing event. A task a machine created was held by it from the start (no hand-over is logged
+   * for it), which its number's prefix says. None when no machine is set up.
    */
   const machineRows = (input: {
-    finished: { id: string; finishId: number }[];
+    finished: Array<{ id: string; finishId: number } & Pick<TaskRecord, "numberPrefix" | "ranOn">>;
     runs: AutopilotRun[];
     cost: ReadonlyMap<string | null, number>;
   }): StatsMachineRow[] => {
     const configured = repos.machines.all();
     if (configured.length === 0) return [];
     const byName = new Map(configured.map((m) => [m.name, m.id]));
+    // Where a task a machine created started: the machine with its number's prefix, else the one it ran on when that
+    // had the prefix (a machine since removed), else a row of its own under the prefix.
+    const creator = (task: (typeof input.finished)[number]): { id: string | null; name?: string } => {
+      const prefix = task.numberPrefix;
+      if (!prefix) return { id: null };
+      const machine = configured.find((m) => m.prefix === prefix);
+      if (machine) return { id: machine.id, name: machine.name };
+      if (task.ranOn?.prefix === prefix) return { id: task.ranOn.machineId, name: task.ranOn.name };
+      return { id: `prefix:${prefix}`, name: prefix };
+    };
     const rows = new Map<string | null, StatsMachineRow>();
     const rowOf = (id: string | null, name?: string): StatsMachineRow => {
       let row = rows.get(id);
@@ -194,7 +206,7 @@ export function createStatsService(
       holdsOf.set(e.taskId, [...(holdsOf.get(e.taskId) ?? []), e]);
     }
     for (const task of input.finished) {
-      let holder: { id: string | null; name?: string } = { id: null };
+      let holder = creator(task);
       for (const e of holdsOf.get(task.id) ?? []) {
         if (e.id > task.finishId) break;
         if (e.type === "released") holder = { id: null };
@@ -609,7 +621,12 @@ export function createStatsService(
       const machines = machineRows({
         finished: finished
           .filter((t) => doneAt(t.id) >= boundary)
-          .map((t) => ({ id: t.id, finishId: lastFinish.get(t.id)!.id })),
+          .map((t) => ({
+            id: t.id,
+            finishId: lastFinish.get(t.id)!.id,
+            numberPrefix: t.numberPrefix,
+            ranOn: t.ranOn,
+          })),
         runs: periodRuns.filter((run) => runInScope(run) && Date.parse(run.finishedAt ?? run.updatedAt) >= boundary),
         cost: machineCost,
       });
