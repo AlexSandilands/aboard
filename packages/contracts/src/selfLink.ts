@@ -119,9 +119,13 @@ export const selfLinkLookups = (id: SelfLinkHostId): string => hostOf(id).lookup
 export const selfLinkCall = (id: SelfLinkHostId, task: string | null, label: string): string =>
   hostOf(id).call(task, label);
 
+/** When a host's agent shouldn't make its link call at all (Antigravity inside T3 Code), or null. */
+export const selfLinkUnless = (id: SelfLinkHostId): string | null => hostOf(id).unless ?? null;
+
 /** One host's whole answer: the call and where its id comes from. */
 export const selfLinkHostLine = (id: SelfLinkHostId, task: string | null, label: string): string => {
-  const { label: host, ifRefused, unless } = hostOf(id);
+  const { label: host, ifRefused } = hostOf(id);
+  const unless = selfLinkUnless(id);
   return `${host}: ${selfLinkCall(id, task, label)}, with the id from ${selfLinkLookups(id)}.${ifRefused ? ` ${ifRefused}` : ""}${unless ? ` ${unless}` : ""}`;
 };
 

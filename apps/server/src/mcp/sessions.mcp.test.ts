@@ -7,7 +7,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { AGENT_HARNESSES, AgentHarness, SELF_LINK_FAILED, SELF_LINK_OTHER_HOST } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  AgentHarness,
+  SELF_LINK_ANTIGRAVITY_IN_T3,
+  SELF_LINK_FAILED,
+  SELF_LINK_OTHER_HOST,
+} from "@repo/contracts";
 import { harnessOfClient } from "./format.ts";
 
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
@@ -115,6 +121,18 @@ describe("agent sessions over MCP", () => {
     const detail = text(await client.callTool({ name: "get_task", arguments: { task: `#${epic.number}` } }));
     expect(detail).toContain("Your session: only if you're working on this epic");
     expect(detail).toContain("e.g. Orchestrating #N");
+  });
+
+  it("asks Antigravity for $ANTIGRAVITY_CONVERSATION_ID, but not inside T3 Code, where it links only its thread", async () => {
+    // What agy 1.5.19 sends, natively and inside T3 Code alike.
+    const { h, client, task } = await setup("antigravity-client/v1.0.0");
+    h.services.tasks.move(task.id, { status: "in_progress" }, "test");
+    const detail = text(await client.callTool({ name: "get_task", arguments: { task: `#${task.number}` } }));
+    const session = detail.split("\n").find((line) => line.includes("Your session:"));
+    expect(session).toContain(
+      `link(task: "#${task.number}", agentSession: {harness: "antigravity", sessionId: <$ANTIGRAVITY_CONVERSATION_ID>`,
+    );
+    expect(session).toContain(SELF_LINK_ANTIGRAVITY_IN_T3);
   });
 
   it("asks Codex for $CODEX_THREAD_ID, without promising a live status", async () => {

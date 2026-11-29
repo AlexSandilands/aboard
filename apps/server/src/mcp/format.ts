@@ -8,6 +8,7 @@ import {
   SELF_LINK_FAILED,
   SELF_LINK_T3_REFUSED,
   selfLinkCall,
+  selfLinkUnless,
   selfLinkLookups,
   selfLinkReminder,
   type AgentHarness,
@@ -471,8 +472,10 @@ export function missingLinkHints(
     const why = readsSessionStatus(sessionHarness)
       ? "so the user can see it running and reopen it in a terminal from the board"
       : "so the user can reopen it in a terminal from the board";
+    // Antigravity says the same client name inside T3 Code, where it must link only its thread.
+    const unless = selfLinkUnless(sessionHarness);
     hints.push(
-      `Your session: only if you're working on this ${noun}, ${selfLinkCall(sessionHarness, ref, `<what this session does, e.g. ${example} #N>`)}, ${why}`,
+      `Your session: only if you're working on this ${noun}, ${selfLinkCall(sessionHarness, ref, `<what this session does, e.g. ${example} #N>`)}, ${why}${unless ? `. ${unless}` : ""}`,
     );
   }
   // No PR is linked in Review: exactly one line says why, so nobody asks for one mid-loop (the PR is opened once the
