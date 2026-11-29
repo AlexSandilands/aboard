@@ -2,6 +2,7 @@ import {
   AgentHarness,
   AskSettingsInput,
   ConnectT3Input,
+  RepairT3AntigravityLinkInput,
   MergePrInput,
   ResumeMode,
   ResumeSessionInput,
@@ -92,6 +93,15 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
       );
       return c.json(await integrations.providers(refresh === "1", parts));
     }),
+  );
+
+  // Deletes the stray file blocking one link T3 Code makes in an Antigravity profile (a profile hash and a path from the
+  // fixed list, never a free path); answers with the broken links left. See docs/features/agent-sessions.md.
+  app.post(
+    "/api/providers/antigravity/t3-links/repair",
+    handle(async (c) =>
+      c.json({ t3Links: integrations.repairT3AntigravityLink(await parseBody(c, RepairT3AntigravityLinkInput)) }),
+    ),
   );
 
   // Asks each CLI which models it lists, for Settings → Agents → Models; `?refresh=1` skips the ten minutes' cache.

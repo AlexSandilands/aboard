@@ -20,6 +20,8 @@ import type {
   MergePrInput,
   Project,
   ProvidersStatus,
+  RepairT3AntigravityLinkInput,
+  T3AntigravityBrokenLink,
   ResumeCommand,
   ResumeMode,
   ResumeResult,
@@ -212,6 +214,8 @@ export interface Integrations {
   terminalInfo(): TerminalInfo;
   /** Every provider as detected here (CLI, MCP registration, T3 Code, models scan), for Settings → Agents → Providers and the menus. */
   providers(refresh?: boolean, parts?: "all" | "cli"): Promise<ProvidersStatus>;
+  /** Deletes the stray file blocking one link in a T3 Code Antigravity profile; the broken links left. */
+  repairT3AntigravityLink(input: RepairT3AntigravityLinkInput): T3AntigravityBrokenLink[];
   /** The models each CLI lists, for the pickers in Settings → Agents → Models. */
   agentModels(refresh?: boolean): Promise<AgentModels>;
   /**
