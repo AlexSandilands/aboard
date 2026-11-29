@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cliEffortFor, type AgentModels, type ProviderSetting } from "@repo/contracts";
+import { AgentHarness, cliEffortFor, type AgentModels, type ProviderSetting } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -10,6 +10,7 @@ import { liveGroups } from "./processTree.ts";
 import {
   CLAUDE_INITIALIZE_REQUEST,
   createAgentModels,
+  parseAntigravityModels,
   parseClaudeModels,
   parseCodexModels,
   parseCopilotModels,
@@ -58,6 +59,14 @@ const CLAUDE_OUTPUT = [
       },
     },
   }),
+].join("\n");
+
+/** `agy models` as agy 1.5.14 prints it. */
+const AGY_MODELS = [
+  "gemini-4-neon-high\tGemini 4 Neon (High)",
+  "gemini-4-neon-low\tGemini 4 Neon (Low)",
+  "",
+  "claude-sonnet-5-5\tClaude Sonnet 5.5",
 ].join("\n");
 
 const COPILOT_HELP = [
@@ -291,6 +300,8 @@ function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number }
       claudeInit: () => Promise.resolve(CLAUDE_OUTPUT),
       copilotHelp: () => Promise.resolve(COPILOT_HELP),
       codexModels: () => Promise.resolve(CODEX_PAGES),
+      antigravityModels: () => Promise.resolve(AGY_MODELS),
+      mtime: () => 1,
       ...probes,
     },
     ...(opts.now ? { now: opts.now } : {}),
@@ -300,11 +311,57 @@ function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number }
 
 const of = (r: AgentModels, harness: string) => r.harnesses.find((h) => h.harness === harness)!;
 
+describe("Antigravity models", () => {
+  it("reads agy models' id and label lines, skipping blanks, repeats and anything that isn't an id", () => {
+    expect(parseAntigravityModels(`${AGY_MODELS}\ngemini-4-neon-high\tAgain\nnot an id\tNope\nbare-id\n`)).toEqual([
+      { value: "gemini-4-neon-high", label: "Gemini 4 Neon (High)", description: null, effortLevels: null },
+      { value: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)", description: null, effortLevels: null },
+      { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", description: null, effortLevels: null },
+      { value: "bare-id", label: null, description: null, effortLevels: null },
+    ]);
+  });
+
+  it("throws when agy lists no models", () => {
+    expect(() => parseAntigravityModels("\n")).toThrow(/no models/);
+  });
+
+  it("keeps agy's list until its binary changes or a rescan is asked for", async () => {
+    let time = 0;
+    let mtime = 1;
+    const antigravityModels = vi.fn<AgentModelProbes["antigravityModels"]>(() => Promise.resolve(AGY_MODELS));
+    const { svc } = service({ antigravityModels, mtime: () => mtime }, { now: () => time });
+    expect((await svc.harness("antigravity")).models).toHaveLength(3);
+    time = 24 * 60 * 60_000;
+    await svc.harness("antigravity");
+    expect(antigravityModels).toHaveBeenCalledTimes(1);
+    mtime = 2;
+    await svc.harness("antigravity");
+    expect(antigravityModels).toHaveBeenCalledTimes(2);
+    await svc.harness("antigravity", true);
+    expect(antigravityModels).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("agent models", () => {
+  it("asks each CLI only its own way, so no harness falls back to another's scan", async () => {
+    const asked: string[] = [];
+    const { svc } = service({
+      claudeInit: () => (asked.push("claude-code"), Promise.resolve(CLAUDE_OUTPUT)),
+      codexModels: () => (asked.push("codex"), Promise.resolve(CODEX_PAGES)),
+      antigravityModels: () => (asked.push("antigravity"), Promise.resolve(AGY_MODELS)),
+      copilotHelp: () => (asked.push("copilot-cli"), Promise.resolve(COPILOT_HELP)),
+    });
+    for (const harness of AgentHarness.options) {
+      asked.length = 0;
+      const result = await svc.harness(harness);
+      expect({ harness, error: result.error, asked }).toEqual({ harness, error: null, asked: [harness] });
+    }
+  });
+
   it("scans every CLI and says when and from which version", async () => {
     const { svc } = service({}, { now: () => Date.UTC(2026, 9, 20, 12) });
     const result = await svc.status();
-    expect(result.harnesses.map((h) => h.harness)).toEqual(["claude-code", "codex", "copilot-cli"]);
+    expect(result.harnesses.map((h) => h.harness)).toEqual(["claude-code", "codex", "copilot-cli", "antigravity"]);
     expect(of(result, "codex")).toMatchObject({ cliVersion: "2.0.0", error: null });
     expect(of(result, "codex").models.find((m) => m.isDefault)?.value).toBe("gpt-6.1-sol");
     expect(of(result, "claude-code")).toMatchObject({
@@ -400,11 +457,13 @@ describe("GET /api/agent-models", () => {
           claudeInit,
           copilotHelp: () => Promise.resolve(COPILOT_HELP),
           codexModels: () => Promise.resolve(CODEX_PAGES),
+          antigravityModels: () => Promise.resolve(AGY_MODELS),
+          mtime: () => 1,
         },
       },
     });
     const body = (await (await h.request("/api/agent-models")).json()) as AgentModels;
-    expect(body.harnesses.map((x) => x.harness)).toEqual(["claude-code", "codex", "copilot-cli"]);
+    expect(body.harnesses.map((x) => x.harness)).toEqual(["claude-code", "codex", "copilot-cli", "antigravity"]);
     expect(body.harnesses[0]?.models.map((m) => m.value)).toEqual(["opus", "haiku", "opus[1m]"]);
     await h.request("/api/agent-models");
     expect(claudeInit).toHaveBeenCalledTimes(1);

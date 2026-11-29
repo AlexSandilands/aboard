@@ -2,7 +2,7 @@
 // rest of the page. While no provider can run anything the rows are dimmed behind one notice instead of a warning on
 // each.
 import {
-  AgentHarness,
+  HEADLESS_HARNESSES,
   OPERATIONS,
   overrideValue,
   PROVIDERS,
@@ -29,7 +29,7 @@ import { OverriddenInProjects } from "../SettingsScope";
 import { SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
 import { CONTROL_PICKER } from "./SplitCard";
 
-const HEADLESS_LABELS = AgentHarness.options.map((h) => PROVIDERS[h].label);
+const HEADLESS_LABELS = HEADLESS_HARNESSES.map((h) => PROVIDERS[h].label);
 
 /**
  * The model each operation runs on, at board level, with the line saying what that comes down to now. A project, a

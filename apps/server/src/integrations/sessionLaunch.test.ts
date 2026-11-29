@@ -332,6 +332,28 @@ describe("starting a session from the board", () => {
     expect(app.sessionLinks()).toHaveLength(0);
   });
 
+  it("refuses an Antigravity session or planning session up front, with agy installed, leaving nothing behind", async () => {
+    const app = appWith();
+    writeFileSync(join(app.root, "bin", "agy"), "");
+    const { status, body } = await app.start({
+      harness: "antigravity",
+      workspace: { mode: "new_worktree", baseRef: "main" },
+    });
+    expect(status).toBe(400);
+    // The project folder isn't a repository, so reaching git would have failed with another message.
+    expect((body as unknown as { error: { message: string } }).error.message).toBe(
+      "The board can't start Antigravity sessions yet",
+    );
+    const plan = await app.request(`/api/projects/${app.task.projectId}/plan-session`, {
+      method: "POST",
+      json: { harness: "antigravity", taskIds: [app.task.id], prompt: "Plan", model: null },
+    });
+    expect(plan.status).toBe(400);
+    expect(await plan.text()).toContain("can't start Antigravity sessions yet");
+    expect(app.spawned).toHaveLength(0);
+    expect(app.sessionLinks()).toHaveLength(0);
+  });
+
   it("refuses a CLI that isn't installed, a bad model and a mode that doesn't fit", async () => {
     const app = appWith({ copilot: false });
     expect((await app.start({ harness: "copilot-cli" })).status).toBe(400);

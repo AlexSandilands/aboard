@@ -118,6 +118,13 @@ describe("the Autopilot flag over MCP", () => {
     expect(epic).not.toContain(HINT);
   });
 
+  it("names no harness without a session id variable in any tool description", async () => {
+    const { tools } = await agent.listTools();
+    const text = JSON.stringify(tools);
+    expect(text).not.toContain("$null");
+    expect(text).not.toContain('"antigravity"');
+  });
+
   it("gives agents no way to change Autopilot's own settings", async () => {
     const { tools } = await agent.listTools();
     // Retrying a run lifts no limit (the engine still decides), so it is the one Autopilot tool agents get.

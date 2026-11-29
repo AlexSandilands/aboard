@@ -1,6 +1,6 @@
 import { canFork, type AgentHarness, type TaskHold } from "@repo/contracts";
 import { CopyIcon, GitForkIcon, SquareTerminalIcon } from "lucide-react";
-import { ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
+import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
@@ -9,9 +9,17 @@ import { useAgentClis, useSettings } from "~/state/queries";
 import { harnessAvailable, type SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
 
-/** The harness's mark: Claude's logo, OpenAI's for Codex, or the stand-in Copilot mark. */
+/** Each harness's mark. A Record, so a new harness fails typecheck until it has its own rather than another's. */
+const HARNESS_MARKS: Record<AgentHarness, typeof ClaudeAI> = {
+  "claude-code": ClaudeAI,
+  codex: OpenAI,
+  "copilot-cli": CopilotCli,
+  antigravity: Antigravity,
+};
+
+/** The harness's mark: Claude's logo, OpenAI's for Codex, or the stand-in Copilot or Antigravity mark. */
 export function HarnessIcon({ harness, className }: { harness: AgentHarness; className?: string }) {
-  const Icon = harness === "claude-code" ? ClaudeAI : harness === "codex" ? OpenAI : CopilotCli;
+  const Icon = HARNESS_MARKS[harness];
   return <Icon aria-hidden className={cn("size-3.5 shrink-0", className)} />;
 }
 

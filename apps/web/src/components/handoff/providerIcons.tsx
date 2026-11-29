@@ -51,3 +51,20 @@ export const CopilotCli: Icon = ({ className, ...props }) => (
     <path d="M9.5 12.5v1.5M14.5 12.5v1.5M3 11v3M21 11v3" />
   </svg>
 );
+
+// A plain arch over a horizon standing in for Google's Antigravity mark, which we have no licensed copy of.
+export const Antigravity: Icon = ({ className, ...props }) => (
+  <svg
+    {...props}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <path d="M5 19 10.2 6.6a2 2 0 0 1 3.6 0L19 19" />
+    <path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8" />
+  </svg>
+);

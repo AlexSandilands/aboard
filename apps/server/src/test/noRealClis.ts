@@ -5,13 +5,13 @@ import { isAbsolute, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach } from "vitest";
 
-// Vitest setup: no test may start the real `gh`, `ssh`, `claude` or `codex`. Each reaches the network or the user's
+// Vitest setup: no test may start the real `gh`, `ssh`, `claude`, `codex` or `agy`. Each reaches the network or the user's
 // own logins: the runner's login checks once ran `gh auth status` and `ssh -T git@github.com` a few hundred times per
 // `pnpm check`, which spent the account's GitHub rate limit and made the tests depend on who is signed in. Fake them
 // through the integration overrides (src/test/harness.ts does by default). A fake CLI a test writes to a temp folder
 // is allowed, and so is every other program (git, tar, node, sh).
 
-const BLOCKED = new Set(["gh", "ssh", "claude", "codex"]);
+const BLOCKED = new Set(["gh", "ssh", "claude", "codex", "agy"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 
 export interface RealProcessAttempt {

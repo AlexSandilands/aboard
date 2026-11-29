@@ -1,4 +1,4 @@
-import { taskNumberValue, taskLabel } from "@repo/contracts";
+import { AGENT_HARNESSES, taskNumberValue, taskLabel } from "@repo/contracts";
 import type { AgentSessionRef, TaskLink } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
@@ -82,9 +82,13 @@ export function createSessionTranscriptReader(deps: {
       if (sessions.length === 0) {
         const others = [
           ...(task.links.some((l) => l.kind === "t3_thread") ? ["T3 Code threads"] : []),
-          ...(task.links.some((l) => l.kind === "agent_session" && l.ref.harness === "copilot-cli")
-            ? ["Copilot CLI sessions"]
-            : []),
+          ...new Set(
+            task.links.flatMap((l) =>
+              l.kind === "agent_session" && l.ref.harness !== "claude-code" && l.ref.harness !== "codex"
+                ? [`${AGENT_HARNESSES[l.ref.harness].label} sessions`]
+                : [],
+            ),
+          ),
         ];
         throw new AppError(
           "NOT_FOUND",

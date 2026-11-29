@@ -220,6 +220,15 @@ describe("visibility", () => {
     expect(handoffClis([{ harness: "claude-code", available: false, path: null }], undefined)).toEqual([]);
   });
 
+  it("never offers Antigravity, whose sessions the board can't start yet, even withAgy and installed", () => {
+    const withAgy = {
+      ...settings,
+      providers: [...settings.providers, { id: "antigravity" as const, enabled: true, cliPath: null }],
+    };
+    expect(handoffClis([{ harness: "antigravity", available: true, path: "/usr/bin/agy" }], withAgy)).toEqual([]);
+    expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).not.toContain("antigravity");
+  });
+
   it("offers Codex like the other CLIs, though its session links itself", () => {
     const clis = [
       { harness: "claude-code" as const, available: true, path: null },

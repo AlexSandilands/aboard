@@ -17,7 +17,7 @@ import {
   whereBranchLabel,
 } from "./sessionLaunch.logic";
 
-const options = { models: { "claude-code": "opus", codex: null, "copilot-cli": null } };
+const options = { models: { "claude-code": "opus", codex: null, "copilot-cli": null, antigravity: null } };
 
 describe("new session dialog", () => {
   it("starts in a new worktree from the default branch, or in the checkout when it isn't a repository", () => {
@@ -93,8 +93,8 @@ const launchOptions = (model: string | null): SessionLaunchOptions => ({
   isRepo: true,
   branches: ["main", "origin/main"],
   defaultBaseRef: "origin/main",
-  models: { "claude-code": model, codex: null, "copilot-cli": null },
-  efforts: { "claude-code": model ? "high" : null, codex: null, "copilot-cli": null },
+  models: { "claude-code": model, codex: null, "copilot-cli": null, antigravity: null },
+  efforts: { "claude-code": model ? "high" : null, codex: null, "copilot-cli": null, antigravity: null },
   tier: "standard",
   model: null,
   namedWindow: false,

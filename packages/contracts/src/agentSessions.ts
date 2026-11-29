@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-// An agent session is a Claude Code, Codex or Copilot CLI conversation linked to a task, so the board can show whether it is
+// An agent session is a Claude Code, Codex, Copilot CLI or Antigravity conversation linked to a task, so the board can show whether it is
 // still running and reopen it in a terminal. See docs/features/agent-sessions.md.
 
-export const AgentHarness = z.enum(["claude-code", "codex", "copilot-cli"]);
+export const AgentHarness = z.enum(["claude-code", "codex", "copilot-cli", "antigravity"]);
 export type AgentHarness = z.infer<typeof AgentHarness>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,8 +86,11 @@ export type ResumeMode = z.infer<typeof ResumeMode>;
 
 export interface HarnessInfo {
   label: string;
-  /** The env var the harness puts its session id in, for agents to link their own session. */
-  idEnvVar: string;
+  /**
+   * The env var the harness puts its session id in, for agents to link their own session; null while the board doesn't
+   * know one, which leaves the harness out of every self-link text (SELF_LINKING_HARNESSES).
+   */
+  idEnvVar: string | null;
   cli: string;
   resumeArgs: (sessionId: string) => string[];
   /** Resumes into a new session that starts from this one's history; null when the harness can't. */
@@ -102,6 +105,8 @@ export interface HarnessInfo {
    * before it runs. Codex picks its own: a Codex session the board starts is told to link itself (selfLinkLine).
    */
   presetSessionId: boolean;
+  /** Whether the board can read from the harness's own files whether a session is running (AgentSessionStatus). */
+  readsStatus: boolean;
 }
 
 export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
@@ -114,6 +119,7 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     // Claude Code takes `--session-id` with a resume only when it forks (checked on 2.1.325).
     forkIntoArgs: (id, newId) => ["--resume", id, "--fork-session", "--session-id", newId],
     presetSessionId: true,
+    readsStatus: true,
   },
   codex: {
     label: "Codex",
@@ -125,6 +131,7 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: false,
+    readsStatus: false,
   },
   "copilot-cli": {
     label: "Copilot CLI",
@@ -134,8 +141,38 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: true,
+    readsStatus: true,
+  },
+  // Antigravity's CLI. Never `antigravity`, which is the Antigravity IDE. Starting, resuming and self-linking its
+  // sessions aren't wired up yet (#251), so it is left out of LAUNCHABLE_HARNESSES and SELF_LINKING_HARNESSES.
+  antigravity: {
+    label: "Antigravity",
+    idEnvVar: null,
+    cli: "agy",
+    resumeArgs: () => {
+      throw new Error("Antigravity sessions can't be resumed from the board yet");
+    },
+    forkArgs: null,
+    forkIntoArgs: null,
+    presetSessionId: false,
+    readsStatus: false,
   },
 };
+
+/** The harnesses whose sessions can link themselves: those that say where their session id is. */
+export const SELF_LINKING_HARNESSES: readonly AgentHarness[] = AgentHarness.options.filter(
+  (harness) => AGENT_HARNESSES[harness].idEnvVar !== null,
+);
+
+/** The env var a harness puts its session id in. Throws for one that has none (SELF_LINKING_HARNESSES). */
+export function harnessIdEnvVar(harness: AgentHarness): string {
+  const { idEnvVar, label } = AGENT_HARNESSES[harness];
+  if (idEnvVar === null) throw new Error(`${label} sessions can't link themselves yet`);
+  return idEnvVar;
+}
+
+/** Whether the board can tell a session of this harness is running, from the harness's own files. */
+export const readsSessionStatus = (harness: AgentHarness): boolean => AGENT_HARNESSES[harness].readsStatus;
 
 /**
  * The command that resumes (or forks) a session, as argv. A fork goes into `newId` when given one; pass it only when
@@ -154,10 +191,13 @@ export function resumeArgv(
 }
 
 /**
- * The harnesses the board can start a new terminal session in: every one. One without `presetSessionId` can't be
- * linked by the board, so its prompt tells it to link itself (selfLinkLine).
+ * The harnesses the board can start a new terminal session in: every one but Antigravity, whose sessions it can't start
+ * yet (#251). One without `presetSessionId` can't be linked by the board, so its prompt tells it to link itself
+ * (selfLinkLine).
  */
-export const LAUNCHABLE_HARNESSES: readonly AgentHarness[] = AgentHarness.options;
+export const LAUNCHABLE_HARNESSES: readonly AgentHarness[] = AgentHarness.options.filter(
+  (harness) => harness !== "antigravity",
+);
 
 /**
  * What a session the board started is told about its link when the harness picks its own session id (Codex): the
@@ -174,7 +214,7 @@ export function selfLinkLine(
   const call = target === "every task" ? "link(task, agentSession: " : "link(agentSession: ";
   return (
     `The board started this ${info.label} session but couldn't link it, as ${info.label} picks its own session id: ` +
-    `link it to ${target} yourself first with ${call}{harness: "${harness}", sessionId: $${info.idEnvVar}, ` +
+    `link it to ${target} yourself first with ${call}{harness: "${harness}", sessionId: $${harnessIdEnvVar(harness)}, ` +
     `cwd: your working directory}, label: "${label}"${launch ? `, launch: "${launch}"` : ""}), so it can be ` +
     "reopened from the board."
   );
@@ -203,7 +243,7 @@ export const LaunchToken = z.string().regex(/^[a-z0-9]{8,64}$/, "A launch token 
  * user rewrote it), a sentence after it saying to pass the token.
  */
 export function withLaunchToken(prompt: string, harness: AgentHarness, launch: string): string {
-  const call = `sessionId: $${AGENT_HARNESSES[harness].idEnvVar}, cwd: your working directory}, label: "`;
+  const call = `sessionId: $${harnessIdEnvVar(harness)}, cwd: your working directory}, label: "`;
   const at = prompt.indexOf(call);
   const end = at < 0 ? -1 : prompt.indexOf('")', at + call.length);
   if (end >= 0) return `${prompt.slice(0, end + 1)}, launch: "${launch}"${prompt.slice(end + 1)}`;

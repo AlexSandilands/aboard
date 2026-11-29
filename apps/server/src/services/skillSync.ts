@@ -59,11 +59,13 @@ const defaultHarnessHomes = (userHome: string): HarnessHomes => ({
   claude: join(userHome, ".claude"),
   copilot: join(userHome, ".copilot"),
   codex: join(userHome, ".codex"),
+  // agy reads global skills from `config/skills` under its home (agy 1.5.14).
+  antigravity: join(userHome, ".gemini", "config"),
 });
 
 /**
  * Where each harness reads global skills from: the folder its own env var names (CLAUDE_CONFIG_DIR, COPILOT_HOME,
- * CODEX_HOME), else the default under the user's home. With brandEnv("USER_HOME") set (the sandbox), those env vars
+ * CODEX_HOME; Antigravity's is always ~/.gemini/config), else the default under the user's home. With brandEnv("USER_HOME") set (the sandbox), those env vars
  * still point into the real home, so only the overridden home is used.
  */
 export function harnessHomesFrom(env: NodeJS.ProcessEnv, userHome: string): HarnessHomes {
@@ -73,6 +75,8 @@ export function harnessHomesFrom(env: NodeJS.ProcessEnv, userHome: string): Harn
     claude: env.CLAUDE_CONFIG_DIR || defaults.claude,
     copilot: env.COPILOT_HOME || defaults.copilot,
     codex: env.CODEX_HOME || defaults.codex,
+    // Not GEMINI_HOME: agy 1.5.19 keeps its config in ~/.gemini whatever it says (its `mcp add` ignored it).
+    antigravity: defaults.antigravity,
   };
 }
 

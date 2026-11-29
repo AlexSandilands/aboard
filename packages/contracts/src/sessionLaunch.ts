@@ -3,10 +3,11 @@ import { RunOn } from "./runOn.ts";
 import { AgentHarness, AGENT_HARNESSES } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
+import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
 
-// Starting a new Claude Code, Codex or Copilot CLI session on a task from the board: the CLI opens in a terminal with the
+// Starting a new Claude Code, Codex or Copilot CLI session (not Antigravity yet) on a task from the board: the CLI opens in a terminal with the
 // hand-off prompt, in a new worktree or the project's checkout. See docs/features/agent-sessions.md.
 
 /**
@@ -185,22 +186,44 @@ export function newSessionArgv(input: {
 }): string[] {
   // An effort the CLI doesn't take is left off rather than failing the session at once.
   const effort = cliEffortFor(input.harness, input.effort);
-  const cli = AGENT_HARNESSES[input.harness].cli;
+  const info = AGENT_HARNESSES[input.harness];
   const model = input.model ? ["--model", input.model] : [];
-  if (input.harness === "codex") {
-    // `--` ends the options, so a prompt starting with "-" (a Markdown list item) isn't read as one.
-    return [cli, ...model, ...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []), "--", input.prompt];
+  const sessionId = (): string => {
+    if (!input.sessionId) throw new Error(`${info.label} needs a session id`);
+    return input.sessionId;
+  };
+  switch (input.harness) {
+    case "codex":
+      // `--` ends the options, so a prompt starting with "-" (a Markdown list item) isn't read as one.
+      return [info.cli, ...model, ...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []), "--", input.prompt];
+    case "claude-code":
+      return [
+        info.cli,
+        ...model,
+        ...(effort ? ["--effort", effort] : []),
+        "--session-id",
+        sessionId(),
+        "--name",
+        input.name,
+        "--",
+        input.prompt,
+      ];
+    case "copilot-cli":
+      return [
+        info.cli,
+        ...model,
+        ...(effort ? ["--reasoning-effort", effort] : []),
+        "--session-id",
+        sessionId(),
+        "--name",
+        input.name,
+        "-i",
+        input.prompt,
+      ];
+    // Not in LAUNCHABLE_HARNESSES yet (#251).
+    case "antigravity":
+      throw new Error(`The board can't start ${info.label} sessions yet`);
+    default:
+      return assertNever(input.harness, "harness");
   }
-  if (!input.sessionId) throw new Error(`${AGENT_HARNESSES[input.harness].label} needs a session id`);
-  const options = [
-    ...model,
-    ...(effort ? [input.harness === "claude-code" ? "--effort" : "--reasoning-effort", effort] : []),
-    "--session-id",
-    input.sessionId,
-    "--name",
-    input.name,
-  ];
-  return input.harness === "claude-code"
-    ? [cli, ...options, "--", input.prompt]
-    : [cli, ...options, "-i", input.prompt];
 }

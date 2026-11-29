@@ -23,6 +23,13 @@ var the agent reads with its shell:
 | Claude Code | `claude-code` | `$CLAUDE_CODE_SESSION_ID` | `claude --resume <id>` | `claude --resume <id> --fork-session` |
 | Codex | `codex` | `$CODEX_THREAD_ID` (checked on codex-cli 0.166.0: the same id as `thread.started`) | `codex resume <id>` | none |
 | Copilot CLI | `copilot-cli` | `$COPILOT_AGENT_SESSION_ID` | `copilot --resume=<id>` | none |
+| Antigravity | `antigravity` | none yet | none yet | none |
+
+Antigravity (`agy`) is a harness and a provider (detection, MCP, models, board skills), but its sessions can't be
+started, resumed or linked yet (#251): its `idEnvVar` is null, which leaves it out of `SELF_LINKING_HARNESSES` and so
+out of every self-link text agents get, and it isn't in `LAUNCHABLE_HARNESSES`, so no hand-off menu offers it. It has
+no headless driver either (`HEADLESS_HARNESSES`, #252). Every per-harness branch is an exhaustive `switch` or `Record`
+(`assertNever` in `packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
 
 Codex sessions are linked by agents running in Codex, like the other two, and by Autopilot's headless runs
 ([autopilot](autopilot.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
@@ -175,7 +182,7 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 
 ### Providers and detection
 
-A provider (T3 Code, Claude Code, Codex, GitHub Copilot: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
+A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
 opt-in. The user adds it in **Settings → Agents → Providers**, and the `providers` setting keeps `{ id, enabled, cliPath }` for
 each one added. A provider that isn't added, or is switched off, shows nowhere else: not in the hand-off menus
 (`handoffClis`, `canStartProjectT3Thread`), the launch and plan dialogs opened from them, the Models page's columns, or the
@@ -212,7 +219,11 @@ the port and path, and ignores a trailing slash and the query (which may carry a
 project (local scope), so `~/.claude.json` is also read for those (reported as local scope, with a hint to use
 `--scope user`); if the CLI fails or times out, that file is all there is. Copilot CLI has no such command, so `~/.copilot/mcp-config.json` (or
 `$COPILOT_HOME/mcp-config.json`) is read, and for Codex `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
-`codexMcpEntries` reads only its `[mcp_servers.<name>]` headers and their `url` lines. Config files are only read for
+`codexMcpEntries` reads only its `[mcp_servers.<name>]` headers and their `url` lines. Antigravity's is
+`~/.gemini/config/mcp_config.json` (agy writes `mcpServers.<name>.serverUrl`). `GEMINI_HOME` is not followed: agy 1.5.19
+wrote its `mcp add` entry to `~/.gemini` with it set elsewhere, and T3 Code points it at a private copy of its own. An
+empty or missing file is nothing set up yet. The board never
+writes it: the row shows the `agy mcp add` command. Config files are only read for
 server names and `url` strings, never headers or env, and no URL or token is put in the result.
 
 A provider's dot (`providerDot` in `settings/providers.logic.ts`) is grey while switched off, green when the CLI runs
@@ -527,6 +538,10 @@ providers added and on, `PROVIDERS[id].scansModels`):
   run, which is most of the few seconds a scan takes. The `default` entry is left out, as an empty field already means it.
 - **Copilot CLI:** the `model` list in `copilot help config`. It names no models and no per-model efforts, so every
   model offers the CLI's `--reasoning-effort` levels.
+- **Antigravity:** `agy models`, one `id<TAB>label` line per model (`parseAntigravityModels`); no per-model efforts,
+  so every model offers `agy --effort`'s levels. agy is a PyInstaller bundle that unpacks a whole runtime each time it
+  starts, so its list and its `--version` are kept until the binary changes (path and modified time) or a Re-check or
+  Rescan asks again, rather than for the usual ten minutes and one minute.
 - **Codex:** `codex app-server`, the JSON-RPC server Codex's own clients and T3 Code list models with
   (`integrations/codexAppServer.ts`). One JSON message per line: `initialize` (as the board), the `initialized`
   notification, then `model/list`, following `nextCursor` (at most 20 pages). Each entry's `model` is the `--model`

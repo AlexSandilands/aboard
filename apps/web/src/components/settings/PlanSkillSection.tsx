@@ -18,7 +18,7 @@ export function PlanSkillSection({ settings }: { settings: AppSettings }) {
         id="tasks.planning.skill"
         title="Planning skill"
         description="What a Plan tasks… session follows to plan the tasks you picked."
-        info="Skills installed for Claude Code, Copilot or Codex are listed. A project can pick one of its own under Projects."
+        info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
         status={
           overriding.length > 0 ? (
             <OverriddenInProjects projects={overriding} target="project.overrides.plan-skill" />

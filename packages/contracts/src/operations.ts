@@ -92,6 +92,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   codex: { ...LIMITED, outputSchema: true, readOnly: true, presetSessionId: false, runTools: true },
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
+  // No headless driver yet (#252): nothing is claimed.
+  antigravity: { ...LIMITED, presetSessionId: false, runTools: false },
 };
 
 /** What an operation can ask of the provider that runs it. */
@@ -427,11 +429,16 @@ const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
 /** Where a choice was made for the operation itself, so a provider it prefers may run it with a warning. */
 const CHOSEN_SOURCES: ReadonlySet<RunModelSource> = new Set(["task", "project", "automation", "board"]);
 
+/** The harnesses with a headless driver: every one but Antigravity, until #252 adds its driver. */
+export const HEADLESS_HARNESSES: readonly AgentHarness[] = AgentHarness.options.filter(
+  (harness) => harness !== "antigravity",
+);
+
 /** The headless providers the user added and switched on, in their order. */
 const activeHarnesses = (settings: { providers: readonly ProviderSetting[] }): AgentHarness[] =>
   settings.providers.flatMap((p) => {
     const harness = AgentHarness.safeParse(p.id);
-    return p.enabled && harness.success ? [harness.data] : [];
+    return p.enabled && harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
   });
 
 const listWords = (words: readonly string[]): string =>
@@ -477,6 +484,12 @@ export function resolveOperationModel(
 
   if (choice.explicit) {
     const { provider, model, effort } = choice.explicit;
+    if (!HEADLESS_HARNESSES.includes(provider)) {
+      return {
+        ok: false,
+        reason: `${info.label} is set to run ${model} on ${harnessLabel(provider)}, which can't run it yet.`,
+      };
+    }
     if (!active.includes(provider)) {
       return {
         ok: false,

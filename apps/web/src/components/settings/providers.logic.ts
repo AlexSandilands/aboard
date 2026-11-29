@@ -166,6 +166,8 @@ export function providerLosses(id: ProviderId): string[] {
         "“New Copilot CLI session” leaves the hand-off menus and the launch and plan dialogs.",
         "Copilot models leave the tier and custom-model pickers.",
       ];
+    case "antigravity":
+      return ["Antigravity models leave the tier and custom-model pickers."];
   }
 }
 

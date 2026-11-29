@@ -60,7 +60,7 @@ export type UsageSource = z.infer<typeof UsageSource>;
  * What ran: a CLI harness (agentSessions.ts), or `t3` for a T3 Code thread counted from its own turns because the
  * provider session behind it has no transcript the board can read.
  */
-export const UsageHarness = z.enum(["claude-code", "codex", "copilot-cli", "t3"]);
+export const UsageHarness = z.enum(["claude-code", "codex", "copilot-cli", "antigravity", "t3"]);
 export type UsageHarness = z.infer<typeof UsageHarness>;
 
 /**

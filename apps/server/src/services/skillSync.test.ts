@@ -226,6 +226,7 @@ describe("skill sync", () => {
       ["claude", false, "not_installed"],
       ["copilot", false, "not_installed"],
       ["codex", true, "up_to_date"],
+      ["antigravity", false, "not_installed"],
     ]);
     expect(existsSync(join(home, ".codex/skills", BRAND.id, "SKILL.md"))).toBe(true);
     expect((await h.request("/api/skill-sync/agents/enable", { method: "POST" })).status).toBe(400);
@@ -246,7 +247,12 @@ describe("skill sync", () => {
     const home = mkdtempSync(join(tmpdir(), "skill-sync-home-"));
     const copilotHome = mkdtempSync(join(tmpdir(), "skill-sync-copilot-"));
     const homes = harnessHomesFrom({ COPILOT_HOME: copilotHome }, home);
-    expect(homes).toEqual({ claude: join(home, ".claude"), copilot: copilotHome, codex: join(home, ".codex") });
+    expect(homes).toEqual({
+      claude: join(home, ".claude"),
+      copilot: copilotHome,
+      codex: join(home, ".codex"),
+      antigravity: join(home, ".gemini", "config"),
+    });
 
     const h = createTestHarness({ userHome: home, harnessHomes: homes });
     const status = h.services.skillSync.enable("copilot").harnesses.find((s) => s.harness === "copilot")!;
@@ -261,11 +267,26 @@ describe("skill sync", () => {
       [brandEnv("USER_HOME")]: "/sandbox/user",
       CLAUDE_CONFIG_DIR: "/real/.claude",
       CODEX_HOME: "/real/codex",
+      GEMINI_HOME: "/real/gemini",
     };
     expect(harnessHomesFrom(env, "/sandbox/user")).toEqual({
       claude: join("/sandbox/user", ".claude"),
       copilot: join("/sandbox/user", ".copilot"),
       codex: join("/sandbox/user", ".codex"),
+      antigravity: join("/sandbox/user", ".gemini", "config"),
     });
+  });
+
+  it("installs Antigravity's skills under ~/.gemini/config, which GEMINI_HOME doesn't move (agy ignores it)", () => {
+    const home = mkdtempSync(join(tmpdir(), "skill-sync-home-"));
+    const homes = harnessHomesFrom({ GEMINI_HOME: "/somewhere/else" }, home);
+    expect(homes.antigravity).toBe(join(home, ".gemini", "config"));
+
+    const h = createTestHarness({ userHome: home, harnessHomes: homes });
+    const status = h.services.skillSync.enable("antigravity").harnesses.find((s) => s.harness === "antigravity")!;
+    expect(status.path).toBe(join(home, ".gemini", "config", "skills"));
+    expect(readFileSync(join(home, ".gemini", "config", "skills", BRAND.id, "SKILL.md"), "utf8")).toBe(
+      boardSkillFile(),
+    );
   });
 });

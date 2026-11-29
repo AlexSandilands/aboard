@@ -175,6 +175,7 @@ function service(
       version: () => Promise.resolve("2.0.0"),
       claudeMcp: (_exe, args) => Promise.resolve(args[1] === "get" ? "tasks:\n  Scope: User config\n" : LIST),
       readFile: () => null,
+      mtime: () => 1,
       ...probes,
     },
     ...(opts.now ? { now: opts.now } : {}),
@@ -398,6 +399,59 @@ describe("providers: refresh", () => {
   });
 });
 
+describe("providers: Antigravity", () => {
+  const agyOf = (status: ProvidersStatus) => status.providers.find((p) => p.id === "antigravity")!;
+
+  it("finds the board in ~/.gemini/config/mcp_config.json by its serverUrl, whatever GEMINI_HOME says", async () => {
+    const read = vi.fn<ProviderProbes["readFile"]>((path) =>
+      path === join("/home/u", ".gemini", "config", "mcp_config.json")
+        ? JSON.stringify({
+            mcpServers: { tasks: { serverUrl: "http://localhost:4317/mcp/" }, other: { command: "x" } },
+          })
+        : null,
+    );
+    const { svc } = service({ readFile: read }, { env: { GEMINI_HOME: "/gem" } });
+    expect(agyOf(await svc.status()).mcp).toMatchObject({ registered: true, name: "tasks", scope: "user" });
+  });
+
+  it("reads an empty or missing mcp_config.json as nothing set up yet, and another server as not the board", async () => {
+    for (const text of [null, "", "  \n"]) {
+      const { svc } = service({ readFile: () => text });
+      expect(agyOf(await svc.status()).mcp).toMatchObject({
+        registered: false,
+        detail: "No MCP servers set up for Antigravity yet",
+      });
+    }
+    const { svc } = service({
+      readFile: (path) =>
+        path === join("/home/u", ".gemini", "config", "mcp_config.json")
+          ? JSON.stringify({ mcpServers: { else: { serverUrl: "http://localhost:9999/mcp" } } })
+          : null,
+    });
+    expect(agyOf(await svc.status()).mcp).toMatchObject({ registered: false });
+  });
+
+  it("asks agy for its version again only when its binary changes or on a re-check", async () => {
+    let time = 0;
+    let mtime = 1;
+    const version = vi.fn<(exe: string) => Promise<string>>(() => Promise.resolve("1.5.14"));
+    const { svc } = service(
+      { version: (exe, label) => (exe.endsWith("/agy") ? version(exe) : Promise.resolve(label)), mtime: () => mtime },
+      { now: () => time },
+    );
+    expect(agyOf(await svc.status()).cli).toMatchObject({ found: true, path: "/bin/agy", version: "1.5.14" });
+    time = 10 * 61_000;
+    await svc.status();
+    expect(version).toHaveBeenCalledTimes(1);
+    mtime = 2;
+    time = 20 * 61_000;
+    await svc.status();
+    expect(version).toHaveBeenCalledTimes(2);
+    await svc.status(true);
+    expect(version).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("providers: cache", () => {
   it("reuses an answer for a minute, until refreshed or a CLI path changes", async () => {
     let time = 0;
@@ -405,15 +459,16 @@ describe("providers: cache", () => {
     const { svc, settings } = service({ version }, { now: () => time });
     await svc.status();
     await svc.status();
-    expect(version).toHaveBeenCalledTimes(3); // claude, codex and copilot, once
+    expect(version).toHaveBeenCalledTimes(4); // claude, codex, copilot and agy, once
     time = 61_000;
     await svc.status();
-    expect(version).toHaveBeenCalledTimes(6);
+    // agy is asked once per binary: its answer is kept past the minute.
+    expect(version).toHaveBeenCalledTimes(7);
     await svc.status(true);
-    expect(version).toHaveBeenCalledTimes(9);
+    expect(version).toHaveBeenCalledTimes(11);
     settings.providers = [{ id: "copilot-cli", enabled: true, cliPath: "/opt/copilot" }];
     await svc.status();
-    expect(version).toHaveBeenCalledTimes(12);
+    expect(version).toHaveBeenCalledTimes(14);
   });
 });
 
@@ -425,7 +480,13 @@ describe("providers: T3 Code and models", () => {
     );
     settings.t3TokenSet = true;
     const result = await svc.status();
-    expect(result.providers.map((p) => p.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli"]);
+    expect(result.providers.map((p) => p.id)).toEqual([
+      "t3-code",
+      "claude-code",
+      "codex",
+      "copilot-cli",
+      "antigravity",
+    ]);
     expect(providerOf(result, "t3-code")).toMatchObject({
       cli: null,
       mcp: null,
@@ -523,17 +584,18 @@ describe("GET /api/providers", () => {
           version,
           claudeMcp: () => Promise.resolve("aboard: http://127.0.0.1:4317/mcp (HTTP) - ✓ Connected"),
           readFile: () => null,
+          mtime: () => null,
         },
       },
     });
     const first = await h.request("/api/providers");
     const body = (await first.json()) as ProvidersStatus;
-    expect(body.providers.map((x) => x.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli"]);
+    expect(body.providers.map((x) => x.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
     expect(body.mcpUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     await h.request("/api/providers");
     const calls = version.mock.calls.length;
     await h.request("/api/providers?refresh=1");
-    expect(version.mock.calls.length).toBe(calls + 3);
+    expect(version.mock.calls.length).toBe(calls + 4);
   });
 });
 
@@ -593,13 +655,13 @@ describe("providers: the CLI-only answer", () => {
     settings.providers = [{ id: "claude-code", enabled: true, cliPath: null }];
     const quick = await svc.status(false, "cli");
     expect(claudeOf(quick)).toMatchObject({ cli: { found: true, version: "2.0.0" }, mcp: null, models: null });
-    expect(quick.providers.map((p) => p.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli"]);
+    expect(quick.providers.map((p) => p.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
     expect(claudeMcp).not.toHaveBeenCalled();
     expect(models).not.toHaveBeenCalled();
-    expect(version).toHaveBeenCalledTimes(3);
+    expect(version).toHaveBeenCalledTimes(4);
     // The full answer reuses the minute's CLI checks.
     await svc.status();
-    expect(version).toHaveBeenCalledTimes(3);
+    expect(version).toHaveBeenCalledTimes(4);
     expect(claudeMcp).toHaveBeenCalled();
   });
 });

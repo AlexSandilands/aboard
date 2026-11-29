@@ -1,12 +1,13 @@
 import { z } from "zod";
 import type { AgentHarness } from "./agentSessions.ts";
 import type { HandoffTarget, T3IntegrationStatus } from "./schemas.ts";
+import type { SkillSyncHarness } from "./skillSync.ts";
 
 // The providers the board works with: T3 Code and the CLI harnesses it starts. A provider is opt-in: the user adds it
 // in Settings → Agents → Providers, and one that isn't added shows nowhere else. Detection (CLI, MCP, T3, models) has one
 // source, `GET /api/providers`. See docs/features/agent-sessions.md and ADR 0011.
 
-export const ProviderId = z.enum(["t3-code", "claude-code", "codex", "copilot-cli"]);
+export const ProviderId = z.enum(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
 export type ProviderId = z.infer<typeof ProviderId>;
 
 export interface ProviderInfo {
@@ -24,7 +25,7 @@ export interface ProviderInfo {
   /** Whether the board can tell its MCP registration from its config. */
   detectsMcp: boolean;
   /** Whether the board can install its skill (skillSync's harness name), or null. */
-  skill: "claude" | "copilot" | "codex" | null;
+  skill: SkillSyncHarness | null;
   /** Whether it lists its models for the model pickers. */
   scansModels: boolean;
 }
@@ -73,6 +74,18 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     mcpCommand: (name, url) => `copilot mcp add --transport http ${name} ${url}`,
     detectsMcp: true,
     skill: "copilot",
+    scansModels: true,
+  },
+  antigravity: {
+    label: "Antigravity",
+    blurb: "Antigravity's agy CLI: the board's skills, its MCP server and Antigravity's models in the pickers.",
+    cli: "agy",
+    harness: "antigravity",
+    // Its sessions can't be started from the board yet (#251).
+    handoff: null,
+    mcpCommand: (name, url) => `agy mcp add --type http ${name} ${url}`,
+    detectsMcp: true,
+    skill: "antigravity",
     scansModels: true,
   },
 };

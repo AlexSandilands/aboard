@@ -41,7 +41,7 @@ and a click tries again.
 | **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Autopilot countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
 | **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
 | **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
-| **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex and GitHub Copilot, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
+| **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex, GitHub Copilot and Antigravity, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
 | **Autopilot**    | [Automations](autopilot.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](autopilot.md#run-history), [Limits & safety](autopilot.md#limits) (caps, quiet hours, Preview everything, variables) |
 | **Integrations** | GitHub, Ticket systems, Terminal, [Machines](remote-machines.md), Model prices |
 | **Projects**     | General (name, icon, folder), This project's overrides, Danger zone, for the project chosen at the top |
@@ -118,7 +118,7 @@ and **Details** opens the full list of changes. **View on GitHub** opens the rel
 Every place you choose a model uses the same picker: the providers you added down the side, a search over their
 models, and the effort beside the list. Its first tab holds **Inherit** (where there is one, with what it comes down
 to), the three tiers and your custom models, each saying what it would run on. A provider that can't do what the job
-needs is greyed out; hover it to see why. Claude Code, Codex and GitHub Copilot list the models their CLI offers (Codex
+needs is greyed out; hover it to see why. Claude Code, Codex, GitHub Copilot and Antigravity list the models their CLI offers (Codex
 also says which one it runs by default, and at which effort); a model a provider doesn't list can be typed in the
 search and used.
 
@@ -143,7 +143,7 @@ with its description or the models it runs; pick one to edit it on the right. **
 
 The board only offers the tools you add here. On a new install **Agents** shows only an empty Providers card:
 **Add provider** lists T3 Code,
-Claude Code, Codex and GitHub Copilot with what this machine has (installed and its version, running, or not found),
+Claude Code, Codex, GitHub Copilot and Antigravity with what this machine has (installed and its version, running, or not found),
 and picking one adds it and opens it. Until you add a provider it appears nowhere else: not in the hand-off menus,
 the launch and planning dialogs, or Models, Custom hand-offs and Operations, which appear once you add one. An upgraded board starts with the
 providers you were already using.

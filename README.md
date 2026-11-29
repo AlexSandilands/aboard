@@ -112,8 +112,8 @@ Add the MCP server once for your user (Claude Code shown; [other agents](docs/gu
 claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
 ```
 
-Then teach it the workflow: in **Settings → Agents → Providers**, add Claude Code, Copilot or Codex and turn on **Board
-skills**. The board installs [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
+Then teach it the workflow: in **Settings → Agents → Providers**, add Claude Code, Copilot, Codex or Antigravity and turn
+on **Board skills**. The board installs [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
 for writing custom automations) into that agent's skills folder and keeps them updated
 with the app, without overwriting a copy you edited. Other agents: copy the
 [`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md` (Settings has a Copy button that
@@ -131,7 +131,7 @@ per repo.
 | [Digest of what changed](docs/guide/digest.md)         | A daily summary of the board, plain or written by an agent             |
 | [Custom automations](docs/guide/custom-automations.md) | Your own Autopilot triggers and actions: an agent or a command         |
 | [Importing issues](docs/guide/importing-issues.md)     | Create a task from a ticket, GitHub issue or milestone URL             |
-| [Connecting agents](docs/guide/connect-agents.md)      | MCP setup for Claude Code, Codex, Copilot and VS Code                  |
+| [Connecting agents](docs/guide/connect-agents.md)      | MCP setup for Claude Code, Codex, Copilot, VS Code and Antigravity     |
 | [Local review](docs/guide/local-review.md)             | Have agents' work reviewed on the board before they open a PR          |
 | [Autopilot](docs/guide/autopilot.md)                   | Let the board act on its own: switch automations on, set limits, pause |
 | [Remote machines](docs/guide/remote-machines.md)       | Add a server or second computer over SSH or by a pairing code          |
