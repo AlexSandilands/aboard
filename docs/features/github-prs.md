@@ -39,9 +39,13 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   call doesn't count against the limit, and only a token the host accepts gets an answer. Once confirmed, the host
   stays signed in (its token may still go there) with `GitHostAccount.rateLimit` = `{ resource, resetAt }`. If the
   call fails, the host is signed out as before. The status is read again once the reset has passed.
-  `requireSignedIn` then refuses with "GitHub API rate limit reached on github.com, resets at HH:MM" (an AppError
-  CONFLICT carrying `details.rateLimit`), not "run `gh auth login`". Settings → Integrations shows the host as signed
-  in with a **Rate limited** badge and the reset time, without a sign-in hint.
+  `requireSignedIn` doesn't refuse the host for it: it hands the limit to `githubRateLimits` (`core` → `rest`,
+  `graphql` → `graphql`; other resources aren't seeded), so only the requests that spend that limit are refused, with
+  "GitHub API rate limit reached on github.com, resets at HH:MM" rather than "run `gh auth login`" (see Rate limits
+  below). REST and GraphQL count separately, and nearly every action (reviews, merges, threads, the poll) spends
+  GraphQL, so a used-up `core` holds only the REST reads (milestones, branch rules, compares) and `gh repo create`,
+  which checks `exhausted(host, "rest")` itself. Settings → Integrations shows the host as signed in with a **Rate
+  limited** badge, which limit it is and the reset time, without a sign-in hint.
 
 ### Rate limits
 

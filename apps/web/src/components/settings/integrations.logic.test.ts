@@ -34,10 +34,13 @@ describe("integration dots", () => {
     expect(gitHostDot(gh({ accounts: [account] }), now)).toEqual({ tone: "warning", label: "API rate limit reached" });
     const row = gitHostAccountRow("github", account, now);
     expect(row).toEqual({
-      description: `Signed in as octo. GitHub API rate limit reached, resets at ${clockTime(resetAt)}. Autopilot's work and the board's actions there wait until then.`,
+      description: `Signed in as octo. GitHub's REST API limit reached, resets at ${clockTime(resetAt)}: requests that use it wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
     });
     expect(row.description).not.toMatch(/gh auth login/);
+    expect(
+      gitHostAccountRow("github", { ...account, rateLimit: { resource: "graphql", resetAt } }, now).description,
+    ).toContain("GitHub's GraphQL API limit reached");
     // Once the reset has passed, the last status read's limit no longer shows.
     const after = Date.parse("2026-11-28T19:55:00Z");
     expect(gitHostDot(gh({ accounts: [account] }), after).tone).toBe("success");

@@ -32,7 +32,7 @@ import {
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
-import { createGithubRateLimits } from "./githubRateLimits.ts";
+import { createGithubRateLimits, type GithubApiKind } from "./githubRateLimits.ts";
 import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
 import type { FetchFn } from "./t3.ts";
 import { messageOf, type Logger } from "./util.ts";
@@ -248,6 +248,9 @@ export function githubAgentHints(pr: { host: string; repo: string; number: numbe
 
 const GITHUB = "github.com";
 
+/** The API whose limit each of `gh api rate_limit`'s resources is. */
+const GH_RESOURCE_KIND: Partial<Record<string, GithubApiKind>> = { core: "rest", graphql: "graphql" };
+
 export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger } = {}): GitHost {
   const runGh = deps.runGh ?? defaultRunGh;
   const tokens = createGhTokens({ runGh });
@@ -272,14 +275,29 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
         `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
       );
     }
-    // Signed in, but the API won't answer until the reset: say so, rather than send requests that are refused.
+    seedRateLimit(host);
+  };
+
+  /**
+   * Hands a used-up limit gh's status reports to the API's own bookkeeping, so only the requests that spend that
+   * limit are refused (GraphQL has its own and still answers when REST `core` has run out). Other resources (search,
+   * say) aren't spent by the board.
+   */
+  const seedRateLimit = (host: string): void => {
     const limit = gh.rateLimit(host);
-    if (limit) {
-      const h = host.toLowerCase();
-      throw new AppError("CONFLICT", rateLimitMessage(GITHUB_HOST.label, h, limit.resetAt), {
-        rateLimit: { host: h, resetAt: limit.resetAt } satisfies RateLimitHit,
-      });
-    }
+    const kind = limit ? GH_RESOURCE_KIND[limit.resource] : undefined;
+    if (limit && kind) rateLimits.refused(host, kind, limit.resetAt);
+  };
+
+  /** Refuses a gh CLI call that spends `kind`'s limit while it's used up, as the API refuses its own requests. */
+  const requireLimitLeft = (host: string, kind: GithubApiKind): void => {
+    seedRateLimit(host);
+    const hit = rateLimits.exhausted(host, kind);
+    if (!hit) return;
+    const h = host.toLowerCase();
+    throw new AppError("CONFLICT", rateLimitMessage(GITHUB_HOST.label, h, hit.resetAt), {
+      rateLimit: { host: h, resetAt: hit.resetAt } satisfies RateLimitHit,
+    });
   };
 
   /** Runs `fn`, turning anything but an AppError into one with the failure's message (and the rate limit, if one). */
@@ -640,6 +658,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       return [...new Set(urls)];
     },
     async createRepo(name, opts) {
+      // `gh repo create` spends the REST limit.
+      requireLimitLeft(GITHUB, "rest");
       let stdout: string;
       try {
         stdout = await runGh(["repo", "create", name, "--private", "--description", opts.description]);

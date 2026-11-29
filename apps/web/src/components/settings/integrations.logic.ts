@@ -1,6 +1,6 @@
 import {
   gitHostDefinition,
-  rateLimitMessage,
+  clockTime,
   type GitHostAccount,
   type GitHostRateLimit,
   type GitHostStatus,
@@ -23,6 +23,10 @@ export function liveRateLimit(account: GitHostAccount, now: number): GitHostRate
   const limit = account.rateLimit ?? null;
   return limit && Date.parse(limit.resetAt) > now ? limit : null;
 }
+
+/** Which of the host's APIs a used-up limit is: GitHub calls its REST limit `core`. Requests to the others still go. */
+const API_NAMES: Partial<Record<string, string>> = { core: "REST API", graphql: "GraphQL API" };
+const apiName = (resource: string) => API_NAMES[resource] ?? `${resource} API`;
 
 /**
  * A git host's dot: its CLI missing or signed out, or a host's sign-in expired, warns; so does a host whose API limit
@@ -64,7 +68,7 @@ export function gitHostAccountRow(
   const limit = liveRateLimit(account, now);
   if (limit) {
     return {
-      description: `${signedIn} ${rateLimitMessage(definition.label, null, limit.resetAt)}. Autopilot's work and the board's actions there wait until then.`,
+      description: `${signedIn} ${definition.label}'s ${apiName(limit.resource)} limit reached, resets at ${clockTime(limit.resetAt)}: requests that use it wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
     };
   }
