@@ -23,8 +23,9 @@ machine's prefix in its card's number, `D182`, on the full card and the compact 
 tinted: the machine holds it; an amber dot: edits made here wait for the machine; greyed and struck through: the machine
 can't be reached. Its title says it in words. In the panel the chip beside Status (`RunOnChip`) picks the machine
 before the task starts and shows the hold after; under the header a callout says when the machine can't be reached.
-The panel's contents sit above the board's sticky column headers (`z-20`), which they cover when the window is
-narrower than the panel's minimum width.
+The panel sits above the board's sticky column headers: its `<aside>` carries `z-20`, which they are covered by when
+the window is narrower than the panel's minimum width. It is on the aside, not the contents, because the aside's
+always-on `view-transition-name` makes it a stacking context, so a z-index on the contents only counts inside it.
 
 ### Card title height
 
