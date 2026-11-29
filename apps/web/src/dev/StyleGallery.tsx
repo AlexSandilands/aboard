@@ -662,6 +662,7 @@ export function StyleGallery() {
             { name: "T3 Code", icon: <T3Icon className="size-5" /> },
             { name: "Claude Code", icon: <HarnessIcon harness="claude-code" className="size-5" /> },
             { name: "Copilot CLI", icon: <HarnessIcon harness="copilot-cli" className="size-5" /> },
+            { name: "Antigravity", icon: <HarnessIcon harness="antigravity" className="size-5" /> },
           ].map(({ name, icon }) => (
             <div key={name} className="flex items-center gap-2 text-sm">
               {icon}
