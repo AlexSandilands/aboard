@@ -67,7 +67,7 @@ export interface LaunchHandOver {
     kind: LaunchKind,
     actor: string,
     launch: () => Promise<T>,
-    validate?: () => void,
+    validate?: () => void | Promise<void>,
     moveTo?: string | null,
   ): Promise<T>;
 }
@@ -304,10 +304,11 @@ export function createLaunchHandOver(deps: {
       if (moving) return moveThenLaunch(taskId, moveTo!, moving, kind, actor, launch, validate);
       const machine = target(taskId);
       if (!machine) return launch();
-      validate?.();
-      check(taskId, kind);
+      // Marked first: a check that waits must not let a second launch past the guard above.
       launching.add(taskId);
       try {
+        await validate?.();
+        check(taskId, kind);
         // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
         await deps.sync().handOver(taskId, machine.id, actor, { alone: true });
         const launched = await launch().catch(async (error: unknown) => {
@@ -333,7 +334,7 @@ export function createLaunchHandOver(deps: {
     kind: LaunchKind,
     actor: string,
     launch: () => Promise<T>,
-    validate?: () => void,
+    validate?: () => void | Promise<void>,
   ): Promise<T> {
     launching.add(taskId);
     try {
@@ -342,7 +343,7 @@ export function createLaunchHandOver(deps: {
         throw new AppError("CONFLICT", `${checked.refusal.headline} ${checked.refusal.detail}`);
       }
       // What the launch would refuse wherever it runs (here too), before the task is moved for it.
-      validate?.();
+      await validate?.();
       const label = () => taskLabel(deps.services().tasks.summary(taskId));
       if (moving.from) await deps.sync().pullBack(taskId, {}, actor);
       if (!moving.to) {

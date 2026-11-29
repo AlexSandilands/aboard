@@ -7,6 +7,8 @@ import {
   moveOptions,
   moveStartBranch,
   moveStatus,
+  withMoveSessionBranch,
+  withMoveT3Branch,
   heldLabel,
   launchElsewhere,
   sessionMachine,
@@ -587,5 +589,18 @@ describe("moving a started task for a session that writes code (#234)", () => {
     expect(moveStartBranch([{ name: "old", inactive: true }])).toBe("old");
     expect(moveStartBranch([])).toBeNull();
     expect(moveStartBranch(undefined)).toBeNull();
+  });
+
+  it("adds the branch the move check found to the options, from origin, when the links don't name it", () => {
+    const session = withMoveSessionBranch({ branches: ["origin/main"], taskBranches: [] } as never, "aboard/7-session");
+    expect(session?.branches).toEqual(["origin/aboard/7-session", "origin/main"]);
+    expect(session?.taskBranches).toMatchObject([{ name: "aboard/7-session", worktreePath: null }]);
+    const known = { branches: ["origin/aboard/7-pr"], taskBranches: [{ name: "aboard/7-pr" }] } as never;
+    expect(withMoveSessionBranch(known, "aboard/7-pr")).toMatchObject({ branches: ["origin/aboard/7-pr"] });
+    expect(withMoveSessionBranch(known, null)).toBe(known);
+    const t3 = withMoveT3Branch({ refs: [], taskBranches: [] } as never, "aboard/7-session");
+    expect(t3?.refs).toEqual([
+      { name: "origin/aboard/7-session", isRemote: true, current: false, isDefault: false, worktreePath: null },
+    ]);
   });
 });

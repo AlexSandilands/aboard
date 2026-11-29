@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "./backup.ts";
 import { codeStateRefusal, taskCodeState } from "./codeState.ts";
-import { withOriginBranches } from "./sessionLaunch.ts";
+import { withMovedT3Branches, withOriginBranches } from "./sessionLaunch.ts";
 
 // What the machine with a task's code has that origin doesn't (#234), read with real git in a temporary repository.
 
@@ -121,5 +121,28 @@ describe("withOriginBranches", () => {
     expect(
       withOriginBranches(["origin/main", "origin/aboard/7-b"], [branch("aboard/7-a"), branch("aboard/7-b")]),
     ).toEqual(["origin/aboard/7-a", "origin/main", "origin/aboard/7-b"]);
+  });
+});
+
+describe("withMovedT3Branches", () => {
+  it("lists the branches the task's links name, each on origin's refs, without a worktree from before", () => {
+    const pr = {
+      kind: "pr",
+      ref: { number: 9 },
+      snapshot: { headRef: "aboard/7-pr", state: "open", isCrossRepository: false },
+      createdAt: "2026-11-01T00:00:00Z",
+    };
+    const ref = (name: string, isRemote: boolean) => ({
+      name,
+      isRemote,
+      current: false,
+      isDefault: false,
+      worktreePath: null,
+    });
+    const options = withMovedT3Branches({ links: [pr as never], integrationBranch: null }, {
+      refs: [ref("origin/main", true), ref("aboard/7-pr", false)],
+    } as never);
+    expect(options.refs.map((r) => r.name)).toEqual(["origin/aboard/7-pr", "origin/main", "aboard/7-pr"]);
+    expect(options.taskBranches).toMatchObject([{ name: "aboard/7-pr", worktreePath: null }]);
   });
 });

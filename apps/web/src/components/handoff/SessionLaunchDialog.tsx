@@ -20,7 +20,7 @@ import {
   type SessionWorkspace,
 } from "@repo/contracts";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
@@ -69,7 +69,13 @@ import {
   type SessionWhere,
 } from "./sessionLaunch.logic";
 import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
-import { launchElsewhere, moveBlocker, moveStartBranch, moveStatus } from "~/components/task/runOn.logic";
+import {
+  launchElsewhere,
+  moveBlocker,
+  moveStartBranch,
+  moveStatus,
+  withMoveSessionBranch,
+} from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
 const selectModelSettings = ({ modelTiers, modelProfiles, operationModels }: AppSettings) => ({
@@ -192,7 +198,7 @@ function SessionLaunch({
 function Composer({
   task,
   harness,
-  options,
+  options: rawOptions,
   failure,
   fix,
   preset,
@@ -242,7 +248,10 @@ function Composer({
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
   // A session moving the task to another machine starts from the task's branch, from origin (#234).
-  const moveBranch = move.moveTo ? moveStartBranch(options?.taskBranches) : null;
+  // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
+  const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
+  const moveBranch = move.moveTo ? (check.data?.branch ?? moveStartBranch(rawOptions?.taskBranches)) : null;
+  const options = useMemo(() => withMoveSessionBranch(rawOptions, moveBranch), [rawOptions, moveBranch]);
   const integrationBranch = moveBranch ?? (followup ? epicBranch : task.integrationBranch);
   const [pickState, setPickState] = useState(() =>
     syncSessionPicks(emptySessionPickState, options, harness, plan, integrationBranch, preset?.workspace ?? null),
@@ -283,7 +292,6 @@ function Composer({
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
   // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).
-  const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
   const moveLine = move.moveTo
     ? moveStatus(
         { data: check.data, pending: check.isPending, error: check.error?.message ?? null },

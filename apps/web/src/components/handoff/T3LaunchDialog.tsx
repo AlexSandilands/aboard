@@ -72,6 +72,7 @@ import {
   moveStartBranch,
   moveStatus,
   sessionMachine,
+  withMoveT3Branch,
   type Placement,
 } from "~/components/task/runOn.logic";
 
@@ -235,7 +236,6 @@ function TaskLaunchContent({
   const move = useMovePick(task, preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind));
   // A hand-off's options start on its model rather than the task's; a move's are the new machine's T3 Code.
   const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
-  const moveBranch = move.moveTo ? moveStartBranch(options.data?.taskBranches) : null;
   const modelSettings = useSettings().data;
   const mutation = useStartT3Thread({ silent: true });
   const epicBranch = useFollowupEpicBranch(task);
@@ -248,8 +248,6 @@ function TaskLaunchContent({
         taskNumber: taskLabel(task),
         move,
         onPlanChange: setPlanning,
-        // A thread moving the task starts from the task's branch, from origin (#234); a PR fix keeps the PR's.
-        ...(moveBranch && !fix ? { integrationBranch: moveBranch } : {}),
       };
   const base: LaunchSubject = fix
     ? {
@@ -463,16 +461,27 @@ function Composer({
   const { promptFor } = subject;
   // The task's branches pinned, with their worktrees on T3's refs. A PR fix works on the PR's branch, so it has none.
   const fixing = !!subject.fixBranch;
+  // A thread that writes code on a started task runs where the strip's pick is, moving the task there (#234). It
+  // carries on from the branch the move check found (it reads the machine with the code), else the links' first.
+  const move = subject.move;
+  const check = useMoveCheck(move?.moveTo && subject.runOnTask ? subject.runOnTask : null, move?.moveTo ?? null, "t3");
+  const moveBranch = move?.moveTo && !fixing ? (check.data?.branch ?? moveStartBranch(loaded?.taskBranches)) : null;
   const options = useMemo(
-    () => (loaded ? (fixing ? { ...loaded, taskBranches: [] } : withTaskRefs(loaded)) : undefined),
-    [loaded, fixing],
+    () =>
+      loaded
+        ? fixing
+          ? { ...loaded, taskBranches: [] }
+          : withTaskRefs(withMoveT3Branch(loaded, moveBranch) ?? loaded)
+        : undefined,
+    [loaded, fixing, moveBranch],
+  );
+  const subjectFor = useMemo(
+    () => (moveBranch ? { ...subject, integrationBranch: moveBranch } : subject),
+    [subject, moveBranch],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
-  // A thread that writes code on a started task runs where the strip's pick is, moving the task there (#234).
-  const move = subject.move;
-  const check = useMoveCheck(move?.moveTo && subject.runOnTask ? subject.runOnTask : null, move?.moveTo ?? null, "t3");
   const moveLine =
     move?.moveTo && subject.taskNumber
       ? moveStatus(
@@ -513,8 +522,8 @@ function Composer({
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
-  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subject, planWithMe));
-  const synced = syncPicks(pickState, options, subject, planWithMe);
+  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subjectFor, planWithMe));
+  const synced = syncPicks(pickState, options, subjectFor, planWithMe);
   if (synced !== pickState) setPickState(synced);
   const picks = synced.picks;
   const ready = options && picks ? { options, ...picks } : null;

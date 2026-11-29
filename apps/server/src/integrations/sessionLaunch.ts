@@ -38,6 +38,7 @@ import {
   type TaskSummary,
   withAttachedImages,
   linkBranches,
+  type T3LaunchOptions,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../autopilot/worktrees.ts";
 import { AppError } from "../errors.ts";
@@ -770,4 +771,19 @@ export function createSessionLaunch(deps: {
 export function withOriginBranches(branches: readonly string[], task: readonly TaskBranch[]): string[] {
   const extra = task.map((b) => `origin/${b.name}`).filter((ref) => !branches.includes(ref));
   return [...extra, ...branches];
+}
+
+/**
+ * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
+ * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
+ */
+export function withMovedT3Branches(
+  task: Pick<TaskSummary, "links" | "integrationBranch">,
+  options: T3LaunchOptions,
+): T3LaunchOptions {
+  const branches = linkBranches(task.links, { exclude: [task.integrationBranch] });
+  const missing = branches
+    .filter((b) => !options.refs.some((r) => r.isRemote && r.name === `origin/${b.name}`))
+    .map((b) => ({ name: `origin/${b.name}`, isRemote: true, current: false, isDefault: false, worktreePath: null }));
+  return { ...options, refs: [...missing, ...options.refs], taskBranches: branches };
 }

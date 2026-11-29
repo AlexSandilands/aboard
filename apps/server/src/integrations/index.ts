@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
+import { withMovedT3Branches } from "./sessionLaunch.ts";
 import { randomUUID } from "node:crypto";
 import {
   cliSessionAvailability,
@@ -10,7 +11,6 @@ import {
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
-  linkBranches,
   sessionWritesCode,
   leftBehind,
   type T3LaunchOptions,
@@ -277,14 +277,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
    * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
    */
-  const movedT3Options = (taskId: string, options: T3LaunchOptions): T3LaunchOptions => {
-    const task = deps.services().tasks.summary(taskId);
-    const branches = linkBranches(task.links, { exclude: [task.integrationBranch] });
-    const missing = branches
-      .filter((b) => !options.refs.some((r) => r.isRemote && r.name === `origin/${b.name}`))
-      .map((b) => ({ name: `origin/${b.name}`, isRemote: true, current: false, isDefault: false, worktreePath: null }));
-    return { ...options, refs: [...missing, ...options.refs], taskBranches: branches };
-  };
+  const movedT3Options = (taskId: string, options: T3LaunchOptions): T3LaunchOptions =>
+    withMovedT3Branches(deps.services().tasks.summary(taskId), options);
   /** Why a started task's session can't be opened again: the task has moved to another machine since (#234). */
   const sessionMovedAway = (link: Extract<TaskLink, { kind: "agent_session" }>): string | null => {
     if (!link.taskId) return null;
@@ -853,7 +847,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const task = deps.services().tasks.summary(taskId);
       const followUp = input.followUp && (task.status === "review" || task.status === "done");
       const moveTo = followUp ? undefined : input.moveTo;
-      return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), undefined, moveTo);
+      // Moving here: this machine's T3 Code must be there to start it, before the task is pulled back for it.
+      const checkHere = async () => {
+        if (!moveTo || launchOn.target(taskId, moveTo) || !launchOn.move(taskId, moveTo)) return;
+        if (!(await t3.discover()).detected) {
+          throw new AppError(
+            "CONFLICT",
+            "T3 Code isn't running on this machine: start it, then start the thread again",
+          );
+        }
+      };
+      return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), checkHere, moveTo);
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),

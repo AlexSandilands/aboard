@@ -240,7 +240,7 @@ describe("moving a started task for a session that writes code", () => {
 });
 
 describe("moving a started task between a board and a runner", () => {
-  async function setup() {
+  async function setup(runnerGit?: (args: string[], cwd: string) => void) {
     const spawned: LaunchSpec[] = [];
     const spawn: SpawnSsh = () => ({
       onStdout: (listener) => queueMicrotask(() => listener("checked\n")),
@@ -258,6 +258,16 @@ describe("moving a started task between a board and a runner", () => {
           return Promise.resolve();
         },
       },
+      ...(runnerGit
+        ? {
+            runner: {
+              autopilotGit: async (args: string[], cwd: string) => {
+                runnerGit(args, cwd);
+                return { code: 0, stdout: "", stderr: "" };
+              },
+            },
+          }
+        : {}),
     });
     stops.push(pair.stop);
     const { board } = pair;
@@ -320,5 +330,49 @@ describe("moving a started task between a board and a runner", () => {
     const planning = { ...workSession(machine.id), mode: "plan", workspace: { mode: "current" } };
     await board.request(`/api/tasks/${task.id}/sessions`, { method: "POST", json: planning });
     expect(board.services.holds.get(task.id)).toBeNull();
+  });
+
+  const thread = (moveTo: string, extra: Record<string, unknown> = {}) => ({
+    prompt: "Build it",
+    modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+    runtimeMode: "full-access" as const,
+    workspace: { mode: "current" as const },
+    moveTo,
+    ...extra,
+  });
+
+  it("doesn't move a task in Review for a follow-up thread, which asks about the work", async () => {
+    const { board, machine, task } = await setup();
+    board.services.tasks.move(task.id, { status: "review" }, "user");
+    // The board's T3 Code isn't running in the test: the thread fails here, and nothing was moved for it.
+    await expect(
+      board.integrations.startT3Thread(task.id, thread(machine.id, { followUp: true }), "user"),
+    ).rejects.toThrow("T3 Code");
+    expect(board.services.holds.get(task.id)).toBeNull();
+    expect(board.services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("handed_over");
+  });
+
+  it("checks this machine's T3 Code before pulling a task back for a thread here", async () => {
+    const { board, machine, task } = await setup();
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    await expect(board.integrations.startT3Thread(task.id, thread("here"), "user")).rejects.toThrow(
+      "T3 Code isn't running on this machine",
+    );
+    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+  });
+
+  it("has the machine fetch origin before it starts a thread from origin's copy of the task's branch", async () => {
+    const calls: string[] = [];
+    const { board, runner, machine, task } = await setup((args) => calls.push(args.join(" ")));
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    const input = thread(machine.id, {
+      workspace: { mode: "new_worktree", baseRef: "origin/aboard/1-abc", startFromOrigin: false },
+    });
+    delete (input as { moveTo?: string }).moveTo;
+    // Its T3 Code isn't running in the test, so the thread itself fails, after the fetch.
+    await expect(
+      runner.integrations.runnerHost.interactive.t3({ op: "start", taskId: task.id, input, actor: "user" }),
+    ).rejects.toThrow("T3 Code");
+    expect(calls).toContain("fetch --quiet origin");
   });
 });

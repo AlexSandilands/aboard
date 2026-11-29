@@ -13,6 +13,9 @@ import {
   type MachineProjectView,
   type MoveCheck,
   type Project,
+  type SessionLaunchOptions,
+  type T3LaunchOptions,
+  type TaskBranch,
   type TaskSummary,
 } from "@repo/contracts";
 
@@ -562,4 +565,54 @@ export function moveStartBranch(
 ): string | null {
   const branches = taskBranches ?? [];
   return (branches.find((b) => !b.inactive) ?? branches[0])?.name ?? null;
+}
+
+/** The branch a moved session's checks found, pinned with the task's branches when its links don't name it. */
+function withTaskBranch(taskBranches: readonly TaskBranch[] | undefined, branch: string): TaskBranch[] {
+  const list = taskBranches ?? [];
+  if (list.some((b) => b.name === branch)) return [...list];
+  return [
+    {
+      name: branch,
+      sources: [{ kind: "agent_session", label: "Its last work", inactive: false }],
+      worktreePath: null,
+      inactive: false,
+    },
+    ...list,
+  ];
+}
+
+/**
+ * A moved session's launch options with the branch to carry on from (`moveBranch`, from the move check or the task's
+ * links) on origin's refs, so the window starts from it even when its links name no branch (a CLI session's) or this
+ * checkout hasn't fetched it (#234). The new machine fetches origin before it makes the worktree.
+ */
+export function withMoveSessionBranch(
+  options: SessionLaunchOptions | undefined,
+  branch: string | null,
+): SessionLaunchOptions | undefined {
+  if (!options || !branch) return options;
+  const ref = `origin/${branch}`;
+  return {
+    ...options,
+    branches: options.branches.includes(ref) ? options.branches : [ref, ...options.branches],
+    taskBranches: withTaskBranch(options.taskBranches, branch),
+  };
+}
+
+/** The same for the T3 window's options. */
+export function withMoveT3Branch(
+  options: T3LaunchOptions | undefined,
+  branch: string | null,
+): T3LaunchOptions | undefined {
+  if (!options || !branch) return options;
+  const ref = `origin/${branch}`;
+  const has = options.refs.some((r) => r.isRemote && r.name === ref);
+  return {
+    ...options,
+    refs: has
+      ? options.refs
+      : [{ name: ref, isRemote: true, current: false, isDefault: false, worktreePath: null }, ...options.refs],
+    taskBranches: withTaskBranch(options.taskBranches, branch),
+  };
 }
