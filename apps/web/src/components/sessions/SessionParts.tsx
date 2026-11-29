@@ -17,7 +17,7 @@ const HARNESS_MARKS: Record<AgentHarness, typeof ClaudeAI> = {
   antigravity: Antigravity,
 };
 
-/** The harness's mark: Claude's logo, OpenAI's for Codex, or the stand-in Copilot or Antigravity mark. */
+/** The harness's mark: Claude's logo, OpenAI's for Codex, Antigravity's, or the stand-in Copilot mark. */
 export function HarnessIcon({ harness, className }: { harness: AgentHarness; className?: string }) {
   const Icon = HARNESS_MARKS[harness];
   return <Icon aria-hidden className={cn("size-3.5 shrink-0", className)} />;
