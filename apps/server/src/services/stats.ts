@@ -606,14 +606,12 @@ export function createStatsService(
             const purpose = entry.row.purpose ?? run?.automation ?? null;
             const byPurpose = purpose === null ? null : runPhase(purpose);
             if (byPurpose) return byPurpose;
-            // A session or thread, or a run that carries on the work: by the label the board or the agent gave it
-            // ("Planning #12"), else by where the task was when it began.
-            const byLabel =
-              labelPhase(sessionLabels.get(`${task.id}\0${entry.row.sessionId.toLowerCase()}`)) ??
-              labelPhase(link?.label);
-            if (byLabel) return byLabel;
+            // A session or thread, or a run that carries on the work: by where the task was when it began and the
+            // label the board or the agent gave it ("Implementing #12"), the session's own link's first.
+            const ownLabel = sessionLabels.get(`${task.id}\0${entry.row.sessionId.toLowerCase()}`);
+            const label = labelPhase(ownLabel) ? ownLabel : link?.label;
             const began = purpose === null ? link?.created_at : (run?.startedAt ?? run?.createdAt ?? link?.created_at);
-            return began ? linkPhase(stays, began) : "other";
+            return began ? linkPhase(stays, began, label) : "other";
           };
           const builds = runs.filter((r) => r.automation === AUTOPILOT_START_PLANNED && r.status === "succeeded");
           // The last build's model, or none: an older build's model says nothing about what built it last.

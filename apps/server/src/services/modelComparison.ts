@@ -84,14 +84,19 @@ function stayAt(stays: readonly StatusStay[], at: string): { stay: StatusStay; n
 export const PICKUP_MS = 15 * 60_000;
 
 /**
- * The phase of a session or thread linked at `at`, by the task's status then: Backlog or Planned is planning, unless
- * the task went In Progress within `PICKUP_MS` (the session picked it up), In Progress building, Review or Done review.
+ * The phase of a session or thread that began at `at` with `label`, by the task's status then: In Progress is building,
+ * Review or Done review. Backlog or Planned is what the label says (the hand-off menu links an "Implementing #12"
+ * session before its agent moves the task), else building when the task went In Progress within `PICKUP_MS` (the
+ * session picked it up), else planning. A fix session ("Fixing the PR of #12") is fixes whenever it began.
  */
-export function linkPhase(stays: readonly StatusStay[], at: string): ModelPhase {
+export function linkPhase(stays: readonly StatusStay[], at: string, label?: string | null): ModelPhase {
+  const named = labelPhase(label);
+  if (named === "fixes") return named;
   const { stay, next } = stayAt(stays, at);
   const phase = statusPhase(stay.status);
-  if (phase !== "plan" || next?.status !== "in_progress") return phase;
-  return Date.parse(next.since) - Date.parse(at) <= PICKUP_MS ? "build" : "plan";
+  if (phase !== "plan") return phase;
+  if (named) return named;
+  return next?.status === "in_progress" && Date.parse(next.since) - Date.parse(at) <= PICKUP_MS ? "build" : "plan";
 }
 
 /** What each kind of session the board starts is for, by the mode its label is made from (`sessionLabel`). */
@@ -105,7 +110,7 @@ const MODE_PHASES: Record<StartSessionInput["mode"], ModelPhase> = {
 
 /**
  * The phase a session's label names, when it is one the board and its prompts give ("Planning #12", "Implementing #12",
- * "Fixing the PR of #12"); null for any other label. It says what the session was started for, whenever it was linked.
+ * "Fixing the PR of #12"); null for any other label.
  */
 export function labelPhase(label: string | null | undefined): ModelPhase | null {
   if (!label) return null;

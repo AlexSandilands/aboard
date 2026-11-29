@@ -76,6 +76,19 @@ describe("phases", () => {
     expect(linkPhase(stays, "2026-10-02T10:00:00.000Z")).toBe("build");
   });
 
+  it("lets a label decide only for a session that began before the work did, a fix session whenever it began", () => {
+    const stays: StatusStay[] = [
+      { status: "planned", since: "2026-10-01T09:00:00.000Z", until: "2026-10-02T09:00:00.000Z" },
+      { status: "in_progress", since: "2026-10-02T09:00:00.000Z", until: "2026-10-03T09:00:00.000Z" },
+      { status: "review", since: "2026-10-03T09:00:00.000Z", until: null },
+    ];
+    expect(linkPhase(stays, "2026-10-01T10:00:00.000Z", "Implementing #12")).toBe("build");
+    expect(linkPhase(stays, "2026-10-01T10:00:00.000Z", "Planning #12")).toBe("plan");
+    // Reworking in Review is review, whatever the session calls itself.
+    expect(linkPhase(stays, "2026-10-03T10:00:00.000Z", "Implementing #12")).toBe("review");
+    expect(linkPhase(stays, "2026-10-03T10:00:00.000Z", "Fixing the PR of #12")).toBe("fixes");
+  });
+
   it("reads the phase from the labels the board gives the sessions it starts", () => {
     expect(labelPhase("Planning #12")).toBe("plan");
     expect(labelPhase("Implementing #E7")).toBe("build");

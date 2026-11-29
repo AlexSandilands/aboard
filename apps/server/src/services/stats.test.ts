@@ -1008,6 +1008,7 @@ describe("model comparison", () => {
     late: "44444444-4444-4444-8444-444444444444",
     deep: "55555555-5555-4555-8555-555555555555",
   };
+  const FIXER = "66666666-6666-4666-8666-666666666666";
 
   /** A row priced by what it reported, so costs are exact: a session's (no task) or a run's own (with its task). */
   const spent = (sessionId: string, model: string, cost: number, own?: { taskId: string; purpose: string }) => ({
@@ -1216,18 +1217,38 @@ describe("model comparison", () => {
     built("Picked up", ids.deep, undefined, 60_000);
     // A planning session the task waited a day after: still planning, so nothing built it here.
     built("Planned only", ids.plan, undefined, 20 * HOUR);
+    // Built in Progress, then reworked in Review by a session that called itself the implementer, and fixed.
+    clock(at(12, 8));
+    const reworked = s.tasks.create({ projectId: alpha.id, title: "Reworked", plan });
+    s.tasks.move(reworked.id, { status: "in_progress" }, "agent");
+    s.links.add(reworked.id, { agentSession: { harness: "claude-code", sessionId: ids.late, cwd: "/w" } }, "agent");
+    clock(at(12, 10));
+    s.tasks.move(reworked.id, { status: "review" }, "agent");
+    clock(at(12, 11));
+    const rework = (sessionId: string, label: string) =>
+      s.links.add(reworked.id, { agentSession: { harness: "claude-code", sessionId, cwd: "/w" }, label }, "agent");
+    rework(ids.reviewer, "Implementing #4");
+    rework(FIXER, "Fixing the PR of #4");
+    clock(at(13, 9));
+    finish(reworked.id);
     repos.sessionUsage.add([
       spent(ids.build, "claude-sonnet-5-5", 2),
       spent(ids.deep, "claude-opus-5-5", 3),
       spent(ids.plan, "claude-opus-5-5", 1),
+      spent(ids.late, "claude-haiku-5-5", 1),
+      spent(ids.reviewer, "claude-haiku-5-5", 0.5),
+      spent(FIXER, "claude-haiku-5-5", 0.25),
     ]);
     clock(at(14, 12));
 
     const { models } = await stats();
     expect(models.byBuild.map((g) => [g.buildModel, g.tasks, g.phases.build.meanCostUsd])).toEqual([
+      ["claude-haiku-5-5", 1, 1],
       ["claude-opus-5-5", 1, 3],
       ["claude-sonnet-5-5", 1, 2],
     ]);
+    const haiku = models.byBuild[0]!;
+    expect([haiku.phases.review.meanCostUsd, haiku.phases.fixes.meanCostUsd]).toEqual([0.5, 0.25]);
     expect(models.skipped).toBe(1);
   });
 

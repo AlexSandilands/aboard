@@ -149,25 +149,27 @@ of a task then goes to one phase (`apps/server/src/services/modelComparison.ts`)
    **review**; Fix PRs is **fixes**; any other run (import, ask, custom automations, Improve) is **other**, which counts
    toward the total but has no bar of its own. Orchestrate's task sessions carry on the work like a session the user
    started, so they go by the task's status when they began.
-2. **Otherwise by its label.** The labels the board gives the sessions it starts, which the prompts also tell agents
-   to use (`sessionLabel`): "Planning #12" is **plan**, "Implementing #12" and "Orchestrating #12" **build**, "Fixing
-   the PR of #12" **fixes**, "Follow-up on #12" **review**. The session's own link's label counts first (an agent in a
-   T3 thread labels its session, not the thread), then the label of the link it counts through.
-3. **Otherwise by the task's status when it was linked.** The status at the link's `created_at`, replayed from its
-   moves with `statusStays`: Backlog or Planned is **plan**, In Progress **build**, Review or Done **review** (a session
-   linked after the task finished is looking back at it). A session linked while Backlog or Planned is **build** when
-   the task went In Progress within 15 minutes (`PICKUP_MS`): an agent links itself as it picks a task up and moves it
-   a moment later, and the hand-off menu links the session it starts before the agent in it moves the task.
+2. **Otherwise by the task's status when it began, and its label.** The status at the link's `created_at` (for an
+   Orchestrate task session, the run's start), replayed from its moves with `statusStays`: In Progress is **build**,
+   Review or Done **review** (a session linked after the task finished is looking back at it). Backlog or Planned is
+   what the session's label says, when it is one the board gives the sessions it starts and the prompts tell agents to
+   use (`sessionLabel`): "Planning #12" **plan**, "Implementing #12" or "Orchestrating #12" **build**. The session's own
+   link's label counts first (an agent in a T3 thread labels its session, not the thread), then the label of the link
+   it counts through. Without one it is **build** when the task went In Progress within 15 minutes (`PICKUP_MS`): an
+   agent links itself as it picks a task up and moves it a moment later. Otherwise **plan**. A label only settles a
+   session linked before the work started: one that reworks the change in Review is review, whatever it calls itself.
+   The exception is "Fixing the PR of #12", which is **fixes** whenever it began.
 
-The run and the label come first because Autopilot and the hand-off menu link the thread or session they start while the task is still Planned, before
-the agent moves it. A Fix PRs run that resumes the build's session, or messages its thread, is matched to the run that
-started it, so its turns stay in the build: usage is stored per session, day and model, not per turn.
+Runs and labels are read because Autopilot and the hand-off menu link the thread or session they start while the task
+is still Planned, before the agent moves it. A Fix PRs run that resumes the build's session, or messages its thread, is
+matched to the run that started it, so its turns stay in the build: usage is stored per session, day and model, not per
+turn.
 
 ### Which model
 
 - **Build model:** the model the task's last succeeded Start planned run recorded (`autopilot_runs.model_json`), when it
-  names a generation (an earlier build's model isn't used); a bare family or setting (`opus`, `inherit`) says nothing about which ran. Otherwise the model
-  that spent most in the build phase (by cost, then tokens for an unpriced model).
+  names a generation (an earlier build's model isn't used); a bare family or setting (`opus`, `inherit`) says nothing
+  about which ran. Otherwise the model that spent most in the build phase (by cost, then tokens for an unpriced model).
 - **Plan model:** the model that spent most in the plan phase; null when nothing was spent planning.
 - A task with no succeeded Start planned run and no build-phase usage is counted in `skipped`.
 
