@@ -872,10 +872,14 @@ machine), then this machine. A machine the board no longer has counts as no choi
   sessions' worktrees, the board reads its own checkout). The launch checks again (`launchOn.around` →
   `moveThenLaunch`), then pulls the task back when a machine holds it (`sync.pullBack`, which fetches here), hands it
   to the new machine alone (not what it blocks), and starts the session; a launch that fails there takes the task
-  back, as for a Backlog hand-over. The new machine starts from origin: the window lists the branches the task's links
-  name (its PR's head first) to start the worktree from. A session or thread of a started task linked on a machine it
-  has since left (`leftBehind`) isn't its agent any more, the panel marks a board-local one "This machine", and Open in
-  terminal refuses it with why (`agentSessions.resume`, `movedAway`).
+  back, as for a Backlog hand-over. Moved, the session starts from what is pushed: the launch options list the branches
+  the task's links name (its PR's head first, `linkBranches`) as `origin/<name>` and no worktree either machine kept
+  (`withOriginBranches`, the T3 window's `movedT3Options`), and the window starts the worktree from the first of them
+  (`moveStartBranch`); the line says it "carries on from" the branch only while the workspace starts there. A move here
+  is checked for what would refuse the launch here (`sessionLaunch.checkHere`) before the task is pulled back. A session
+  or thread of a started task, not yet finished, linked on a machine it has since left (`leftBehind`) isn't its agent any
+  more, the panel marks a board-local one "This machine", and Open in terminal refuses it with why
+  (`agentSessions.resume`, `movedAway`); a finished task's sessions open where they ran, to ask about the work.
 - **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `autopilot`. One engine starts the task:

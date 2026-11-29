@@ -30,6 +30,9 @@ export async function taskCodeState(input: {
   const names = new Set(found.map((b) => b.name));
   const paths = new Set<string>(found.flatMap((b) => (b.worktreePath ? [b.worktreePath] : [])));
   for (const path of input.worktrees ?? []) paths.add(path);
+  // The project's own checkout, while it has one of the task's branches checked out (a session in This checkout).
+  const rootHead = await git(["rev-parse", "--abbrev-ref", "HEAD"], root);
+  if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root);
 
   const dirty: TaskCodeState["dirty"] = [];
   for (const path of paths) {

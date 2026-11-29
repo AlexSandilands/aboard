@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "./backup.ts";
 import { codeStateRefusal, taskCodeState } from "./codeState.ts";
+import { withOriginBranches } from "./sessionLaunch.ts";
 
 // What the machine with a task's code has that origin doesn't (#234), read with real git in a temporary repository.
 
@@ -86,10 +87,39 @@ describe("taskCodeState", () => {
     });
   });
 
+  it("finds changes in the project's own checkout while it has the task's branch checked out", async () => {
+    const { root } = repo();
+    git(root, "checkout", "-q", "-b", "aboard/7-root");
+    writeFileSync(join(root, "README.md"), "edited here\n");
+    const pr = {
+      kind: "pr",
+      ref: { number: 9 },
+      snapshot: { headRef: "aboard/7-root", state: "open", isCrossRepository: false },
+      createdAt: "2026-11-01T00:00:00Z",
+    };
+    const state = await taskCodeState({
+      task: { links: [pr as never], integrationBranch: null },
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+    });
+    expect(state.branch).toBe("aboard/7-root");
+    expect(state.dirty).toEqual([{ path: root, branch: "aboard/7-root", files: 1 }]);
+  });
+
   it("says nothing is left when the checkout isn't there, or a worktree is gone", async () => {
     const gone = join(tmpdir(), "no-such-worktree-for-code-state");
     expect(
       await taskCodeState({ task, root: null, defaultBranch: null, runGit: defaultRunGit, worktrees: [gone] }),
     ).toEqual({ branch: null, unpushed: [], dirty: [] });
+  });
+});
+
+describe("withOriginBranches", () => {
+  it("offers each of the task's branches from origin, first, without repeating one the checkout has", () => {
+    const branch = (name: string) => ({ name, sources: [], worktreePath: null, inactive: false });
+    expect(
+      withOriginBranches(["origin/main", "origin/aboard/7-b"], [branch("aboard/7-a"), branch("aboard/7-b")]),
+    ).toEqual(["origin/aboard/7-a", "origin/main", "origin/aboard/7-b"]);
   });
 });

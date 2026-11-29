@@ -17,6 +17,7 @@ import {
   type PrFixInfo,
   type SessionLaunchOptions,
   type TaskSummary,
+  type SessionWorkspace,
 } from "@repo/contracts";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useState } from "react";
@@ -68,7 +69,7 @@ import {
   type SessionWhere,
 } from "./sessionLaunch.logic";
 import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
-import { launchElsewhere, moveBlocker, moveStatus } from "~/components/task/runOn.logic";
+import { launchElsewhere, moveBlocker, moveStartBranch, moveStatus } from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
 const selectModelSettings = ({ modelTiers, modelProfiles, operationModels }: AppSettings) => ({
@@ -240,7 +241,9 @@ function Composer({
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
-  const integrationBranch = followup ? epicBranch : task.integrationBranch;
+  // A session moving the task to another machine starts from the task's branch, from origin (#234).
+  const moveBranch = move.moveTo ? moveStartBranch(options?.taskBranches) : null;
+  const integrationBranch = moveBranch ?? (followup ? epicBranch : task.integrationBranch);
   const [pickState, setPickState] = useState(() =>
     syncSessionPicks(emptySessionPickState, options, harness, plan, integrationBranch, preset?.workspace ?? null),
   );
@@ -287,6 +290,7 @@ function Composer({
         "session",
         taskLabel(task),
         move.fromName,
+        workspace ? workspaceStart(workspace) : undefined,
       )
     : null;
   const elsewhere =
@@ -587,4 +591,17 @@ function WhereStrip({
       )}
     </>
   );
+}
+
+/** The ref a session's workspace starts from, for the move line; null in the project's checkout. */
+function workspaceStart(workspace: SessionWorkspace): string | null {
+  switch (workspace.mode) {
+    case "current":
+      return null;
+    case "new_worktree":
+      return workspace.baseRef;
+    case "pr_branch":
+    case "existing_worktree":
+      return workspace.branch;
+  }
 }

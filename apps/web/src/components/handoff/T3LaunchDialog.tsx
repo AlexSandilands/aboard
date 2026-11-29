@@ -69,6 +69,7 @@ import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
 import {
   launchElsewhere,
   moveBlocker,
+  moveStartBranch,
   moveStatus,
   sessionMachine,
   type Placement,
@@ -234,6 +235,7 @@ function TaskLaunchContent({
   const move = useMovePick(task, preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind));
   // A hand-off's options start on its model rather than the task's; a move's are the new machine's T3 Code.
   const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
+  const moveBranch = move.moveTo ? moveStartBranch(options.data?.taskBranches) : null;
   const modelSettings = useSettings().data;
   const mutation = useStartT3Thread({ silent: true });
   const epicBranch = useFollowupEpicBranch(task);
@@ -246,6 +248,8 @@ function TaskLaunchContent({
         taskNumber: taskLabel(task),
         move,
         onPlanChange: setPlanning,
+        // A thread moving the task starts from the task's branch, from origin (#234); a PR fix keeps the PR's.
+        ...(moveBranch && !fix ? { integrationBranch: moveBranch } : {}),
       };
   const base: LaunchSubject = fix
     ? {
@@ -523,6 +527,21 @@ function Composer({
   const selection = ready?.selection ?? null;
   const provider = options?.providers.find((p) => p.instanceId === selection?.instanceId);
   const workspace = ready ? toLaunchWorkspace(ready.options, ready.choice) : null;
+  // The move's warning says the thread carries on from the task's branch only while the workspace starts there.
+  const status =
+    move?.moveTo && moveLine?.level === "warning" && workspace && subject.taskNumber
+      ? moveStatus(
+          { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
+          "t3",
+          subject.taskNumber,
+          move.fromName,
+          workspace.mode === "current"
+            ? null
+            : workspace.mode === "new_worktree"
+              ? workspace.baseRef
+              : workspace.branch,
+        )
+      : elsewhere.status;
   const model = options ? findModel(options, selection) : undefined;
   const blocker = !ready
     ? failure
@@ -661,7 +680,7 @@ function Composer({
           </div>
         </div>
       </div>
-      <HandoffWhereStrip runOnTask={subject.runOnTask} status={elsewhere.status} move={subject.move}>
+      <HandoffWhereStrip runOnTask={subject.runOnTask} status={status} move={subject.move}>
         {ready ? (
           <>
             <WorkspaceMenu options={ready.options} choice={ready.choice} onChange={(choice) => pick({ choice })} />

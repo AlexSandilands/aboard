@@ -5,6 +5,7 @@ import {
   canMoveForSession,
   moveBlocker,
   moveOptions,
+  moveStartBranch,
   moveStatus,
   heldLabel,
   launchElsewhere,
@@ -563,5 +564,28 @@ describe("moving a started task for a session that writes code (#234)", () => {
       moveStatus({ data: check({ refusal: unpushed }), pending: false, error: null }, "session", "#7", "engine")
         .takeBack,
     ).toBeUndefined();
+  });
+
+  it("says the session carries on from the task's branch only while the workspace starts there", () => {
+    const between = check({ to: { machineId: "devbox", name: "devbox" } });
+    const line = (startsFrom: string | null) =>
+      moveStatus({ data: between, pending: false, error: null }, "session", "#7", "engine", startsFrom).detail;
+    expect(line("origin/aboard/7-abc")).toBe(
+      "engine's work is pushed; the session runs on devbox and carries on from aboard/7-abc.",
+    );
+    expect(line("origin/main")).toBe("engine's work is pushed; the session runs on devbox, starting from origin/main.");
+    expect(line(null)).toBe("engine's work is pushed; the session runs on devbox.");
+  });
+
+  it("starts a moved session from the task's open branch, else any it names", () => {
+    expect(
+      moveStartBranch([
+        { name: "old", inactive: true },
+        { name: "aboard/7-abc", inactive: false },
+      ]),
+    ).toBe("aboard/7-abc");
+    expect(moveStartBranch([{ name: "old", inactive: true }])).toBe("old");
+    expect(moveStartBranch([])).toBeNull();
+    expect(moveStartBranch(undefined)).toBeNull();
   });
 });

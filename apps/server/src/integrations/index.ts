@@ -13,6 +13,7 @@ import {
   linkBranches,
   sessionWritesCode,
   leftBehind,
+  type T3LaunchOptions,
   type TaskLink,
 } from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
@@ -272,6 +273,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     defaultDir: deps.config.backupDefaultDir,
     instanceId: deps.config.instanceId,
   });
+  /**
+   * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
+   * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
+   */
+  const movedT3Options = (taskId: string, options: T3LaunchOptions): T3LaunchOptions => {
+    const task = deps.services().tasks.summary(taskId);
+    const branches = linkBranches(task.links, { exclude: [task.integrationBranch] });
+    const missing = branches
+      .filter((b) => !options.refs.some((r) => r.isRemote && r.name === `origin/${b.name}`))
+      .map((b) => ({ name: `origin/${b.name}`, isRemote: true, current: false, isDefault: false, worktreePath: null }));
+    return { ...options, refs: [...missing, ...options.refs], taskBranches: branches };
+  };
   /** Why a started task's session can't be opened again: the task has moved to another machine since (#234). */
   const sessionMovedAway = (link: Extract<TaskLink, { kind: "agent_session" }>): string | null => {
     if (!link.taskId) return null;
@@ -358,6 +371,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       () => {
         const machine = launchOn.target(taskId, moveTo);
         if (machine) sessionLaunch.checkOnMachine(taskId, input, machine);
+        // Moving here: what would refuse the launch here, before the task is pulled back for it.
+        else if (moveTo && launchOn.move(taskId, moveTo)) sessionLaunch.checkHere(taskId, input);
       },
       moveTo,
     );
@@ -817,12 +832,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // The task's branches come from git, beside T3's options; a git failure only leaves the pinned group out.
       // A Backlog task handed to a machine when the thread starts: that machine's T3 Code, and none of the branches here.
       // A started task moved there for this thread (#234): the branches its links name, which that machine fetches.
+      // Moved, here or there, the thread starts from what is pushed: the branches the links name, from origin.
+      const moving = moveTo ? launchOn.move(taskId, moveTo) : null;
       if (launchOn.target(taskId, moveTo)) {
         const options = await launchOn.t3Options(taskId, choice, moveTo);
-        if (!moveTo || !launchOn.move(taskId, moveTo)) return { ...options, taskBranches: [] };
-        const task = deps.services().tasks.summary(taskId);
-        return { ...options, taskBranches: linkBranches(task.links, { exclude: [task.integrationBranch] }) };
+        return moving ? movedT3Options(taskId, options) : { ...options, taskBranches: [] };
       }
+      if (moving) return movedT3Options(taskId, await t3.launchOptions(taskId, choice));
       const [options, taskBranches] = await Promise.all([
         t3.launchOptions(taskId, choice),
         sessionLaunch.taskBranches(taskId).catch(() => []),
@@ -831,8 +847,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     t3ProjectLaunchOptions: (projectId) => t3.projectLaunchOptions(projectId),
     t3ModelCatalog: () => t3.modelCatalog(),
-    startT3Thread: (taskId, input, actor) =>
-      launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), undefined, input.moveTo),
+    startT3Thread: (taskId, input, actor) => {
+      // A follow-up on finished work asks about it and writes no code, so it doesn't move the task (ADR 0020). Plan
+      // with me isn't sent with a thread; the window leaves `moveTo` out for it.
+      const task = deps.services().tasks.summary(taskId);
+      const followUp = input.followUp && (task.status === "review" || task.status === "done");
+      const moveTo = followUp ? undefined : input.moveTo;
+      return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), undefined, moveTo);
+    },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {

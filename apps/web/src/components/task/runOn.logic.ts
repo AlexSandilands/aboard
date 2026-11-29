@@ -499,6 +499,11 @@ export function moveStatus(
   kind: "t3" | "session",
   taskNumber: string,
   fromName: string,
+  /**
+   * The ref the window's workspace starts from (`origin/` or not), or null for the project's checkout. The line says
+   * the session carries on from the task's branch only while it does; left out, it is taken to.
+   */
+  startsFrom?: string | null,
 ): LaunchStatus {
   const what = kind === "t3" ? "thread" : "session";
   if (check.error) return { level: "error", headline: `Couldn't check ${fromName}.`, detail: check.error };
@@ -514,7 +519,13 @@ export function moveStatus(
       ...(refusal.reason === "offline" ? { takeBack: { machineName: from.name } } : {}),
     };
   }
-  const carriesOn = branch ? ` and carries on from ${branch}` : "";
+  const start = startsFrom === undefined ? branch : startsFrom;
+  const carriesOn =
+    branch && start && start.replace(/^origin\//, "") === branch
+      ? ` and carries on from ${branch}`
+      : start
+        ? `, starting from ${start}`
+        : "";
   if (!to.machineId) {
     return {
       level: "warning",
@@ -540,4 +551,15 @@ export function moveStatus(
 export function moveBlocker(status: LaunchStatus | null): string | null {
   if (!status || status.level === "warning") return null;
   return `${status.headline} ${status.detail}`;
+}
+
+/**
+ * The branch a moved session starts from by default (#234): the task's branch as its links name it (an open PR's head
+ * first, as the server lists them), which the new machine fetches from origin. Null when the task names none.
+ */
+export function moveStartBranch(
+  taskBranches: ReadonlyArray<{ name: string; inactive: boolean }> | undefined,
+): string | null {
+  const branches = taskBranches ?? [];
+  return (branches.find((b) => !b.inactive) ?? branches[0])?.name ?? null;
 }

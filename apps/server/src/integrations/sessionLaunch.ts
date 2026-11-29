@@ -103,6 +103,11 @@ export interface SessionLaunchIntegration {
    * task, and what a session there can't take. Checked before a task is handed over for the session (launchOn.ts).
    */
   checkOnMachine(taskId: string, input: StartSessionInput, machine: { name: string }): void;
+  /**
+   * Throws what `start` would refuse here before it makes anything (the CLI, the terminal, the folder, the images): a
+   * task moved here for the session (#234) is checked before it is pulled back from its machine.
+   */
+  checkHere(taskId: string, input: StartSessionInput): void;
   /** The same for a session that plans several of a project's tasks: in the project's checkout, linked to each. */
   startPlanning(projectId: string, input: StartPlanningSessionInput, actor: string): Promise<StartSessionResult>;
 }
@@ -591,20 +596,22 @@ export function createSessionLaunch(deps: {
       const holder = moved
         ? (deps.launchTarget?.(task.id, moveTo) ?? null)
         : (deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null);
+      // Moved, the session starts from what is pushed: the branches the task's links name, from origin (which a move
+      // fetches, here or there), never a worktree or local branch this machine may still have from before.
+      const movedBranches = moved
+        ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch] })
+        : null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
         ),
         workspaceRoot: root,
         isRepo,
-        branches,
+        branches: movedBranches ? withOriginBranches(branches, movedBranches) : branches,
         defaultBaseRef,
-        taskBranches: holder
-          ? // The machine starts from origin, so the branches the links name are what it can carry on from (#234).
-            moved
-            ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch] })
-            : []
-          : await taskBranches({ task, root, defaultBranch, runGit: deps.runGit, worktrees }),
+        taskBranches:
+          movedBranches ??
+          (holder ? [] : await taskBranches({ task, root, defaultBranch, runGit: deps.runGit, worktrees })),
         models: {
           "claude-code": cliModel("claude-code"),
           codex: cliModel("codex"),
@@ -633,6 +640,13 @@ export function createSessionLaunch(deps: {
     checkOnMachine(taskId, rawInput, machine) {
       const { input, task } = checkInput(taskId, rawInput);
       machineWorkspace(task, input, machine);
+    },
+
+    checkHere(taskId, rawInput) {
+      const { input, task, root } = checkInput(taskId, rawInput);
+      if (!root) throw new AppError("VALIDATION", "The task's project has no folder to start a session in");
+      prepare(input.harness);
+      deps.services().attachments.forLaunch(input.attachmentIds ?? [], task.id);
     },
 
     async start(taskId, rawInput, actor) {
@@ -746,4 +760,14 @@ export function createSessionLaunch(deps: {
       });
     },
   };
+}
+
+/**
+ * The refs a moved session can start from, with each of the task's branches as `origin/<name>`: the destination
+ * fetches origin before it makes the worktree, so a branch the machine with the code pushed is there to start from
+ * even when this checkout hasn't fetched it yet (#234).
+ */
+export function withOriginBranches(branches: readonly string[], task: readonly TaskBranch[]): string[] {
+  const extra = task.map((b) => `origin/${b.name}`).filter((ref) => !branches.includes(ref));
+  return [...extra, ...branches];
 }

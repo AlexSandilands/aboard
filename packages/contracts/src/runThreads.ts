@@ -140,10 +140,17 @@ export function linkMachineOf(link: TaskLink): string | null {
 /**
  * Whether a started task's session or thread is linked on another machine than the one with the task's code now
  * (`codeAt`: an instance id, null for the board's own): the task moved since (#234), so resuming it there would write
- * code where the task no longer is. Before a task starts, planning sessions run where the user starts them.
+ * code where the task no longer is. Before a task starts, planning sessions run where the user starts them; once it
+ * is finished, its sessions only answer questions.
  */
-export function leftBehind(task: Pick<TaskSummary, "status">, link: TaskLink, codeAt: string | null): boolean {
+export function leftBehind(
+  task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "archivedAt">>,
+  link: TaskLink,
+  codeAt: string | null,
+): boolean {
   if (task.status === "backlog" || task.status === "planned") return false;
+  // A finished task's sessions are for asking about the work, which writes no code: they open where they ran.
+  if (task.status === "done" || task.archivedAt) return false;
   if (link.kind !== "agent_session" && link.kind !== "t3_thread") return false;
   return linkMachineOf(link) !== codeAt;
 }

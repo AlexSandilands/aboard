@@ -142,6 +142,17 @@ describe("moving a started task for a session that writes code", () => {
     expect(requested).toEqual([`/machine/tasks/${encodeURIComponent(task.id)}/code`]);
   });
 
+  it("checks the launch here before pulling a held task back for it", async () => {
+    const { launchOn, task, calls } = unit({ heldBy: "engine" });
+    const refused = () => {
+      throw new Error("Claude Code isn't installed");
+    };
+    await expect(
+      launchOn.around(task.id, "session", "user", async () => void calls.push("launch"), refused, "here"),
+    ).rejects.toThrow("Claude Code isn't installed");
+    expect(calls).toEqual([]);
+  });
+
   it("pulls a held task back and hands it to the other machine", async () => {
     const { launchOn, task, devbox, calls } = unit({ heldBy: "engine" });
     await launchOn.around(task.id, "t3", "user", async () => void calls.push("launch"), undefined, devbox.id);

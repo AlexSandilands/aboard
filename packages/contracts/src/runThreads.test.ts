@@ -322,5 +322,8 @@ describe("sessions left on a machine a task has moved from (#234)", () => {
     expect(leftBehind({ status: "in_progress" }, engine, "engine-instance")).toBe(false);
     expect(leftBehind({ status: "review" }, session("here", "idle"), "engine-instance")).toBe(true);
     expect(leftBehind({ status: "planned" }, session("here", "idle"), "engine-instance")).toBe(false);
+    // A finished task's sessions only answer questions: they open where they ran.
+    expect(leftBehind({ status: "done" }, engine, null)).toBe(false);
+    expect(leftBehind({ status: "review", archivedAt: "2026-11-01T00:00:00Z" }, engine, null)).toBe(false);
   });
 });

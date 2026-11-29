@@ -335,13 +335,14 @@ export function createLaunchHandOver(deps: {
     launch: () => Promise<T>,
     validate?: () => void,
   ): Promise<T> {
-    validate?.();
     launching.add(taskId);
     try {
       const checked = await moveCheck(taskId, moveTo, kind);
       if (checked.refusal) {
         throw new AppError("CONFLICT", `${checked.refusal.headline} ${checked.refusal.detail}`);
       }
+      // What the launch would refuse wherever it runs (here too), before the task is moved for it.
+      validate?.();
       const label = () => taskLabel(deps.services().tasks.summary(taskId));
       if (moving.from) await deps.sync().pullBack(taskId, {}, actor);
       if (!moving.to) {
