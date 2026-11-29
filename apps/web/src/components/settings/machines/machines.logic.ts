@@ -279,12 +279,13 @@ export function t3Line(machine: Machine): T3Line {
   const badge = T3_BADGES[machine.t3.state];
   if (shared) return { badge, text: shared, connect: false };
   const detail = machine.t3.detail ? asSentence(machine.t3.detail) : null;
-  const where = `in T3 Code on ${name} under Settings → Connections`;
+  // T3 Code there is often only the desktop app's SSH environment, so point at that, not at an app on the machine.
+  const where = `in T3 Code's environment for ${name}, under Settings → Connections`;
   const texts: Record<MachineT3State, string> = {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `T3 Code isn't running on ${name}. Start it there, then connect it here.`,
+    "not-running": `T3 Code isn't running on ${name}. Open its environment in the T3 Code app, or run t3 service install there to keep it running, then connect it here.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };

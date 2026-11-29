@@ -151,6 +151,31 @@ function VersionPart({ machine }: { machine: Machine }) {
   );
 }
 
+/**
+ * Where a machine's pairing link comes from. T3 Code often runs there only because the desktop app started it over
+ * SSH, so the steps start from the app, not from T3 Code installed on the machine.
+ */
+function MachinePairingHelp({ name }: { name: string }) {
+  return (
+    <>
+      <ol className="list-decimal space-y-1 ps-4">
+        <li>In the T3 Code desktop app, switch to {name}’s environment (an SSH-connected one counts).</li>
+        <li>There, open Settings → Connections and create a link that allows “Operate tasks”.</li>
+        <li>Paste it here and press Connect.</li>
+      </ol>
+      <p className="mt-2 text-muted-foreground">
+        Or, on {name}, run <code className="font-mono whitespace-nowrap">t3 auth pairing create --ttl 10m</code> and
+        paste the token it prints.
+      </p>
+      <p className="mt-2 text-muted-foreground">
+        A T3 server the desktop app started over SSH stops when the app disconnects. To keep one running, run{" "}
+        <code className="font-mono whitespace-nowrap">t3 service install</code> (or{" "}
+        <code className="font-mono whitespace-nowrap">t3 up</code>) on {name}.
+      </p>
+    </>
+  );
+}
+
 /** The machine's own T3 Code, where threads of the tasks it holds start, and connecting it from here. */
 function T3Part({ machine }: { machine: Machine }) {
   const connect = useConnectMachineT3();
@@ -172,7 +197,11 @@ function T3Part({ machine }: { machine: Machine }) {
     );
   };
   return (
-    <Part title="T3 Code on the machine">
+    <Part
+      title="T3 Code on the machine"
+      info={line.connect ? <MachinePairingHelp name={machine.name} /> : undefined}
+      infoLabel={`How to get a pairing link for ${machine.name}`}
+    >
       <div className="flex items-start gap-2">
         {line.badge ? (
           <span className="shrink-0">
