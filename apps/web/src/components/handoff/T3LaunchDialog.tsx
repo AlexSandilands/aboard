@@ -2,6 +2,7 @@ import {
   taskLabel,
   clampRuntimeMode,
   customHandoffWritesCode,
+  isFollowUpThread,
   RUN_HERE,
   sessionWritesCode,
   customHandoffThreadTitle,
@@ -233,7 +234,13 @@ function TaskLaunchContent({
   // Whether the thread writes code, which decides whether the strip can move a started task for it (#234).
   const [planning, setPlanning] = useState(() => !fix && !preset && defaultHandoffMode(task) === "plan");
   const kind = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : planning ? "plan" : "work";
-  const move = useMovePick(task, preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind));
+  // A plain thread on a task in Review or Done goes as a follow-up (the starter below sends `followUp`), which writes
+  // no code: no move is offered for it, as the board wouldn't move the task for it (#234).
+  const followUpThread = isFollowUpThread(task.status, !fix && !epic);
+  const move = useMovePick(
+    task,
+    !followUpThread && (preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind)),
+  );
   // A hand-off's options start on its model rather than the task's; a move's are the new machine's T3 Code.
   const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
   const modelSettings = useSettings().data;

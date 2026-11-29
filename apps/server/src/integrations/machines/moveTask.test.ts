@@ -375,4 +375,13 @@ describe("moving a started task between a board and a runner", () => {
     ).rejects.toThrow("T3 Code");
     expect(calls).toContain("fetch --quiet origin");
   });
+
+  it("reads this machine's own T3 Code for a thread that moves a held task here, not the holder's", async () => {
+    const { board, machine, task } = await setup();
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+    // Neither T3 Code runs in the test, so each says so in its own words: the holder's answer comes "On engine".
+    const error = await board.integrations.t3LaunchOptions(task.id, undefined, "here").catch((e: unknown) => e);
+    expect(String(error)).toContain("T3 Code is not running");
+    expect(String(error)).not.toContain("engine");
+  });
 });

@@ -12,6 +12,7 @@ import {
   type Project,
   type T3ThreadRef,
   sessionWritesCode,
+  isFollowUpThread,
   leftBehind,
   type T3LaunchOptions,
   type TaskLink,
@@ -895,7 +896,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         const options = await launchOn.t3Options(taskId, choice, moveTo);
         return moving ? movedT3Options(taskId, options) : { ...options, taskBranches: [] };
       }
-      if (moving) return movedT3Options(taskId, await t3.launchOptions(taskId, choice));
+      // Here: this machine's own T3 Code, not the machine that holds the task (whose answer `t3` passes on).
+      if (moving) return movedT3Options(taskId, await ownT3.launchOptions(taskId, choice));
       const [options, taskBranches] = await Promise.all([
         t3.launchOptions(taskId, choice),
         sessionLaunch.taskBranches(taskId).catch(() => []),
@@ -908,7 +910,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // A follow-up on finished work asks about it and writes no code, so it doesn't move the task (ADR 0020). Plan
       // with me isn't sent with a thread; the window leaves `moveTo` out for it.
       const task = deps.services().tasks.summary(taskId);
-      const followUp = input.followUp && (task.status === "review" || task.status === "done");
+      const followUp = isFollowUpThread(task.status, input.followUp);
       const moveTo = followUp ? undefined : input.moveTo;
       // Moving here: this machine's T3 Code must be there to start it, before the task is pulled back for it.
       const checkHere = async () => {

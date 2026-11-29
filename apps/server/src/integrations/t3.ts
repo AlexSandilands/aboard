@@ -26,6 +26,7 @@ import {
   type T3ThreadRef,
   type T3ThreadSnapshot,
   type TaskLink,
+  isFollowUpThread,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
@@ -1007,7 +1008,7 @@ export function createT3Integration(deps: {
     const threadId = await launch(ctx, input, title ?? `${taskLabel(ctx.task!)} ${ctx.task!.title}`, taskId);
     // A thread the user opens on finished work is to ask about it: the board must not hand it review messages meant
     // for the thread that did the work (see implementingThread).
-    const followUp = followUpAsked && (ctx.task!.status === "review" || ctx.task!.status === "done");
+    const followUp = isFollowUpThread(ctx.task!.status, followUpAsked);
     const link = deps.services().links.add(
       taskId,
       {
