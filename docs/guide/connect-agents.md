@@ -11,6 +11,7 @@ claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp   
 codex mcp add aboard --url http://127.0.0.1:4317/mcp                                # Codex
 copilot mcp add --transport http aboard http://127.0.0.1:4317/mcp                   # GitHub Copilot CLI
 code --add-mcp '{"name":"aboard","type":"http","url":"http://127.0.0.1:4317/mcp"}'  # GitHub Copilot in VS Code
+agy mcp add --type http aboard http://127.0.0.1:4317/mcp                            # Antigravity (agy)
 ```
 
 To share it with a single repo instead, VS Code also reads `.vscode/mcp.json` (note the `servers` key):
@@ -29,10 +30,10 @@ runs and an entry with the board's address is registered, under any name.
 
 The server explains the basics when an agent connects. For the full workflow:
 
-- **Claude Code, Copilot, Codex:** in **Settings → Agents → Providers**, add the agent and turn on **Board skills** in its
-  **MCP & skill** part. The board installs two skills into its global skills folder (`~/.claude/skills`, `~/.copilot/skills` or
-  `~/.codex/skills`, or under the folder `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` names when you set
-  one): [`skills/aboard`](../../skills/aboard), the workflow, and
+- **Claude Code, Copilot, Codex, Antigravity:** in **Settings → Agents → Providers**, add the agent and turn on **Board
+  skills** in its **MCP & skill** part. The board installs two skills into its global skills folder (`~/.claude/skills`,
+  `~/.copilot/skills`, `~/.codex/skills` or `~/.gemini/config/skills`, or under the folder `CLAUDE_CONFIG_DIR`,
+  `COPILOT_HOME` or `CODEX_HOME` names when you set one): [`skills/aboard`](../../skills/aboard), the workflow, and
   [`skills/aboard-automations`](../../skills/aboard-automations), which teaches the agent how to write a good
   [custom automation](custom-automations.md#asking-an-agent-for-one) when you ask for one. It rewrites them when an
   update changes them, so agents never follow an old workflow. It's off until you turn it on.
@@ -51,3 +52,11 @@ Turning the switch off asks whether to delete the installed copies, and it never
 
 Agents identify the project by passing their working directory, so there's nothing to configure per
 repo. A folder the board hasn't seen becomes a new project automatically.
+
+## Antigravity
+
+Add **Antigravity** in **Settings → Agents → Providers** for Google's `agy` CLI. The board finds `agy` on your PATH (or
+the path you set; it never runs the `antigravity` command, which is the Antigravity app), lists its models in the model
+pickers, and installs the board skills for it. It only reads `~/.gemini/config/mcp_config.json` to tell whether the
+server is registered: add it with the `agy mcp add` line above. The board can't start, resume or link Antigravity
+sessions yet, run Autopilot on it, or count its tokens.

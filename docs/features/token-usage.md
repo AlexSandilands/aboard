@@ -32,6 +32,11 @@ back to T3's turns and counting them twice.
 Not read yet: the CLI isn't installed on the machine this was built on, so the shape of its session files couldn't be
 checked. A Copilot session shows "not tracked" in the panel and adds nothing. Its headless output returns no usage.
 
+### Antigravity
+
+Not read: the board has no reader for agy's sessions (`readerFor` returns null), so an Antigravity session shows "not
+tracked" and adds nothing. Any harness without a reader is shown that way.
+
 ### Parsing
 
 - Claude Code writes a line per content block and repeats the message's usage on each: a message is counted once per
