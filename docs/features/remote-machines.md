@@ -103,7 +103,7 @@ curl -fsSL …/install-runner.sh | sh -s -- --tailscale   # also reachable at th
 What it does, on Linux x64 or arm64 and macOS arm64, needing `curl` and `tar`:
 
 1. Takes the `PATH` of the user's login shell (`$SHELL -lic`). A command run over SSH gets a bare one, and the
-   service keeps the `PATH` it is installed with, which is where `claude`, `codex` and `gh` are found.
+   service keeps the `PATH` it is installed with, which is where `claude`, `codex`, `copilot`, `agy` and `gh` are found.
 2. Downloads the tarball for the machine's platform and `SHA256SUMS-server.txt` from the release, and stops unless
    the tarball's SHA-256 is the one listed. A release already unpacked is not downloaded again.
 3. Unpacks it and links it:
@@ -569,7 +569,11 @@ nothing runs: tmux reads as missing, since sessions there can't hold one.
 
 **Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
 tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux` (gh is `github-cli` on pacman and apk),
-and npm for the CLIs (`npm install -g @openai/codex`). A login that is out gives its own (`claude`, `codex login`,
+and npm for the CLIs (`npm install -g @openai/codex`). Antigravity's `agy` isn't on npm, so its fix is the
+installer Google documents (`INSTALL_SCRIPTS`: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, which puts
+it in `~/.local/bin` without sudo; on Arch the AUR's `antigravity-cli` has it too), run as `bash -o pipefail -c` so a
+failed download fails it. The board never calls the download endpoint that script uses itself, and Windows gets no
+fix for it. agy has no login check: it has no command that reports one, the same as Copilot CLI. A login that is out gives its own (`claude`, `codex login`,
 `gh auth login`, `gh auth setup-git`). Each is shown with Copy and where to run it, on the machine or on this one.
 The user runs it, and the board checks again within a minute, unless the board can run it for them
 ([below](#fixing-from-the-board)).
@@ -581,10 +585,10 @@ Some of those commands the board can have the machine run (**Fix**), and some an
 (which runs here) stay the user's, shown only as the command to copy.
 
 - **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
-  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `gh-setup-git`). The board sends the
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `install-antigravity`, `gh-setup-git`). The board sends the
   id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the same table with
   its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
-  Homebrew installs, npm installs of the CLIs, and `gh auth setup-git`. Anything else is refused on both sides with
+  Homebrew installs, npm installs of the CLIs, Google's installer for agy, and `gh auth setup-git`. Anything else is refused on both sides with
   "run `…` yourself"; an id outside the list doesn't parse.
 - **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
   card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner

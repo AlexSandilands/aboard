@@ -112,7 +112,7 @@ command -v curl >/dev/null 2>&1 || fail "curl is needed to download the runner."
 command -v tar >/dev/null 2>&1 || fail "tar is needed to unpack the runner."
 
 # A command run over SSH gets a bare PATH. The service keeps the PATH it is installed with, so take the one a login
-# shell has: that is where claude, codex and gh are found.
+# shell has: that is where claude, codex, copilot, agy and gh are found.
 login_path="$("\${SHELL:-/bin/sh}" -lic 'printf "\\n__PATH__%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^__PATH__//p' | tail -n 1)" || login_path=""
 if [ -n "$login_path" ]; then PATH="$login_path"; fi
 export PATH

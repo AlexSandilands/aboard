@@ -181,6 +181,18 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("counts a T3 Antigravity thread from T3's turns, with no transcript to read", async () => {
+    const thread: T3ThreadUsage = {
+      providerThreads: [{ id: "pt-a", driver: "antigravity", harness: "antigravity", nativeId: "conv-1" }],
+      turns: new Map([["pt-a", [{ day: DAY, model: "gemini-3-pro", tokens: { ...EMPTY_TOKEN_USAGE, input: 7 } }]]]),
+    };
+    const { task, usage, linkThread, stored } = setup({ "thread-a": thread });
+    linkThread(task("A").id, "thread-a");
+    await usage.scanThread("thread-a");
+    expect(stored().map((r) => [r.harness, r.source, r.sourceFile])).toEqual([["t3", "t3_turn", "pt-a"]]);
+    usage.stop();
+  });
+
   describe("a T3 thread with the agent's own session linked behind it", () => {
     const behind = (...ids: string[]): T3ThreadUsage => ({
       providerThreads: ids.map((id, i) => ({

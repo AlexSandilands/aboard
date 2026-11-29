@@ -31,7 +31,7 @@ const INSTALLS: Record<PackageManager, (pkg: string) => string[]> = {
 
 /**
  * Each CLI's npm package: no package manager carries them all, and npm installs them the same everywhere. Null for a
- * CLI npm doesn't carry (Antigravity's agy, until machines support it: #253), which then has no install fix.
+ * CLI npm doesn't carry, which INSTALL_SCRIPTS covers.
  */
 const CLI_PACKAGES: Record<AgentHarness, string | null> = {
   "claude-code": "@anthropic-ai/claude-code",
@@ -40,16 +40,36 @@ const CLI_PACKAGES: Record<AgentHarness, string | null> = {
   antigravity: null,
 };
 
+/**
+ * The vendor's own documented install line, for a CLI npm doesn't carry. Antigravity's agy: Google's installer from
+ * antigravity.google/download, which puts it in ~/.local/bin without sudo or a prompt (on Arch, the AUR's
+ * `antigravity-cli` has it too). It is for macOS and Linux; Windows has its own, which the board doesn't run.
+ */
+export const INSTALL_SCRIPTS: Partial<Record<AgentHarness, string>> = {
+  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+};
+
 const isHarness = (tool: InstallTool): tool is AgentHarness => AgentHarness.safeParse(tool).success;
 
-function installArgv(tool: InstallTool, os: MachineOs | null): string[] | null {
+/** What installs `tool`: argv to run, and the command as the user would type it. */
+interface InstallCommand {
+  argv: string[];
+  command: string;
+}
+
+function installCommand(tool: InstallTool, os: MachineOs | null): InstallCommand | null {
+  const plain = (argv: string[]): InstallCommand => ({ argv, command: argv.join(" ") });
   if (isHarness(tool)) {
     const pkg = CLI_PACKAGES[tool];
-    return pkg ? ["npm", "install", "-g", pkg] : null;
+    if (pkg) return plain(["npm", "install", "-g", pkg]);
+    const script = INSTALL_SCRIPTS[tool];
+    if (!script || os?.id === "windows") return null;
+    // pipefail, so a download that fails fails the fix, rather than bash reading nothing and exiting 0.
+    return { argv: ["bash", "-o", "pipefail", "-c", script], command: script };
   }
   const pm = os?.packageManager;
   if (!pm) return null;
-  return INSTALLS[pm](PACKAGE_NAMES[tool][pm] ?? tool);
+  return plain(INSTALLS[pm](PACKAGE_NAMES[tool][pm] ?? tool));
 }
 
 /**
@@ -57,8 +77,8 @@ function installArgv(tool: InstallTool, os: MachineOs | null): string[] | null {
  * runs it, or the board has the machine run it where `fixPlan` allows.
  */
 export function installFix(tool: InstallTool, os: MachineOs | null): MachineFix | null {
-  const argv = installArgv(tool, os);
-  return argv ? { command: argv.join(" "), where: "machine" } : null;
+  const install = installCommand(tool, os);
+  return install ? { command: install.command, where: "machine" } : null;
 }
 
 // ── Fixes the board can ask for ──────────────────────────────────────────
@@ -75,15 +95,16 @@ export const MachineFixId = z.enum([
   "install-claude-code",
   "install-codex",
   "install-copilot-cli",
+  "install-antigravity",
   "gh-setup-git",
 ]);
 export type MachineFixId = z.infer<typeof MachineFixId>;
 
 export const SETUP_GIT_COMMAND = "gh auth setup-git";
 
-/** The fix that installs `tool`, or null when the board knows no way to (a CLI with no package). */
+/** The fix that installs `tool`, or null when the board knows no way to (a CLI with no package or install script). */
 export const installFixId = (tool: InstallTool): MachineFixId | null =>
-  isHarness(tool) && CLI_PACKAGES[tool] === null ? null : (`install-${tool}` as MachineFixId);
+  isHarness(tool) && CLI_PACKAGES[tool] === null && !INSTALL_SCRIPTS[tool] ? null : (`install-${tool}` as MachineFixId);
 
 const toolOf = (fix: MachineFixId): InstallTool | null =>
   fix.startsWith("install-") ? (fix.slice("install-".length) as InstallTool) : null;
@@ -109,12 +130,12 @@ const NEEDS_SUDO: ReadonlySet<string> = new Set(PRIVILEGE_COMMANDS);
  */
 export function fixPlan(fix: MachineFixId, os: MachineOs | null): FixPlan {
   const tool = toolOf(fix);
-  const argv = tool ? installArgv(tool, os) : SETUP_GIT_COMMAND.split(" ");
-  const command = argv?.join(" ") ?? null;
+  const install = tool ? installCommand(tool, os) : { argv: SETUP_GIT_COMMAND.split(" "), command: SETUP_GIT_COMMAND };
+  const command = install?.command ?? null;
   if (os?.id === "windows") return { kind: "yours", command, reason: "windows" };
-  if (!argv) return { kind: "yours", command, reason: "no-package-manager" };
-  if (NEEDS_SUDO.has(argv[0]!)) return { kind: "yours", command, reason: "sudo" };
-  return { kind: "run", command: argv.join(" "), argv };
+  if (!install) return { kind: "yours", command, reason: "no-package-manager" };
+  if (NEEDS_SUDO.has(install.argv[0]!)) return { kind: "yours", command, reason: "sudo" };
+  return { kind: "run", command: install.command, argv: install.argv };
 }
 
 /** How a fix reads: "Install tmux", "Set up git to push with gh's login". */
