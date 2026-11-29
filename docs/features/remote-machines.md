@@ -1156,7 +1156,8 @@ the machine is removed; a backup leaves out only the machine's id, which means n
 the board ends the hold when it applies that entry, after everything before it. With `{"force": true}` the board
 doesn't wait: the hold ends at once, the queued edits stay as the task's state, and whatever the machine changed
 since it was last read is lost; the machine drops its copy when it is next reached. Removing a machine takes back
-its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+its tasks by force, each logging its own `released` event with `forced: true` (actor `user`), before the machine is
+forgotten. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
 its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
 to take it back from.
 
