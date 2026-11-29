@@ -28,6 +28,7 @@ The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
   ([Breakdowns](#breakdowns)).
 - `models`: the tasks finished in the period compared by the model that built them ([Model comparison](#model-comparison)).
 - `from`, `to`, `previousFrom`, `projects` (`{ id, title }` for each project asked for, in the order asked; empty for the whole board), `weeks`.
+- `machines`: where the period's work ran, a row per machine ([Machines](#machines)); empty when no machine is set up.
 - `notes`: sentences about the numbers, e.g. a project whose commits weren't counted because its folder isn't a git
   repository. Empty when there is nothing to say.
 - `prices`: where the cost series' prices came from, `{ source, asOf, status }` (LiteLLM's fetched list or the
@@ -115,6 +116,31 @@ counted (the commits it brought are). Commit times are bucketed like every other
   read is kept for 30 seconds only, as a timeout or a lock may pass. A new commit can take that long to show, and nothing is fetched for it: `origin/<branch>` is as fresh as the
   last fetch.
 
+### Machines
+
+`machines` is one row for this board (`id` null, named "This board"), then one per machine set up, in the order they
+were added, each `{ id, name, tasksFinished, costUsd, autopilotRuns, failedRuns }` for the period shown (not the one
+before). It is empty when the board has no machines, and then the page has no Machines section and the rail no entry
+for it. It shares the series' scope: `projectIds` limits every column.
+
+- **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
+  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. A task handed
+  back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
+  out), so a held task is matched to a machine by name. Two known limits follow: a machine renamed since gets
+  its earlier tasks in a row under its old name (and two machines with one name share a row), and a machine removed
+  while holding a task logs no `released` for it, so a later finish on this board still counts under the removed
+  machine.
+- **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
+  machine that read it; null is this board.
+- **Autopilot runs** and **failed runs** are the runs `autopilot.runs` counts, by `autopilot_runs.machine_id`.
+- A machine removed since keeps a row while it has work in the period: under its id and the name its runs kept, or,
+  for tasks, as `name:<name>`. Usage from a removed machine reads "Removed machine".
+
+The page draws it as one table (`MachinesTable`): fixed column widths, figures and headers right-aligned, and the cost
+cell `CostBarCell` (a bar on a full-width track, then the figure in a fixed slot, whole dollars on every row), so the
+bars all start at the same x. It narrows rather than scrolls; below 35rem of the card the bar goes and the headers shorten to Tasks, Cost, Runs and Failed, so the machine's name keeps room. `CostBarCell` is
+the cost cell for any stats table that compares costs.
+
 ## Model comparison
 
 Answers "is a cheaper model actually cheaper once review and rework are counted?". Every task finished in the period
@@ -196,6 +222,10 @@ floating window over the board, the same shell as Settings (`AppRouteModal`, see
 [board-layout.md](board-layout.md#the-settings-page)). It is reached from the Stats icon in the sidebar footer and the
 command palette's "Open stats" (`useOpenStats`, which carries over the projects the board is on). The window's header
 holds the title, the project picker, the period and the close button; on a phone the controls take a second row. The
+project picker is the board's own project menu (`ProjectScopeCombobox`, see
+[saved-views.md](saved-views.md#the-project-scope)), with its search and favicons but without the per-project settings gear, behind an outline
+button that names the scope and shows the favicon when one project is picked. Ticking every project writes no
+`?project=` (`formatProjectScope`). The
 close button, a press on the backdrop and Esc close it and return to the board as it was (`useLeaveWindow`): the board
 stays visible behind the window, so the projects picked in Stats don't change its scope. `?project=` (project ids, comma-separated; none is the whole board)
 and `?weeks=` (1, 4, 12 or 52; anything else reads as 12) hold the view, so links and reloads keep it.
@@ -209,8 +239,8 @@ and refetches when the window regains focus and when the period or projects chan
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
 The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
-Tokens & cost, Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot and
-Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
+Tokens & cost, Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot,
+Machines (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
 its id from that list (typed, so a card the list doesn't know fails the typecheck). A later metric adds a section, or a chart in one, by reading its series by
 name. The headline tile compares `total` with `previousTotal` (`changeVsPrevious`); only series where a direction is
@@ -232,7 +262,8 @@ section. Scroll-spy (the shared `useScrollSpy`, see [board-layout.md](board-layo
 sections and cards (`data-stats-nav`) and lights the one being read: a section while its tiles are in view, then each
 card. A pick is lit at once and the spy waits until the scroll comes to rest. The rail keeps the lit item in view.
 
-The rail lists exactly the cards drawn (`visibleStatsCards`): Runs by automation only when some automation ran. While
+The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Runs by automation
+only when some automation ran, and Machines only when `machines` has rows (so not while the stats load). While
 the stats load, on an error, or when nothing happened, it lists only the sections, disabled.
 
 A search box tops the rail, as in Settings (`StatsSearch`, without Settings' Ask row): typing lists the sections and
@@ -257,8 +288,22 @@ The charts are hand-rolled SVG with no dependency:
   each series and the tooltip repeats the names.
 - A bucket's values show in a tooltip on hover, or with the arrow keys once the chart has focus. Each chart also
   renders an `sr-only` table. Nothing animates in; the dim while loading is `motion-reduce:transition-none`.
+- Legend entries are buttons (`aria-pressed`): a click turns a series off or back on, and the y-axis rescales to what
+  is still on (stacked bars to the sum of the visible series, lines and grouped bars to their largest). Hidden series
+  leave the tooltip and the `sr-only` table too. The last series on can't be turned off: the entry shakes (not under
+  reduced motion) and "One series always stays on." shows beside the legend. Everything starts on.
+- A series that is zero or null for the whole period (`seriesInUse`) gets no legend entry and isn't drawn, so the
+  cost legend doesn't list harnesses that weren't used. A chart where every series is empty keeps them all, so it
+  still has an axis and a table.
 - Axis ticks come from `niceScale`, or `niceDurationScale` for durations (ticks on 30m, 2h, 1d, 1w and so on).
-  The logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
+  The duration line charts (median cycle time, median and average time in each status) have a Linear / Log switch
+  in the card header; on Log the ticks are `niceLogDurationScale`'s 1m, 5m, 30m, 2h, 12h, 2d, 1w, 4w within the
+  range, and values below a minute sit on the floor. Stacked bars have no log scale.
+- Each card remembers its hidden series and scale in this browser (`useChartPrefs`, keyed by the card id through
+  `storageKey`). Stored keys for series the chart doesn't draw now are ignored (but kept, so a series hidden before
+  stays hidden when it has data again), and if the rest would hide everything, everything shows.
+
+The scale, series and legend logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
 
 To try it with a history, run `pnpm sandbox --seed stats` (the showcase board plus twelve weeks of finished tasks and
 runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
@@ -317,8 +362,10 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
 | `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings, `afterScroll` (the logic is tested) |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
+| `apps/web/src/components/stats/CostBarCell.tsx` | The cost cell of the stats tables: a bar on a fixed track and the figure in whole dollars |
+| `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |
 | `apps/web/src/components/stats/SortedBars.tsx` | The sorted horizontal bars for a breakdown |
-| `apps/web/src/components/stats/stats.logic.ts` | Scales, formatting, change against the previous period, run grouping |
+| `apps/web/src/components/stats/stats.logic.ts` | Scales (linear, duration, log duration), series in use and legend toggles, formatting, change against the previous period, run grouping |
 | `apps/web/src/state/queries.ts` (`useStats`) | The query |
 | `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history; `usageSeed.ts` (`ageLinks`) dates its sessions into phases for the model comparison |
 

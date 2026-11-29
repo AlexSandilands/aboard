@@ -79,6 +79,11 @@ export const STATS_SECTIONS = [
     ],
   },
   {
+    id: "stats.machines",
+    label: "Machines",
+    cards: [{ id: "stats.machines.where", label: "Where work ran" }],
+  },
+  {
     id: "stats.friction",
     label: "Friction",
     cards: [
@@ -108,20 +113,31 @@ export function statsSectionOf(id: string): StatsSection | null {
   );
 }
 
+/**
+ * The sections the page has for this response, in page order: Machines only when the board has machines set up (and
+ * so not while the stats load). The rail lists these, and search looks through them.
+ */
+export function visibleStatsSections(
+  data: Pick<StatsResponse, "machines"> | null | undefined,
+): ReadonlyArray<StatsSection> {
+  return STATS_SECTIONS.filter((section) => section.id !== "stats.machines" || (data?.machines.length ?? 0) > 0);
+}
+
 /** Whether the page draws its charts for this response: not while loading, and not when nothing happened. */
 export function hasStatsCharts(data: Pick<StatsResponse, "series"> | null | undefined): boolean {
   return !!data && !isQuiet(data.series);
 }
 
 /**
- * The cards the page draws in a section for this response, for the rail to list: none when it draws no charts, and
- * Runs by automation only when some automation ran.
+ * The cards the page draws in a section for this response, for the rail to list: none when it draws no charts,
+ * Runs by automation only when some automation ran, and none for Machines on a board without machines.
  */
 export function visibleStatsCards(
   section: StatsSection,
-  data: Pick<StatsResponse, "series"> | null | undefined,
+  data: Pick<StatsResponse, "series" | "machines"> | null | undefined,
 ): ReadonlyArray<StatsCard> {
   if (!data || !hasStatsCharts(data)) return [];
+  if (section.id === "stats.machines" && data.machines.length === 0) return [];
   return section.cards.filter(
     (card) => card.id !== "stats.autopilot.by-automation" || runsByAutomation(data.series).length > 0,
   );
@@ -152,12 +168,12 @@ function labelRank(label: string, word: string): number | null {
  * ranks by its worst-matching word. An empty query, or a response with no charts, matches nothing.
  */
 export function searchStatsNav(
-  data: Pick<StatsResponse, "series"> | null | undefined,
+  data: Pick<StatsResponse, "series" | "machines"> | null | undefined,
   query: string,
 ): StatsSearchEntry[] {
   const words = normalize(query).split(" ").filter(Boolean);
   if (words.length === 0 || !hasStatsCharts(data)) return [];
-  const entries: StatsSearchEntry[] = STATS_SECTIONS.flatMap((section) => [
+  const entries: StatsSearchEntry[] = visibleStatsSections(data).flatMap((section) => [
     { id: section.id, kind: "section" as const, label: section.label, location: "Section" },
     ...visibleStatsCards(section, data).map((card) => ({
       id: card.id,

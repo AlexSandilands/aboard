@@ -11,6 +11,7 @@ import {
   YAxis,
   useChartCursor,
   useBucketTitle,
+  useSeriesToggle,
   yFor,
   type ChartSeries,
 } from "./chartParts";
@@ -30,7 +31,7 @@ const MAX_BAR_WIDTH = 28;
  */
 export function WeeklyBars({
   buckets,
-  series,
+  series: allSeries,
   mode = "grouped",
   integer = false,
   format,
@@ -47,6 +48,9 @@ export function WeeklyBars({
 }) {
   const cursor = useChartCursor(buckets.length);
   const bucketTitle = useBucketTitle();
+  const toggle = useSeriesToggle(allSeries);
+  // Only the series that are on are drawn, scaled for, listed in the tooltip and read out.
+  const series = toggle.visible;
   const n = buckets.length;
   const totals = buckets.map((_, i) =>
     mode === "stacked"
@@ -63,7 +67,7 @@ export function WeeklyBars({
   return (
     <ChartFrame
       label={label}
-      legend={<Legend series={series} />}
+      legend={<Legend series={toggle.drawn} hidden={toggle.hidden} onToggle={toggle.toggle} />}
       cursor={cursor}
       tooltip={
         cursor.active !== null && active ? (
@@ -81,7 +85,7 @@ export function WeeklyBars({
       }
       table={<ChartTable caption={label} buckets={buckets} series={series} format={format} />}
     >
-      <YAxis ticks={ticks} max={max} format={(v) => format(v)} />
+      <YAxis ticks={ticks} y={(v) => yFor(v, max)} format={(v) => format(v)} />
       {cursor.active !== null ? (
         <rect
           x={CHART.left + slot * cursor.active}

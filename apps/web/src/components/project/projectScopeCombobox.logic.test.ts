@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_PROJECTS_VALUE as ALL, nextProjectScope } from "./projectScope.logic";
+import { ALL_PROJECTS_VALUE as ALL, nextProjectScope } from "./projectScopeCombobox.logic";
 
 describe("nextProjectScope", () => {
   it("ticks just that project when one is picked while All projects is shown", () => {

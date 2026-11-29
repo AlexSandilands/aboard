@@ -154,6 +154,27 @@ export const StatsModelComparison = z.object({
 export type StatsModelComparison = z.infer<typeof StatsModelComparison>;
 
 /**
+ * Where the period's work ran: one row for this board (`id` null) and one per connected machine. Empty when the board
+ * has no machines set up, so a client shows no Machines section at all.
+ */
+export const StatsMachineRow = z.object({
+  /**
+   * The machine's id; null for this board. A machine no longer set up keeps its row while it has work in the period:
+   * its id from its runs, or `name:<name>` for tasks it finished, since the activity log names machines only.
+   */
+  id: z.string().nullable(),
+  name: z.string(),
+  /** Tasks finished (as `tasks_completed`) while the machine held them; this board's row has the rest. */
+  tasksFinished: z.number().int(),
+  /** API-equivalent cost of the token usage it read, priced as `cost_usd.estimated`. */
+  costUsd: z.number(),
+  /** Real Autopilot runs it made, as `autopilot.runs` counts them, and how many of those failed. */
+  autopilotRuns: z.number().int(),
+  failedRuns: z.number().int(),
+});
+export type StatsMachineRow = z.infer<typeof StatsMachineRow>;
+
+/**
  * Stats by week, or by day for a one-week period. `series` is a map by name, so a new metric is a new key and never a change to the shape. Names are
  * stable ids (`tasks_completed`, `autopilot.runs.<automation>.<status>`); labels are the client's to write. Fixed
  * series are always present; per-automation ones only when the automation ran in the two periods. `breakdowns` is
@@ -175,6 +196,8 @@ export const StatsResponse = z.object({
   breakdowns: z.record(z.string(), StatsBreakdown),
   /** The tasks finished in the period compared by the model that built them (current period only). */
   models: StatsModelComparison,
+  /** Where the period's work ran, this board first; empty when no machines are set up. */
+  machines: z.array(StatsMachineRow),
   /** Things a reader should know about the numbers, e.g. a project whose git history couldn't be read. */
   notes: z.array(z.string()),
   /** Where the cost series' prices came from, for the Tokens & cost footnote. */

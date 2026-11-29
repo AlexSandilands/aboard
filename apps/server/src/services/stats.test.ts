@@ -1346,3 +1346,133 @@ describe("model comparison", () => {
     expect((await stats(4)).models).toEqual({ byBuild: [], byPlanAndBuild: [], skipped: 0 });
   });
 });
+
+describe("machines", () => {
+  const machine = (id: string, name: string) => ({
+    id,
+    instanceId: `instance-${id}`,
+    name,
+    prefix: name[0]!.toUpperCase(),
+    prefixFixed: false,
+    routes: [],
+    version: null,
+    protocolVersion: null,
+    platform: null,
+    logins: null,
+    lastSeenAt: null,
+    createdAt: at(1).toISOString(),
+  });
+
+  it("has no rows when no machine is set up", async () => {
+    const { alpha, task, finish, stats } = setup();
+    finish(task(alpha.id, "Work").id);
+    expect((await stats()).machines).toEqual([]);
+  });
+
+  it("counts a task under the machine holding it when it finished, one handed back before under this board, and scopes by project", async () => {
+    const { s, alpha, beta, task, finish, stats, clock, db } = setup();
+    const repos = createRepos(db);
+    repos.machines.insert(machine("m1", "studio"));
+    repos.machines.insert(machine("m2", "laptop"));
+    const now = () => new Date().toISOString();
+    clock(at(13, 9));
+    const held = task(alpha.id, "Held");
+    const back = task(alpha.id, "Back");
+    const old = task(beta.id, "Named only");
+    const local = task(beta.id, "Local");
+    repos.events.append(held.id, now(), "board", "handed_over", { machine: "studio" });
+    repos.events.append(back.id, now(), "board", "handed_over", { machine: "studio" });
+    repos.events.append(back.id, now(), "studio", "released", { machine: "studio" });
+    repos.events.append(old.id, now(), "board", "handed_over", { machine: "laptop" });
+    clock(at(13, 10));
+    for (const t of [held, back, old, local]) finish(t.id);
+    // Handed back after finishing: the finish still counts where it happened.
+    repos.events.append(held.id, now(), "studio", "released", { machine: "studio" });
+
+    const rows = (await stats()).machines;
+    expect(rows.map((r) => [r.id, r.name, r.tasksFinished])).toEqual([
+      [null, "This board", 2],
+      ["m1", "studio", 1],
+      ["m2", "laptop", 1],
+    ]);
+    // Scoped to Alpha, the tasks in Beta drop out.
+    const alphaRows = (await s.stats.weekly(4, [alpha.id])).machines;
+    expect(alphaRows.map((r) => r.tasksFinished)).toEqual([1, 1, 0]);
+  });
+
+  it("counts a task a machine created and finished under that machine, with no hand-over logged", async () => {
+    const { alpha, task, finish, stats, clock, db } = setup();
+    const repos = createRepos(db);
+    repos.machines.insert(machine("m1", "studio"));
+    clock(at(13, 9));
+    // What a machine's `created` entry leaves: the task numbered with the machine's prefix, held from the start.
+    const made = task(alpha.id, "Follow-up made on studio");
+    repos.tasks.update({ ...repos.tasks.get(made.id)!, numberPrefix: "S" });
+    // One made by a machine removed since keeps its row, named from where it ran.
+    const gone = task(alpha.id, "Made on a machine since removed");
+    repos.tasks.update({
+      ...repos.tasks.get(gone.id)!,
+      numberPrefix: "O",
+      ranOn: { machineId: "gone", name: "old box", prefix: "O" },
+    });
+    // Created on studio, then given back before it finished: this board's.
+    const back = task(alpha.id, "Handed back");
+    repos.tasks.update({ ...repos.tasks.get(back.id)!, numberPrefix: "S" });
+    repos.events.append(back.id, new Date().toISOString(), "studio", "released", { machine: "studio" });
+    clock(at(13, 10));
+    for (const t of [made, gone, back]) finish(t.id);
+
+    expect((await stats()).machines.map((r) => [r.id, r.name, r.tasksFinished])).toEqual([
+      [null, "This board", 1],
+      ["m1", "studio", 1],
+      ["gone", "old box", 1],
+    ]);
+  });
+
+  it("sums cost by the machine that read the usage and runs by the machine that made them, in the period only", async () => {
+    const { s, alpha, task, stats, clock, db } = setup();
+    const repos = createRepos(db);
+    repos.machines.insert(machine("m1", "studio"));
+    const t = task(alpha.id, "Work");
+    const usage = {
+      harness: "claude-code" as const,
+      sourceFile: "",
+      source: "run_output" as const,
+      taskId: t.id,
+      purpose: null,
+      model: "claude-sonnet-5-5",
+      tokens: { ...EMPTY_TOKEN_USAGE, input: 10 },
+    };
+    repos.sessionUsage.add([{ ...usage, sessionId: "b", day: "2026-10-13", reportedCostUsd: 0.5 }]);
+    repos.sessionUsage.replaceFromMachine("m1", t.id, [
+      { ...usage, sessionId: "a", day: "2026-10-13", reportedCostUsd: 2, ofTask: true },
+      // The previous period doesn't count.
+      { ...usage, sessionId: "c", day: "2026-09-10", reportedCostUsd: 7, ofTask: true },
+    ]);
+    const run = (key: string, status: "succeeded" | "failed", on: { id: string; name: string } | null) => {
+      const recorded = s.autopilot.record({
+        automation: "auto_archive",
+        candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
+        dryRun: false,
+      })!;
+      s.autopilot.start(recorded.id);
+      s.autopilot.finish(recorded.id, { status });
+      repos.autopilotRuns.update({ ...repos.autopilotRuns.get(recorded.id)!, machine: on });
+    };
+    clock(at(13, 9));
+    run("1", "failed", { id: "m1", name: "studio" });
+    clock(at(13, 10));
+    run("2", "succeeded", { id: "m1", name: "studio" });
+    clock(at(13, 11));
+    run("3", "succeeded", null);
+    // A machine removed since keeps its runs, under the name the run kept.
+    clock(at(13, 12));
+    run("4", "failed", { id: "gone", name: "old box" });
+
+    expect((await stats()).machines).toEqual([
+      { id: null, name: "This board", tasksFinished: 0, costUsd: 0.5, autopilotRuns: 1, failedRuns: 0 },
+      { id: "m1", name: "studio", tasksFinished: 0, costUsd: 2, autopilotRuns: 2, failedRuns: 1 },
+      { id: "gone", name: "old box", tasksFinished: 0, costUsd: 0, autopilotRuns: 1, failedRuns: 1 },
+    ]);
+  });
+});

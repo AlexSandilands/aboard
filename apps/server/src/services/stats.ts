@@ -8,6 +8,7 @@ import {
   type AutopilotRun,
   type Project,
   type StatsBreakdown,
+  type StatsMachineRow,
   type StatsPeriod,
   type StatsResponse,
   type StatsSeries,
@@ -20,6 +21,7 @@ import { localDay } from "../integrations/usageFiles.ts";
 import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./activity.ts";
+import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";
 import {
   compareModels,
@@ -188,6 +190,72 @@ export function createStatsService(
     return entry.commits;
   };
 
+  /**
+   * Where the period's work ran: this board, then each machine set up, then any removed since that did something. A
+   * finished task counts under the machine that held it when it finished, read by replaying its hand-overs and
+   * returns up to the finishing event. A task a machine created was held by it from the start (no hand-over is logged
+   * for it), which its number's prefix says. None when no machine is set up.
+   */
+  const machineRows = (input: {
+    finished: Array<{ id: string; finishId: number } & Pick<TaskRecord, "numberPrefix" | "ranOn">>;
+    runs: AutopilotRun[];
+    cost: ReadonlyMap<string | null, number>;
+  }): StatsMachineRow[] => {
+    const configured = repos.machines.all();
+    if (configured.length === 0) return [];
+    const byName = new Map(configured.map((m) => [m.name, m.id]));
+    // Where a task a machine created started: the machine with its number's prefix, else the one it ran on when that
+    // had the prefix (a machine since removed), else a row of its own under the prefix.
+    const creator = (task: (typeof input.finished)[number]): { id: string | null; name?: string } => {
+      const prefix = task.numberPrefix;
+      if (!prefix) return { id: null };
+      const machine = configured.find((m) => m.prefix === prefix);
+      if (machine) return { id: machine.id, name: machine.name };
+      if (task.ranOn?.prefix === prefix) return { id: task.ranOn.machineId, name: task.ranOn.name };
+      return { id: `prefix:${prefix}`, name: prefix };
+    };
+    const rows = new Map<string | null, StatsMachineRow>();
+    const rowOf = (id: string | null, name?: string): StatsMachineRow => {
+      let row = rows.get(id);
+      if (!row) {
+        row = { id, name: name ?? "Removed machine", tasksFinished: 0, costUsd: 0, autopilotRuns: 0, failedRuns: 0 };
+        rows.set(id, row);
+      }
+      return row;
+    };
+    rowOf(null, "This board");
+    for (const m of configured) rowOf(m.id, m.name);
+
+    const holdsOf = new Map<string, TaskEvent[]>();
+    for (const e of repos.events.ofTypes(
+      input.finished.map((t) => t.id),
+      ["handed_over", "released"],
+    )) {
+      holdsOf.set(e.taskId, [...(holdsOf.get(e.taskId) ?? []), e]);
+    }
+    for (const task of input.finished) {
+      let holder = creator(task);
+      for (const e of holdsOf.get(task.id) ?? []) {
+        if (e.id > task.finishId) break;
+        if (e.type === "released") holder = { id: null };
+        else {
+          // The event names the machine, not its id, which backups leave out; a machine renamed since, or removed,
+          // gets a row of its own under the name it had.
+          const name = typeof e.payload.machine === "string" ? e.payload.machine : "Removed machine";
+          holder = { id: byName.get(name) ?? `name:${name}`, name };
+        }
+      }
+      rowOf(holder.id, holder.name).tasksFinished += 1;
+    }
+    for (const run of input.runs) {
+      const row = rowOf(run.machine?.id ?? null, run.machine?.name || undefined);
+      row.autopilotRuns += 1;
+      if (run.status === "failed") row.failedRuns += 1;
+    }
+    for (const [id, cost] of input.cost) rowOf(id).costUsd += cost;
+    return [...rows.values()];
+  };
+
   return {
     async weekly(weeks, projectIds = []) {
       const chosen = projectIds.map((id) => {
@@ -261,12 +329,12 @@ export function createStatsService(
       }
 
       // Tasks finished: the last move to Done or close of each, as the board's activity report reads it.
-      const lastFinish = new Map<string, { at: string; resolution: unknown }>();
+      const lastFinish = new Map<string, { id: number; at: string; resolution: unknown }>();
       for (const e of repos.events.between(["status_changed", "closed"], start, end)) {
         if (!inScope(e.projectId)) continue;
         if (e.type === "status_changed" && e.payload.to !== "done") continue;
         if (e.payload.fromChildren) continue;
-        lastFinish.set(e.taskId, { at: e.at, resolution: e.type === "closed" ? e.payload.resolution : null });
+        lastFinish.set(e.taskId, { id: e.id, at: e.at, resolution: e.type === "closed" ? e.payload.resolution : null });
       }
       const finished = repos.tasks
         .getMany([...lastFinish.keys()])
@@ -475,6 +543,7 @@ export function createStatsService(
       // once, under the task that linked it first; a board run under the task it was for; a task-less run only on the
       // whole board.
       const usageOfFinished = new Map<string, AttributedUsage[]>(finishedIds.map((id) => [id, []]));
+      const machineCost = new Map<string | null, number>();
       const usageEntries: Record<string, { key: string | null; at: number; value: number }[]> = {
         model: [],
         harness: [],
@@ -523,6 +592,8 @@ export function createStatsService(
             continue;
           }
           add("cost_usd.estimated", "usd", "sum", iso, cost);
+          if (at >= boundary)
+            machineCost.set(row.machineId ?? null, (machineCost.get(row.machineId ?? null) ?? 0) + cost);
           if (autopilot) add("cost_usd.autopilot", "usd", "sum", iso, cost);
           add(`cost_usd.harness.${harness}`, "usd", "sum", iso, cost);
           usageEntries.model!.push({ key: row.model || null, at, value: cost });
@@ -647,6 +718,19 @@ export function createStatsService(
         }),
       );
 
+      const machines = machineRows({
+        finished: finished
+          .filter((t) => doneAt(t.id) >= boundary)
+          .map((t) => ({
+            id: t.id,
+            finishId: lastFinish.get(t.id)!.id,
+            numberPrefix: t.numberPrefix,
+            ranOn: t.ranOn,
+          })),
+        runs: periodRuns.filter((run) => runInScope(run) && Date.parse(run.finishedAt ?? run.updatedAt) >= boundary),
+        cost: machineCost,
+      });
+
       // Commits that reached each project's default branch, by when they landed. A project without a folder has no
       // history to read (said so for the ones asked for; on the whole board it is just not counted).
       const notes: string[] = [];
@@ -702,6 +786,7 @@ export function createStatsService(
         series: out,
         breakdowns,
         models,
+        machines,
         notes,
         prices: deps.usage.prices(),
       };

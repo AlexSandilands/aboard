@@ -98,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   const homeDir = env[brandEnv("HOME")] ?? defaultHomeDir(role);
   // The sandbox points this at a throwaway folder, so installing skills from it never writes the real ~/.claude.
   const userHome = env[brandEnv("USER_HOME")] || homedir();
+  const harnessHomes = harnessHomesFrom(env, userHome);
   mkdirSync(homeDir, { recursive: true });
   return {
     role,
@@ -117,7 +118,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     pollers: env[brandEnv("POLLERS")] !== "0",
     demo: env[brandEnv("DEMO")] === "1",
     userHome,
-    harnessHomes: harnessHomesFrom(env, userHome),
+    harnessHomes,
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),
@@ -129,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
       // Under the user home the board reads Antigravity's MCP entry and skills from (providers.ts geminiHome).
       antigravityDir: join(userHome, ".gemini", "antigravity-cli"),
       antigravityAppDir: join(userHome, ".gemini", "antigravity"),
+      codexHome: harnessHomes.codex,
     },
   };
 }

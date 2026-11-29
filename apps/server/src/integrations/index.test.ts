@@ -49,6 +49,7 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
           copilotDir: "/nonexistent/.copilot",
           antigravityDir: "/nonexistent/.gemini/antigravity-cli",
           antigravityAppDir: "/nonexistent/.gemini/antigravity",
+          codexHome: "/nonexistent/.codex",
         },
         worktreesDir: "/nonexistent/worktrees",
         attachmentsDir: "/nonexistent/attachments",
