@@ -31,6 +31,24 @@ describe("which fixes the board may have a machine run", () => {
     expect(fixPlan("install-codex", os(null, "windows"))).toMatchObject({ kind: "yours", reason: "windows" });
   });
 
+  it("runs Google's own installer for Antigravity's agy, under pipefail, but never on Windows", () => {
+    const script = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
+    for (const machine of [os("apt"), os("brew", "macos"), os(null), null]) {
+      expect(fixPlan("install-antigravity", machine)).toEqual({
+        kind: "run",
+        command: script,
+        argv: ["bash", "-o", "pipefail", "-c", script],
+      });
+    }
+    expect(fixPlan("install-antigravity", os(null, "windows"))).toEqual({
+      kind: "yours",
+      command: null,
+      reason: "windows",
+    });
+    expect(fixTitle("install-antigravity")).toBe("Install Antigravity");
+    expect(fixVerifyCommand("install-antigravity")).toBe("command -v agy");
+  });
+
   it("knows no fix outside its list", () => {
     expect(MachineFixId.safeParse("rm -rf ~").success).toBe(false);
     expect(MachineFixId.safeParse("install-curl").success).toBe(false);
@@ -101,6 +119,19 @@ describe("what the card offers to fix", () => {
     expect(fixOffer(m, row(m, "cli:codex"), true)).toMatchObject({
       command: "npm install -g @openai/codex",
       agent: true,
+    });
+  });
+
+  it("offers Fix for a missing agy with Google's installer", () => {
+    const m = engine({ readiness: [item("tmux", "ok"), item("cli:antigravity", "missing")] });
+    const agy = machineReadiness(m, ["antigravity"])
+      .groups.flatMap((g) => g.rows)
+      .find((r) => r.id === "cli:antigravity");
+    expect(agy).toMatchObject({ name: "agy", fixId: "install-antigravity" });
+    expect(fixOffer(m, agy!)).toEqual({
+      command: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      agent: false,
+      agentOff: null,
     });
   });
 

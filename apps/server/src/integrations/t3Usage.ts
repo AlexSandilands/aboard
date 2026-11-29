@@ -11,13 +11,17 @@ const THREAD_TIMEOUT_MS = 10_000;
 /** The same shape as t3.ts's FetchFn, kept here so the two files don't import each other. */
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** T3's provider drivers whose sessions the board can read from their transcript. */
+/**
+ * T3's provider drivers and the harness behind each. Where the board has no transcript reader for the harness
+ * (Copilot CLI, Antigravity), the thread's usage comes from T3's own turns.
+ */
 const DRIVER_HARNESS: Readonly<Record<string, Exclude<UsageHarness, "t3">>> = {
   claudeAgent: "claude-code",
   claudeCode: "claude-code",
   codex: "codex",
   copilot: "copilot-cli",
   githubCopilot: "copilot-cli",
+  antigravity: "antigravity",
 };
 
 /** One provider thread behind a T3 thread. */

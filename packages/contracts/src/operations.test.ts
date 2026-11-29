@@ -110,6 +110,7 @@ describe("the operation registry", () => {
   it("maps T3 Code's instance ids to the CLI that files the same models", () => {
     expect(t3InstanceHarness("claudeAgent")).toBe("claude-code");
     expect(t3InstanceHarness("codex")).toBe("codex");
+    expect(t3InstanceHarness("antigravity")).toBe("antigravity");
     expect(t3InstanceHarness("opencode")).toBeNull();
   });
 });

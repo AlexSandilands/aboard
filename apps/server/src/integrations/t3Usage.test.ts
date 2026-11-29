@@ -62,6 +62,13 @@ describe("t3 thread usage", () => {
     ]);
   });
 
+  it("files T3's Antigravity driver under the Antigravity harness", () => {
+    const agy = { providerThreads: [{ id: "pt-a", driver: "antigravity", nativeThreadRef: { nativeId: "conv-1" } }] };
+    expect(parseThreadUsage({ projection: agy }).providerThreads).toEqual([
+      { id: "pt-a", driver: "antigravity", harness: "antigravity", nativeId: "conv-1" },
+    ]);
+  });
+
   it("sums turn usage per provider thread, day and model, taking cache reads and writes out of input", () => {
     const { turns } = parseThreadUsage(snapshot);
     expect(turns.get("pt-3")).toEqual([

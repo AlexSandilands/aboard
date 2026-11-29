@@ -154,6 +154,32 @@ export const ProviderModelsStatus = z.object({
 });
 export type ProviderModelsStatus = z.infer<typeof ProviderModelsStatus>;
 
+/**
+ * The folder links T3 Code makes in each of its private Antigravity profiles (`<T3 home>/userdata/providers/antigravity/
+ * <profile>/`), to the same path under ~/.gemini. A regular file at one stops T3 linking it on every launch (t3code
+ * #45309), so the board's skills never reach Antigravity threads there. The file links T3 also makes (AGENTS.md,
+ * GEMINI.md, config/skills.json) aren't checked: a regular file there is the profile's own copy.
+ */
+export const T3_ANTIGRAVITY_LINKS = ["config/skills", "antigravity-cli/skills"] as const;
+export const T3AntigravityLink = z.enum(T3_ANTIGRAVITY_LINKS);
+export type T3AntigravityLink = z.infer<typeof T3AntigravityLink>;
+
+/** A T3 Code Antigravity profile folder's name: the hex hash T3 names it by. */
+export const T3AntigravityProfile = z.string().regex(/^[0-9a-f]{8,128}$/, "Not a T3 Code Antigravity profile");
+
+/** A regular file where T3 Code puts a link, while what it links to exists: the repair deletes it. */
+export const T3AntigravityBrokenLink = z.object({
+  profile: T3AntigravityProfile,
+  path: T3AntigravityLink,
+  /** `placeholder`: a Cygwin-style `IntxLNK` stand-in for a link; `file`: any other regular file. */
+  kind: z.enum(["placeholder", "file"]),
+});
+export type T3AntigravityBrokenLink = z.infer<typeof T3AntigravityBrokenLink>;
+
+/** `POST /api/providers/antigravity/t3-links/repair`: the one link to repair, from the fixed list. */
+export const RepairT3AntigravityLinkInput = T3AntigravityBrokenLink.pick({ profile: true, path: true });
+export type RepairT3AntigravityLinkInput = z.infer<typeof RepairT3AntigravityLinkInput>;
+
 /** One provider as detected here, added or not. A part that doesn't apply to the provider is null. */
 export const ProviderStatus = z.object({
   id: ProviderId,
@@ -172,6 +198,8 @@ export const ProviderStatus = z.object({
     .nullable(),
   /** Only scanned for an added provider; null otherwise. */
   models: ProviderModelsStatus.nullable(),
+  /** Antigravity only, in a full check: broken links in T3 Code's Antigravity profiles here. Absent otherwise. */
+  t3Links: z.array(T3AntigravityBrokenLink).optional(),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 

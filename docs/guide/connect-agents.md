@@ -61,3 +61,9 @@ pickers, and installs the board skills for it. It only reads `~/.gemini/config/m
 server is registered: add it with the `agy mcp add` line above. Autopilot can run task runs, PR fixes and custom
 automations on a task with it ([Autopilot](autopilot.md)). The board can't start, resume or link Antigravity sessions
 yet, or count its tokens.
+
+**With T3 Code.** T3 Code gives Antigravity a private profile and links your `~/.gemini` skill folders into it each time
+it starts Antigravity. If a stray file sits where that link goes (such as an `IntxLNK` placeholder left by Cygwin or
+MSYS), T3 Code can't make the link, and its Antigravity threads never see the board skills. The Antigravity provider then
+shows **T3 Code's Antigravity can't see your skills**, naming the path. **Repair** deletes only that file, after you
+confirm; T3 Code makes the link the next time it starts Antigravity.

@@ -89,7 +89,8 @@ button to copy it. **Show all checks** lists everything that was checked.
 - **T3 Code threads** need T3 Code running on the machine and connected to it (see below).
 - **CLI sessions** need this board to log in over SSH without a password prompt, `tmux`, and each CLI you use there.
   A missing one comes with the command for that machine's system, such as `sudo pacman -S tmux`, `sudo apt install
-  tmux` or `brew install tmux`, and `ssh-copy-id` (run on this machine) for a login that asks for a password.
+  tmux` or `brew install tmux` (for Antigravity's `agy`, Google's own installer, `curl -fsSL
+  https://antigravity.google/cli/install.sh | bash`), and `ssh-copy-id` (run on this machine) for a login that asks for a password.
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
 menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
@@ -99,7 +100,7 @@ Where the board can help, a check has a **Fix** button, and its arrow lists ever
 does or why it can't:
 
 - **Fix** runs the check's own command on the machine and checks again. It is offered only for commands that need no
-  password, browser or `sudo`: Homebrew installs, installing a CLI with npm, and `gh auth setup-git` once `gh` is
+  password, browser or `sudo`: Homebrew installs, installing a CLI with npm or Google's installer for `agy`, and `gh auth setup-git` once `gh` is
   logged in there. If it fails, its output shows under the check.
 - **Fix with agent** has Claude Code on the machine try what Fix can't, without `sudo` (installing into your home
   folder, say), with a small budget, then checks again. It is offered only where Claude Code is logged in on the

@@ -2358,7 +2358,7 @@ asks on top: `driverNeeds` in `integrations/headlessDrivers.ts`) count:
   it has no default) when that counts; otherwise on the first provider in the Providers order that counts and has a
   model for it, else on the first that counts, on the CLI's default model. A CLI model comes with its effort; when a
   tier has no CLI model for a provider, its T3 model stands in when T3 files it under that provider
-  (`t3InstanceHarness`), with no effort.
+  (`t3InstanceHarness`: `claude…`, `codex…`, `copilot…`/`github…`, `antigravity…`), with no effort.
 - A provider that meets the needs only with a [warning](#capability-warnings) counts for a typed model on it and as
   the preferred provider of a tier or custom model chosen for the operation, never as a fallback or through a default.
 - No provider counts: the operation refuses with the reason ("Ask needs a provider that can return structured output

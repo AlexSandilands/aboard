@@ -404,7 +404,7 @@ export const runModelRecord = (
 });
 
 /**
- * The provider T3 Code files a model under, from the instance id the tier saved ("claudeAgent", "codex"), or null
+ * The provider T3 Code files a model under, from the instance id the tier saved ("claudeAgent", "codex", "antigravity"), or null
  * when it is none of the CLIs'. Lets a tier's T3 model stand in for a CLI model it doesn't set.
  */
 export function t3InstanceHarness(instanceId: string): AgentHarness | null {
@@ -412,6 +412,7 @@ export function t3InstanceHarness(instanceId: string): AgentHarness | null {
   if (id.startsWith("claude")) return "claude-code";
   if (id.startsWith("codex")) return "codex";
   if (id.startsWith("copilot") || id.startsWith("github")) return "copilot-cli";
+  if (id.startsWith("antigravity")) return "antigravity";
   return null;
 }
 
