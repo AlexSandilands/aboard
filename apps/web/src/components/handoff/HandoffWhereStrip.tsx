@@ -3,6 +3,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { MoveStripControl, RunOnStripControl, useRunOnStripShown, type MovePick } from "~/components/task/RunOn";
 import type { LaunchStatus } from "~/components/task/runOn.logic";
+import { InfoHover } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
@@ -16,12 +17,14 @@ type StripTask = Parameters<typeof RunOnStripControl>[0]["task"];
  * the task, so outlined), then the folder and the branch (this launch only, so plain). The line under the row shows
  * only for a warning or an error, or while the board checks whether a started task can move. For a session that
  * writes code on a started task, `move` makes the machine chip pick where this session runs, which moves the task
- * there at launch (#234).
+ * there at launch (#234). `info` sits behind an info button at the end of the row: how the launch opens, which
+ * matters once and would otherwise take a line under every window.
  */
 export function HandoffWhereStrip({
   runOnTask,
   status,
   move,
+  info,
   children,
 }: {
   /** The task whose machine the strip picks; absent where there's no choice (an epic, a PR fix). */
@@ -30,6 +33,8 @@ export function HandoffWhereStrip({
   move?: MovePick | undefined;
   /** The folder and branch pickers in order, with a WhereStripSeparator between them. */
   children?: ReactNode;
+  /** How the launch opens (a terminal, SSH and tmux on a machine), shown on hover of an info button. */
+  info?: ReactNode;
 }) {
   const shown = useRunOnStripShown(runOnTask);
   const tone = status && status.level !== "checking" ? status.level : undefined;
@@ -53,6 +58,11 @@ export function HandoffWhereStrip({
           </>
         ) : null}
         {children}
+        {info ? (
+          <span className="ms-0.5 inline-flex">
+            <InfoHover label="How this session opens">{info}</InfoHover>
+          </span>
+        ) : null}
       </div>
       {status ? <StripStatus status={status} task={runOnTask} /> : null}
     </ComposerStrip>

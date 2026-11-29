@@ -452,6 +452,21 @@ function Composer({
         runOnTask={task.kind === "epic" || (fix && !move.offered) ? undefined : task}
         status={elsewhere.status}
         move={move}
+        info={
+          options ? (
+            <>
+              {options.machine
+                ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
+                : null}
+              {options.namedWindow
+                ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`
+                : "Opens in the terminal chosen in Settings → Integrations → Terminal."}
+              {selfLinks
+                ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
+                : null}
+            </>
+          ) : undefined
+        }
       >
         {!ready ? (
           failure ? null : (
@@ -483,32 +498,19 @@ function Composer({
           onCopy={() => copyToClipboard(prompt, fix ? "fix prompt" : "prompt")}
         />
       ) : null}
-      {options ? (
+      {options?.model && !plan ? (
         <p className="mt-2 px-1 text-xs text-muted-foreground">
-          {options.model && !plan ? (
-            <span className="block">
-              <span className="font-medium text-foreground">
-                {handoffPickedModel
-                  ? // The options were loaded for the hand-off, so this is the model it picked.
-                    `Model: ${options.model.name}${handoffPickedModel === "tier" ? " tier" : ""}, from the hand-off`
-                  : options.model.source === "label"
-                    ? `Model: ${options.model.name}, from label ${options.model.label}`
-                    : `Suggested model: ${options.model.name}`}
-              </span>
-              {options.models[harness]
-                ? null
-                : ` · no ${harnessLabel(harness)} model is set for ${options.model.source === "label" ? "it" : "this tier"} in Settings → Agents → Models`}
-            </span>
-          ) : null}
-          {options.machine
-            ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
-            : null}
-          {options.namedWindow
-            ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`
-            : "Opens in the terminal chosen in Settings → Integrations → Terminal."}
-          {selfLinks
-            ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
-            : null}
+          <span className="font-medium text-foreground">
+            {handoffPickedModel
+              ? // The options were loaded for the hand-off, so this is the model it picked.
+                `Model: ${options.model.name}${handoffPickedModel === "tier" ? " tier" : ""}, from the hand-off`
+              : options.model.source === "label"
+                ? `Model: ${options.model.name}, from label ${options.model.label}`
+                : `Suggested model: ${options.model.name}`}
+          </span>
+          {options.models[harness]
+            ? null
+            : ` · no ${harnessLabel(harness)} model is set for ${options.model.source === "label" ? "it" : "this tier"} in Settings → Agents → Models`}
         </p>
       ) : null}
       {preset ? <HandoffNote name={preset.name} /> : null}
