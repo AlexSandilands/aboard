@@ -56,8 +56,9 @@ import {
 } from "./terminal.ts";
 import type { Logger } from "./util.ts";
 
-// Live status of linked Claude Code, Copilot CLI and Antigravity sessions, read from the files each harness keeps while
-// a session runs. No format is documented, so anything unexpected reads as "unknown" rather than as a guess.
+// Live status of linked Claude Code, Copilot CLI, Antigravity and Codex sessions, read from the files each harness
+// keeps while a session runs. No format is documented, so anything unexpected reads as "unknown" rather than as a
+// guess.
 
 export interface SessionDirs {
   /** Claude Code's config dir: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
@@ -69,6 +70,8 @@ export interface SessionDirs {
    * `~/.gemini/antigravity`, which is the Antigravity app's.
    */
   antigravityDir: string;
+  /** Codex's home: `$CODEX_HOME`, else `~/.codex`. */
+  codexHome: string;
 }
 
 /** Where agy keeps a conversation, which `agy --conversation <id>` reopens: none there, and it can't. */
@@ -240,22 +243,36 @@ export function createSessionStatusReader(deps: {
   };
 
   /**
-   * `<antigravityDir>/presence/<id>.lock`: agy holds a lock on it while the conversation is open and leaves the file
-   * when it exits (agy 1.5.19), so only a lock agy holds says it runs. Matched by inode, and not device: /proc/locks
-   * names the filesystem's device, which on btrfs isn't the one stat gives.
+   * A session known by a lock file its process holds while it has the session open. Matched by inode, and not device:
+   * /proc/locks names the filesystem's device, which on btrfs isn't the one stat gives. No file means the harness
+   * hasn't the session open here, unless the harness isn't where we look at all (no folder).
    */
-  const antigravity = (ref: AgentSessionRef, locked: ReadonlySet<number> | null): AgentSessionSnapshot => {
+  const heldLock = (dir: string, file: string, locked: ReadonlySet<number> | null): AgentSessionSnapshot => {
     if (!locked) return SNAPSHOT_UNKNOWN;
-    const presence = join(deps.dirs.antigravityDir, "presence");
     let inode: number;
     try {
-      inode = statSync(join(presence, `${ref.sessionId}.lock`)).ino;
+      inode = statSync(join(dir, file)).ino;
     } catch {
-      // No lock file: agy hasn't opened the conversation here, unless agy isn't where we look at all.
-      return isDirectory(presence) ? SNAPSHOT_NOT_RUNNING : SNAPSHOT_UNKNOWN;
+      return isDirectory(dir) ? SNAPSHOT_NOT_RUNNING : SNAPSHOT_UNKNOWN;
     }
     return locked.has(inode) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
   };
+
+  /**
+   * `<antigravityDir>/presence/<id>.lock`: agy holds a lock on it while the conversation is open and leaves the file
+   * when it exits (agy 1.5.19), so only a lock agy holds says it runs.
+   */
+  const antigravity = (ref: AgentSessionRef, locked: ReadonlySet<number> | null): AgentSessionSnapshot =>
+    heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
+
+  /**
+   * `<codexHome>/thread-writer-locks/<threadId>.lock`: whichever Codex process has the thread loaded holds a lock on
+   * it: the interactive CLI for as long as it is open, turn or no turn, and `codex exec`, the app-server service and
+   * the ChatGPT app's bundled Codex too. The CLI deletes the file when it exits; other holders have left it
+   * (codex-cli 0.172.0).
+   */
+  const codex = (ref: AgentSessionRef, locked: ReadonlySet<number> | null): AgentSessionSnapshot =>
+    heldLock(join(deps.dirs.codexHome, "thread-writer-locks"), `${ref.sessionId}.lock`, locked);
 
   return {
     async read(refs) {
@@ -264,8 +281,9 @@ export function createSessionStatusReader(deps: {
         refs.filter((r) => r.harness === "claude-code"),
         out,
       );
-      // Read once per poll, and only when there is an Antigravity session to look for.
-      let locked: ReadonlySet<number> | null | undefined;
+      // Read once per poll for each CLI, and only when there is a session of its to look for.
+      let agyLocked: ReadonlySet<number> | null | undefined;
+      let codexLocked: ReadonlySet<number> | null | undefined;
       for (const ref of refs) {
         switch (ref.harness) {
           case "claude-code":
@@ -275,12 +293,13 @@ export function createSessionStatusReader(deps: {
             break;
           case "antigravity":
             // agy holds its lock itself (a FLOCK under its own pid, agy 1.5.19).
-            if (locked === undefined) locked = deps.probe.lockedInodes(AGENT_HARNESSES.antigravity.cli);
-            out.set(sessionKey(ref), antigravity(ref, locked));
+            if (agyLocked === undefined) agyLocked = deps.probe.lockedInodes(AGENT_HARNESSES.antigravity.cli);
+            out.set(sessionKey(ref), antigravity(ref, agyLocked));
             break;
-          // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
           case "codex":
-            out.set(sessionKey(ref), SNAPSHOT_UNKNOWN);
+            // Every holder seen, the ChatGPT app's bundled Codex included, is named `codex` (codex-cli 0.172.0).
+            if (codexLocked === undefined) codexLocked = deps.probe.lockedInodes(AGENT_HARNESSES.codex.cli);
+            out.set(sessionKey(ref), codex(ref, codexLocked));
             break;
           default:
             assertNever(ref.harness, "harness");
@@ -345,8 +364,9 @@ export function parseProcLocks(text: string): { pid: number; inode: number }[] {
 }
 
 /**
- * The inodes locked by a process whose name starts with `command`. A lock is matched to a file by its inode alone (see
- * the Antigravity reader), so the holder's name keeps another program's lock on a same-numbered file elsewhere out.
+ * The inodes locked by a process whose name starts with `command`. A lock is matched to a file by its inode alone
+ * (see `heldLock` in the session reader), so the holder's name keeps another program's lock on a same-numbered file
+ * elsewhere out.
  */
 export function lockedInodesOf(
   locks: readonly { pid: number; inode: number }[],

@@ -53,12 +53,21 @@ function tempHome() {
     writeFileSync(lock, "");
     return statSync(lock).ino;
   };
+  const codexHome = join(root, ".codex");
+  mkdirSync(join(codexHome, "thread-writer-locks"), { recursive: true });
+  /** Codex's writer lock file for thread `id`; its inode, for a probe to hold. */
+  const codexThreadLock = (id: string): number => {
+    const lock = join(codexHome, "thread-writer-locks", `${id}.lock`);
+    writeFileSync(lock, "");
+    return statSync(lock).ino;
+  };
   return {
     root,
-    dirs: { claudeDir, copilotDir, antigravityDir },
+    dirs: { claudeDir, copilotDir, antigravityDir, codexHome },
     claudeFile,
     copilotLock,
     antigravityConversation,
+    codexThreadLock,
   };
 }
 
@@ -90,6 +99,7 @@ const antigravity = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({
   sessionId,
   cwd,
 });
+const codex = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "codex", sessionId, cwd });
 const C = "3f1e2d4c-5b6a-4789-8a0b-1c2d3e4f5a6b";
 
 describe("Claude Code session status", () => {
@@ -156,7 +166,7 @@ describe("Claude Code session status", () => {
 
   it("says unknown when the sessions folder is missing", async () => {
     const reader = createSessionStatusReader({
-      dirs: { claudeDir: join(tmpdir(), "no-such-claude-dir"), copilotDir: "x", antigravityDir: "x" },
+      dirs: { claudeDir: join(tmpdir(), "no-such-claude-dir"), copilotDir: "x", antigravityDir: "x", codexHome: "x" },
       probe: fakeProbe([1]).probe,
     });
     expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))).toEqual({ status: "unknown", inApp: false });
@@ -263,6 +273,51 @@ describe("Antigravity session status", () => {
     expect(lockedInodesOf(locks, "agy", nameOf)).toEqual(new Set([111, 222]));
     // Each holder's name is read once.
     expect(nameOf).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("Codex session status", () => {
+  it("is running while a codex process holds its thread's writer lock", async () => {
+    const home = tempHome();
+    const inode = home.codexThreadLock(A);
+    home.codexThreadLock(B);
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const out = await reader.read([codex(A), codex(B)]);
+    expect(out.get(sessionKey(codex(A)))).toEqual({ status: "running", inApp: false });
+    // The file without the lock: what `codex exec` and the app-server leave when they let the thread go.
+    expect(out.get(sessionKey(codex(B)))?.status).toBe("not_running");
+    // No file: never opened here, or the CLI deleted it on exit.
+    expect((await reader.read([codex(C)])).get(sessionKey(codex(C)))?.status).toBe("not_running");
+  });
+
+  it("is unknown where locks can't be read, or Codex keeps no writer locks where the board looks", async () => {
+    const home = tempHome();
+    const inode = home.codexThreadLock(A);
+    const blind = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, null).probe });
+    expect((await blind.read([codex(A)])).get(sessionKey(codex(A)))?.status).toBe("unknown");
+    rmSync(join(home.dirs.codexHome, "thread-writer-locks"), { recursive: true });
+    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    expect((await elsewhere.read([codex(A)])).get(sessionKey(codex(A)))?.status).toBe("unknown");
+  });
+
+  it("reads codex's locks once a poll, apart from agy's", async () => {
+    const home = tempHome();
+    const codexInode = home.codexThreadLock(A);
+    const agyInode = home.antigravityConversation(B);
+    home.codexThreadLock(B);
+    home.antigravityConversation(A);
+    const held: Record<string, number[]> = { codex: [codexInode], agy: [agyInode] };
+    const lockedInodes = vi.fn<(command: string) => ReadonlySet<number> | null>(
+      (command) => new Set(held[command] ?? []),
+    );
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockedInodes } });
+    const out = await reader.read([codex(A), codex(B), antigravity(A), antigravity(B)]);
+    expect(lockedInodes.mock.calls.map(([command]) => command).sort()).toEqual(["agy", "codex"]);
+    expect(out.get(sessionKey(codex(A)))?.status).toBe("running");
+    expect(out.get(sessionKey(codex(B)))?.status).toBe("not_running");
+    // agy's lock on a file is not codex's, and the other way round.
+    expect(out.get(sessionKey(antigravity(A)))?.status).toBe("not_running");
+    expect(out.get(sessionKey(antigravity(B)))?.status).toBe("running");
   });
 });
 

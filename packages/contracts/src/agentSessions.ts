@@ -128,7 +128,9 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: false,
-    readsStatus: false,
+    // From the thread's writer lock, which a Codex process holds while it has the thread open; on Linux only
+    // (agentSessions.ts).
+    readsStatus: true,
   },
   "copilot-cli": {
     label: "Copilot CLI",

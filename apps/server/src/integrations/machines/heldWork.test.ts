@@ -251,7 +251,12 @@ describe("what the board shows of work on a machine", () => {
     };
     writeFileSync(join(folder, `${SESSION}.jsonl`), `${JSON.stringify(entry)}\n`);
     const { board, runner, task, machine, sync, link } = await setup({
-      runnerSessionDirs: { claudeDir, copilotDir: join(claudeDir, "copilot"), antigravityDir: join(claudeDir, "agy") },
+      runnerSessionDirs: {
+        claudeDir,
+        copilotDir: join(claudeDir, "copilot"),
+        antigravityDir: join(claudeDir, "agy"),
+        codexHome: join(claudeDir, "codex"),
+      },
     });
     runner.services.links.add(
       task.id,
