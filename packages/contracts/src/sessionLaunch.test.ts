@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentHarness } from "./agentSessions.ts";
+import { AgentHarness } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { EMPTY_MODEL_TIERS, ModelTiers } from "./modelTiers.ts";
 import { CliModel, isTaskWindowName, newSessionArgv, sessionLabel, taskWindowName } from "./sessionLaunch.ts";
@@ -13,6 +13,15 @@ const tierCliEffort = (tiers: ModelTiers, tier: "light" | "deep", harness: Agent
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
 
 describe("new session argv", () => {
+  it("gives each harness its own flags: Copilot CLI's -i and --reasoning-effort reach no other CLI", () => {
+    const COPILOT_ONLY = ["-i", "--reasoning-effort"];
+    for (const harness of AgentHarness.options) {
+      const argv = newSessionArgv({ harness, sessionId: ID, model: null, effort: "high", name: "n", prompt: "p" });
+      for (const flag of COPILOT_ONLY)
+        expect(argv.includes(flag), `${harness} ${flag}`).toBe(harness === "copilot-cli");
+    }
+  });
+
   it("passes Claude Code the prompt as its last argument, after the model, id and name", () => {
     expect(
       newSessionArgv({ harness: "claude-code", sessionId: ID, model: "opus", name: "Implementing #4", prompt: "Go" }),

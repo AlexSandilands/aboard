@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import {
   AGENT_HARNESSES,
   AgentHarness,
+  assertNever,
   type AgentModel,
   type AgentModels,
   type AgentModelsStatus,
@@ -201,22 +202,26 @@ export function createAgentModels(deps: {
     const exe = probes.resolve(command);
     if (!exe) return { ...none, error: configured ? `Not found at ${configured}` : `${command} isn't on PATH` };
     const cliVersion = await probes.version(exe, label).catch(() => null);
+    const found = (models: AgentModel[]): AgentModelsStatus => ({
+      harness,
+      models,
+      cliVersion,
+      scannedAt: new Date(now()).toISOString(),
+      error: null,
+    });
     try {
-      if (harness === "claude-code") {
-        const found = parseClaudeModels(await probes.claudeInit(exe, tmpdir()));
-        return {
-          harness,
-          models: found.models,
-          cliVersion: found.cliVersion ?? cliVersion,
-          scannedAt: new Date(now()).toISOString(),
-          error: null,
-        };
+      switch (harness) {
+        case "claude-code": {
+          const claude = parseClaudeModels(await probes.claudeInit(exe, tmpdir()));
+          return { ...found(claude.models), cliVersion: claude.cliVersion ?? cliVersion };
+        }
+        case "codex":
+          return found(parseCodexModels(await probes.codexModels(exe, tmpdir())));
+        case "copilot-cli":
+          return found(parseCopilotModels(await probes.copilotHelp(exe, tmpdir())));
+        default:
+          return assertNever(harness, "harness");
       }
-      const models =
-        harness === "codex"
-          ? parseCodexModels(await probes.codexModels(exe, tmpdir()))
-          : parseCopilotModels(await probes.copilotHelp(exe, tmpdir()));
-      return { harness, models, cliVersion, scannedAt: new Date(now()).toISOString(), error: null };
     } catch (error) {
       return { ...none, cliVersion, error: messageOf(error).slice(0, 200) };
     }

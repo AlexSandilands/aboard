@@ -102,6 +102,8 @@ export interface HarnessInfo {
    * before it runs. Codex picks its own: a Codex session the board starts is told to link itself (selfLinkLine).
    */
   presetSessionId: boolean;
+  /** Whether the board can read from the harness's own files whether a session is running (AgentSessionStatus). */
+  readsStatus: boolean;
 }
 
 export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
@@ -114,6 +116,7 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     // Claude Code takes `--session-id` with a resume only when it forks (checked on 2.1.325).
     forkIntoArgs: (id, newId) => ["--resume", id, "--fork-session", "--session-id", newId],
     presetSessionId: true,
+    readsStatus: true,
   },
   codex: {
     label: "Codex",
@@ -125,6 +128,7 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: false,
+    readsStatus: false,
   },
   "copilot-cli": {
     label: "Copilot CLI",
@@ -134,8 +138,12 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     forkArgs: null,
     forkIntoArgs: null,
     presetSessionId: true,
+    readsStatus: true,
   },
 };
+
+/** Whether the board can tell a session of this harness is running, from the harness's own files. */
+export const readsSessionStatus = (harness: AgentHarness): boolean => AGENT_HARNESSES[harness].readsStatus;
 
 /**
  * The command that resumes (or forks) a session, as argv. A fork goes into `newId` when given one; pass it only when

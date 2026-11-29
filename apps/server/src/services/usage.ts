@@ -1,4 +1,5 @@
 import {
+  assertNever,
   addTokenUsage,
   EMPTY_TOKEN_USAGE,
   estimateCostUsd,
@@ -113,8 +114,18 @@ const BUILT_IN_ONLY: ModelPrices = () => ({
 
 type StoredCursor = { guard: string; s: unknown };
 
-const readerFor = (harness: AgentHarness, sessionId: string): UsageReader<unknown> | null =>
-  harness === "claude-code" ? claudeUsageReader(sessionId) : harness === "codex" ? codexUsageReader : null;
+const readerFor = (harness: AgentHarness, sessionId: string): UsageReader<unknown> | null => {
+  switch (harness) {
+    case "claude-code":
+      return claudeUsageReader(sessionId);
+    case "codex":
+      return codexUsageReader;
+    case "copilot-cli":
+      return null;
+    default:
+      return assertNever(harness, "harness");
+  }
+};
 
 export function createUsageService(
   core: Core,
@@ -170,13 +181,19 @@ export function createUsageService(
   };
 
   const filesOf = (harness: AgentHarness, sessionId: string, cwd: string | null | undefined) => {
-    if (harness === "claude-code") return claudeUsageFiles(deps.dirs.claudeDir, sessionId, cwd ?? undefined);
-    if (harness === "codex") {
-      const file = codexUsageFile(deps.dirs.codexHome, sessionId);
-      return file ? [file] : [];
+    switch (harness) {
+      case "claude-code":
+        return claudeUsageFiles(deps.dirs.claudeDir, sessionId, cwd ?? undefined);
+      case "codex": {
+        const file = codexUsageFile(deps.dirs.codexHome, sessionId);
+        return file ? [file] : [];
+      }
+      // Not read yet (docs/features/token-usage.md#copilot-cli).
+      case "copilot-cli":
+        return [];
+      default:
+        return assertNever(harness, "harness");
     }
-    // Copilot CLI: not read yet (docs/features/token-usage.md#copilot-cli).
-    return [];
   };
 
   /** Reads a session's files; null when it has none here. */
@@ -484,8 +501,8 @@ export function createUsageService(
               sharedWith: others(usage.tasksForSession(key)),
             },
             rows,
-            // The board has no reader for Copilot CLI yet (token-usage.md), so the row says not tracked.
-            rows.length === 0 && key.harness === "copilot-cli",
+            // A harness the board has no reader for (Copilot CLI, Antigravity: token-usage.md) says not tracked.
+            rows.length === 0 && key.harness !== "t3" && readerFor(key.harness, key.sessionId) === null,
             price,
           ),
         );

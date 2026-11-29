@@ -22,6 +22,7 @@ import {
   type ResumeSessionInput,
   type TaskLink,
   type TerminalInfo,
+  assertNever,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
@@ -232,9 +233,19 @@ export function createSessionStatusReader(deps: {
         out,
       );
       for (const ref of refs) {
-        if (ref.harness === "copilot-cli") out.set(sessionKey(ref), copilot(ref));
-        // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
-        else if (ref.harness === "codex") out.set(sessionKey(ref), { status: "unknown", inApp: false });
+        switch (ref.harness) {
+          case "claude-code":
+            break;
+          case "copilot-cli":
+            out.set(sessionKey(ref), copilot(ref));
+            break;
+          // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
+          case "codex":
+            out.set(sessionKey(ref), { status: "unknown", inApp: false });
+            break;
+          default:
+            assertNever(ref.harness, "harness");
+        }
       }
       return out;
     },

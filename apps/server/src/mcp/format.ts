@@ -1,4 +1,5 @@
 import {
+  readsSessionStatus,
   storedTaskNumber,
   taskLabel,
   AGENT_HARNESSES,
@@ -464,11 +465,10 @@ export function missingLinkHints(
     !task.links.some((l) => l.kind === "agent_session" && l.ref.harness === sessionHarness);
   if (needsSession) {
     const example = task.kind === "epic" ? "Orchestrating" : "Implementing";
-    // The board can't read a Codex session's state, so all it offers there is resuming it.
-    const why =
-      sessionHarness === "codex"
-        ? "so the user can reopen it in a terminal from the board"
-        : "so the user can see it running and reopen it in a terminal from the board";
+    // The board can't read every harness's session state; where it can't, all it offers is resuming the session.
+    const why = readsSessionStatus(sessionHarness)
+      ? "so the user can see it running and reopen it in a terminal from the board"
+      : "so the user can reopen it in a terminal from the board";
     hints.push(
       `Your session: only if you're working on this ${noun}, ${selfLinkCall(sessionHarness, ref, `<what this session does, e.g. ${example} #N>`)}, ${why}`,
     );

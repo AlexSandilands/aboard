@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cliEffortFor, type AgentModels, type ProviderSetting } from "@repo/contracts";
+import { AgentHarness, cliEffortFor, type AgentModels, type ProviderSetting } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -301,6 +301,20 @@ function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number }
 const of = (r: AgentModels, harness: string) => r.harnesses.find((h) => h.harness === harness)!;
 
 describe("agent models", () => {
+  it("asks each CLI only its own way, so no harness falls back to another's scan", async () => {
+    const asked: string[] = [];
+    const { svc } = service({
+      claudeInit: () => (asked.push("claude-code"), Promise.resolve(CLAUDE_OUTPUT)),
+      codexModels: () => (asked.push("codex"), Promise.resolve(CODEX_PAGES)),
+      copilotHelp: () => (asked.push("copilot-cli"), Promise.resolve(COPILOT_HELP)),
+    });
+    for (const harness of AgentHarness.options) {
+      asked.length = 0;
+      const result = await svc.harness(harness);
+      expect({ harness, error: result.error, asked }).toEqual({ harness, error: null, asked: [harness] });
+    }
+  });
+
   it("scans every CLI and says when and from which version", async () => {
     const { svc } = service({}, { now: () => Date.UTC(2026, 9, 20, 12) });
     const result = await svc.status();
