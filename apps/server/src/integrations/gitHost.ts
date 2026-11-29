@@ -12,6 +12,7 @@ import type {
   PrSnapshot,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
+import { messageOf } from "./util.ts";
 
 // Everything the board does on a git host, behind one interface so another host (GitLab, Bitbucket, Gitea) can plug in
 // without touching the poller, merges, Autopilot, prompts or the run tools (docs/decisions/0014-git-hosts.md). GitHub
@@ -37,10 +38,47 @@ export class GitHostError extends Error {
     readonly reason: GitHostErrorReason,
     readonly host: string,
     message: string,
+    /** With `rate-limited`: when the host's limit resets (ISO), when it said. */
+    readonly resetAt: string | null = null,
   ) {
     super(message);
     this.name = "GitHostError";
   }
+}
+
+/** A used-up API limit a failure stands for: the host, and when it resets if known. */
+export interface RateLimitHit {
+  host: string;
+  resetAt: string | null;
+}
+
+/**
+ * The rate limit behind a failure, or null when it is something else. Looks through wrappers: an AppError made from
+ * one keeps it in `details.rateLimit`, and an Error rethrown around one keeps it as its `cause`.
+ */
+export function rateLimitOf(error: unknown): RateLimitHit | null {
+  for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {
+    if (e instanceof GitHostError) {
+      return e.reason === "rate-limited" ? { host: e.host, resetAt: e.resetAt } : null;
+    }
+    if (e instanceof AppError) {
+      const hit = (e.details as { rateLimit?: RateLimitHit } | undefined)?.rateLimit;
+      if (hit) return hit;
+    }
+    e = e instanceof Error ? e.cause : null;
+  }
+  return null;
+}
+
+/**
+ * A failure as an AppError with its message (after `prefix`), for callers that show it. A rate limit stays one: a
+ * CONFLICT that keeps the hit in `details.rateLimit`, so `rateLimitOf` still finds it.
+ */
+export function toAppError(error: unknown, prefix = ""): AppError {
+  if (error instanceof AppError) return error;
+  const rateLimit = rateLimitOf(error);
+  const message = `${prefix}${messageOf(error)}`;
+  return rateLimit ? new AppError("CONFLICT", message, { rateLimit }) : new AppError("VALIDATION", message);
 }
 
 /**

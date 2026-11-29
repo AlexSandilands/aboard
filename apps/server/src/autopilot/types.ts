@@ -35,6 +35,11 @@ export interface Candidate {
   startsNoAgent?: boolean;
   /** Kept on the run's record from the start, a dry run's included; an output the action returns replaces it. */
   output?: Record<string, unknown>;
+  /**
+   * The git host the action works on (a PR's `github.com`). While a run deferred for that host's API rate limit waits
+   * for the reset, the engine holds the candidate unrecorded, rather than start work the host would refuse.
+   */
+  gitHost?: string;
 }
 
 /** One project where the automation is on, with its effective config there. */

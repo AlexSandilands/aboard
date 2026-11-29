@@ -30,6 +30,7 @@ import {
   isSupersededRun,
   parseLogins,
   resolveAutopilot,
+  RateLimitDeferralOutput,
   RETRIED_PREFIX,
   RUN_DELETE_MIN_AGE_MS,
   RUN_PAGE_DEFAULT,
@@ -300,6 +301,12 @@ export interface AutopilotService {
   rekey(runId: string, dedupeKey: string): AutopilotRun;
   /** Ends a run with the action's result, logging it on the task. */
   finish(runId: string, result: ActionResult): AutopilotRun;
+  /**
+   * The runs deferred for a host's API rate limit (`rate_limited`, RateLimitDeferralOutput): each whose `retryAt` has
+   * come is retired as by `retry` (unflagged), so the engine does its work again. Returns the hosts the rest still
+   * hold, each with the latest `retryAt` among its runs.
+   */
+  releaseRateLimited(now: Date): Map<string, string>;
   /**
    * Records that a run's job was given up on because `machineId` couldn't be reached, so that once it is reached
    * again how the job really ended can be read there (remote-machines.md#a-machine-that-couldnt-be-reached).
@@ -1346,6 +1353,43 @@ export function createAutopilotService(
       );
       if (finished.status === "failed") autoPauseAfter(finished);
       return finished;
+    },
+    releaseRateLimited(now) {
+      const held = new Map<string, string>();
+      const due: AutopilotRun[] = [];
+      for (const run of repos.autopilotRuns.deferredBy("rate_limited")) {
+        const parsed = RateLimitDeferralOutput.safeParse(run.output);
+        // A run without a time to wait for (written by hand, or by another version) waits no longer.
+        const retryAt = parsed.success ? Date.parse(parsed.data.retryAt) : NaN;
+        if (!parsed.success || !(retryAt > now.getTime())) {
+          due.push(run);
+          continue;
+        }
+        const host = parsed.data.rateLimitedHost;
+        const until = held.get(host);
+        if (!until || Date.parse(until) < retryAt) held.set(host, parsed.data.retryAt);
+      }
+      if (due.length > 0) {
+        const at = nowIso();
+        core.write((fx) => {
+          for (const run of due) {
+            const retired: AutopilotRun = { ...run, dedupeKey: retiredKey(run), needsAttention: false, updatedAt: at };
+            repos.autopilotRuns.update(retired);
+            written(retired);
+            if (run.taskId) {
+              fx.log(run.taskId, AUTOPILOT_ACTOR, "autopilot_run", {
+                automation: run.automation,
+                title: titleOf(run.automation),
+                status: "retried",
+                reason: "rate_limit",
+                summary: run.summary,
+              });
+            }
+          }
+          fx.autopilot();
+        });
+      }
+      return held;
     },
     markUnreachable(runId, machineId) {
       runOf(runId);

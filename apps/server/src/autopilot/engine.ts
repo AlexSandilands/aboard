@@ -1,5 +1,6 @@
 import {
   AUTOPILOT_ACTOR,
+  clockTime,
   taskLabel,
   type AutopilotEngineSettings,
   type AutopilotRun,
@@ -7,6 +8,7 @@ import {
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
+import { rateLimitOf, type RateLimitHit } from "../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/machines/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
@@ -17,6 +19,7 @@ import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
   NO_RUNNER,
+  type ActionResult,
   type Automation,
   type AutomationConfig,
   type Candidate,
@@ -31,6 +34,10 @@ const DEFAULT_BOARD_URL = "http://127.0.0.1:5317";
 export const AUTOPILOT_DEBOUNCE_MS = 1_000;
 /** Background actions that aren't agents (shell commands, digests) going at once; the rest wait for a later pass. */
 export const AUTOPILOT_BACKGROUND_MAX = 4;
+/** How long a run deferred for a rate limit waits when the host didn't say when the limit resets. */
+export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
+/** A pass this long after a rate limit's reset, so the host's clock and ours needn't agree to the second. */
+const RESET_SLACK_MS = 5_000;
 
 const IGNORED_EVENTS: ReadonlySet<string> = new Set([
   "task.detail_changed",
@@ -102,6 +109,8 @@ export function createAutopilotEngine(deps: {
     !task.hold || !deps.freshness || deps.freshness.settled(task.hold.machineId);
   let debounce: NodeJS.Timeout | null = null;
   let unsubscribe: (() => void) | null = null;
+  /** A pass at the next rate limit reset, so held work starts then rather than at the next tick. */
+  let resetTimer: { at: number; timer: NodeJS.Timeout } | null = null;
 
   /**
    * Runs one of the engine's own writes. Events published meanwhile are its own and start no pass: dedupe keys
@@ -192,6 +201,20 @@ export function createAutopilotEngine(deps: {
       logEnded(s, finished, startedAt);
       ended(finished);
     } catch (error) {
+      // The host's API limit ran out: put the work off until it resets, unflagged (nobody needs to do anything).
+      const limit = rateLimitOf(error);
+      if (limit) {
+        try {
+          const deferred = self(() => s.autopilot.finish(run.id, rateLimitDeferral(run, limit, now(), gitHosts)));
+          logEnded(s, deferred, startedAt);
+          ended(deferred);
+          wakeAt(Date.parse(String(deferred.output?.retryAt)));
+          return;
+        } catch (finishError) {
+          log.warn(`[autopilot] couldn't record ${automation.key} deferring: ${messageOf(finishError)}`);
+          return;
+        }
+      }
       try {
         const failed = self(() =>
           s.autopilot.finish(run.id, {
@@ -229,7 +252,29 @@ export function createAutopilotEngine(deps: {
     return done;
   };
 
-  const runAutomation = async (s: Services, automation: Automation, engine: AutopilotEngineSettings, at: Date) => {
+  /** Starts a pass just after `at` (a rate limit's reset), unless one is already set for no later. */
+  const wakeAt = (at: number) => {
+    if (!unsubscribe || !Number.isFinite(at)) return;
+    if (resetTimer && resetTimer.at <= at && resetTimer.at > now().getTime()) return;
+    if (resetTimer) clearTimeout(resetTimer.timer);
+    const handle = setTimeout(
+      () => {
+        resetTimer = null;
+        void pass();
+      },
+      Math.max(0, at - now().getTime()) + RESET_SLACK_MS,
+    );
+    handle.unref?.();
+    resetTimer = { at, timer: handle };
+  };
+
+  const runAutomation = async (
+    s: Services,
+    automation: Automation,
+    engine: AutopilotEngineSettings,
+    at: Date,
+    held: ReadonlyMap<string, string>,
+  ) => {
     const board = s.autopilot.resolve(automation, null);
     // A project is looked at where it is on, and where one of its epics is: the check returns every task of the
     // project there, and the per-task resolve below keeps the ones the epic's setting reaches.
@@ -337,6 +382,8 @@ export function createAutopilotEngine(deps: {
         continue;
       }
       if (s.autopilot.hasRun(automation.key, candidate.dedupeKey, false)) continue;
+      // Its host's API limit ran out: unrecorded, so the first pass after the reset starts it.
+      if (candidate.gitHost && held.has(candidate.gitHost.toLowerCase())) continue;
       // Held candidates aren't recorded: a later pass picks them up once there is room.
       if (automation.needsAgent && !candidate.startsNoAgent && agentHold(s, engine, at)) continue;
       if (automation.background && !automation.needsAgent && background >= AUTOPILOT_BACKGROUND_MAX) continue;
@@ -365,9 +412,17 @@ export function createAutopilotEngine(deps: {
     }
     if (s.autopilot.status().paused) return;
     const engine = s.autopilot.engine();
+    // Work deferred for a rate limit is taken up again once it reset; until then its host holds new work.
+    let held = new Map<string, string>();
+    try {
+      held = self(() => s.autopilot.releaseRateLimited(at));
+    } catch (error) {
+      log.warn(`[autopilot] couldn't release rate-limited runs: ${messageOf(error)}`);
+    }
+    for (const until of held.values()) wakeAt(Date.parse(until));
     for (const automation of s.autopilot.automations()) {
       if (deps.placement && !deps.placement.runsHere(automation)) continue;
-      await runAutomation(s, automation, engine, at).catch((error: unknown) => {
+      await runAutomation(s, automation, engine, at, held).catch((error: unknown) => {
         log.warn(`[autopilot] ${automation.key} failed: ${messageOf(error)}`);
       });
     }
@@ -414,8 +469,31 @@ export function createAutopilotEngine(deps: {
       unsubscribe = null;
       if (timer) clearInterval(timer);
       if (debounce) clearTimeout(debounce);
+      if (resetTimer) clearTimeout(resetTimer.timer);
       timer = null;
       debounce = null;
+      resetTimer = null;
     },
+  };
+}
+
+/**
+ * How a run that hit a host's API rate limit ends: skipped and deferred until the reset (or RATE_LIMIT_FALLBACK_MS when
+ * the host didn't say), with no flag. Its output keeps what the candidate left there, plus the host and the time.
+ */
+export function rateLimitDeferral(
+  run: AutopilotRun,
+  limit: RateLimitHit,
+  at: Date,
+  gitHosts: Pick<GitHostActions, "definitionFor">,
+): ActionResult {
+  const reset = limit.resetAt ? Date.parse(limit.resetAt) : NaN;
+  const retryAt = new Date(reset > at.getTime() ? reset : at.getTime() + RATE_LIMIT_FALLBACK_MS).toISOString();
+  const label = gitHosts.definitionFor(limit.host).label;
+  return {
+    status: "skipped",
+    deferred: "rate_limited",
+    summary: `${run.summary}: waiting for ${label}'s API rate limit on ${limit.host} to reset at ${clockTime(retryAt)}`,
+    output: { ...run.output, rateLimitedHost: limit.host.toLowerCase(), retryAt },
   };
 }

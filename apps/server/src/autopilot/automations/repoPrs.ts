@@ -26,7 +26,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import { StaleReviewError, isTransientHostError, type RepoPr } from "../../integrations/gitHost.ts";
+import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
@@ -417,6 +417,7 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
           : `review ${item.repo}#${item.number} by ${item.author} at ${item.headOid.slice(0, 7)} (${item.plan.mode}, round ${item.plan.round} of ${item.plan.maxRounds})`,
         projectId: project.id,
         data: { ...item, attempt },
+        gitHost: item.host,
       });
     }
   }
@@ -800,7 +801,8 @@ async function settleThreads(
  * is thrown, failing the run.
  */
 function retryLater(error: unknown, item: RepoPrData): ActionResult {
-  if (!isTransientHostError(error)) throw error;
+  // A used-up rate limit is the engine's to defer until the reset, using up no try.
+  if (!isTransientHostError(error) || rateLimitOf(error)) throw error;
   const attempt = item.attempt ?? 1;
   if (attempt < REPO_REVIEW_ATTEMPTS) {
     return {

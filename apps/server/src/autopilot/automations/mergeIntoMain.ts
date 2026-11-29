@@ -1,7 +1,7 @@
 import { taskLabel, AUTOPILOT_MERGE_EPIC_PRS, type AutopilotRun, type TaskSummary } from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { AppError } from "../../errors.ts";
-import { isTransientHostError } from "../../integrations/gitHost.ts";
+import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { autoMergeVerdict } from "../../integrations/mergeTaskPr.ts";
 import { MergeTargetError } from "../../integrations/prMerge.ts";
@@ -162,6 +162,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
       summary: `merge PR #${link.ref.number} of ${taskLabel(task)} into ${base}`,
       taskId: task.id,
       data,
+      gitHost: link.ref.host,
     });
   }
   return out;
@@ -238,6 +239,8 @@ export async function mainMergeAction(
         output: approvalRefusal(services.links.get(verdict.link.id)),
       };
     }
+    // The host's API limit ran out: the engine defers the run to the reset, using up no try.
+    if (rateLimitOf(error)) throw error;
     const passing =
       (error instanceof AppError && error.code === "CONFLICT") || PASSING.test(message) || isTransientHostError(error);
     if (passing && data.attempt < MAIN_MERGE_ATTEMPTS) {

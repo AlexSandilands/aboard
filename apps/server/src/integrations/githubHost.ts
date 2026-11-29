@@ -1,10 +1,19 @@
-import { GITHUB_HOST, PrMergeState, prReviewHeader, type PrRef, type PrSnapshot } from "@repo/contracts";
+import {
+  GITHUB_HOST,
+  PrMergeState,
+  prReviewHeader,
+  rateLimitMessage,
+  type PrRef,
+  type PrSnapshot,
+} from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../errors.ts";
 import { defaultRunGh, GhError, type RunGh } from "./gh.ts";
 import {
   isTransientHostError,
   StaleReviewError,
+  toAppError,
+  type RateLimitHit,
   type GitHost,
   type MergeTarget,
   type PostedReview,
@@ -261,15 +270,22 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
         `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
       );
     }
+    // Signed in, but the API won't answer until the reset: say so, rather than send requests that are refused.
+    const limit = gh.rateLimit(host);
+    if (limit) {
+      const h = host.toLowerCase();
+      throw new AppError("CONFLICT", rateLimitMessage(GITHUB_HOST.label, h, limit.resetAt), {
+        rateLimit: { host: h, resetAt: limit.resetAt } satisfies RateLimitHit,
+      });
+    }
   };
 
-  /** Runs `fn`, turning anything but an AppError into one with the failure's message. */
+  /** Runs `fn`, turning anything but an AppError into one with the failure's message (and the rate limit, if one). */
   const asAppError = async <T>(fn: () => Promise<T>, prefix = ""): Promise<T> => {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw new AppError("VALIDATION", `${prefix}${messageOf(error)}`);
+      throw toAppError(error, prefix);
     }
   };
 
@@ -481,7 +497,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
         // Say whose failure it is: the card would otherwise read like one of ours. The reason stays, so a caller can
         // tell a failure that may pass from one that won't.
         const message = `GitHub couldn't post the review: ${messageOf(error)}`;
-        if (error instanceof GithubApiError) throw new GithubApiError(error.kind, error.host, message);
+        if (error instanceof GithubApiError) throw new GithubApiError(error.kind, error.host, message, error.resetAt);
         throw new AppError("VALIDATION", message);
       }
     },
@@ -530,7 +546,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
       try {
         await api.graphql(host, RESOLVE_THREAD_MUTATION, { threadId });
       } catch (error) {
-        throw new AppError("VALIDATION", `GitHub couldn't resolve the review thread: ${messageOf(error)}`);
+        throw toAppError(error, "GitHub couldn't resolve the review thread: ");
       }
     },
     async ensurePr(input) {

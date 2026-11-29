@@ -1,14 +1,20 @@
+import { readFileSync } from "node:fs";
+import { clockTime } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { AppError } from "../errors.ts";
 import { GhError, type RunGh } from "./gh.ts";
 import {
   classifyGraphqlResponse,
+  classifyRestResponse,
   createGhTokens,
   createGithubApi,
   GithubApiError,
   githubGraphqlUrl,
   parseGhAuthStatus,
+  parseGhRateLimit,
+  rateLimitResetAt,
 } from "./githubApi.ts";
-import { isTransientHostError } from "./gitHost.ts";
+import { isTransientHostError, rateLimitOf, toAppError } from "./gitHost.ts";
 import type { FetchFn } from "./t3.ts";
 
 // Built at runtime so no token-shaped literal sits in the source.
@@ -102,8 +108,15 @@ describe("parseGhAuthStatus", () => {
       },
     });
     expect(parseGhAuthStatus(stdout)).toEqual([
-      { host: "github.com", login: "me", authenticated: true },
-      { host: "ghe.example.com", login: "work", authenticated: false },
+      { host: "github.com", login: "me", authenticated: true, rateLimited: false },
+      { host: "ghe.example.com", login: "work", authenticated: false, rateLimited: false },
+    ]);
+  });
+
+  it("marks a host whose only login failed on the API's rate limit, not as signed in", () => {
+    const stdout = readFileSync(new URL("./fixtures/gh/auth-status-rate-limited.json", import.meta.url), "utf8");
+    expect(parseGhAuthStatus(stdout)).toEqual([
+      { host: "github.com", login: "octo", authenticated: false, rateLimited: true },
     ]);
   });
 
@@ -111,6 +124,35 @@ describe("parseGhAuthStatus", () => {
     expect(parseGhAuthStatus("github.com\n  ✓ Logged in to github.com")).toBeNull();
     expect(parseGhAuthStatus(JSON.stringify({ nope: 1 }))).toBeNull();
     expect(parseGhAuthStatus("")).toBeNull();
+  });
+});
+
+describe("parseGhRateLimit", () => {
+  const stdout = readFileSync(new URL("./fixtures/gh/rate-limit.json", import.meta.url), "utf8");
+
+  it("reads the used-up limit and when it resets", () => {
+    expect(parseGhRateLimit(stdout, Date.parse("2026-11-28T19:30:00Z"))).toEqual({
+      resource: "core",
+      resetAt: "2026-11-28T19:54:00.000Z",
+    });
+  });
+
+  it("is null once the reset has passed, and throws on output that isn't the shape", () => {
+    expect(parseGhRateLimit(stdout, Date.parse("2026-11-28T19:55:00Z"))).toBeNull();
+    expect(() => parseGhRateLimit("{}", 0)).toThrow(/resources/);
+  });
+});
+
+describe("rateLimitOf", () => {
+  it("finds a rate limit through an AppError and an error's cause, and nothing else", () => {
+    const hit = new GithubApiError("rate_limited", "github.com", "limited", "2026-11-28T19:54:00.000Z");
+    const app = toAppError(hit, "Could not read: ");
+    expect(app).toMatchObject({ code: "CONFLICT", message: "Could not read: limited" });
+    expect(rateLimitOf(app)).toEqual({ host: "github.com", resetAt: "2026-11-28T19:54:00.000Z" });
+    expect(rateLimitOf(new Error("after 3 tries", { cause: app }))).toEqual(rateLimitOf(hit));
+    expect(rateLimitOf(new GithubApiError("request", "github.com", "rate limit"))).toBeNull();
+    expect(rateLimitOf(new AppError("VALIDATION", "API rate limit"))).toBeNull();
+    expect(toAppError(new Error("boom"))).toMatchObject({ code: "VALIDATION", message: "boom" });
   });
 });
 
@@ -221,6 +263,44 @@ describe("classifyGraphqlResponse", () => {
         ),
       ),
     ).toBe("rate_limited");
+  });
+
+  it("says when a used-up limit resets, from x-ratelimit-reset or retry-after", () => {
+    const reset = Date.parse("2026-11-28T19:54:00Z") / 1000;
+    const thrown = (fn: () => unknown): GithubApiError => {
+      try {
+        fn();
+      } catch (error) {
+        if (error instanceof GithubApiError) return error;
+      }
+      throw new Error("expected a GithubApiError");
+    };
+    const primary = thrown(() =>
+      classifyRestResponse(
+        "github.com",
+        403,
+        headers({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) }),
+        JSON.stringify({ message: "API rate limit exceeded for user ID 1." }),
+      ),
+    );
+    expect(primary).toMatchObject({
+      kind: "rate_limited",
+      reason: "rate-limited",
+      resetAt: "2026-11-28T19:54:00.000Z",
+    });
+    expect(primary.message).toBe(
+      `GitHub API rate limit reached on github.com, resets at ${clockTime(primary.resetAt!)}`,
+    );
+    expect(rateLimitOf(primary)).toEqual({ host: "github.com", resetAt: "2026-11-28T19:54:00.000Z" });
+
+    const now = Date.parse("2026-11-28T19:00:00Z");
+    expect(rateLimitResetAt(headers({ "retry-after": "60", "x-ratelimit-reset": String(reset) }), now)).toBe(
+      "2026-11-28T19:01:00.000Z",
+    );
+    expect(rateLimitResetAt(headers(), now)).toBeNull();
+    const unknown = thrown(() => classifyGraphqlResponse("github.com", 429, headers(), ""));
+    expect(unknown.resetAt).toBeNull();
+    expect(unknown.message).toBe("GitHub API rate limit reached on github.com");
   });
 
   it("treats a GraphQL errors list as a failure with GitHub's message", () => {

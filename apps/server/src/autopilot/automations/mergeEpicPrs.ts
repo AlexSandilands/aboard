@@ -13,7 +13,7 @@ import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { MergeTargetError } from "../../integrations/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
-import { isTransientHostError } from "../../integrations/gitHost.ts";
+import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import type { Services } from "../../services/types.ts";
 import {
@@ -317,6 +317,7 @@ function intoEpicBranches(services: Services, tasks: readonly TaskSummary[], now
             summary: `merge PR #${link.ref.number} of ${taskLabel(task)} into ${branch}`,
             taskId: task.id,
             data,
+            gitHost: link.ref.host,
           },
         ];
       }),
@@ -417,6 +418,8 @@ async function actEpic(
           output: approvalRefusal(services.links.get(link.id)),
         };
       }
+      // The host's API limit ran out: the engine defers the run to the reset, using up no try.
+      if (rateLimitOf(error)) throw error;
       // A race (another PR just merged into the branch, a push) or a network error may pass: try again next pass.
       const passing =
         (error instanceof AppError && error.code === "CONFLICT") ||

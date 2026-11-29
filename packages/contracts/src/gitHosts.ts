@@ -53,11 +53,20 @@ export const GIT_HOST_DEFINITIONS: Record<GitHostKind, GitHostDefinition> = { gi
 
 export const gitHostDefinition = (kind: GitHostKind): GitHostDefinition => GIT_HOST_DEFINITIONS[kind];
 
+/** A host's API allowance that ran out: which one (GitHub's `core`, `graphql`, …) and when it comes back. */
+export const GitHostRateLimit = z.object({ resource: z.string(), resetAt: z.string() });
+export type GitHostRateLimit = z.infer<typeof GitHostRateLimit>;
+
 /** One host the CLI holds a login for. */
 export const GitHostAccount = z.object({
   host: z.string(),
   login: z.string().nullable(),
   authenticated: z.boolean(),
+  /**
+   * Set while the host's API limit is used up. The login still counts as signed in: the CLI can't check it until the
+   * reset, which is not the same as being signed out. Absent or null otherwise.
+   */
+  rateLimit: GitHostRateLimit.nullable().optional(),
 });
 export type GitHostAccount = z.infer<typeof GitHostAccount>;
 
@@ -75,3 +84,15 @@ export const GitHostStatus = z.object({
   accounts: z.array(GitHostAccount),
 });
 export type GitHostStatus = z.infer<typeof GitHostStatus>;
+
+/** "19:54" in the local time zone, for when a rate limit resets. */
+export function clockTime(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** What the board says of a used-up API limit: "GitHub API rate limit reached on github.com, resets at 19:54". */
+export function rateLimitMessage(label: string, host: string | null, resetAt: string | null): string {
+  const on = host ? ` on ${host}` : "";
+  return `${label} API rate limit reached${on}${resetAt ? `, resets at ${clockTime(resetAt)}` : ""}`;
+}

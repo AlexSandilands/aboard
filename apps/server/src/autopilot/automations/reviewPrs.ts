@@ -38,6 +38,7 @@ import { GITHUB_HOST, type GitHostDefinition } from "@repo/contracts";
 import { z } from "zod";
 import {
   isTransientHostError,
+  rateLimitOf,
   StaleReviewError,
   type PostedReview,
   type ReviewComment,
@@ -636,6 +637,7 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
               : `review PR #${ref.number} at ${shortSha(headOid)} (round ${round} of ${maxRounds})`,
             taskId: task.id,
             data,
+            gitHost: ref.host,
           },
         ];
       });
@@ -776,6 +778,8 @@ async function reviewTaskPr(
   try {
     return await postReview(candidate, ctx, resolution);
   } catch (error) {
+    // The engine defers a rate limit to the reset; that isn't a failed review.
+    if (rateLimitOf(error)) throw error;
     // A resolution review that failed used no round: its basis says so to the next check.
     return {
       status: "failed",
@@ -885,6 +889,8 @@ async function postReview(
         };
       }
     }
+    // The host's API limit ran out: the engine defers the run to the reset, which uses up no try.
+    if (rateLimitOf(error)) throw error;
     // GitHub failing in passing (an internal error, the network) after the agent had read: post again on the next pass.
     // Nothing was posted, so no round was used. The agent's own failures aren't retried here.
     if (posting && isTransientHostError(error)) {

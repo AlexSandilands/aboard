@@ -1,7 +1,6 @@
 import type { TaskLink } from "@repo/contracts";
-import { AppError } from "../errors.ts";
 import type { LinksService, SettingsService } from "../services/types.ts";
-import { isHostWideError, type GitHost } from "./gitHost.ts";
+import { isHostWideError, toAppError, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 import {
   isOlderThan,
@@ -249,7 +248,7 @@ export function createPrPoller(deps: {
       try {
         await readOne(host, link as RefPrLink);
       } catch (error) {
-        throw new AppError("VALIDATION", `Could not fetch PR: ${messageOf(error)}`);
+        throw toAppError(error, "Could not fetch PR: ");
       }
       return true;
     },

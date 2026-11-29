@@ -1152,6 +1152,7 @@ export const fixPrs = defineAutomation({
             summary: `fix PR #${ref.number} at ${shortSha(snapshot.headOid)}: ${describeTriggers(left.map((t) => t.kind))} (${describeAttempt(data)})`,
             taskId: task.id,
             data,
+            gitHost: ref.host,
           });
           return out;
         };
@@ -1186,6 +1187,7 @@ export const fixPrs = defineAutomation({
                       : `read the review threads your account answered last on PR #${ref.number} (${resolvable.length} to read)`,
                     taskId: task.id,
                     startsNoAgent: true,
+                    gitHost: ref.host,
                     data: {
                       resolve: true,
                       linkId: link.id,

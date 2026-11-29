@@ -1,7 +1,7 @@
-import type { GitHostAccount, GitHostStatus } from "@repo/contracts";
+import type { GitHostAccount, GitHostRateLimit, GitHostStatus } from "@repo/contracts";
 import { GITHUB_HOST } from "@repo/contracts";
 import { GhError, type RunGh } from "./gh.ts";
-import { parseGhAuthStatus } from "./githubApi.ts";
+import { parseGhAuthStatus, parseGhRateLimit, type GhAuthAccount } from "./githubApi.ts";
 import { messageOf } from "./util.ts";
 
 // Whether gh is installed and which hosts it is signed in to: what decides which PRs are polled and where a token may
@@ -20,7 +20,7 @@ export interface GhStatus {
   /** The last status read; the first call starts a check. */
   current(): GitHostStatus;
   check(): Promise<GitHostStatus>;
-  /** The status, read again when older than GH_STATUS_INTERVAL_MS. */
+  /** The status, read again when older than GH_STATUS_INTERVAL_MS, or once a rate limit it saw has reset. */
   ensure(): Promise<GitHostStatus>;
   /** The hosts gh is signed in to, on the last status read. */
   signedInHosts(): GitHostAccount[];
@@ -29,9 +29,12 @@ export interface GhStatus {
    * github.com: an env token such as GH_ENTERPRISE_TOKEN would otherwise go to any host a link names.
    */
   signedInTo(host: string): boolean;
+  /** The host's used-up API limit, on the last status read, while it hasn't reset yet; else null. */
+  rateLimit(host: string): GitHostRateLimit | null;
 }
 
-export function createGhStatus(runGh: RunGh): GhStatus {
+export function createGhStatus(runGh: RunGh, opts: { now?: () => number } = {}): GhStatus {
+  const now = opts.now ?? Date.now;
   let status: GitHostStatus = {
     kind: "github",
     available: false,
@@ -66,8 +69,9 @@ export function createGhStatus(runGh: RunGh): GhStatus {
       // gh exits non-zero when a login has gone bad, but still prints every host.
       stdout = error instanceof GhError ? error.stdout : "";
     }
-    const accounts = parseGhAuthStatus(stdout);
-    if (accounts) {
+    const parsed = parseGhAuthStatus(stdout);
+    if (parsed) {
+      const accounts = await Promise.all(parsed.map(confirmRateLimit));
       const authenticated = accounts.some((h) => h.authenticated);
       return {
         ...base,
@@ -87,10 +91,25 @@ export function createGhStatus(runGh: RunGh): GhStatus {
     }
   };
 
+  /**
+   * A login gh called invalid only because the API's limit ran out. `gh api rate_limit` doesn't count against the limit
+   * and answers only a token the host accepts, so it working proves the login is good: the host keeps it signed in
+   * (its token may go there, ADR 0006), with the limit and when it resets. When it fails, the login stays signed out.
+   */
+  const confirmRateLimit = async ({ rateLimited, ...account }: GhAuthAccount): Promise<GitHostAccount> => {
+    if (!rateLimited) return account;
+    try {
+      const out = await runGh(["api", "rate_limit", "--hostname", account.host], { timeoutMs: 15_000 });
+      return { ...account, authenticated: true, rateLimit: parseGhRateLimit(out, now()) };
+    } catch {
+      return account;
+    }
+  };
+
   const check = (): Promise<GitHostStatus> => {
     checking ??= read().then((next) => {
       status = next;
-      checkedAt = Date.now();
+      checkedAt = now();
       checking = null;
       return next;
     });
@@ -105,11 +124,19 @@ export function createGhStatus(runGh: RunGh): GhStatus {
       return status;
     },
     check,
-    ensure: async () => (checkedAt === 0 || Date.now() - checkedAt > GH_STATUS_INTERVAL_MS ? check() : status),
+    ensure: async () => {
+      const at = now();
+      const reset = status.accounts.some((a) => a.rateLimit && Date.parse(a.rateLimit.resetAt) <= at);
+      return checkedAt === 0 || reset || at - checkedAt > GH_STATUS_INTERVAL_MS ? check() : status;
+    },
     signedInHosts,
     signedInTo: (host) =>
       status.accounts.length === 0
         ? status.authenticated && host === "github.com"
         : signedInHosts().some((h) => h.host === host),
+    rateLimit(host) {
+      const limit = status.accounts.find((a) => a.host === host.toLowerCase())?.rateLimit ?? null;
+      return limit && Date.parse(limit.resetAt) > now() ? limit : null;
+    },
   };
 }

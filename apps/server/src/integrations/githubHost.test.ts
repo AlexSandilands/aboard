@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import {
+  clockTime,
   GITHUB_HOST,
   prFixedReply,
   prReviewHeader,
@@ -12,7 +14,7 @@ import { AppError } from "../errors.ts";
 import { createFakeGithub, createGithubStack, fakePr } from "../test/fakeGithub.ts";
 import { defaultSettings } from "../test/fixtures.ts";
 import { GhError, type RunGh } from "./gh.ts";
-import { isTransientHostError, StaleReviewError } from "./gitHost.ts";
+import { isTransientHostError, rateLimitOf, StaleReviewError } from "./gitHost.ts";
 import { GithubApiError } from "./githubApi.ts";
 import { mapPrSnapshot } from "./githubSnapshot.ts";
 import { MergeTargetError } from "./prMerge.ts";
@@ -274,7 +276,7 @@ describe("github poller", () => {
     await github.pollAll();
     expect(calls).toBe(4);
     expect(snapshots.size).toBe(0);
-    expect(warnings).toEqual(["[github] github.com: GitHub API rate limit exceeded on github.com"]);
+    expect(warnings).toEqual(["[github] github.com: GitHub API rate limit reached on github.com"]);
   });
 
   it("refresh fetches one PR and ignores links that aren't GitHub PRs", async () => {
@@ -295,6 +297,46 @@ describe("github poller", () => {
     await expect(github.refresh(ghLink("l1", 404))).rejects.toThrow(
       /Could not fetch PR: Could not resolve to a Repository/,
     );
+  });
+
+  it("says the rate limit ran out, not that gh is signed out, when gh can't check its login for it", async () => {
+    const gh = createFakeGithub();
+    gh.prs.set("o/r#1", fakePr());
+    const resetAt = new Date(Math.ceil(Date.now() / 1000 + 1800) * 1000).toISOString();
+    const runGh: RunGh = async (args, opts) => {
+      if (args[0] === "auth" && args[1] === "status") {
+        const authStatus = readFileSync(
+          new URL("./fixtures/gh/auth-status-rate-limited.json", import.meta.url),
+          "utf8",
+        );
+        throw new GhError("exit status 1", false, authStatus);
+      }
+      if (args[0] === "api" && args[1] === "rate_limit") {
+        const reset = Date.parse(resetAt) / 1000;
+        return JSON.stringify({ resources: { core: { limit: 5000, used: 5000, remaining: 0, reset } } });
+      }
+      return gh.runGh(args, opts);
+    };
+    const link = ghLink("l1", 1);
+    const { services } = fakeServices([link]);
+    const github = createGithubStack({ services: () => services, runGh, fetch: gh.fetch });
+    expect(await github.checkStatus()).toMatchObject({
+      authenticated: true,
+      error: null,
+      accounts: [{ host: "github.com", login: "octo", authenticated: true, rateLimit: { resource: "core", resetAt } }],
+    });
+    const refused = await github.prHead({ host: "github.com", repo: "o/r", number: 1 }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(AppError);
+    expect((refused as AppError).message).toBe(
+      `GitHub API rate limit reached on github.com, resets at ${clockTime(resetAt)}`,
+    );
+    expect(rateLimitOf(refused)).toEqual({ host: "github.com", resetAt });
+    expect(isTransientHostError(refused)).toBe(true);
+    // Nothing went to GitHub: it would only be refused.
+    expect(gh.requests).toEqual([]);
+    // Still signed in, so the poll doesn't drop the host and its tasks stay held.
+    expect(github.holdsTasks("github.com")).toBe(true);
+    expect(github.host.reaches("github.com")).toBe(true);
   });
 });
 

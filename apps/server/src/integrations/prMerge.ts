@@ -1,9 +1,8 @@
 import { EPIC_BRANCH_PREFIX, type MergeMethod, type MergePrInput, type TaskLink } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { TasksService } from "../services/types.ts";
-import type { DefaultBranchMergeInput, EpicMergeInput, GitHost } from "./gitHost.ts";
+import { toAppError, type DefaultBranchMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
-import { messageOf } from "./util.ts";
 
 // The board's merges, on any git host: the panel's merge button, Autopilot's merges into an epic's branch and
 // merge_task_pr's into the default branch. The guards here are the board's own; the host only reads and merges.
@@ -114,8 +113,7 @@ export function createPrMerges(deps: {
   /** Shows the new head (or whatever the host now says) before reporting why it failed, as an AppError. */
   const failed = async (link: RefPrLink, error: unknown): Promise<never> => {
     await deps.refresh(link).catch(() => {});
-    if (error instanceof AppError) throw error;
-    throw new AppError("VALIDATION", messageOf(error));
+    throw toAppError(error);
   };
 
   /**

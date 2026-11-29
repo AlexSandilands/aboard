@@ -1,4 +1,4 @@
-import type { GitHostAccount } from "@repo/contracts";
+import { rateLimitMessage, type GitHostAccount, type GitHostRateLimit } from "@repo/contracts";
 import { z } from "zod";
 import { GhError, type RunGh } from "./gh.ts";
 import { GitHostError, type GitHostErrorReason } from "./gitHost.ts";
@@ -57,8 +57,9 @@ export class GithubApiError extends GitHostError {
     readonly kind: GithubApiErrorKind,
     host: string,
     message: string,
+    resetAt: string | null = null,
   ) {
-    super(REASONS[kind], host, message);
+    super(REASONS[kind], host, message, resetAt);
     this.name = "GithubApiError";
   }
 }
@@ -125,17 +126,24 @@ const AuthStatusJson = z.object({
           active: z.boolean().optional(),
           host: z.string().optional(),
           login: z.string().optional(),
+          error: z.string().optional(),
         })
         .loose(),
     ),
   ),
 });
 
+/** What GitHub answers a token whose API limit ran out (`HTTP 403: API rate limit exceeded for user ID …`). */
+const RATE_LIMIT_TEXT = /rate limit/i;
+
+/** One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit. */
+export type GhAuthAccount = GitHostAccount & { rateLimited: boolean };
+
 /**
  * Parses `gh auth status --json hosts` into one entry per host: its active (or first signed-in)
  * account. Null when the output isn't that shape, as from a `gh` too old for `--json`.
  */
-export function parseGhAuthStatus(stdout: string): GitHostAccount[] | null {
+export function parseGhAuthStatus(stdout: string): GhAuthAccount[] | null {
   let json: unknown;
   try {
     json = JSON.parse(stdout);
@@ -146,13 +154,37 @@ export function parseGhAuthStatus(stdout: string): GitHostAccount[] | null {
   if (!parsed.success) return null;
   return Object.entries(parsed.data.hosts).map(([host, accounts]) => {
     const signedIn = accounts.filter((a) => a.state === "success");
-    const account = signedIn.find((a) => a.active) ?? signedIn[0] ?? accounts[0];
+    // gh checks a login by asking the API, so a used-up limit makes it call the token invalid.
+    const limited = accounts.filter((a) => a.state !== "success" && RATE_LIMIT_TEXT.test(a.error ?? ""));
+    const account =
+      signedIn.find((a) => a.active) ?? signedIn[0] ?? limited.find((a) => a.active) ?? limited[0] ?? accounts[0];
     return {
       host: host.toLowerCase(),
       login: account?.login ?? null,
       authenticated: signedIn.length > 0,
+      rateLimited: signedIn.length === 0 && limited.length > 0,
     };
   });
+}
+
+const RateLimitJson = z.object({
+  resources: z.record(
+    z.string(),
+    z.object({ limit: z.number(), remaining: z.number(), reset: z.number(), used: z.number().optional() }).loose(),
+  ),
+});
+
+/**
+ * The used-up limit in `gh api rate_limit` output (core first, else the one that resets last), or null when none is
+ * used up at `now`. Throws when the output isn't that shape.
+ */
+export function parseGhRateLimit(stdout: string, now: number): GitHostRateLimit | null {
+  const parsed = RateLimitJson.parse(JSON.parse(stdout));
+  const out = Object.entries(parsed.resources)
+    .filter(([, r]) => r.remaining <= 0 && r.reset * 1000 > now)
+    .sort(([a, x], [b, y]) => Number(b === "core") - Number(a === "core") || y.reset - x.reset);
+  const [resource, r] = out[0] ?? [];
+  return resource && r ? { resource, resetAt: new Date(r.reset * 1000).toISOString() } : null;
 }
 
 // ── GraphQL ──────────────────────────────────────────────────────────────
@@ -280,6 +312,24 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
 }
 
 /**
+ * When a used-up limit comes back, from the answer's headers: `x-ratelimit-reset` (epoch seconds) for the primary
+ * limits, `retry-after` (seconds from now) for the secondary ones. Null when it says neither.
+ */
+export function rateLimitResetAt(headers: Headers, now = Date.now()): string | null {
+  const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
+  // A secondary limit can come with a primary reset that is still an hour off: retry-after is the one that applies.
+  const after = Number(headers.get("retry-after") ?? NaN);
+  if (Number.isFinite(after) && after >= 0) return new Date(now + after * 1000).toISOString();
+  if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
+  return null;
+}
+
+const rateLimited = (host: string, headers: Headers): GithubApiError => {
+  const resetAt = rateLimitResetAt(headers);
+  return new GithubApiError("rate_limited", host, rateLimitMessage("GitHub", host, resetAt), resetAt);
+};
+
+/**
  * GitHub reports a failed GraphQL document with HTTP 200 and an `errors` list, so the body is read
  * for errors as well as the status. With `partial`, data that came back alongside errors is returned
  * with them, for batches whose items fail one by one.
@@ -307,7 +357,7 @@ export function classifyGraphqlResponse(
     (errors && (remainingZero || errors.some((e) => e.type === "RATE_LIMITED"))) ||
     messages.some((m) => /rate limit (already )?exceeded/i.test(m))
   ) {
-    throw new GithubApiError("rate_limited", host, `GitHub API rate limit exceeded on ${host}`);
+    throw rateLimited(host, headers);
   }
   const hasData = body?.data !== undefined && body.data !== null;
   if (partial && hasData && status >= 200 && status < 300) return { data: body!.data, errors: errors ?? [] };
@@ -344,7 +394,7 @@ export function classifyRestResponse(host: string, status: number, headers: Head
     (status === 403 &&
       (headers.get("x-ratelimit-remaining") === "0" || headers.has("retry-after") || /rate limit/i.test(text)))
   ) {
-    throw new GithubApiError("rate_limited", host, `GitHub API rate limit exceeded on ${host}`);
+    throw rateLimited(host, headers);
   }
   if (status === 404) {
     throw new GithubApiError(

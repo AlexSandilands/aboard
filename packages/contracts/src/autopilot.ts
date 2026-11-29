@@ -420,15 +420,23 @@ export function inQuietHours(quiet: AutopilotEngineSettings["quietHours"], minut
 }
 
 /**
- * Why a skipped run stopped short of its work for now, to be done again later: `head_moved`, the PR's head moved on
- * before or while it ran, so the new head is acted on next. Shown as "Deferred", not as a plain skip.
+ * Why a skipped run stopped short of its work for now, to be done again later. Shown as "Deferred", not as a plain
+ * skip.
+ * - `head_moved`: the PR's head moved on before or while it ran, so the new head is acted on next.
+ * - `rate_limited`: the git host's API limit ran out. The run's `output.retryAt` says when it resets; the engine then
+ *   does the work again (RateLimitDeferralOutput).
  */
-export const AutopilotRunDeferral = z.enum(["head_moved"]);
+export const AutopilotRunDeferral = z.enum(["head_moved", "rate_limited"]);
 export type AutopilotRunDeferral = z.infer<typeof AutopilotRunDeferral>;
 
 export const DEFERRAL_TEXT: Record<AutopilotRunDeferral, string> = {
   head_moved: "head moved",
+  rate_limited: "API rate limit",
 };
+
+/** What a run deferred for a rate limit keeps in its `output`: the host that refused, and when to try again. */
+export const RateLimitDeferralOutput = z.object({ rateLimitedHost: z.string(), retryAt: z.string() }).loose();
+export type RateLimitDeferralOutput = z.infer<typeof RateLimitDeferralOutput>;
 
 /** Where a run ran: the board's machine it was replayed from (remote-machines.md#autopilot-on-the-machine). */
 export const RunMachine = z.object({ id: z.string(), name: z.string() });
@@ -888,9 +896,13 @@ export function autopilotRunEventText(payload: Record<string, unknown>): string 
     case "failed":
       return `${title} failed: ${text("error") ?? summary}`;
     case "retried":
-      return payload.reason === "restart"
-        ? `${title} will try again, since the board restarted while it was going: ${summary}`
-        : `asked ${title} to try again: ${summary}`;
+      if (payload.reason === "restart") {
+        return `${title} will try again, since the board restarted while it was going: ${summary}`;
+      }
+      if (payload.reason === "rate_limit") {
+        return `${title} will try again, now that the API rate limit has reset: ${summary}`;
+      }
+      return `asked ${title} to try again: ${summary}`;
     case "dismissed":
       return `dismissed the ${title} flag: ${summary}`;
     // A run failed as its machine couldn't be reached, read again once it could (remote-machines.md).
