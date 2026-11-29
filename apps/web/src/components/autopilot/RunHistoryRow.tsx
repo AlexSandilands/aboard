@@ -99,11 +99,11 @@ export function RunHistoryRow({
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {/* A long status ("Deferred: API rate limit until 18:15") wraps inside the column instead of running under the age. */}
+              {/* At phone width a long status ("Deferred: API rate limit until 18:15") wraps inside the column instead of running under the age; sm and up keep the badge's fixed-height, single-line look. */}
               <Badge
                 variant={runStatusVariant(run.status, run.deferred)}
                 size="sm"
-                className="h-auto min-h-5 max-w-full whitespace-normal py-px text-left leading-tight sm:min-h-4"
+                className="max-w-full max-sm:h-auto max-sm:min-h-5 max-sm:whitespace-normal max-sm:py-px max-sm:text-left max-sm:leading-tight"
               >
                 {runStatusLabel(run)}
               </Badge>
