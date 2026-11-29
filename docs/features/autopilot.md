@@ -2103,7 +2103,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
       call asks the client first (`session/request_permission`), even for a tool marked `readOnlyHint`.
     - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
       workspace without asking; deny rules in that folder's `settings.json` have no effect over ACP, and agy never
-      calls the client's `fs/*` methods. With `"toolPermission": "strict"` there, every file read and write (inside
+      calls the client's `fs/*` methods. With `{"toolPermission": "strict", "agentMode": ""}` in that folder's
+      `antigravity-cli/settings.json`, every file read and write (inside
       the workspace or not), shell command, `run_workflow` script, MCP call and subagent write asks first, with its
       `kind` and path. The client can refuse each one, and nothing was written.
     - But the hosted `search_web` tool never asks, and nothing turns it off: no setting, deny rule or the session's
