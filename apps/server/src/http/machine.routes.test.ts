@@ -57,6 +57,7 @@ describe("machine descriptor", () => {
         "releaseIfIdle",
         "prerequisiteFixes",
         "launchHandOver",
+        "codeState",
         "t3Runs",
         "checkouts",
         "t3Projects",

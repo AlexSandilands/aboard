@@ -52,7 +52,8 @@ export const RUNNER_INSTRUCTIONS =
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
   "machine, so the board opens it here. A task that is finished (Done, Won't do or archived) goes back to the board " +
   "by itself once nothing works on it here, and this machine then removes its worktrees that hold nothing unpushed: " +
-  "push your work before you finish a task.";
+  "push your work before you finish a task. The user can also move a task to another machine for a new session; " +
+  "the board waits until nothing here is unpushed or uncommitted, so push as you go.";
 
 /**
  * Appended to a board's instructions while it also runs tasks for another board (hostedRunner.ts): agents working for

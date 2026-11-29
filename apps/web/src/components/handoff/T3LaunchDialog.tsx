@@ -1,6 +1,10 @@
 import {
   taskLabel,
   clampRuntimeMode,
+  customHandoffWritesCode,
+  isFollowUpThread,
+  RUN_HERE,
+  sessionWritesCode,
   customHandoffThreadTitle,
   defaultHandoffMode,
   planningSessionLabel,
@@ -38,6 +42,7 @@ import {
   useProjectT3LaunchOptions,
   useSettings,
   useT3LaunchOptions,
+  useMoveCheck,
 } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import {
@@ -61,8 +66,16 @@ import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { useHeldT3Entry } from "./useHeldT3Entry";
 import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
-import { useRunOn } from "~/components/task/RunOn";
-import { launchElsewhere, sessionMachine, type Placement } from "~/components/task/runOn.logic";
+import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
+import {
+  launchElsewhere,
+  moveBlocker,
+  moveStartBranch,
+  moveStatus,
+  sessionMachine,
+  withMoveT3Branch,
+  type Placement,
+} from "~/components/task/runOn.logic";
 
 /**
  * What the dialog starts a thread for: a task, which the thread is linked to, a project's Suggest epics, or a plan
@@ -95,6 +108,10 @@ interface LaunchSubject {
   placement?: Placement;
   /** The task's number for the hand-over warning ("#7"); a fix PR has no runOnTask but still names its task. */
   taskNumber?: string;
+  /** Where a thread that writes code on a started task runs, moving the task there first (#234). */
+  move?: MovePick;
+  /** Told when Plan with me changes, which decides whether the thread writes code. */
+  onPlanChange?: (plan: boolean) => void;
 }
 
 /** The subject's launch mutation, with its id already bound. */
@@ -210,17 +227,35 @@ function TaskLaunchContent({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // A hand-off's options start on its model rather than the task's.
-  const options = useT3LaunchOptions(task.id, preset?.id);
-  const modelSettings = useSettings().data;
-  const mutation = useStartT3Thread({ silent: true });
   // An epic's thread orchestrates its tasks, which carry the plans, so it has no "Plan with me"; nor has a follow-up on
   // a Done task, whose work is finished.
   const epic = task.kind === "epic";
   const followup = defaultHandoffMode(task) === "followup";
+  // Whether the thread writes code, which decides whether the strip can move a started task for it (#234).
+  const [planning, setPlanning] = useState(() => !fix && !preset && defaultHandoffMode(task) === "plan");
+  const kind = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : planning ? "plan" : "work";
+  // A plain thread on a task in Review or Done goes as a follow-up (the starter below sends `followUp`), which writes
+  // no code: no move is offered for it, as the board wouldn't move the task for it (#234).
+  const followUpThread = isFollowUpThread(task.status, !fix && !epic);
+  const move = useMovePick(
+    task,
+    !followUpThread && (preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind)),
+  );
+  // A hand-off's options start on its model rather than the task's; a move's are the new machine's T3 Code.
+  const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
+  const modelSettings = useSettings().data;
+  const mutation = useStartT3Thread({ silent: true });
   const epicBranch = useFollowupEpicBranch(task);
   const { placement } = useRunOn(task);
-  const where = epic ? {} : { runOnTask: fix ? undefined : task, placement, taskNumber: taskLabel(task) };
+  const where = epic
+    ? {}
+    : {
+        runOnTask: fix && !move.offered ? undefined : task,
+        placement,
+        taskNumber: taskLabel(task),
+        move,
+        onPlanChange: setPlanning,
+      };
   const base: LaunchSubject = fix
     ? {
         label: `Fix PR #${fix.number} · ${taskLabel(task)} ${task.title}`,
@@ -276,6 +311,7 @@ function TaskLaunchContent({
           taskId: task.id,
           ...input,
           ...(fix || epic ? {} : { followUp: true }),
+          ...(move.moveTo ? { moveTo: move.moveTo } : {}),
           // Named after the hand-off, as a thread it starts without the dialog is.
           ...(preset && !fix ? { title: customHandoffThreadTitle(preset, task) } : {}),
         },
@@ -432,20 +468,58 @@ function Composer({
   const { promptFor } = subject;
   // The task's branches pinned, with their worktrees on T3's refs. A PR fix works on the PR's branch, so it has none.
   const fixing = !!subject.fixBranch;
+  // A thread that writes code on a started task runs where the strip's pick is, moving the task there (#234). It
+  // carries on from the branch the move check found (it reads the machine with the code), else the links' first.
+  const move = subject.move;
+  const check = useMoveCheck(move?.moveTo && subject.runOnTask ? subject.runOnTask : null, move?.moveTo ?? null, "t3");
+  const moveBranch =
+    move?.moveTo && !fixing
+      ? // Once checked, its answer stands, none included: that machine names only a branch origin has.
+        check.data
+        ? check.data.branch
+        : moveStartBranch(loaded?.taskBranches)
+      : null;
   const options = useMemo(
-    () => (loaded ? (fixing ? { ...loaded, taskBranches: [] } : withTaskRefs(loaded)) : undefined),
-    [loaded, fixing],
+    () =>
+      loaded
+        ? fixing
+          ? { ...loaded, taskBranches: [] }
+          : withTaskRefs(withMoveT3Branch(loaded, moveBranch) ?? loaded)
+        : undefined,
+    [loaded, fixing, moveBranch],
+  );
+  const subjectFor = useMemo(
+    () => (moveBranch ? { ...subject, integrationBranch: moveBranch } : subject),
+    [subject, moveBranch],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
   // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
-  const placed = subject.placement
-    ? launchElsewhere(subject.placement, planWithMe, "t3", subject.taskNumber)
-    : { blocker: null, status: null };
+  const moveLine =
+    move?.moveTo && subject.taskNumber
+      ? moveStatus(
+          { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
+          "t3",
+          subject.taskNumber,
+          move.fromName,
+        )
+      : null;
+  const placed = move?.offered
+    ? { blocker: moveBlocker(moveLine), status: moveLine }
+    : subject.placement
+      ? launchElsewhere(subject.placement, planWithMe, "t3", subject.taskNumber)
+      : { blocker: null, status: null };
   // A thread for a held task, or a Backlog task handed over at launch, starts in that machine's T3 Code, which must have
   // the project's checkout there. When loading the options already failed with the machine's own refusal (and its
-  // Retry), that says it: the strip doesn't repeat it.
-  const sessionOn = subject.placement ? sessionMachine(subject.placement) : null;
+  // Retry), that says it: the strip doesn't repeat it. A move's thread starts on the machine picked.
+  const sessionOn =
+    move?.offered && move.moveTo
+      ? move.moveTo === RUN_HERE
+        ? null
+        : { machineId: move.moveTo, machineName: move.toName ?? "the machine" }
+      : subject.placement
+        ? sessionMachine(subject.placement)
+        : null;
   const heldEntry = useHeldT3Entry({ hold: sessionOn, projectId: subject.runOnTask?.projectId ?? "" });
   const elsewhere =
     heldEntry && !heldEntry.enabled && heldEntry.reason && !failure
@@ -461,8 +535,8 @@ function Composer({
   const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
-  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subject, planWithMe));
-  const synced = syncPicks(pickState, options, subject, planWithMe);
+  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subjectFor, planWithMe));
+  const synced = syncPicks(pickState, options, subjectFor, planWithMe);
   if (synced !== pickState) setPickState(synced);
   const picks = synced.picks;
   const ready = options && picks ? { options, ...picks } : null;
@@ -475,6 +549,21 @@ function Composer({
   const selection = ready?.selection ?? null;
   const provider = options?.providers.find((p) => p.instanceId === selection?.instanceId);
   const workspace = ready ? toLaunchWorkspace(ready.options, ready.choice) : null;
+  // The move's warning says the thread carries on from the task's branch only while the workspace starts there.
+  const status =
+    move?.moveTo && moveLine?.level === "warning" && workspace && subject.taskNumber
+      ? moveStatus(
+          { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
+          "t3",
+          subject.taskNumber,
+          move.fromName,
+          workspace.mode === "current"
+            ? null
+            : workspace.mode === "new_worktree"
+              ? workspace.baseRef
+              : workspace.branch,
+        )
+      : elsewhere.status;
   const model = options ? findModel(options, selection) : undefined;
   const blocker = !ready
     ? failure
@@ -512,6 +601,7 @@ function Composer({
       setPickState((state) => (state.picks ? { ...state, picks: withModel(state.picks, nextModel) } : state));
     }
     setPlanWithMe(next);
+    subject.onPlanChange?.(next);
   };
 
   const submit = () => {
@@ -612,7 +702,7 @@ function Composer({
           </div>
         </div>
       </div>
-      <HandoffWhereStrip runOnTask={subject.runOnTask} status={elsewhere.status}>
+      <HandoffWhereStrip runOnTask={subject.runOnTask} status={status} move={subject.move}>
         {ready ? (
           <>
             <WorkspaceMenu options={ready.options} choice={ready.choice} onChange={(choice) => pick({ choice })} />

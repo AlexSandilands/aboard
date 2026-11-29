@@ -61,3 +61,59 @@ export function handsOverAtLaunch(task: {
 }): boolean {
   return task.status === "backlog" && !task.hold && task.kind !== "epic" && !task.manual && !task.archivedAt;
 }
+
+// Moving a started task (#234, ADR 0020): a session that writes code, started from the hand-off window on another
+// machine than the one with the task's code, moves the task there first. The board checks the machine with the code
+// before it does, and refuses while work there isn't pushed or an agent is still at work on it.
+
+/** The machine with the task's code: the one that holds it, else null for this board. */
+export function codeMachineOf(task: { hold?: { machineId: string } | null }): string | null {
+  return task.hold?.machineId ?? null;
+}
+
+/**
+ * Whether a session that writes code may move the task to another machine: a code task that has started (or that a
+ * machine holds), whose Run on is otherwise locked. Before that, Run on picks the machine (handsOverAtLaunch).
+ */
+export function movesForCode(task: {
+  status: string;
+  hold?: unknown;
+  kind?: string;
+  manual?: boolean;
+  archivedAt?: string | null;
+}): boolean {
+  return runOnLocked(task) && task.kind !== "epic" && !task.manual && !task.archivedAt;
+}
+
+/**
+ * Why a move is refused. `offline`: the machine with the code can't be reached, so it can be taken back by force.
+ * `outdated`: it can't say what is pushed (an older runner). `destination`: the new machine can't take the task.
+ */
+export const MoveRefusal = z.enum(["unpushed", "dirty", "live", "offline", "outdated", "destination"]);
+export type MoveRefusal = z.infer<typeof MoveRefusal>;
+
+/** `GET /api/tasks/:id/move?to=<machine id|here>`: whether the task can move there for a session that writes code. */
+export const MoveCheck = z.object({
+  /** Where the code is now, and where it would go: a machine's id and name, or null and "this machine". */
+  from: z.object({ machineId: z.string().nullable(), name: z.string() }),
+  to: z.object({ machineId: z.string().nullable(), name: z.string() }),
+  /** The task's branch as the machine with the code knows it; null when it has none yet. */
+  branch: z.string().nullable(),
+  /** Null when it can move; else why not, in the window's words. */
+  refusal: z.object({ reason: MoveRefusal, headline: z.string(), detail: z.string() }).nullable(),
+});
+export type MoveCheck = z.infer<typeof MoveCheck>;
+
+/**
+ * `GET /machine/tasks/:id/code` (a runner, for a task it holds), and the board's own look when the code is here: what
+ * the machine with the task's code has that origin doesn't. A move waits until both lists are empty.
+ */
+export const TaskCodeState = z.object({
+  /** The task's branch to carry on from: its PR's head, else the branch its latest work is on; null when none. */
+  branch: z.string().nullable(),
+  /** Its branches with commits no branch of origin has (as that checkout last fetched origin). */
+  unpushed: z.array(z.object({ branch: z.string(), commits: z.number().int().positive() })),
+  /** Its worktrees with changes not committed. */
+  dirty: z.array(z.object({ path: z.string(), branch: z.string().nullable(), files: z.number().int().positive() })),
+});
+export type TaskCodeState = z.infer<typeof TaskCodeState>;

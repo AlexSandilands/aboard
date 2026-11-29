@@ -1,5 +1,6 @@
-import { taskLabel, type Machine, type Project, type TaskSummary } from "@repo/contracts";
+import { RUN_HERE, taskLabel, type Machine, type Project, type TaskSummary } from "@repo/contracts";
 import {
+  ArrowRightIcon,
   CheckIcon,
   ChevronDownIcon,
   ClockIcon,
@@ -25,6 +26,9 @@ import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
   canChooseRunOn,
+  canMoveForSession,
+  codeValueOf,
+  moveOptions,
   heldLabel,
   intentText,
   machineUsable,
@@ -627,5 +631,95 @@ export function EventWaitingMark({ machineName }: { machineName: string }) {
       <ClockIcon aria-hidden className="size-3" />
       waiting for {machineName}
     </span>
+  );
+}
+
+/**
+ * The strip's pick of where a session that writes code runs on a started task (#234): where the task's code is until
+ * the user picks another machine, which the task then moves to at launch. `moveTo` is what the launch sends: null while
+ * the pick is where the code already is, or when the window doesn't offer a move (a session that doesn't write code).
+ */
+export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
+  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
+  const [picked, setPicked] = useState<string | null>(null);
+  const offered = !!task && canMoveForSession(task, project, machines, writesCode);
+  const code = task ? codeValueOf(task) : RUN_HERE;
+  const pick = offered ? (picked ?? code) : null;
+  const moveTo = pick && pick !== code ? pick : null;
+  const nameOf = (value: string) =>
+    value === RUN_HERE
+      ? "This machine"
+      : (machines.find((m) => m.id === value)?.name ?? task?.hold?.machineName ?? "the machine");
+  return {
+    offered,
+    pick,
+    moveTo,
+    setPick: setPicked,
+    fromName: nameOf(code),
+    toName: moveTo ? nameOf(moveTo) : null,
+  };
+}
+
+export type MovePick = ReturnType<typeof useMovePick>;
+
+/**
+ * The hand-off strip's machine chip for a session that writes code on a started task (#234): a menu of where it runs,
+ * reading "Engine → Devbox" while the pick moves the task. Tinted while the line under the strip warns or refuses.
+ */
+export function MoveStripControl({
+  task,
+  move,
+  tone,
+  checking,
+}: {
+  task: RunOnTask;
+  move: MovePick;
+  tone?: "warning" | "error" | undefined;
+  checking: boolean;
+}) {
+  const { machines, project } = useRunOn(task);
+  const [warm, setWarm] = useState(false);
+  const { checkoutOf, loading } = useProjectCheckouts(
+    task.projectId,
+    machines.filter(machineUsable).map((m) => m.id),
+    warm,
+  );
+  const options = moveOptions(task, taskLabel(task), project, machines, checkoutOf, loading);
+  const chip = cn(
+    "border-border bg-background/60 text-foreground/85",
+    tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
+    tone === "error" && "border-destructive/45 text-destructive-foreground hover:text-destructive-foreground",
+  );
+  const Icon = (move.pick ?? RUN_HERE) === RUN_HERE ? LaptopIcon : ServerIcon;
+  const warmUp = () => setWarm(true);
+  return (
+    <Menu onOpenChange={(open) => open && warmUp()}>
+      <MenuTrigger
+        onPointerEnter={warmUp}
+        onFocus={warmUp}
+        render={<ComposerControl size="xs" aria-label="Where this session runs" className={chip} />}
+      >
+        {checking ? <Spinner size="xs" /> : <Icon />}
+        {move.toName ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            {move.fromName}
+            <ArrowRightIcon aria-label="moves to" className="size-3 opacity-70" />
+            {move.toName}
+          </span>
+        ) : (
+          move.fromName
+        )}
+        <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
+      </MenuTrigger>
+      <MenuPopup align="start" className="max-w-80 min-w-64">
+        <RunOnItems
+          label="This session runs on"
+          options={options}
+          value={move.pick}
+          onPick={(option) => option.value && move.setPick(option.value)}
+        />
+      </MenuPopup>
+    </Menu>
   );
 }

@@ -166,8 +166,18 @@ export function createRunnerInteractive(deps: {
       switch (request.op) {
         case "options":
           return deps.t3.launchOptions(request.taskId, request.choice);
-        case "start":
+        case "start": {
+          // A thread from origin's copy of a branch (a task moved here, #234): fetched first, as a worktree the
+          // board's sessions make here is, so it starts from what the machine it came from pushed.
+          const workspace = request.input.workspace;
+          if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
+            const root = deps
+              .services()
+              .projects.get(deps.services().tasks.summary(request.taskId).projectId).workspaceRoot;
+            if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
+          }
           return deps.t3.startThread(request.taskId, request.input, request.actor);
+        }
         case "launch": {
           const { workspace, ...input } = request.input;
           if (workspace?.mode === "new_worktree") {
