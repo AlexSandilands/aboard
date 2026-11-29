@@ -21,6 +21,17 @@ import type { RemoteWork } from "./remoteWork.ts";
 // machine's status again when it ends, so the card shows the check's new answer. It offers only what fixOffer allows
 // and refuses anything else before sending it; the machine checks again with its own OS and sudo.
 
+/**
+ * Why a fix failed, as the card says it. A runner older than the fix doesn't know its id and refuses the job's
+ * arguments (runnerWork.ts), which says nothing useful to the user: the fix is there once the runner is updated.
+ */
+export function fixError(error: unknown, machineName: string, fix: MachineFixId): string {
+  const message = messageOf(error);
+  if (!message.includes("can't take those arguments")) return message;
+  const title = fixTitle(fix);
+  return `${machineName}'s runner can't ${title.charAt(0).toLowerCase()}${title.slice(1)} yet; update it`;
+}
+
 export interface MachineFixes {
   /** The fixes asked of the machine, running or ended, newest first. */
   list(machineId: string): MachineFixProgress[];
@@ -154,7 +165,7 @@ export function createMachineFixes(deps: {
             }
           } else {
             entry.state = "failed";
-            entry.error = messageOf(error);
+            entry.error = fixError(error, machine.name, entry.fix);
           }
         }
         entry.endedAt = now();

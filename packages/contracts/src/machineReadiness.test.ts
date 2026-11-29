@@ -64,6 +64,14 @@ describe("a fix command", () => {
     expect(installFix("gh", { id: "ubuntu", name: null, packageManager: "apt" })?.command).toBe("sudo apt install gh");
   });
 
+  it("is Google's own installer for agy, outside Windows", () => {
+    expect(installFix("antigravity", { id: "ubuntu", name: null, packageManager: "apt" })).toEqual({
+      command: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      where: "machine",
+    });
+    expect(installFix("antigravity", { id: "windows", name: "Windows", packageManager: null })).toBeNull();
+  });
+
   it("is npm's for a CLI anywhere, and none for a package when the manager isn't known", () => {
     expect(installFix("codex", null)).toEqual({ command: "npm install -g @openai/codex", where: "machine" });
     expect(installFix("tmux", null)).toBeNull();

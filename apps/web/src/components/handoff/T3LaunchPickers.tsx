@@ -20,7 +20,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { ClaudeAI, OpenAI } from "~/components/handoff/providerIcons";
+import { Antigravity, ClaudeAI, OpenAI } from "~/components/handoff/providerIcons";
 import { cn } from "~/lib/utils";
 import { WORKSPACE_LABELS, workspaceLabel, type WorkspaceChoice, type WorkspaceMode } from "./handoff.logic";
 
@@ -64,6 +64,7 @@ const Chevron = () => <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opa
 export function ProviderIcon({ driver, className }: { driver: string; className?: string }) {
   if (driver === "claudeAgent") return <ClaudeAI aria-hidden className={cn("size-4", className)} />;
   if (driver === "codex") return <OpenAI aria-hidden className={cn("size-4", className)} />;
+  if (driver === "antigravity") return <Antigravity aria-hidden className={cn("size-4", className)} />;
   return <BotIcon aria-hidden className={cn("size-4", className)} />;
 }
 
