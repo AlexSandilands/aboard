@@ -135,6 +135,10 @@ floating window over the board, the same shell as Settings (`AppRouteModal`, see
 [board-layout.md](board-layout.md#the-settings-page)). It is reached from the Stats icon in the sidebar footer and the
 command palette's "Open stats" (`useOpenStats`, which carries over the projects the board is on). The window's header
 holds the title, the project picker, the period and the close button; on a phone the controls take a second row. The
+project picker is the board's own project menu (`ProjectScopeCombobox`, see
+[saved-views.md](saved-views.md#the-project-scope)), with its search, favicons and settings gear, behind an outline
+button that names the scope and shows the favicon when one project is picked. Ticking every project writes no
+`?project=` (`formatProjectScope`). The
 close button, a press on the backdrop and Esc close it and return to the board as it was (`useLeaveWindow`): the board
 stays visible behind the window, so the projects picked in Stats don't change its scope. `?project=` (project ids, comma-separated; none is the whole board)
 and `?weeks=` (1, 4, 12 or 52; anything else reads as 12) hold the view, so links and reloads keep it.
