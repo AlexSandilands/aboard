@@ -129,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
       copilotDir: env.COPILOT_HOME || join(homedir(), ".copilot"),
       // Under the user home the board reads Antigravity's MCP entry and skills from (providers.ts geminiHome).
       antigravityDir: join(userHome, ".gemini", "antigravity-cli"),
+      antigravityAppDir: join(userHome, ".gemini", "antigravity"),
       codexHome: harnessHomes.codex,
     },
   };

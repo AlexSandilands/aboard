@@ -285,6 +285,7 @@ describe("get_session_transcript over MCP", () => {
         claudeDir,
         copilotDir: join(claudeDir, "copilot"),
         antigravityDir: join(claudeDir, "agy"),
+        antigravityAppDir: join(claudeDir, "agy-app"),
         codexHome: join(claudeDir, "codex"),
       },
     });

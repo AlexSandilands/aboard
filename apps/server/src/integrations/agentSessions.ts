@@ -70,13 +70,31 @@ export interface SessionDirs {
    * `~/.gemini/antigravity`, which is the Antigravity app's.
    */
   antigravityDir: string;
+  /**
+   * The Antigravity desktop app's data: `~/.gemini/antigravity`. Its agents read agy's `~/.gemini/config`, so they get
+   * the board's tools too and link their conversations as `antigravity` sessions, which agy can't reopen.
+   */
+  antigravityAppDir: string;
   /** Codex's home: `$CODEX_HOME`, else `~/.codex`. */
   codexHome: string;
 }
 
 /** Where agy keeps a conversation, which `agy --conversation <id>` reopens: none there, and it can't. */
-export const antigravityConversationFile = (dirs: Pick<SessionDirs, "antigravityDir">, sessionId: string): string =>
+const antigravityConversationFile = (dirs: Pick<SessionDirs, "antigravityDir">, sessionId: string): string =>
   join(dirs.antigravityDir, "conversations", `${sessionId}.db`);
+
+/**
+ * Which Antigravity keeps a conversation: agy ("cli"), the desktop app ("app") or neither here (null), from the
+ * `conversations/<id>.db` each writes (Antigravity 2.36.0, agy 1.5.19). agy's wins, as the one the board can reopen.
+ */
+export function antigravityConversationOwner(
+  dirs: Pick<SessionDirs, "antigravityDir" | "antigravityAppDir">,
+  sessionId: string,
+): "cli" | "app" | null {
+  if (existsSync(antigravityConversationFile(dirs, sessionId))) return "cli";
+  if (existsSync(join(dirs.antigravityAppDir, "conversations", `${sessionId}.db`))) return "app";
+  return null;
+}
 
 /** OS process checks, injected so tests don't depend on real pids. */
 export interface ProcessProbe {
@@ -278,7 +296,10 @@ export function createSessionStatusReader(deps: {
    * when it exits (agy 1.5.19), so only a lock agy holds says it runs.
    */
   const antigravity = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot =>
-    heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
+    // The desktop app holds no lock on an open, idle conversation (2.36.0), so its presence files can't say it runs.
+    antigravityConversationOwner(deps.dirs, ref.sessionId) === "app"
+      ? SNAPSHOT_UNKNOWN
+      : heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
 
   /**
    * `<codexHome>/thread-writer-locks/<threadId>.lock`: whichever Codex process has the thread loaded holds a lock on
@@ -771,7 +792,14 @@ export function createAgentSessionsIntegration(deps: {
       if (!isDirectory(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
       // An app can run agy with a folder of its own (T3 Code can), where this machine's agy doesn't look: it would only
       // say the conversation isn't there.
-      if (ref.harness === "antigravity" && !existsSync(antigravityConversationFile(deps.dirs, ref.sessionId))) {
+      const owner = ref.harness === "antigravity" ? antigravityConversationOwner(deps.dirs, ref.sessionId) : "cli";
+      if (owner === "app") {
+        throw new AppError(
+          "VALIDATION",
+          "agy can't reopen this Antigravity conversation: it ran in the Antigravity app. Open it in the Antigravity app.",
+        );
+      }
+      if (owner === null) {
         throw new AppError(
           "VALIDATION",
           `agy can't reopen this Antigravity conversation: it isn't in ${deps.dirs.antigravityDir}. It ran in another app, such as T3 Code; open it there.`,

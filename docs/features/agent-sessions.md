@@ -40,6 +40,15 @@ so Open in terminal checks first that agy keeps the conversation here (`~/.gemin
 and otherwise refuses with a message to open it in the app it ran in. Claude Code and Codex inside T3 Code share their
 CLI's folder, so they link both.
 
+**Conversations in the Antigravity app.** The desktop app (checked on 2.36.0) reads agy's `~/.gemini/config`, MCP servers
+and skills included, so registering the board for agy gives the app's agents its tools too. The app sets
+`$ANTIGRAVITY_CONVERSATION_ID` for its commands, so its agents link `antigravity` sessions like agy's. The app keeps
+them in `~/.gemini/antigravity/conversations/<id>.db`, where agy doesn't look. `antigravityConversationOwner` in
+`agentSessions.ts` says whose a conversation is: agy's when it has `conversations/<id>.db` (agy's wins if both do), else
+the app's, else neither. Status reads `unknown` for the app's: it holds no lock on an open, idle conversation, so its
+`presence` files say nothing. Open in terminal refuses it with a message to open it in the Antigravity app. Reading its
+real status, and opening it in the app, are left to #141.
+
 Codex sessions are linked by agents running in Codex, like the other two, and by Autopilot's headless runs
 ([autopilot](autopilot.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
 session id (`AGENT_HARNESSES.codex.presetSessionId` is false), so a Codex session the board starts from the hand-off
@@ -113,7 +122,7 @@ polling until the server restarted.
 | `idle` | Idle | it says `idle` | | | |
 | `running` | Running | it says something else | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock` | a lock is held on `thread-writer-locks/<id>.lock` |
 | `not_running` | Not running | no live file for the session | no live lock, or no session folder | no lock held on it, or no such file | no lock held on it, or no such file |
-| `unknown` | Status unknown | no `sessions` folder, or a live process's file can't be read | no `session-state` folder | no `presence` folder, or not Linux | no `thread-writer-locks` folder, or not Linux |
+| `unknown` | Status unknown | no `sessions` folder, or a live process's file can't be read | no `session-state` folder | no `presence` folder, not Linux, or a conversation the Antigravity app keeps | no `thread-writer-locks` folder, or not Linux |
 | `finished` | Finished 5m ago | an Autopilot run's session whose run ended well | | | |
 | `failed` | Failed 5m ago | an Autopilot run's session whose run failed | | | |
 

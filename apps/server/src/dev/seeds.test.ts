@@ -42,6 +42,7 @@ function seedFresh(scenario: ScenarioName) {
       claudeDir: "/nonexistent/.claude",
       copilotDir: "/nonexistent/.copilot",
       antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      antigravityAppDir: "/nonexistent/.gemini/antigravity",
       codexHome: "/nonexistent/.codex",
     },
   });
@@ -135,6 +136,7 @@ describe("seed scenarios", () => {
         claudeDir: "/nonexistent/.claude",
         copilotDir: "/nonexistent/.copilot",
         antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+        antigravityAppDir: "/nonexistent/.gemini/antigravity",
         codexHome: "/nonexistent/.codex",
       },
     });
