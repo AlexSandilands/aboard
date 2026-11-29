@@ -714,7 +714,9 @@ approves, asks for changes or hands them to the user.
   (something is, with rounds left) `gave_up` (something is, on the last round: the run ends flagged "Autopilot
   gave up…", which shows under Needs attention and sends an `autopilot_failed` notification) or `needs_person` (the
   only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
-  A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. The fix automation
+  A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. Across a base
+  merge they carry over: a carried verdict keeps them and stays flagged, and a resolution review adds the earlier
+  review's open ones to its own. The fix automation
   reads `currentPrReview(runs, linkId, snapshot.headOid)`: the newest finished review of the link (highest round; on a
   tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
   current head, so a superseded or stale verdict is never acted on. The review ids on the

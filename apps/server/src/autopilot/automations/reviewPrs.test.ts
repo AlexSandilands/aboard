@@ -1411,6 +1411,34 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
   });
 
+  it.each(["resolved", "clean"] as const)(
+    "keeps an open Needs a person point waiting on the user across a base merge (%s)",
+    async (kind) => {
+      const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
+      s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
+      const question = "Needs a person: who owns the sandbox branch?";
+      setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
+      turnOn();
+      setPr({ baseRef: "main" });
+      await pass();
+      // The merge's own review finds nothing new: the earlier point is still the user's.
+      setIssues([]);
+      moveHead(SHA_A, SHA_B, kind);
+      setPr({ headOid: SHA_B, baseRef: "main" });
+      await pass();
+      await pass();
+      const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
+      expect(reviewOf(latest)).toMatchObject({
+        basis: kind === "resolved" ? "conflict_review" : "carried",
+        handoff: "needs_person",
+        needsPerson: [question],
+      });
+      expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
+      expect(latest.summary).toContain("who owns the sandbox branch?");
+      expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
+    },
+  );
+
   it("stops after five resolution reviews and says so; retrying allows one more", async () => {
     const { s, requests, setPr, pass, turnOn, moveHead, runs } = setup();
     turnOn();

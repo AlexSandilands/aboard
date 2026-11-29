@@ -836,9 +836,12 @@ function carryVerdict(
     `Autopilot carried its review of PR #${data.number} at \`${shortSha(last.headOid)}\` forward to \`${shortSha(data.headOid)}\`: ${what}. No review round used.`,
     actor,
   );
+  // The newest run is the one the task shows: one still waiting on the user stays flagged with the same questions.
+  const waiting = last.needsPerson ?? [];
   return {
-    summary: `Carried the review of PR #${data.number} from ${shortSha(last.headOid)} to ${shortSha(data.headOid)} (${what}): ${last.handoff === "clean" ? "still clean" : `${last.actionable} at or above ${last.threshold} still open`}`,
+    summary: `Carried the review of PR #${data.number} from ${shortSha(last.headOid)} to ${shortSha(data.headOid)} (${what}): ${last.handoff === "clean" ? "still clean" : `${last.actionable} at or above ${last.threshold} still open`}${waiting.length > 0 ? `; waiting on your decision (answer it in the task, which the next review reads, or merge the PR yourself): ${waiting.join("; ")}` : ""}`,
     output,
+    ...(waiting.length > 0 ? { needsAttention: true } : {}),
   };
 }
 
@@ -993,7 +996,13 @@ async function postReview(
   const actionable = actionableCount(own.counts, threshold) + (stillOpen?.actionable ?? 0);
   // Always blocking (taskSection says so), so at or above any threshold: counted in `actionable`, which keeps the
   // merge gate shut, but handed to the user rather than to Fix PRs.
-  const needsPerson = verdict.issues.filter((i) => !i.fyi && isNeedsPersonTitle(i.title)).map((i) => i.title.trim());
+  // A resolution review only looks at the merge, so the earlier review's open ones (counted in `stillOpen`) carry over.
+  const needsPerson = [
+    ...new Set([
+      ...(stillOpen?.needsPerson ?? []),
+      ...verdict.issues.filter((i) => !i.fyi && isNeedsPersonTitle(i.title)).map((i) => i.title.trim()),
+    ]),
+  ];
   const handoff = reviewHandoff(actionable, round, maxRounds, needsPerson.length);
   const resolvedThreads =
     data.earlier.length > 0 && (verdict.fixed?.length ?? 0) > 0
