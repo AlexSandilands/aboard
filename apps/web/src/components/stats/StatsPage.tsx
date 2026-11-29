@@ -942,7 +942,7 @@ function ChartCard({ id, title, children }: { id: StatsCardId; title: string; ch
 function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
   const maxCost = Math.max(0, ...rows.map((row) => row.costUsd));
   const count = (n: number) => formatStatsValue(n, "count");
-  const narrow = "w-23 @max-[35rem]:w-12";
+  const narrow = "w-20 @min-[44rem]:w-28 @max-[35rem]:w-12";
   const cell = "ps-3 py-1.5 @max-[35rem]:ps-2";
   return (
     <div
@@ -974,7 +974,7 @@ function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
               ] as const
             ).map(([label, short]) => (
               <th key={label} scope="col" className="ps-3 py-1 text-end font-normal @max-[35rem]:ps-2">
-                <span className="@max-[35rem]:hidden">{label}</span>
+                <span className="@min-[44rem]:whitespace-nowrap @max-[35rem]:hidden">{label}</span>
                 <abbr title={label} className="hidden no-underline @max-[35rem]:inline">
                   {short}
                 </abbr>
