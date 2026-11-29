@@ -20,12 +20,24 @@ export async function taskCodeState(input: {
   const found = await taskBranches({ task: input.task, root, defaultBranch, runGit });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
   const active = found.filter((b) => !b.inactive);
-  const branch =
-    active.find((b) => b.sources.some((s) => s.kind === "pr"))?.name ?? active[0]?.name ?? found[0]?.name ?? null;
-  if (!root) return { branch, unpushed: [], dirty: [] };
+  const candidates = [...active.filter((b) => b.sources.some((s) => s.kind === "pr")), ...active, ...found].map(
+    (b) => b.name,
+  );
+  if (!root) return { branch: candidates[0] ?? null, unpushed: [], dirty: [] };
 
   const git = (args: string[], cwd: string) =>
     runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
+  // Only a branch origin has: the new machine starts from origin's copy, and a branch never pushed (one with no commits
+  // of its own yet) isn't there to start from. With none, the window starts from the default branch.
+  let branch: string | null = null;
+  for (const name of new Set(candidates)) {
+    if (name.startsWith("-")) continue;
+    const onOrigin = await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`], root);
+    if (onOrigin.code === 0) {
+      branch = name;
+      break;
+    }
+  }
 
   const names = new Set(found.map((b) => b.name));
   const paths = new Set<string>(found.flatMap((b) => (b.worktreePath ? [b.worktreePath] : [])));

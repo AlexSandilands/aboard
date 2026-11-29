@@ -465,7 +465,13 @@ function Composer({
   // carries on from the branch the move check found (it reads the machine with the code), else the links' first.
   const move = subject.move;
   const check = useMoveCheck(move?.moveTo && subject.runOnTask ? subject.runOnTask : null, move?.moveTo ?? null, "t3");
-  const moveBranch = move?.moveTo && !fixing ? (check.data?.branch ?? moveStartBranch(loaded?.taskBranches)) : null;
+  const moveBranch =
+    move?.moveTo && !fixing
+      ? // Once checked, its answer stands, none included: that machine names only a branch origin has.
+        check.data
+        ? check.data.branch
+        : moveStartBranch(loaded?.taskBranches)
+      : null;
   const options = useMemo(
     () =>
       loaded

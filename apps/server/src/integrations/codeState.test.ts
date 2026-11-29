@@ -103,8 +103,32 @@ describe("taskCodeState", () => {
       defaultBranch: "main",
       runGit: defaultRunGit,
     });
-    expect(state.branch).toBe("aboard/7-root");
+    // Not pushed, so not a branch to carry on from; its changes still count.
+    expect(state.branch).toBeNull();
     expect(state.dirty).toEqual([{ path: root, branch: "aboard/7-root", files: 1 }]);
+  });
+
+  it("names only a branch origin has to carry on from", async () => {
+    const { root, worktree } = repo();
+    const pr = (headRef: string) => ({
+      kind: "pr",
+      ref: { number: 9 },
+      snapshot: { headRef, state: "open", isCrossRepository: false },
+      createdAt: "2026-11-01T00:00:00Z",
+    });
+    const read = () =>
+      taskCodeState({
+        task: { links: [pr("aboard/7-abc") as never], integrationBranch: null },
+        root,
+        defaultBranch: "main",
+        runGit: defaultRunGit,
+        worktrees: [worktree],
+      });
+    // Branched from main and never pushed: nothing unpushed, and nothing on origin to start from either.
+    expect(await read()).toEqual({ branch: null, unpushed: [], dirty: [] });
+    git(worktree, "push", "-q", "origin", "aboard/7-abc");
+    git(root, "fetch", "-q", "origin");
+    expect((await read()).branch).toBe("aboard/7-abc");
   });
 
   it("says nothing is left when the checkout isn't there, or a worktree is gone", async () => {

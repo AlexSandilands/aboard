@@ -250,7 +250,8 @@ function Composer({
   // A session moving the task to another machine starts from the task's branch, from origin (#234).
   // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
   const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
-  const moveBranch = move.moveTo ? (check.data?.branch ?? moveStartBranch(rawOptions?.taskBranches)) : null;
+  // Once checked, its answer stands, none included: that machine names only a branch origin has.
+  const moveBranch = move.moveTo ? (check.data ? check.data.branch : moveStartBranch(rawOptions?.taskBranches)) : null;
   const options = useMemo(() => withMoveSessionBranch(rawOptions, moveBranch), [rawOptions, moveBranch]);
   const integrationBranch = moveBranch ?? (followup ? epicBranch : task.integrationBranch);
   const [pickState, setPickState] = useState(() =>
