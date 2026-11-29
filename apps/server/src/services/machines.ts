@@ -35,7 +35,10 @@ export interface MachinesService {
   add(input: { instanceId: string; name: string; prefix?: string | undefined; routes: MachineRoute[] }): MachineRecord;
   /** Renames, re-prefixes or re-routes. Throws CONFLICT for a prefix in use, or one that can no longer change. */
   update(id: string, input: UpdateMachineInput): MachineRecord;
-  /** Forgets the machine. Throws NOT_FOUND. */
+  /**
+   * Forgets the machine. Throws NOT_FOUND. On its own this only cascades the machine's `task_holds`, logging nothing: the
+   * caller, `integrations.machines.remove`, releases each held task by force first, which logs `released`.
+   */
   remove(id: string): void;
   /** Keeps what the machine said of itself, stamped with now. A machine removed meanwhile is ignored. */
   observe(id: string, seen: MachineObservation): MachineRecord | null;
