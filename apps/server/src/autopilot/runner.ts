@@ -160,7 +160,8 @@ const prBaseNote = (prBase: string | null | undefined) =>
 
 /** What a headless agent is told about where it works and how its work leaves the worktree. */
 export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prBase?: string | null): string {
-  // The board links this session itself, under the run's name; an agent linking it again would rename it.
+  // The board links this session itself, under the run's name (an agent linking it again would rename it), or, for a
+  // harness whose sessions it can't link yet (Antigravity, #251), records its id on the run alone.
   const where = `You are running unattended as ${BRAND.name} Autopilot, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Autopilot tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
   const push =
