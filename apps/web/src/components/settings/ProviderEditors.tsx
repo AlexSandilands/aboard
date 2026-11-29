@@ -616,6 +616,8 @@ function T3LinksRow({ links }: { links: T3AntigravityBrokenLink[] | undefined })
           : current,
       );
     },
+    // Refused because the file changed meanwhile (gone already, say): ask again, so the row shows what is there now.
+    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.providers, exact: true }),
   });
   const broken = links ?? [];
   if (broken.length === 0 && repaired.length === 0) return null;
@@ -669,7 +671,7 @@ function T3LinksRow({ links }: { links: T3AntigravityBrokenLink[] | undefined })
         open={confirming !== null}
         onOpenChange={(open) => !open && setConfirming(null)}
         title="Delete the stray file?"
-        description={`The board deletes the file at ${shown?.path ?? ""} in T3 Code's Antigravity profile, and nothing else. T3 Code links your skills there on its next Antigravity launch.`}
+        description={`The board deletes the file at ${shown?.path ?? ""} in T3 Code's Antigravity profile ${shown?.profile.slice(0, 12) ?? ""}, and nothing else. T3 Code links your skills there on its next Antigravity launch.`}
         confirmLabel="Delete file"
         onConfirm={() => {
           if (shown) repair.mutate({ profile: shown.profile, path: shown.path });
