@@ -85,7 +85,8 @@ Blocking and major findings send the change back for another round; minor and ni
 
 The task lists earlier findings and how they were resolved. Findings still open stay open on their own: don't
 raise them again, just mention in your summary that they are unresolved. Check every finding marked fixed: if
-the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong.
+the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong,
+and a "won't fix" on a "Needs a person" finding that says it waits for the user: that is the right answer.
 Your findings are only what's new: problems nobody has raised yet, and fixes that didn't work.
 
 ## Each finding
@@ -95,6 +96,10 @@ suggestion. Be specific enough that someone can act on it without asking you.
 `;
 
 type TaskRef = Pick<TaskSummary, "number" | "title">;
+
+/** What the implementer does with a finding only the user can settle (the skill tells reviewers to raise them so). */
+const NEEDS_PERSON_FIX_RULE =
+  'A finding titled "Needs a person: …" is for the user to settle, not you: don\'t answer it in the files or the task; mark it wont_fix with a note that it waits for the user, and list it in the PR description.';
 
 export interface ReviewPromptInput {
   task: TaskRef;
@@ -142,7 +147,7 @@ export function reviewFixInstructions({
   return [
     `Review round ${round} of task ${taskLabel(task)} "${task.title}" found blocking or major issues. Before you open a pull request:`,
     `1. Call get_task(${ref}) on the ${BRAND.id} MCP server and read the open findings.`,
-    "2. Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why).",
+    `2. Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why). ${NEEDS_PERSON_FIX_RULE}`,
     cycleRound < maxRounds
       ? `3. Once none are open, the board opens the next round itself (when auto-review is on): call start_review(${ref}) and follow what it returns (it hands you that round's brief to run with a fresh reviewer), up to ${maxRounds} rounds.`
       : "3. That was the last review round: don't start another. Leave anything you can't fix open.",
@@ -161,7 +166,7 @@ export function reviewLoopInstructions(input: ReviewPromptInput): string {
   return [
     `Local review is on for this task: ${which} is open, up to ${maxRounds} rounds. Run the review loop before you open a pull request:`,
     `1. Start a reviewer subagent with fresh context (Claude Code: the Agent tool; Copilot: a subagent) and give it the brief below.${input.modelLine ? ` ${input.modelLine}` : ""} Wait for it to finish; it records its findings on the board.`,
-    `2. Call get_task(${ref}). Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why).`,
+    `2. Call get_task(${ref}). Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why). ${NEEDS_PERSON_FIX_RULE}`,
     `3. If the round raised blocking or major findings, the board opens the next round itself (when auto-review is on) once you have resolved the last of them: call start_review(${ref}) for its brief and repeat from step 1 with a new reviewer. Stop when a round comes back clean or after ${maxRounds} rounds.`,
     `4. ${REVIEW_PR_STEP}`,
     'If you can\'t start subagents, do the review yourself as a separate pass that follows the brief, and submit_review with actor "self-review".',

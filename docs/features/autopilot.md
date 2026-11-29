@@ -672,8 +672,9 @@ approves, asks for changes or hands them to the user.
   review (open questions, a sign-off), or a task or document that calls itself a draft for review, is raised as a
   blocking point titled "Needs a person: …", which only the user settles: the reviewer can't tell who wrote a comment
   or a change, so once raised it raises the point again on every round (a declined reply doesn't settle it) until the
-  task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. Task PRs have no hand-off state of their own, so that point keeps the
-  verdict from being clean and the PR from auto-merging until the user looks. A conflict resolution review leaves the
+  task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
+  title (`isNeedsPersonTitle`): such points are listed in the run's `needsPerson`, still count in `actionable` (so the
+  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off). A conflict resolution review leaves the
   section out.
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Autopilot review`
@@ -710,8 +711,10 @@ approves, asks for changes or hands them to the user.
   `REVIEW_ATTEMPTS` (3) tries, after which it fails, flagged. Any other failed run is never retried, so there is one
   review per head commit even when posting failed.
 - **Hand-off.** `handoff` says what comes next: `clean` (nothing at or above the bar: the loop ends), `fix`
-  (something is, with rounds left) or `gave_up` (something is, on the last round: the run ends flagged "Autopilot
-  gave up…", which shows under Needs attention and sends an `autopilot_failed` notification). The fix automation
+  (something is, with rounds left) `gave_up` (something is, on the last round: the run ends flagged "Autopilot
+  gave up…", which shows under Needs attention and sends an `autopilot_failed` notification) or `needs_person` (the
+  only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
+  A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. The fix automation
   reads `currentPrReview(runs, linkId, snapshot.headOid)`: the newest finished review of the link (highest round; on a
   tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
   current head, so a superseded or stale verdict is never acted on. The review ids on the

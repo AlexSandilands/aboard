@@ -303,7 +303,9 @@ opens review round 1, and the \`move_task\` result tells you what to do. In shor
    the instructions name it (for Claude Code, the \`model\` to pass to the Agent tool): start the reviewer on it.
 2. \`get_task\`, fix every open **blocking** and **major** finding (minor and nit too when cheap), and mark
    each with \`resolve_finding\`: \`fixed\`, or \`wont_fix\` with a note saying why. Findings are labelled
-   \`R<round>.<n>\`, e.g. \`R1.2\`.
+   \`R<round>.<n>\`, e.g. \`R1.2\`. A finding titled "Needs a person: …" is the user's to settle, not yours:
+   don't answer it in the files or the task; mark it \`wont_fix\` saying it waits for the user, and list it
+   in the PR description.
 3. If the round raised blocking or major findings, the board opens the next round itself when you resolve
    the last of them; \`start_review\` returns its brief. Repeat with a new reviewer. Stop when a round comes
    back clean or the round limit is reached (the board refuses further rounds).

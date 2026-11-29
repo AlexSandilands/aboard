@@ -20,6 +20,19 @@ describe("review prompts", () => {
     expect(custom).not.toContain("# Local review");
   });
 
+  it("tells the implementer to leave a Needs a person finding to the user, in the loop and after a board round", () => {
+    const loop = reviewLoopInstructions({ task, round: 1, cycleRound: 1, maxRounds: 3, skill: { source: "builtin" } });
+    const fix = reviewFixInstructions({ task, round: 1, cycleRound: 1, maxRounds: 3 });
+    for (const text of [loop, fix]) {
+      expect(text).toContain('A finding titled "Needs a person: …" is for the user to settle, not you');
+      expect(text).toContain("mark it wont_fix with a note that it waits for the user");
+    }
+    // And the reviewer accepts that answer instead of raising it again.
+    expect(BUILTIN_REVIEW_SKILL_BODY).toContain(
+      'a "won\'t fix" on a "Needs a person" finding that says it waits for the user',
+    );
+  });
+
   it("tells the implementer to loop with fresh reviewers and open the PR last", () => {
     const text = reviewLoopInstructions({ task, round: 1, cycleRound: 1, maxRounds: 3, skill: { source: "builtin" } });
     expect(text).toContain("round 1 is open, up to 3 rounds");

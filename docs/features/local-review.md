@@ -107,7 +107,8 @@ The reviewer follows a skill:
   is included in the brief, so it works from the packaged app with nothing installed.
   `skills/aboard-review/SKILL.md` is the same text as an installable skill; a test keeps the two identical.
   Besides code, it covers acceptance criteria (each judged on the evidence, a tick being a claim to check; one
-  that asks for a person's decision in review is a blocking "Needs a person" finding, never waived) and changes that are mainly prose: a design doc, plan
+  that asks for a person's decision in review is a blocking "Needs a person" finding, never waived: the implementer
+  marks it `wont_fix` as waiting for the user and lists it in the PR, and the next reviewer accepts that) and changes that are mainly prose: a design doc, plan
   or runbook is checked for agreeing with itself, being possible to follow as written and keeping to the project's
   rules, with a contradiction or an unfollowable step rated major and opinions on strategy left to the summary.
 - **Any SKILL.md on disk.** The settings list skills from `~/.claude/skills`, `~/.copilot/skills`,

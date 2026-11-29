@@ -152,8 +152,11 @@ export const PR_REVIEW_OUTPUT_SCHEMA = {
   required: ["summary", "issues"],
 } as const;
 
-/** What the review means for the loop: nothing to fix, hand over to the fix automation, or out of rounds. */
-export const PrReviewHandoff = z.enum(["clean", "fix", "gave_up"]);
+/**
+ * What the review means for the loop: nothing to fix, hand over to the fix automation, out of rounds, or waiting on
+ * the user: its only points at or above the threshold are ones only a person can settle (`needsPerson`).
+ */
+export const PrReviewHandoff = z.enum(["clean", "fix", "gave_up", "needs_person"]);
 export type PrReviewHandoff = z.infer<typeof PrReviewHandoff>;
 
 /** Why a verdict cost no round (see `PrReviewRunOutput.basis`). */
@@ -190,6 +193,8 @@ export const PrReviewRunOutput = z.object({
   /** Non-FYI issues at or above `threshold`. */
   actionable: z.number().int(),
   handoff: PrReviewHandoff,
+  /** The titles of the points only the user can settle ("Needs a person: …"); counted in `actionable`, never fixed. */
+  needsPerson: z.array(z.string()).optional(),
   /** Autopilot's own earlier threads this round confirmed fixed and resolved. */
   resolvedThreads: z.number().int().optional(),
   /**
@@ -270,6 +275,15 @@ export function countReviewIssues(issues: readonly PrReviewIssue[]): { counts: S
   }
   return { counts, fyi };
 }
+
+/**
+ * How a reviewer titles a point only the user can settle: an acceptance criterion that asks for a decision in review.
+ * The prompts tell reviewers to use it, and the server reads it to hand the point to the user instead of Fix PRs.
+ */
+export const NEEDS_PERSON_PREFIX = "Needs a person:";
+
+export const isNeedsPersonTitle = (title: string): boolean =>
+  title.trimStart().toLowerCase().startsWith(NEEDS_PERSON_PREFIX.toLowerCase());
 
 /** How many of the counted issues are at or above the threshold. */
 export const actionableCount = (counts: SeverityCounts, threshold: FindingSeverity): number =>

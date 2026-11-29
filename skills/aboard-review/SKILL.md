@@ -80,7 +80,8 @@ Blocking and major findings send the change back for another round; minor and ni
 
 The task lists earlier findings and how they were resolved. Findings still open stay open on their own: don't
 raise them again, just mention in your summary that they are unresolved. Check every finding marked fixed: if
-the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong.
+the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong,
+and a "won't fix" on a "Needs a person" finding that says it waits for the user: that is the right answer.
 Your findings are only what's new: problems nobody has raised yet, and fixes that didn't work.
 
 ## Each finding

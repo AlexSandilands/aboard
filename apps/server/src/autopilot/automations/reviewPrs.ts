@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   taskLabel,
+  isNeedsPersonTitle,
   type StepStatus,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
@@ -453,8 +454,10 @@ export async function resolveConfirmedThreads(
  * What the review means for the loop. Issues at or above the bar with rounds left go to the fix automation; on the
  * last round they can't be fixed, so Autopilot gives up and says so.
  */
-export function reviewHandoff(actionable: number, round: number, maxRounds: number): PrReviewHandoff {
+export function reviewHandoff(actionable: number, round: number, maxRounds: number, needsPerson = 0): PrReviewHandoff {
   if (actionable === 0) return "clean";
+  // Points only the user can settle aren't Fix PRs' to fix: with nothing else left, the review waits on the user.
+  if (actionable <= needsPerson) return "needs_person";
   return round >= maxRounds ? "gave_up" : "fix";
 }
 
@@ -988,7 +991,10 @@ async function postReview(
   const { fyi } = own;
   const counts: SeverityCounts = stillOpen ? addCounts(own.counts, stillOpen.counts) : own.counts;
   const actionable = actionableCount(own.counts, threshold) + (stillOpen?.actionable ?? 0);
-  const handoff = reviewHandoff(actionable, round, maxRounds);
+  // Always blocking (taskSection says so), so at or above any threshold: counted in `actionable`, which keeps the
+  // merge gate shut, but handed to the user rather than to Fix PRs.
+  const needsPerson = verdict.issues.filter((i) => !i.fyi && isNeedsPersonTitle(i.title)).map((i) => i.title.trim());
+  const handoff = reviewHandoff(actionable, round, maxRounds, needsPerson.length);
   const resolvedThreads =
     data.earlier.length > 0 && (verdict.fixed?.length ?? 0) > 0
       ? await resolveConfirmedThreads(
@@ -1012,6 +1018,7 @@ async function postReview(
     threshold,
     actionable,
     handoff,
+    ...(needsPerson.length > 0 ? { needsPerson } : {}),
     ...(resolvedThreads > 0 ? { resolvedThreads } : {}),
     ...(resolution ? { basis: "conflict_review" as const, carriedFrom: resolution.last.headOid } : {}),
     // Where the points still open were raised, for Fix PRs: this review's own comments are only about the merge.
@@ -1036,11 +1043,22 @@ async function postReview(
       ? `, resolved ${resolvedThreads} earlier thread${resolvedThreads === 1 ? "" : "s"} it confirmed fixed`
       : "";
   const head = `Reviewed PR #${data.number} at ${shortSha(posted.headOid)} (${which}): ${found}${folded}${closed}`;
+  // Nobody else will settle these, and the PR can't merge until someone does: ask the user whenever any are open.
+  const forUser =
+    needsPerson.length > 0
+      ? `; waiting on your decision (answer it in the task, which the next review reads, or merge the PR yourself): ${needsPerson.join("; ")}`
+      : "";
   switch (handoff) {
     case "clean":
       return { summary: `${head}; nothing at or above ${threshold}`, output };
+    case "needs_person":
+      return { summary: `${head}${forUser}`, output, needsAttention: true };
     case "fix":
-      return { summary: `${head}; ${actionable} at or above ${threshold} to fix`, output };
+      return {
+        summary: `${head}; ${actionable - needsPerson.length} at or above ${threshold} to fix${forUser}`,
+        output,
+        ...(needsPerson.length > 0 ? { needsAttention: true } : {}),
+      };
     case "gave_up":
       return {
         summary: `Autopilot gave up on PR #${data.number} after ${maxRounds} review rounds: ${actionable} at or above ${threshold} still open (${found})`,

@@ -669,12 +669,14 @@ export function fixPrompt({
       }
       case "review": {
         const { review } = trigger;
+        // Points only the user can settle are left out: the prompt tells the agent to leave them alone.
+        const toFix = review.actionable - (review.needsPerson?.length ?? 0);
         const read =
           review.reviewId !== null
             ? `\`${hints.review(review.reviewId)}\` (its summary) and \`${hints.reviewComments(review.reviewId)}\` (its inline comments)`
             : review.reviewUrl;
         lines.push(
-          `- **${BRAND.name} Autopilot's review** (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${review.actionable} point${review.actionable === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
+          `- **${BRAND.name} Autopilot's review** (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${toFix} point${toFix === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
         );
         if (review.openFrom) {
           const from = review.openFrom;

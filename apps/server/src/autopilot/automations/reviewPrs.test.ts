@@ -1099,6 +1099,43 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(requests[1]!.prompt).toContain("this is the last round");
   });
 
+  it("hands a point only the user can settle to the user, not to Fix PRs, and keeps the PR from merging", async () => {
+    const { s, project, task, setPr, pass, turnOn, setIssues, runs } = setup();
+    s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
+    setIssues([
+      issue("blocking", { title: "Needs a person: who owns the sandbox branch?", file: undefined, line: undefined }),
+    ]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    const [run] = runs();
+    // Still counted, so the merge gate stays shut, but nothing for Fix PRs to do.
+    expect(prReviewOutput(run!)).toMatchObject({
+      handoff: "needs_person",
+      actionable: 1,
+      needsPerson: ["Needs a person: who owns the sandbox branch?"],
+    });
+    expect(run).toMatchObject({ status: "succeeded", needsAttention: true });
+    expect(s.tasks.summary(task.id).attention).toContainEqual(
+      expect.objectContaining({ kind: "autopilot", message: expect.stringContaining("who owns the sandbox branch?") }),
+    );
+    expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
+  });
+
+  it("asks the user about a Needs a person point even while Fix PRs fixes the rest", async () => {
+    const { setPr, pass, turnOn, setIssues, runs } = setup();
+    setIssues([issue("major"), issue("blocking", { title: "Needs a person: sign off the plan", file: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    const [run] = runs();
+    expect(prReviewOutput(run!)).toMatchObject({ handoff: "fix", actionable: 2 });
+    expect(run).toMatchObject({ needsAttention: true });
+    expect(run!.summary).toContain("1 at or above major to fix");
+    expect(run!.summary).toContain("sign off the plan");
+  });
+
   it("gives up on the last round with issues still open: Needs attention and a notification", async () => {
     const { s, task, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
     prSettings({ rounds: 2 });
