@@ -89,6 +89,15 @@ describe("planning helpers", () => {
     expect(BUILTIN_PLAN_SKILL_BODY).toContain("restate what was saved");
   });
 
+  it("puts a step only the user can do last, after the PR step, and keeps Screen capture out of that", () => {
+    // The body is hard-wrapped, so compare it with line breaks collapsed.
+    const flat = BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ");
+    expect(flat).toContain("A step only the user can do");
+    expect(flat).toContain("stops an unattended Autopilot run");
+    expect(flat).toContain("put it last, after the PR step, as a check for the user");
+    expect(flat).toContain("A Screen capture step isn't one; the agent takes it in a browser");
+  });
+
   it("adds a screen capture step to UI tasks, with what to capture and how to attach it", () => {
     expect(BUILTIN_PLAN_SKILL_BODY).toContain("UI tasks need a screen capture step");
     expect(BUILTIN_PLAN_SKILL_BODY).toContain("before any review or PR step");

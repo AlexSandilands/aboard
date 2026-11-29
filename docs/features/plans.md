@@ -119,6 +119,14 @@ is attached to the task:
 Nothing here is a hard gate: a manual task, an epic and a task without the `ui` label are left alone, and the
 step can be skipped like any other.
 
+### Steps only the user can do
+
+An unattended Autopilot run stops at a step only the user can do (opening a desktop app window, installing or
+signing in to a tool, trying something by hand). The planning skill therefore tells the agent to settle such a step
+while planning if it can, and otherwise to put it last, after the PR step, as a check for the user. A step left
+open at Review only produces a hint (`progressHints`), so it doesn't block the run. A Screen capture step isn't one:
+the agent takes it in a browser, and it keeps its place before any review or PR step.
+
 ### As text for agents
 
 `formatPlanText` renders the plan for MCP results, with ids so agents can update steps:
