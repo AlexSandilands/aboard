@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HARNESSES, AgentHarness, SELF_LINKING_HARNESSES } from "./agentSessions.ts";
+import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
 import {
+  SELF_LINK_ANTIGRAVITY_IN_T3,
+  T3_THREAD_ENV_VAR,
   SELF_LINK_FAILED,
   SELF_LINK_HOSTS,
   SELF_LINK_OTHER_HOST,
@@ -18,7 +20,13 @@ const STALE_T3_TOOL = ["t3_thread", "configuration"].join("_");
 
 describe("self-link registry", () => {
   it("has T3 Code and one entry per harness, each with somewhere to look", () => {
-    expect(SELF_LINK_HOSTS.map((host) => host.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli"]);
+    expect(SELF_LINK_HOSTS.map((host) => host.id)).toEqual([
+      "t3-code",
+      "claude-code",
+      "codex",
+      "copilot-cli",
+      "antigravity",
+    ]);
     for (const host of SELF_LINK_HOSTS) expect(host.lookups.length).toBeGreaterThan(0);
   });
 
@@ -30,17 +38,22 @@ describe("self-link registry", () => {
     expect(line).not.toContain(STALE_T3_TOOL);
   });
 
-  it("leaves out a harness that doesn't say where its session id is, rather than naming no variable", () => {
-    expect(SELF_LINKING_HARNESSES).not.toContain("antigravity");
-    expect(selfLinkHostsFor("antigravity")).toEqual(SELF_LINK_HOSTS.map((host) => host.id));
+  it("tells Antigravity to link its conversation, and only its T3 thread inside T3 Code", () => {
+    expect(selfLinkHostsFor("antigravity")).toEqual(["t3-code", "antigravity"]);
     const text = selfLinkReminder({ task: '"#4"', label: "x", harness: "antigravity" }).join("\n");
-    expect(text).not.toContain("$null");
-    expect(text).toContain(SELF_LINK_OTHER_HOST);
-    expect(sessionLinkLine({ label: "x" })).not.toContain("Antigravity");
+    expect(text).toContain(
+      'link(task: "#4", agentSession: {harness: "antigravity", sessionId: <$ANTIGRAVITY_CONVERSATION_ID>',
+    );
+    expect(text).toContain(SELF_LINK_ANTIGRAVITY_IN_T3);
+    expect(SELF_LINK_ANTIGRAVITY_IN_T3).toContain(`$${T3_THREAD_ENV_VAR}`);
+    expect(sessionLinkLine({ label: "x" })).toContain("$ANTIGRAVITY_CONVERSATION_ID");
+    expect(sessionLinkLine({ label: "x" })).toContain(SELF_LINK_ANTIGRAVITY_IN_T3);
+    // Only Antigravity: Claude Code and Codex inside T3 Code share their CLI's own session folder.
+    expect(selfLinkHostLine("claude-code", '"#4"', "x")).not.toContain(T3_THREAD_ENV_VAR);
   });
 
   it("names exactly one variable for each harness", () => {
-    for (const harness of SELF_LINKING_HARNESSES) {
+    for (const harness of AgentHarness.options) {
       expect(selfLinkLookups(harness).match(/\$[A-Z_]+/g)).toEqual(
         Array(2).fill(`$${AGENT_HARNESSES[harness].idEnvVar}`),
       );
@@ -83,8 +96,7 @@ describe("selfLinkReminder", () => {
 
   it("gives an unknown client every host and the route for a host not listed", () => {
     const text = selfLinkReminder({ ...input, harness: null }).join("\n");
-    for (const { idEnvVar } of SELF_LINKING_HARNESSES.map((h) => AGENT_HARNESSES[h]))
-      expect(text).toContain(`$${idEnvVar}`);
+    for (const { idEnvVar } of Object.values(AGENT_HARNESSES)) expect(text).toContain(`$${idEnvVar}`);
     expect(text).toContain(SELF_LINK_OTHER_HOST);
     expect(selfLinkHostsFor(null)).toHaveLength(SELF_LINK_HOSTS.length);
   });
@@ -99,7 +111,7 @@ describe("selfLinkReminder", () => {
 describe("prompt lines", () => {
   it("names every harness and its variable", () => {
     const line = sessionLinkLine({ label: "Implementing #4" });
-    for (const { label, idEnvVar } of SELF_LINKING_HARNESSES.map((h) => AGENT_HARNESSES[h])) {
+    for (const { label, idEnvVar } of Object.values(AGENT_HARNESSES)) {
       expect(line).toContain(label);
       expect(line).toContain(`$${idEnvVar}`);
     }

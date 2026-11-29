@@ -7,8 +7,8 @@ import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
 
-// Starting a new Claude Code, Codex or Copilot CLI session (not Antigravity yet) on a task from the board: the CLI opens in a terminal with the
-// hand-off prompt, in a new worktree or the project's checkout. See docs/features/agent-sessions.md.
+// Starting a new Claude Code, Codex, Copilot CLI or Antigravity session on a task from the board: the CLI opens in a
+// terminal with the hand-off prompt, in a new worktree or the project's checkout. See docs/features/agent-sessions.md.
 
 /**
  * A model as `--model` takes it: an alias ("opus"), an id ("claude-opus-5-5[1m]") or a provider's slug. It goes on a
@@ -171,7 +171,8 @@ export const sessionLabel = (mode: StartSessionInput["mode"], taskNumber: number
 /**
  * The CLI's argv for a new session: its model and effort, its id, a name to find it by, and the first prompt as one
  * argument.
- * Copilot CLI takes the prompt with `-i` (interactive); Claude Code and Codex as their positional argument, after `--`.
+ * Copilot CLI takes the prompt with `-i` (interactive), Antigravity fused to `-i=`; Claude Code and Codex as their
+ * positional argument, after `--`.
  * Codex takes neither a session id nor a name (it picks its own id, and the session links itself), and its effort is
  * the config key `model_reasoning_effort` (checked on codex-cli 0.166.0).
  */
@@ -220,9 +221,10 @@ export function newSessionArgv(input: {
         "-i",
         input.prompt,
       ];
-    // Not in LAUNCHABLE_HARNESSES yet (#251).
     case "antigravity":
-      throw new Error(`The board can't start ${info.label} sessions yet`);
+      // agy takes no session id or name: it picks its own id, and the session links itself. Its parser reads `-i X`
+      // as a flag when X looks like one (a Markdown list item); `-i=X` is always the prompt (checked on agy 1.5.19).
+      return [info.cli, ...model, ...(effort ? ["--effort", effort] : []), `-i=${input.prompt}`];
     default:
       return assertNever(input.harness, "harness");
   }

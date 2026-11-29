@@ -1876,7 +1876,11 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
     t3Home: "/nonexistent",
     pollers: false,
     userHome: "/nonexistent",
-    sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+    sessionDirs: {
+      claudeDir: "/nonexistent/.claude",
+      copilotDir: "/nonexistent/.copilot",
+      antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+    },
   });
   try {
     // Every scenario's tasks link tickets, which need a system to belong to.

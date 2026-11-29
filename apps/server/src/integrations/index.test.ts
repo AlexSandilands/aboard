@@ -44,7 +44,11 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
         pollers: false,
         reposDir: "/nonexistent/repos",
         userHome: "/nonexistent",
-        sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+        sessionDirs: {
+          claudeDir: "/nonexistent/.claude",
+          copilotDir: "/nonexistent/.copilot",
+          antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+        },
         worktreesDir: "/nonexistent/worktrees",
         attachmentsDir: "/nonexistent/attachments",
         instanceId: "00000000-0000-4000-8000-000000000000",

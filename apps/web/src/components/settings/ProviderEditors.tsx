@@ -555,7 +555,6 @@ function CodexEditor(props: ProviderEditorProps) {
   );
 }
 
-// No hand-off menu row: the board can't start Antigravity sessions yet (#251).
 function AntigravityEditor(props: ProviderEditorProps) {
   const { settings, status } = props;
   return (
@@ -568,7 +567,7 @@ function AntigravityEditor(props: ProviderEditorProps) {
           id="antigravity"
           rowId="agents.providers.antigravity.cli-path"
           title="agy CLI path"
-          info="Antigravity's own CLI, which the board asks for its version and models and which headless Autopilot runs start for a model that runs on Antigravity. Not the Antigravity app: its antigravity command isn't the CLI."
+          info="Antigravity's own CLI: what the board asks for its version and models, opens for a new Antigravity session and resumes one with, and what headless Autopilot runs start for a model that runs on Antigravity. Not the Antigravity app: its antigravity command isn't the CLI."
           settings={settings}
         />
       </EditorSection>
@@ -582,6 +581,14 @@ function AntigravityEditor(props: ProviderEditorProps) {
         />
         <BoardSkillRow id="agents.providers.antigravity.skill" harness="antigravity" title="Antigravity" />
         <T3LinksRow links={status?.t3Links} />
+      </EditorSection>
+      <EditorSection title="Hand-off menu">
+        <HandoffMenuRow
+          id="agents.providers.antigravity.handoff-menus"
+          target="antigravity"
+          what="New Antigravity session"
+          settings={settings}
+        />
       </EditorSection>
     </>
   );

@@ -24,7 +24,7 @@ harness-specific way. It offers two levels:
 |---|---|---|---|
 | **Copy prompt** | Any harness with the MCP server registered | Copies a ready-to-paste prompt | Open a session, paste, send |
 | **New T3 Code thread** | T3 Code, with a token set | Creates the T3 thread, starts the agent and links the thread to the task | Pick model and workspace, press Send |
-| **New Claude Code / Codex / Copilot CLI session** | The CLI installed (PATH or Settings) | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex links itself) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
+| **New Claude Code / Codex / Copilot CLI / Antigravity session** | The CLI installed (PATH or Settings) | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
 
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
@@ -91,7 +91,7 @@ finished turn but the last.
 - **T3 Code**: the launch dialog, without **Plan with me** and starting in the project's checkout (planning writes no
   code). `POST /api/projects/:id/plan-thread` checks the tasks before anything starts, starts the thread titled
   "Planning #3, #4: <project>" and links it to every task.
-- **Claude Code, Codex or Copilot CLI**: `POST /api/projects/:id/plan-session` opens the CLI in the project's checkout and
+- **Claude Code, Codex, Copilot CLI or Antigravity**: `POST /api/projects/:id/plan-session` opens the CLI in the project's checkout and
   links the one session to every task, labelled "Planning #3, #4"
   ([agent-sessions.md](agent-sessions.md#starting-a-session)).
 - **Copy prompt** copies it for any harness; that agent links itself to each task.
@@ -196,7 +196,7 @@ header. It only shows on open work: not on Done or archived tasks.
 
 It offers "Copy prompt" and "Copy planning prompt", with the one that suits the task marked _Suggested_. An epic
 offers only "Copy prompt to start its tasks" (its orchestrating prompt), and its T3 dialog has no
-**Plan with me**. **New Claude Code session…**, **New Codex session…** and **New Copilot CLI session…** follow T3's entry on any task but
+**Plan with me**. **New Claude Code session…**, **New Codex session…**, **New Copilot CLI session…** and **New Antigravity session…** follow T3's entry on any task but
 an epic, when the provider is added and on in Settings → Agents → Providers and `GET /api/providers` finds its CLI
 ([agent sessions](agent-sessions.md#starting-a-session)).
 **New T3 Code thread…** is added at the top when all of these hold (`canStartT3Thread`):
@@ -404,7 +404,7 @@ once it has a PR or a T3 thread.
 
 A custom hand-off is a prompt the user saved (Settings → Agents → Custom hand-offs) for something they ask of tasks
 often, such as "run this task's worktree in a sandbox so I can test it". It starts a T3 Code thread or a Claude Code,
-Codex or Copilot CLI session on a task, through the launch dialog filled in or at once.
+Codex, Copilot CLI or Antigravity session on a task, through the launch dialog filled in or at once.
 
 **What one holds** (`CustomHandoff` in `packages/contracts/src/schemas.ts`; the list is the `customHandoffs` setting,
 20 at most, in menu order, replaced whole on a save and included in backups):
@@ -412,7 +412,7 @@ Codex or Copilot CLI session on a task, through the launch dialog filled in or a
 | Field | Meaning |
 |---|---|
 | `name` | Its name in the menu |
-| `target` | What it starts: `t3-code`, `claude-code`, `codex` or `copilot-cli` (the `HandoffTarget` of the menu switches) |
+| `target` | What it starts: `t3-code`, `claude-code`, `codex`, `copilot-cli` or `antigravity` (the `HandoffTarget` of the menu switches) |
 | `prompt` | The first message, with placeholders |
 | `workspace` | `new_worktree`, `task_worktree` or `current` (the project's checkout) |
 | `skipDialog` | Start at once instead of opening the dialog |
@@ -431,7 +431,7 @@ the server alike):
   sends the reference alone.
 - The values are put in in one pass, so a title that holds `{{task}}` stays as it is.
 - It ends with what every board-started session is told about linking: the thread or session is linked already, or,
-  for Codex, how to link itself, under the name "<hand-off> on #N".
+  for Codex and Antigravity, how to link itself, under the name "<hand-off> on #N".
 
 **In the menu** (`CustomHandoffItems` in `components/handoff/CustomHandoffMenu.tsx`): one **Custom hand-offs** entry
 with a count, after the built-in launch entries, opens the list as a submenu, so the menu's height doesn't grow with
@@ -486,7 +486,7 @@ any first message.
 
 ### Linking an existing thread
 
-(Sessions run in a terminal, in Claude Code, Codex or Copilot CLI, link themselves with `agentSession` instead; see
+(Sessions run in a terminal, in Claude Code, Codex, Copilot CLI or Antigravity, link themselves with `agentSession` instead; see
 [agent sessions](agent-sessions.md).)
 
 **Add link** (panel) and `link` (MCP) accept what T3 gives you for a thread, besides `t3code://threads/…`:

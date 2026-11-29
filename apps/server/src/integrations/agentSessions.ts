@@ -1,7 +1,7 @@
 import type { UsageService } from "../services/usage.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
@@ -56,15 +56,24 @@ import {
 } from "./terminal.ts";
 import type { Logger } from "./util.ts";
 
-// Live status of linked Claude Code and Copilot CLI sessions, read from the files each harness keeps while a session
-// runs. Neither format is documented, so anything unexpected reads as "unknown" rather than as a guess.
+// Live status of linked Claude Code, Copilot CLI and Antigravity sessions, read from the files each harness keeps while
+// a session runs. No format is documented, so anything unexpected reads as "unknown" rather than as a guess.
 
 export interface SessionDirs {
   /** Claude Code's config dir: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   claudeDir: string;
   /** Copilot CLI's home: `$COPILOT_HOME`, else `~/.copilot`. */
   copilotDir: string;
+  /**
+   * Antigravity's CLI's data: `~/.gemini/antigravity-cli`, whatever GEMINI_HOME says (agy 1.5.19 ignores it). Not
+   * `~/.gemini/antigravity`, which is the Antigravity app's.
+   */
+  antigravityDir: string;
 }
+
+/** Where agy keeps a conversation, which `agy --conversation <id>` reopens: none there, and it can't. */
+export const antigravityConversationFile = (dirs: Pick<SessionDirs, "antigravityDir">, sessionId: string): string =>
+  join(dirs.antigravityDir, "conversations", `${sessionId}.db`);
 
 /** OS process checks, injected so tests don't depend on real pids. */
 export interface ProcessProbe {
@@ -74,6 +83,11 @@ export interface ProcessProbe {
    * Null where the board can't tell (only Windows is checked so far), so pid reuse goes unnoticed there.
    */
   startTimes(pids: readonly number[]): Promise<Map<number, string> | null>;
+  /**
+   * The inodes of the files a process whose name starts with `command` holds a lock on now. Null where the board can't
+   * tell (only Linux's /proc/locks is read), so a session known only by a lock it holds reads as unknown there.
+   */
+  lockedInodes(command: string): ReadonlySet<number> | null;
 }
 
 const ClaudeSessionFile = z.object({
@@ -225,6 +239,24 @@ export function createSessionStatusReader(deps: {
     return pids.some((pid) => deps.probe.isAlive(pid)) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
   };
 
+  /**
+   * `<antigravityDir>/presence/<id>.lock`: agy holds a lock on it while the conversation is open and leaves the file
+   * when it exits (agy 1.5.19), so only a lock agy holds says it runs. Matched by inode, and not device: /proc/locks
+   * names the filesystem's device, which on btrfs isn't the one stat gives.
+   */
+  const antigravity = (ref: AgentSessionRef, locked: ReadonlySet<number> | null): AgentSessionSnapshot => {
+    if (!locked) return SNAPSHOT_UNKNOWN;
+    const presence = join(deps.dirs.antigravityDir, "presence");
+    let inode: number;
+    try {
+      inode = statSync(join(presence, `${ref.sessionId}.lock`)).ino;
+    } catch {
+      // No lock file: agy hasn't opened the conversation here, unless agy isn't where we look at all.
+      return isDirectory(presence) ? SNAPSHOT_NOT_RUNNING : SNAPSHOT_UNKNOWN;
+    }
+    return locked.has(inode) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
+  };
+
   return {
     async read(refs) {
       const out = new Map<string, AgentSessionSnapshot>();
@@ -232,6 +264,8 @@ export function createSessionStatusReader(deps: {
         refs.filter((r) => r.harness === "claude-code"),
         out,
       );
+      // Read once per poll, and only when there is an Antigravity session to look for.
+      let locked: ReadonlySet<number> | null | undefined;
       for (const ref of refs) {
         switch (ref.harness) {
           case "claude-code":
@@ -239,11 +273,14 @@ export function createSessionStatusReader(deps: {
           case "copilot-cli":
             out.set(sessionKey(ref), copilot(ref));
             break;
-          // Codex and Antigravity leave no trace of a live process to read: only an Autopilot run says how its
-          // session is doing.
-          case "codex":
           case "antigravity":
-            out.set(sessionKey(ref), { status: "unknown", inApp: false });
+            // agy holds its lock itself (a FLOCK under its own pid, agy 1.5.19).
+            if (locked === undefined) locked = deps.probe.lockedInodes(AGENT_HARNESSES.antigravity.cli);
+            out.set(sessionKey(ref), antigravity(ref, locked));
+            break;
+          // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
+          case "codex":
+            out.set(sessionKey(ref), SNAPSHOT_UNKNOWN);
             break;
           default:
             assertNever(ref.harness, "harness");
@@ -293,9 +330,61 @@ function windowsStartTimes(pids: readonly number[]): Promise<Map<number, string>
   });
 }
 
+/**
+ * The locks held in Linux's /proc/locks, one a line: `1: FLOCK  ADVISORY  WRITE 1234 00:23:8768324 0 EOF`, with the pid
+ * that holds each (-1 for an open file description's lock, which no one pid holds). A line with `->` is a process
+ * waiting for a lock, which holds nothing.
+ */
+export function parseProcLocks(text: string): { pid: number; inode: number }[] {
+  const locks: { pid: number; inode: number }[] = [];
+  for (const line of text.split("\n")) {
+    const match = /^\d+:\s+(?!->)\S+\s+\S+\s+\S+\s+(-?\d+)\s+[0-9a-f]+:[0-9a-f]+:(\d+)\s/i.exec(line);
+    if (match) locks.push({ pid: Number(match[1]), inode: Number(match[2]) });
+  }
+  return locks;
+}
+
+/**
+ * The inodes locked by a process whose name starts with `command`. A lock is matched to a file by its inode alone (see
+ * the Antigravity reader), so the holder's name keeps another program's lock on a same-numbered file elsewhere out.
+ */
+export function lockedInodesOf(
+  locks: readonly { pid: number; inode: number }[],
+  command: string,
+  nameOf: (pid: number) => string | null,
+): Set<number> {
+  const names = new Map<number, string | null>();
+  const inodes = new Set<number>();
+  for (const { pid, inode } of locks) {
+    if (pid <= 0) continue;
+    if (!names.has(pid)) names.set(pid, nameOf(pid));
+    if (names.get(pid)?.startsWith(command)) inodes.add(inode);
+  }
+  return inodes;
+}
+
+function procLockedInodes(command: string): Set<number> | null {
+  if (process.platform !== "linux") return null;
+  let text: string;
+  try {
+    text = readFileSync("/proc/locks", "utf8");
+  } catch {
+    return null;
+  }
+  return lockedInodesOf(parseProcLocks(text), command, (pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+    } catch {
+      // Gone since /proc/locks was read.
+      return null;
+    }
+  });
+}
+
 export const systemProcessProbe: ProcessProbe = {
   isAlive: isPidAlive,
   startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
+  lockedInodes: procLockedInodes,
 };
 
 // ── The integration: polling and resuming ────────────────────────────────
@@ -612,6 +701,14 @@ export function createAgentSessionsIntegration(deps: {
       if (moved) throw new AppError("CONFLICT", moved);
       if (!here(link)) return resumeOnMachine(link, ref, mode, force);
       if (!isDirectory(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
+      // An app can run agy with a folder of its own (T3 Code can), where this machine's agy doesn't look: it would only
+      // say the conversation isn't there.
+      if (ref.harness === "antigravity" && !existsSync(antigravityConversationFile(deps.dirs, ref.sessionId))) {
+        throw new AppError(
+          "VALIDATION",
+          `agy can't reopen this Antigravity conversation: it isn't in ${deps.dirs.antigravityDir}. It ran in another app, such as T3 Code; open it there.`,
+        );
+      }
       // Check now rather than trust the last poll: opening a running session twice makes two writers on one history.
       const snapshot = (await store([link])).get(sessionKey(ref));
       const { resolved, error, host: h } = terminal();

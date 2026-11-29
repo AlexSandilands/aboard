@@ -1,4 +1,4 @@
-import { AGENT_HARNESSES, type AgentHarness, harnessIdEnvVar, SELF_LINKING_HARNESSES } from "./agentSessions.ts";
+import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
 
 // How an agent links the session or thread it runs in to a task, on every host. Everything code-built that tells agents
 // this comes from here, and skills.test.ts ties the static skill files to it. See docs/features/agent-sessions.md.
@@ -19,20 +19,34 @@ export interface SelfLinkHost {
   call: (task: string | null, label: string) => string;
   /** What to try when the board refuses that call, before giving up. */
   ifRefused?: string;
+  /** When not to make that call at all. */
+  unless?: string;
 }
 
 // "task" stands for the argument itself, in a prompt that covers several tasks.
 const taskArg = (task: string | null): string => (task === "task" ? "task, " : task ? `task: ${task}, ` : "");
 
+/**
+ * T3 Code's mark in the environment of a CLI it runs, which an agent reads to tell it runs inside T3 Code (checked on
+ * Antigravity in T3 Code).
+ */
+export const T3_THREAD_ENV_VAR = "T3CODE_THREAD_ID";
+
+/**
+ * What an Antigravity agent inside T3 Code is told: T3 Code can keep its agy conversations where the user's own agy
+ * doesn't look, so the board couldn't reopen that session; the T3 thread is what reopens it.
+ */
+export const SELF_LINK_ANTIGRAVITY_IN_T3 = `Antigravity inside T3 Code (when $${T3_THREAD_ENV_VAR} is set) links only its T3 thread, never an agentSession.`;
+
 const harnessHost = (harness: AgentHarness): SelfLinkHost => {
-  const { label } = AGENT_HARNESSES[harness];
-  const idEnvVar = harnessIdEnvVar(harness);
+  const { label, idEnvVar } = AGENT_HARNESSES[harness];
   return {
     id: harness,
     label,
     lookups: [{ kind: "env", name: idEnvVar }],
     call: (task, sessionLabel) =>
       `link(${taskArg(task)}agentSession: {harness: "${harness}", sessionId: <$${idEnvVar}>, cwd: <your working directory>}, label: "${sessionLabel}")`,
+    ...(harness === "antigravity" ? { unless: SELF_LINK_ANTIGRAVITY_IN_T3 } : {}),
   };
 };
 
@@ -67,11 +81,7 @@ const T3_CODE_HOST: SelfLinkHost = {
  * host is one more entry here, which the reminder picks up; the prompt lines and the Missing links hint name T3 Code and
  * the CLIs, so they need it too.
  */
-export const SELF_LINK_HOSTS: readonly SelfLinkHost[] = [T3_CODE_HOST, ...SELF_LINKING_HARNESSES.map(harnessHost)];
-
-/** The harness, when its sessions can link themselves; null for one that can't, as for an unknown client. */
-const selfLinking = (harness: AgentHarness | null): AgentHarness | null =>
-  harness && SELF_LINKING_HARNESSES.includes(harness) ? harness : null;
+export const SELF_LINK_HOSTS: readonly SelfLinkHost[] = [T3_CODE_HOST, ...AgentHarness.options.map(harnessHost)];
 
 const hostOf = (id: SelfLinkHostId): SelfLinkHost => SELF_LINK_HOSTS.find((host) => host.id === id)!;
 
@@ -109,21 +119,23 @@ export const selfLinkLookups = (id: SelfLinkHostId): string => hostOf(id).lookup
 export const selfLinkCall = (id: SelfLinkHostId, task: string | null, label: string): string =>
   hostOf(id).call(task, label);
 
+/** When a host's agent shouldn't make its link call at all (Antigravity inside T3 Code), or null. */
+export const selfLinkUnless = (id: SelfLinkHostId): string | null => hostOf(id).unless ?? null;
+
 /** One host's whole answer: the call and where its id comes from. */
 export const selfLinkHostLine = (id: SelfLinkHostId, task: string | null, label: string): string => {
   const { label: host, ifRefused } = hostOf(id);
-  return `${host}: ${selfLinkCall(id, task, label)}, with the id from ${selfLinkLookups(id)}.${ifRefused ? ` ${ifRefused}` : ""}`;
+  const unless = selfLinkUnless(id);
+  return `${host}: ${selfLinkCall(id, task, label)}, with the id from ${selfLinkLookups(id)}.${ifRefused ? ` ${ifRefused}` : ""}${unless ? ` ${unless}` : ""}`;
 };
 
 /** The hosts a caller could be on: T3 Code hosts the CLIs, so it stays listed, and an unknown client gets them all. */
-export const selfLinkHostsFor = (harness: AgentHarness | null): readonly SelfLinkHostId[] => {
-  const known = selfLinking(harness);
-  return known ? ["t3-code", known] : SELF_LINK_HOSTS.map((host) => host.id);
-};
+export const selfLinkHostsFor = (harness: AgentHarness | null): readonly SelfLinkHostId[] =>
+  harness ? ["t3-code", harness] : SELF_LINK_HOSTS.map((host) => host.id);
 
 /** The reminder a result gives an agent starting work, a line each. A harness the board recognised narrows the hosts. */
 export function selfLinkReminder(input: { task: string; label: string; harness: AgentHarness | null }): string[] {
-  const harness = selfLinking(input.harness);
+  const { harness } = input;
   return [
     "Only if you are the one working on this task, and unless you were told the board linked you. Linking again is harmless, even if another session is already linked.",
     ...selfLinkHostsFor(harness).map((id) => selfLinkHostLine(id, input.task, input.label)),
@@ -145,15 +157,12 @@ export const orList = (items: readonly string[]): string =>
 
 /** The prompt line for the CLIs, naming every harness and the variable its id is in. */
 export function sessionLinkLine(input: { label: string; also?: boolean; everyTask?: boolean }): string {
-  const hosts = SELF_LINKING_HARNESSES.map((harness) => ({
-    label: AGENT_HARNESSES[harness].label,
-    idEnvVar: harnessIdEnvVar(harness),
-  }));
+  const hosts = AgentHarness.options.map((harness) => AGENT_HARNESSES[harness]);
   const own = input.everyTask ? "your own session to every task" : "your own session";
   const call = input.everyTask ? "link(task, agentSession: " : "link(agentSession: ";
   return (
     `In ${orList(hosts.map((h) => h.label))}, ${input.also ? "also " : ""}link ${own} with ${call}{harness, sessionId, cwd}, ` +
     `label: "${input.label}"), the id from ${orList(hosts.map((h) => `$${h.idEnvVar}`))}, so it can be reopened from the board ` +
-    "under that name (unless you're told the board linked it for you)."
+    `under that name (unless you're told the board linked it for you). ${SELF_LINK_ANTIGRAVITY_IN_T3}`
   );
 }

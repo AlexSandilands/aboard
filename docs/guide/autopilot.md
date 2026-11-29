@@ -267,7 +267,7 @@ local files into what it writes. Autopilot never picks Codex for them on its own
 for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
 automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
 Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
-out. Its run's session isn't linked on the card yet. Codex, Copilot and Antigravity have no budget and report no
+out. Codex, Copilot and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 

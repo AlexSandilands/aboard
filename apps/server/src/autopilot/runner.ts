@@ -15,7 +15,6 @@ import {
   resolveOperationChoice,
   resolveOperationModel,
   runModelRecord,
-  SELF_LINKING_HARNESSES,
   type AgentHarness,
   type AppSettings,
   type OperationSettings,
@@ -160,8 +159,7 @@ const prBaseNote = (prBase: string | null | undefined) =>
 
 /** What a headless agent is told about where it works and how its work leaves the worktree. */
 export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prBase?: string | null): string {
-  // The board links this session itself, under the run's name (an agent linking it again would rename it), or, for a
-  // harness whose sessions it can't link yet (Antigravity, #251), records its id on the run alone.
+  // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Autopilot, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Autopilot tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
   const push =
@@ -726,8 +724,6 @@ export function createAutopilotRunner(deps: {
         { runner: "headless", worktreePath: worktree.path },
         update,
         (harness, id) => {
-          // The board can't link (or resume) an Antigravity session yet (#251): the run keeps its id alone.
-          if (!SELF_LINKING_HARNESSES.includes(harness)) return;
           try {
             // So the card offers "Open in terminal" to resume the session in its worktree.
             s.links.add(

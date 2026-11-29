@@ -724,7 +724,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(session).toMatchObject({ ref: { harness: "codex", sessionId: CODEX_ID } });
     });
 
-    it("runs agy with the prompt as one stream-json message, and records its session without linking it", async () => {
+    it("runs agy with the prompt as one stream-json message, and records and links its session", async () => {
       const AGY_ID = "af239ec7-1ca4-4c49-b794-f9d581991cad";
       const agyOutput = [
         JSON.stringify({ event: "init", conversation_id: AGY_ID, init: { cwd: "/w", tools: [] } }),
@@ -754,9 +754,10 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
       expect(out).toMatchObject({ runner: "headless", sessionId: AGY_ID, result: "Pushed" });
       expect(patches).toContainEqual({ sessionId: AGY_ID });
-      // The board can't link Antigravity sessions yet (#251): no link, and no status refresh for one.
-      expect(h.services.links.listByKind("agent_session")).toEqual([]);
-      expect(linked).toEqual([]);
+      // Headless agy keeps the conversation where `agy --conversation` finds it, so the card can reopen it.
+      const session = h.services.links.listByKind("agent_session")[0];
+      expect(session).toMatchObject({ ref: { harness: "antigravity", sessionId: AGY_ID } });
+      expect(linked).toEqual([AGY_ID]);
     });
 
     // What Task sessions asks for (taskSessions.ts): only the runner choice, on the taskRun operation.

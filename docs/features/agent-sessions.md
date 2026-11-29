@@ -1,12 +1,14 @@
 # Agent sessions
 
-Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine). Verified against Claude Code 2.1.301 and
-Copilot CLI 1.0.85 on Windows (October 2026), and codex-cli 0.166.0 on Linux (November 2026).
+Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
+(Antigravity sessions). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on Windows (October 2026),
+codex-cli 0.166.0 on Linux (November 2026) and agy 1.5.19 on Linux (November 2026).
 
-An agent in Claude Code, Codex or Copilot CLI links its own session to the task it works on, or the board starts a
-session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex session links itself
-([Starting a session](#starting-a-session)).
-The board then shows whether that session is still running (Codex excepted: see [Live status](#live-status)) and offers **Open in terminal**, which resumes it in a new terminal
+An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session to the task it works on, or the board
+starts a session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex or
+Antigravity session links itself ([Starting a session](#starting-a-session)).
+The board then shows whether that session is still running (Codex excepted, and Antigravity outside Linux: see
+[Live status](#live-status)) and offers **Open in terminal**, which resumes it in a new terminal
 window in the session's folder, with **Copy resume command** as a fallback. T3 Code threads already link
 back to their conversation ([agent hand-off](agent-handoff.md)); this does the same for sessions run in a
 terminal, and gives a session inside T3 Code a way out to one.
@@ -23,13 +25,20 @@ var the agent reads with its shell:
 | Claude Code | `claude-code` | `$CLAUDE_CODE_SESSION_ID` | `claude --resume <id>` | `claude --resume <id> --fork-session` |
 | Codex | `codex` | `$CODEX_THREAD_ID` (checked on codex-cli 0.166.0: the same id as `thread.started`) | `codex resume <id>` | none |
 | Copilot CLI | `copilot-cli` | `$COPILOT_AGENT_SESSION_ID` | `copilot --resume=<id>` | none |
-| Antigravity | `antigravity` | none yet | none yet | none |
+| Antigravity | `antigravity` | `$ANTIGRAVITY_CONVERSATION_ID` (checked on agy 1.5.19: the conversation's id, as stream-json's `conversation_id`) | `agy --conversation <id>` | none |
 
-Antigravity (`agy`) is a harness and a provider (detection, MCP, models, board skills), but its sessions can't be
-started, resumed or linked yet (#251): its `idEnvVar` is null, which leaves it out of `SELF_LINKING_HARNESSES` and so
-out of every self-link text agents get, and it isn't in `LAUNCHABLE_HARNESSES`, so no hand-off menu offers it.
-Autopilot's headless runs do use it ([autopilot](autopilot.md#headless-drivers)), but they don't link its session. Every per-harness branch is an exhaustive `switch` or `Record`
-(`assertNever` in `packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
+Antigravity's CLI is `agy`, never `antigravity` (the Antigravity app). Like Codex it picks its own id
+(`presetSessionId` false), so a session the board starts links itself. Autopilot's headless runs use it too
+([autopilot](autopilot.md#headless-drivers)). Every per-harness branch is an exhaustive `switch` or `Record` (`assertNever` in
+`packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
+
+**Antigravity inside T3 Code** links only its T3 thread, never an `agentSession`: every self-link text says so
+(`SELF_LINK_ANTIGRAVITY_IN_T3` in `selfLink.ts`), and the agent tells by `$T3CODE_THREAD_ID`, which T3 Code sets in the
+CLIs it runs. T3 Code can run agy with a folder of its own, where the user's agy doesn't look, so `agy --conversation`
+couldn't reopen it. The board can't tell such a link from a native one (agy says `antigravity-client` in T3 Code too),
+so Open in terminal checks first that agy keeps the conversation here (`~/.gemini/antigravity-cli/conversations/<id>.db`)
+and otherwise refuses with a message to open it in the app it ran in. Claude Code and Codex inside T3 Code share their
+CLI's folder, so they link both.
 
 Codex sessions are linked by agents running in Codex, like the other two, and by Autopilot's headless runs
 ([autopilot](autopilot.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
@@ -48,9 +57,10 @@ absolute path, with trailing separators dropped (`AgentSessionRef`). The board l
 
 Agents are told this in four places: the `link` tool's description and the server instructions, the hand-off and
 planning prompts, the results of `set_plan` and `move_task` to `in_progress`, and `get_task`'s **Missing links**. The
-session hint in **Missing links** asks only when the MCP client is Claude Code, Codex or Copilot CLI (`harnessOfClient`
-in `apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its User-Agent
-(checked on codex-cli 0.166.0); the server is stateless, so tool calls read it from the User-Agent. The shipped skill
+session hint in **Missing links** asks only when the MCP client is Claude Code, Codex, Copilot CLI or Antigravity
+(`harnessOfClient` in `apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its
+User-Agent (checked on codex-cli 0.166.0), agy `antigravity-client` (agy 1.5.19); the server is stateless, so tool calls
+read it from the User-Agent. The shipped skill
 and `AGENTS.md` snippet say the same.
 
 ### How an agent links itself
@@ -64,7 +74,7 @@ Missing links hint name T3 Code and the CLIs, so they need it too.
 | Host | Tried in order | Call |
 | --- | --- | --- |
 | T3 Code | the `t3_thread_configure` tool with no arguments, then a T3 reference on the conversation's messages that identifies this thread | `link(value: "<thread id>")`; if the board refuses it, `t3_environment_read` and `link(t3Thread: {environmentId, threadId})` |
-| Claude Code, Codex, Copilot CLI | the harness's one variable, in the table above | `link(agentSession: {…}, label)` |
+| Claude Code, Codex, Copilot CLI, Antigravity | the harness's one variable, in the table above (Antigravity inside T3 Code links as T3 Code instead) | `link(agentSession: {…}, label)` |
 | Anything else | a URL for the session or thread, if the host has one | `link(value: "<url>", label)` |
 
 - **When.** An agent links when it creates a task it will work on or starts planning or implementing one, not when it only reads,
@@ -97,19 +107,27 @@ stops the next one. Don't reset the in-flight guard from inside the async functi
 with nothing to await, it runs before the guard is assigned and leaves it set for good, which once stopped
 polling until the server restarted.
 
-| Status | Shown as | Claude Code | Copilot CLI |
-| --- | --- | --- | --- |
-| `busy` | Working | a live `sessions/<pid>.json` says `busy` | |
-| `idle` | Idle | it says `idle` | |
-| `running` | Running | it says something else | a live process holds `session-state/<id>/inuse.<pid>.lock` |
-| `not_running` | Not running | no live file for the session | no live lock, or no session folder |
-| `unknown` | Status unknown | no `sessions` folder, or a live process's file can't be read | no `session-state` folder |
-| `finished` | Finished 5m ago | an Autopilot run's session whose run ended well | |
-| `failed` | Failed 5m ago | an Autopilot run's session whose run failed | |
+| Status | Shown as | Claude Code | Copilot CLI | Antigravity |
+| --- | --- | --- | --- | --- |
+| `busy` | Working | a live `sessions/<pid>.json` says `busy` | | |
+| `idle` | Idle | it says `idle` | | |
+| `running` | Running | it says something else | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock` |
+| `not_running` | Not running | no live file for the session | no live lock, or no session folder | no lock held on it, or no such file |
+| `unknown` | Status unknown | no `sessions` folder, or a live process's file can't be read | no `session-state` folder | no `presence` folder, or not Linux |
+| `finished` | Finished 5m ago | an Autopilot run's session whose run ended well | | |
+| `failed` | Failed 5m ago | an Autopilot run's session whose run failed | | |
 
 - Claude Code's folder is `$CLAUDE_CONFIG_DIR`, else `~/.claude`; Copilot's is `$COPILOT_HOME`, else
-  `~/.copilot`. Codex leaves nothing the board reads, so a Codex session is `unknown` unless an Autopilot run says
-  how it is. Neither format is documented, so anything unexpected reads as unknown rather than a guess.
+  `~/.copilot`; Antigravity's CLI's is `~/.gemini/antigravity-cli` (agy ignores `GEMINI_HOME`; `~/.gemini/antigravity`
+  is the app's). Codex leaves nothing the board reads, so a Codex session is `unknown` unless an Autopilot run says
+  how it is. No format is documented, so anything unexpected reads as unknown rather than a guess.
+- agy makes `presence/<id>.lock` when a conversation opens and leaves the empty file behind when it exits, so the
+  file says nothing; agy holds a lock on it (a FLOCK under its own pid) while the conversation is open (agy 1.5.19).
+  The board reads Linux's `/proc/locks` once a poll (`ProcessProbe.lockedInodes("agy")`), keeps the locks whose holder's
+  `/proc/<pid>/comm` starts with `agy`, and matches the file by inode but not device: `/proc/locks` names the
+  filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
+  lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
+  `unknown` there.
 - A pid counts only while `process.kill(pid, 0)` finds it. Claude Code removes its file on a clean exit; after
   a crash the file stays and the pid can be reused. On Windows `procStart` is the process's creation time as a
   FILETIME, compared with `Get-Process`'s start time in one PowerShell call for all pids, cached for five
@@ -265,8 +283,8 @@ hand-off entry the menus showed (the entry on and the CLI found).
 
 ### Starting a session
 
-The hand-off menu on a card and in the panel offers **New Claude Code session…**, **New Codex session…** and **New
-Copilot CLI session…** on any open task, and on an epic (finished ones too), for each CLI provider that is added, on, and found by
+The hand-off menu on a card and in the panel offers **New Claude Code session…**, **New Codex session…**, **New
+Copilot CLI session…** and **New Antigravity session…** on any open task, and on an epic (finished ones too), for each CLI provider that is added, on, and found by
 `GET /api/providers`: the path set for it in Settings → Agents → Providers, else the name on PATH. The dialog (`SessionLaunchDialog`) reads
 `GET /api/tasks/:id/session-launch-options` (CLIs, the project folder, its branches and default branch, each CLI's
 model for the task's model, which model that is and what picked it (a label's custom model, else the tier:
@@ -274,16 +292,17 @@ model for the task's model, which model that is and what picked it (a label's cu
 
 - the hand-off prompt, editable, with **Plan with me** swapping the work and planning prompts. It is the prompt
   with `linkedSession` and `sessionHarness`: the agent is told the board linked the session (`startedSessionLine`), or,
-  for Codex, to link it itself (`selfLinkLine`: `link(agentSession: {harness: "codex", sessionId: $CODEX_THREAD_ID,
-  cwd}, label)` with the label the board would have given it), and has no suggested-model line. An epic's
+  for Codex and Antigravity, to link it itself (`selfLinkLine`: `link(agentSession: {harness: "codex", sessionId:
+  $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATION_ID`, with the label the board would
+  have given it), and has no suggested-model line. An epic's
   is the orchestrating prompt (mode `orchestrate`, session label "Orchestrating #N") with no **Plan with me**, and
   the server refuses a mode that doesn't fit the task (`handoffModeError`);
 - a model, filled in from **Settings → Agents → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
   model**, and planning, use the CLI's default. It is the shared model picker locked to the CLI (`CliModelPicker` in
   `components/models/`, with `defaultLabel`), listing the models the CLI's scan found (`GET /api/agent-models`) with
   the effort beside them; a name it doesn't list can be typed. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
-- an effort next to it (`--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex, `--reasoning-effort`
-  for Copilot CLI; `CliEffortMenu`), filled in
+- an effort next to it (`--effort` for Claude Code and Antigravity, `-c model_reasoning_effort=<level>` for Codex,
+  `--reasoning-effort` for Copilot CLI; `CliEffortMenu`), filled in
   from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the plan toggle like the model. It
   offers the levels the scan lists for the model, else the CLI's own (`CLI_EFFORTS`), or "Default effort", which passes
   no flag; a model that takes no effort hides it, and picking a model that doesn't take the chosen level resets it to
@@ -318,7 +337,8 @@ server runs the options' three git calls (`rev-parse`, `for-each-ref`, the defau
    prompt starting with `-` isn't read as an option), or Copilot's
    `copilot [--model m] [--reasoning-effort e] --session-id <uuid> --name … -i <prompt>`, with a session id the board
    picks, or Codex's `codex [--model m] [-c model_reasoning_effort=e] -- <prompt>`, which takes neither an id nor a
-   name;
+   name, or Antigravity's `agy [--model m] [--effort e] -i=<prompt>`, which takes neither either. agy's parser reads
+   `-i --continue` (or `-i "- item"`) as a flag, so the prompt is fused to `-i=` (agy 1.5.19's own advice);
 3. opens it in the terminal setting's terminal. With Windows Terminal it goes to the window named for the task
    (`taskWindowName`, `<brand>-<task#>`): `wt -w <brand>-115 new-tab …` opens the window, or a tab of it when it is
    already open, whatever **Open in** says;
@@ -326,9 +346,9 @@ server runs the options' three git calls (`rev-parse`, `for-each-ref`, the defau
    reads its status. When the terminal won't start the result carries the command to run by hand; the session is
    linked all the same, since that command has its id and its prompt says the board linked it.
 
-   A Codex session isn't linked here (`linkId` is null): the board has no id for it. Its prompt, short prompt and the
-   fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with `$CODEX_THREAD_ID`, under the same
-   label, and the dialog and the toast say so. The launcher doesn't try to find the id afterwards: Codex's rollout files
+   A Codex or Antigravity session isn't linked here (`linkId` is null): the board has no id for it. Its prompt, short
+   prompt and the fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with `$CODEX_THREAD_ID`
+   (or `$ANTIGRAVITY_CONVERSATION_ID`), under the same label, and the dialog and the toast say so. The launcher doesn't try to find the id afterwards: Codex's rollout files
    would have to be matched by folder and time, which two sessions in one folder would get wrong, and the agent's own
    link is the one the other harnesses rely on too. So a Codex session shows on the card once its agent has linked it,
    and has no named window to bring back (only the board records one).

@@ -8,6 +8,7 @@ import {
   SELF_LINK_FAILED,
   SELF_LINK_T3_REFUSED,
   selfLinkCall,
+  selfLinkUnless,
   selfLinkLookups,
   selfLinkReminder,
   type AgentHarness,
@@ -58,13 +59,15 @@ export interface SelfLinkAsk {
 
 /**
  * The harness an MCP client is, when it can link its own session: Claude Code says `claude-code`; Copilot CLI's name
- * has `copilot` in it, which VS Code's ("Visual Studio Code") doesn't; Codex says `codex-mcp-client` (codex-cli 0.166.0).
+ * has `copilot` in it, which VS Code's ("Visual Studio Code") doesn't; Codex says `codex-mcp-client` (codex-cli 0.166.0);
+ * Antigravity's agy says `antigravity-client` (agy 1.5.19), in T3 Code too.
  */
 export function harnessOfClient(client: string | undefined): AgentHarness | null {
   if (!client) return null;
   if (/claude[-_ ]?code/i.test(client)) return "claude-code";
   if (/copilot/i.test(client)) return "copilot-cli";
   if (/^codex[-_ ]mcp[-_ ]client$/i.test(client)) return "codex";
+  if (/^antigravity[-_ ]client$/i.test(client)) return "antigravity";
   return null;
 }
 
@@ -469,8 +472,10 @@ export function missingLinkHints(
     const why = readsSessionStatus(sessionHarness)
       ? "so the user can see it running and reopen it in a terminal from the board"
       : "so the user can reopen it in a terminal from the board";
+    // Antigravity says the same client name inside T3 Code, where it must link only its thread.
+    const unless = selfLinkUnless(sessionHarness);
     hints.push(
-      `Your session: only if you're working on this ${noun}, ${selfLinkCall(sessionHarness, ref, `<what this session does, e.g. ${example} #N>`)}, ${why}`,
+      `Your session: only if you're working on this ${noun}, ${selfLinkCall(sessionHarness, ref, `<what this session does, e.g. ${example} #N>`)}, ${why}${unless ? `. ${unless}` : ""}`,
     );
   }
   // No PR is linked in Review: exactly one line says why, so nobody asks for one mid-loop (the PR is opened once the

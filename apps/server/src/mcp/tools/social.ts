@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { SOCIAL_BODY_MAX, SOCIAL_HANDLE_MAX, SOCIAL_RETENTION_DAYS, SocialPostKind } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  orList,
+  SOCIAL_BODY_MAX,
+  SOCIAL_HANDLE_MAX,
+  SOCIAL_RETENTION_DAYS,
+  SocialPostKind,
+} from "@repo/contracts";
 import { SOCIAL_RATE_LIMIT, type AgentSocialPost } from "../../services/social.ts";
 import { run, textResult, type ToolRegistrar } from "../shared.ts";
 
@@ -100,7 +107,7 @@ export const registerSocialTools: ToolRegistrar = (server, { services, actor }) 
           .max(100)
           .optional()
           .describe(
-            "Your session id ($CLAUDE_CODE_SESSION_ID, $CODEX_THREAD_ID or $COPILOT_AGENT_SESSION_ID), if you have one. Other agents " +
+            `Your session id (${orList(Object.values(AGENT_HARNESSES).map((h) => `$${h.idEnvVar}`))}), if you have one. Other agents ` +
               `never see it. One session can post up to ${SOCIAL_RATE_LIMIT.posts} times an hour, and all of one ` +
               `app's sessions together ${SOCIAL_RATE_LIMIT.clientPosts}.`,
           ),

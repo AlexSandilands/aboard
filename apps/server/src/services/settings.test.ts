@@ -175,6 +175,7 @@ describe("hidden hand-off targets", () => {
       "claude-code": true,
       codex: true,
       "copilot-cli": true,
+      antigravity: true,
     });
     const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
     await patch({ handoffMenus: { "copilot-cli": false } });
@@ -185,6 +186,7 @@ describe("hidden hand-off targets", () => {
       "claude-code": true,
       codex: false,
       "copilot-cli": false,
+      antigravity: true,
     });
     expect((await patch({ handoffMenus: { cursor: false } })).status).toBe(400);
   });

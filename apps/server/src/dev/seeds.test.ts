@@ -38,7 +38,11 @@ function seedFresh(scenario: ScenarioName) {
     t3Home: "/nonexistent",
     pollers: false,
     userHome: "/nonexistent",
-    sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+    sessionDirs: {
+      claudeDir: "/nonexistent/.claude",
+      copilotDir: "/nonexistent/.copilot",
+      antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+    },
   });
   const tasks = ctx.services.tasks.summaries({ includeArchived: true });
   const details = tasks.map((t) => ctx.services.tasks.detail(t.id));
@@ -126,7 +130,11 @@ describe("seed scenarios", () => {
       t3Home: "/nonexistent",
       pollers: false,
       userHome: "/nonexistent",
-      sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+      sessionDirs: {
+        claudeDir: "/nonexistent/.claude",
+        copilotDir: "/nonexistent/.copilot",
+        antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      },
     });
     const stats = await ctx.services.stats.weekly(12);
     // The run history page has Orchestrate and custom-automation runs with answers across projects to page through.

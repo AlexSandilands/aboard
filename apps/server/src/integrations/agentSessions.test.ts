@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSessionRef, AgentSessionSnapshot, AutopilotRun, TaskLink } from "@repo/contracts";
@@ -7,6 +7,8 @@ import { createTestHarness } from "../test/harness.ts";
 import {
   createAgentSessionsIntegration,
   createSessionStatusReader,
+  lockedInodesOf,
+  parseProcLocks,
   scanClaudeSessions,
   SESSION_INTERVAL_MS,
   SESSION_POLL_TIMEOUT_MS,
@@ -41,11 +43,34 @@ function tempHome() {
     mkdirSync(join(copilotDir, "session-state", id), { recursive: true });
     writeFileSync(join(copilotDir, "session-state", id, `inuse.${pid}.lock`), String(pid));
   };
-  return { root, dirs: { claudeDir, copilotDir }, claudeFile, copilotLock };
+  const antigravityDir = join(root, ".gemini", "antigravity-cli");
+  mkdirSync(join(antigravityDir, "presence"), { recursive: true });
+  mkdirSync(join(antigravityDir, "conversations"), { recursive: true });
+  /** agy's presence lock and conversation for `id`; the inode of the lock, for a probe to hold. */
+  const antigravityConversation = (id: string): number => {
+    writeFileSync(join(antigravityDir, "conversations", `${id}.db`), "");
+    const lock = join(antigravityDir, "presence", `${id}.lock`);
+    writeFileSync(lock, "");
+    return statSync(lock).ino;
+  };
+  return {
+    root,
+    dirs: { claudeDir, copilotDir, antigravityDir },
+    claudeFile,
+    copilotLock,
+    antigravityConversation,
+  };
 }
 
-/** Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe). */
-function fakeProbe(alive: number[], starts: Record<number, string> | null = null) {
+/**
+ * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the inodes of
+ * the files locks are held on (null: the probe can't tell).
+ */
+function fakeProbe(
+  alive: number[],
+  starts: Record<number, string> | null = null,
+  locked: readonly number[] | null = null,
+) {
   const calls: number[][] = [];
   const probe: ProcessProbe = {
     isAlive: (pid) => alive.includes(pid),
@@ -53,12 +78,19 @@ function fakeProbe(alive: number[], starts: Record<number, string> | null = null
       calls.push([...pids]);
       return Promise.resolve(starts ? new Map(Object.entries(starts).map(([k, v]) => [Number(k), v])) : null);
     },
+    lockedInodes: () => (locked ? new Set(locked) : null),
   };
   return { probe, calls };
 }
 
 const claude = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "claude-code", sessionId, cwd });
 const copilot = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "copilot-cli", sessionId, cwd });
+const antigravity = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({
+  harness: "antigravity",
+  sessionId,
+  cwd,
+});
+const C = "3f1e2d4c-5b6a-4789-8a0b-1c2d3e4f5a6b";
 
 describe("Claude Code session status", () => {
   it("reads busy and idle from a live session's file, and whether it runs in an app", async () => {
@@ -124,7 +156,7 @@ describe("Claude Code session status", () => {
 
   it("says unknown when the sessions folder is missing", async () => {
     const reader = createSessionStatusReader({
-      dirs: { claudeDir: join(tmpdir(), "no-such-claude-dir"), copilotDir: "x" },
+      dirs: { claudeDir: join(tmpdir(), "no-such-claude-dir"), copilotDir: "x", antigravityDir: "x" },
       probe: fakeProbe([1]).probe,
     });
     expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))).toEqual({ status: "unknown", inApp: false });
@@ -168,6 +200,72 @@ describe("Copilot CLI session status", () => {
   });
 });
 
+describe("Antigravity session status", () => {
+  it("is running while a lock is held on its presence file, which agy leaves behind when it exits", async () => {
+    const home = tempHome();
+    const inode = home.antigravityConversation(A);
+    home.antigravityConversation(B);
+    const running = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    const out = await running.read([antigravity(A), antigravity(B)]);
+    expect(out.get(sessionKey(antigravity(A)))).toEqual({ status: "running", inApp: false });
+    expect(out.get(sessionKey(antigravity(B)))?.status).toBe("not_running");
+    // Never opened here: no presence file.
+    expect((await running.read([antigravity(C)])).get(sessionKey(antigravity(C)))?.status).toBe("not_running");
+  });
+
+  it("is unknown where locks can't be read, or agy keeps nothing where the board looks", async () => {
+    const home = tempHome();
+    const inode = home.antigravityConversation(A);
+    const blind = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, null).probe });
+    expect((await blind.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("unknown");
+    rmSync(join(home.dirs.antigravityDir, "presence"), { recursive: true });
+    const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
+    expect((await elsewhere.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("unknown");
+  });
+
+  it("reads the held locks once a poll, and not at all with no Antigravity session", async () => {
+    const home = tempHome();
+    const lockedInodes = vi.fn<(command: string) => ReadonlySet<number> | null>(() => new Set<number>());
+    const probe = { ...fakeProbe([]).probe, lockedInodes };
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe });
+    await reader.read([copilot(A)]);
+    expect(lockedInodes).not.toHaveBeenCalled();
+    await reader.read([antigravity(A), antigravity(B)]);
+    expect(lockedInodes).toHaveBeenCalledTimes(1);
+    expect(lockedInodes).toHaveBeenCalledWith("agy");
+  });
+
+  it("reads the locks processes hold from /proc/locks, not those they wait for", () => {
+    const text = [
+      "1: POSIX  ADVISORY  WRITE 1543579 00:23:8768324 1073741825 1073741825",
+      "2: FLOCK  ADVISORY  WRITE 2903 00:2a:13518174 0 EOF",
+      "2: -> FLOCK  ADVISORY  WRITE 2904 00:2a:42 0 EOF",
+      "3: OFDLCK ADVISORY  READ  -1 fd:01:77 0 EOF",
+      "",
+    ].join("\n");
+    expect(parseProcLocks(text)).toEqual([
+      { pid: 1543579, inode: 8768324 },
+      { pid: 2903, inode: 13518174 },
+      { pid: -1, inode: 77 },
+    ]);
+  });
+
+  it("counts only the locks agy holds, so another program's lock on a same-numbered file elsewhere doesn't", () => {
+    const names: Record<number, string> = { 10: "agy", 20: "postgres" };
+    const nameOf = vi.fn<(pid: number) => string | null>((pid) => names[pid] ?? null);
+    const locks = [
+      { pid: 10, inode: 111 },
+      { pid: 10, inode: 222 },
+      { pid: 20, inode: 333 },
+      { pid: 30, inode: 444 },
+      { pid: -1, inode: 555 },
+    ];
+    expect(lockedInodesOf(locks, "agy", nameOf)).toEqual(new Set([111, 222]));
+    // Each holder's name is read once.
+    expect(nameOf).toHaveBeenCalledTimes(3);
+  });
+});
+
 // ── Through the app ──────────────────────────────────────────────────────
 
 const WT_SETTINGS = JSON.stringify({
@@ -178,6 +276,8 @@ const WT_SETTINGS = JSON.stringify({
 function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnError?: Error } = {}) {
   const home = tempHome();
   const spawned: LaunchSpec[] = [];
+  /** The inodes of the files a lock is held on: Antigravity's running sessions. */
+  const locked: number[] = [];
   const host: TerminalHost = {
     platform: "win32",
     env: { LOCALAPPDATA: "C:\\Local" },
@@ -187,7 +287,7 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
   };
   const ctx = createTestHarness({
     integrations: {
-      processProbe: fakeProbe(opts.alive ?? []).probe,
+      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockedInodes: () => new Set(locked) },
       terminalHost: () => host,
       spawnTerminal: (spec) => {
         spawned.push(spec);
@@ -201,7 +301,7 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
   const task = s.tasks.create({ projectId: project.id, title: "Work" });
   const link = (ref: AgentSessionRef) => s.links.add(task.id, { agentSession: ref }, "claude-code");
   const post = (id: string, json: unknown) => ctx.request(`/api/links/${id}/resume`, { method: "POST", json });
-  return { ...ctx, home, spawned, link, post, task };
+  return { ...ctx, home, spawned, locked, link, post, task };
 }
 
 describe("resuming a session", () => {
@@ -319,6 +419,32 @@ describe("resuming a session", () => {
     const l = app.link(copilot(A, app.home.root));
     const res = await app.post(l.id, { mode: "fork" });
     expect(res.status).toBe(400);
+    expect(app.spawned).toHaveLength(0);
+  });
+
+  it("resumes an Antigravity conversation with --conversation, and refuses a running one", async () => {
+    const app = appWith();
+    const inode = app.home.antigravityConversation(A);
+    const l = app.link(antigravity(A, app.home.root));
+    expect((await app.post(l.id, {})).status).toBe(200);
+    expect(app.spawned[0]!.args.at(-1)).toBe(`agy --conversation ${A}\\; exec bash`);
+    expect((await app.post(l.id, { mode: "fork" })).status).toBe(400);
+
+    app.locked.push(inode);
+    const res = await app.post(l.id, {});
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { details: { status: "running", inApp: false } } });
+    expect(app.spawned).toHaveLength(1);
+  });
+
+  it("refuses an Antigravity conversation agy doesn't keep here, as one T3 Code ran in its own folder", async () => {
+    const app = appWith();
+    const l = app.link(antigravity(A, app.home.root));
+    const res = await app.post(l.id, {});
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
+      /agy can't reopen this Antigravity conversation.*T3 Code/,
+    );
     expect(app.spawned).toHaveLength(0);
   });
 
@@ -589,6 +715,7 @@ describe("the background poll", () => {
       const probe: ProcessProbe = {
         isAlive: () => true,
         startTimes: () => (hang ? new Promise(() => {}) : Promise.resolve(new Map([[100, "111"]]))),
+        lockedInodes: () => null,
       };
       const { integration, add, stored, warnings } = pollWith(home, { probe });
       const link = add(claude(A));

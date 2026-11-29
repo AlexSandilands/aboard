@@ -82,8 +82,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
       "Antigravity's agy CLI: headless Autopilot runs on an Antigravity model, the board's skills and its MCP server.",
     cli: "agy",
     harness: "antigravity",
-    // Its sessions can't be started from the board yet (#251).
-    handoff: null,
+    handoff: "antigravity",
     mcpCommand: (name, url) => `agy mcp add --type http ${name} ${url}`,
     detectsMcp: true,
     skill: "antigravity",

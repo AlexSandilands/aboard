@@ -65,7 +65,7 @@ describe("askMachineT3 and t3InMenus", () => {
     expect(
       t3InMenus({
         providers,
-        handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true },
+        handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
       }),
     ).toBe(false);
     expect(t3InMenus({ providers: [] })).toBe(false);

@@ -207,7 +207,7 @@ const tiers: ModelTiers = {
 };
 const settings = (over: Partial<ProvidersInUseSettings> = {}): ProvidersInUseSettings => ({
   providers: on("claude-code", "codex"),
-  handoffMenus: { "t3-code": true, "claude-code": true, codex: true, "copilot-cli": true },
+  handoffMenus: { "t3-code": true, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
   customHandoffs: [],
   operationModels: {},
   modelTiers: tiers,
@@ -223,14 +223,14 @@ describe("the providers a machine checks", () => {
 
   it("leave out a hidden hand-off target nothing else uses", () => {
     const hidden = settings({
-      handoffMenus: { "t3-code": true, "claude-code": true, codex: false, "copilot-cli": true },
+      handoffMenus: { "t3-code": true, "claude-code": true, codex: false, "copilot-cli": true, antigravity: true },
     });
     expect(configuredProviders(hidden, [])).toEqual(["claude-code"]);
   });
 
   it("count a provider only a custom automation runs on", () => {
     const hidden = settings({
-      handoffMenus: { "t3-code": true, "claude-code": true, codex: false, "copilot-cli": true },
+      handoffMenus: { "t3-code": true, "claude-code": true, codex: false, "copilot-cli": true, antigravity: true },
     });
     const automation = {
       operation: "customTask" as const,
@@ -241,7 +241,7 @@ describe("the providers a machine checks", () => {
   });
 
   it("count every tier's preferred provider for task work on an inherited model", () => {
-    const menusOff = { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false };
+    const menusOff = { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false, antigravity: false };
     const deepCodex = { ...tiers, deep: { ...tiers.deep, provider: "codex" as const } };
     const run = { operation: "taskRun" as const, choice: null, runner: "headless" as const };
     expect(configuredProviders(settings({ handoffMenus: menusOff, modelTiers: deepCodex }), [run])).toEqual([
@@ -253,7 +253,7 @@ describe("the providers a machine checks", () => {
   });
 
   it("count T3 Code for a hand-off to it, or an automation that may start a thread", () => {
-    const menusOff = { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true };
+    const menusOff = { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true };
     const t3 = settings({ providers: on("t3-code", "claude-code"), handoffMenus: menusOff });
     const run = (runner: "auto" | "headless" | "t3") => ({ operation: "taskRun" as const, choice: null, runner });
     expect(configuredProviders(t3, [run("headless")])).toEqual(["claude-code"]);

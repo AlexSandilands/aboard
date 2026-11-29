@@ -1975,8 +1975,8 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
    Antigravity pick their own: it is recorded as soon as their first JSONL event names it). It
    also links the session to the task as an `agent_session` link ([agent sessions](agent-sessions.md)) with the
    run's name as its label and the worktree as its folder, under the harness that ran it, so the card offers Open
-   in terminal (`claude --resume <id>`, `codex resume <id>`, `copilot --resume=<id>`). An Antigravity run's session
-   isn't linked: the board can't link or resume those yet (#251), so only the run records its id. Sessions are kept:
+   in terminal (`claude --resume <id>`, `codex resume <id>`, `copilot --resume=<id>`, `agy --conversation <id>`).
+   Sessions are kept:
    there is no `--no-session-persistence`. The link's status comes from the run, not the harness's files:
    Working while the run goes, then Finished or Failed with the time it ended
    ([agent sessions](agent-sessions.md#live-status)).
