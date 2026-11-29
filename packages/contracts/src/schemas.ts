@@ -148,6 +148,20 @@ const IsoDate = z.string();
 
 // ── Entities ─────────────────────────────────────────────────────────────
 
+/**
+ * An archive or delete of a project that waits for tasks of it a machine holds to come back
+ * (remote-machines.md#archiving-or-deleting-a-project-with-held-tasks). Derived from the held tasks' waiting actions.
+ */
+export const ProjectWaiting = z.object({
+  action: z.enum(["archive", "delete"]),
+  /** The held tasks it waits for, and their labels ("#3", "#E5") and machines, for the notice. */
+  taskIds: z.array(z.string()),
+  tasks: z.array(z.string()),
+  machines: z.array(z.string()),
+  requestedAt: IsoDate,
+});
+export type ProjectWaiting = z.infer<typeof ProjectWaiting>;
+
 export const Project = z.object({
   id: z.string(),
   title: z.string(),
@@ -170,6 +184,8 @@ export const Project = z.object({
    * user added one. Written only through `PUT /api/projects/:id/checklist`.
    */
   checklist: ProjectChecklist.nullable().optional(),
+  /** Its archive or delete waiting for held tasks to come back; absent when nothing waits. */
+  waiting: ProjectWaiting.optional(),
   position: z.string(),
   collapsed: z.boolean(),
   archivedAt: IsoDate.nullable(),
@@ -613,16 +629,19 @@ export type MovedTo = z.infer<typeof MovedTo>;
  * What only the board can do to a held task, so it waits for the task to come back
  * (remote-machines.md#archiving-deleting-and-moving-a-held-task).
  */
-export const HeldIntentAction = z.enum(["archive", "delete", "move_project"]);
+export const HeldIntentAction = z.enum(["archive", "delete", "move_project", "archive_project", "delete_project"]);
 export type HeldIntentAction = z.infer<typeof HeldIntentAction>;
 
 /** One action waiting for the machine to give a held task back. */
 export const HeldIntent = z.object({
   id: z.string(),
   action: HeldIntentAction,
-  /** The task it is done to: the held task itself, or its epic when the epic's archive, delete or move waits for it. */
+  /**
+   * The task it is done to: the held task itself, or its epic when the epic's archive, delete or move waits for it. For
+   * a project's archive or delete, the held task itself, with the project in `projectId`.
+   */
   targetId: z.string(),
-  /** For a move: the project it goes to. */
+  /** For a move: the project it goes to. For archive_project and delete_project: the project. */
   projectId: z.string().optional(),
   requestedAt: IsoDate,
 });

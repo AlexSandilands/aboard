@@ -66,14 +66,28 @@ function keptText(value: unknown): string {
   const what = kept.length === 1 ? "1 worktree" : `${kept.length} worktrees`;
   return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
 }
-const INTENT_NOUN: Record<string, string> = { archive: "archive", delete: "delete", move_project: "move" };
+const INTENT_NOUN: Record<string, string> = {
+  archive: "archive",
+  delete: "delete",
+  move_project: "move",
+  archive_project: "project archive",
+  delete_project: "project delete",
+};
 
-/** "archive this", "delete this", "move this to project Web": what an action waiting for a machine does. */
+/**
+ * "archive this", "delete this", "move this to project Web", "delete project Web": what an action waiting for a
+ * machine does.
+ */
 function intentText(p: Record<string, unknown>, ctx: ActivityContext): string {
   const action = str(p.action);
   if (action === "move_project") {
     const title = ctx.projectTitle(str(p.to) ?? "");
     return title ? `move this to project ${title}` : "move this to another project";
+  }
+  if (action === "archive_project" || action === "delete_project") {
+    const title = ctx.projectTitle(str(p.project) ?? "");
+    const verb = action === "delete_project" ? "delete" : "archive";
+    return title ? `${verb} project ${title}` : `${verb} its project`;
   }
   return action === "delete" ? "delete this" : "archive this";
 }

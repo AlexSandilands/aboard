@@ -399,9 +399,13 @@ export function eventText(event: TaskEvent): string {
     case "intent_waiting":
     case "intent_cancelled":
     case "intent_failed": {
-      const action = { archive: "archive", delete: "delete", move_project: "move to another project" }[
-        str("action") ?? ""
-      ];
+      const action = {
+        archive: "archive",
+        delete: "delete",
+        move_project: "move to another project",
+        archive_project: "archive its project",
+        delete_project: "delete its project",
+      }[str("action") ?? ""];
       what =
         event.type === "intent_waiting"
           ? `asked to ${action ?? "act on this"} once ${str("machine") ?? "its machine"} gives it back`
@@ -940,7 +944,11 @@ export function renderTaskDetail(
       const what = intents.map((intent) =>
         intent.action === "move_project"
           ? "move to another project"
-          : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
+          : intent.action === "archive_project"
+            ? "archive its project"
+            : intent.action === "delete_project"
+              ? "delete its project"
+              : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
       );
       lines.push(
         `Waiting for ${task.hold.machineName}: ${[...new Set(what)].join(", ")}. ` +
@@ -948,7 +956,13 @@ export function renderTaskDetail(
       );
     }
   } else if (task.waitingOnHeld?.length) {
-    const what = { archive: "archive", delete: "delete", move_project: "move to another project" };
+    const what = {
+      archive: "archive",
+      delete: "delete",
+      move_project: "move to another project",
+      archive_project: "archive its project",
+      delete_project: "delete its project",
+    };
     for (const waiting of task.waitingOnHeld) {
       lines.push(
         `Waiting for ${waiting.tasks.join(", ")} to come back from ${waiting.machines.join(", ") || "its machine"}: ` +

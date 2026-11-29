@@ -2,16 +2,25 @@ import { randomUUID } from "node:crypto";
 import { taskLabel, type HeldIntent, type HeldIntentAction, type TaskDetail } from "@repo/contracts";
 import type { HeldIntentArgs, HeldIntentRecord } from "../db/repos/holds.ts";
 import { AppError } from "../errors.ts";
-import type { Core } from "./core.ts";
+import type { Core, Effects } from "./core.ts";
 import type { Services } from "./types.ts";
 
 // Archive, delete and move on a task a machine holds (docs/features/remote-machines.md#archiving-deleting-and-moving-a-held-task).
 // Only the board can do them, and doing them under the machine would take the task out from under it, so they wait:
 // the board takes the task back once nothing works on it there (integrations/machines/sync.ts), then carries them out
 // here, in the order they were asked. Taking it back by hand, by force too, carries them out the same way.
+//
+// A project's archive or delete waits the same way, for each of its held tasks: one row per held task, in one group,
+// with the task as its target and the project in `args.projectId`. So it needed no migration: `target_id` still names
+// a task (its foreign key and cascade hold), and the last task back carries it out as for an epic.
 
 /** Who carries out a waiting action, when the activity log names nobody. */
 const BOARD_ACTOR = "board";
+
+/** The actions done to a project rather than to the task they wait for. */
+export type ProjectIntentAction = "archive_project" | "delete_project";
+const PROJECT_ACTIONS: ReadonlySet<HeldIntentAction> = new Set<HeldIntentAction>(["archive_project", "delete_project"]);
+export const isProjectAction = (action: HeldIntentAction): action is ProjectIntentAction => PROJECT_ACTIONS.has(action);
 
 export interface HeldIntentsService {
   /**
@@ -26,6 +35,13 @@ export interface HeldIntentsService {
     args: HeldIntentArgs,
     actor: string,
   ): void;
+  /**
+   * Records that the project is to be archived or deleted once the machines give back each of `heldTaskIds`, its held
+   * tasks. Asking again changes nothing, nor does an archive while a delete waits; a delete replaces a waiting archive.
+   */
+  recordProject(projectId: string, heldTaskIds: readonly string[], action: ProjectIntentAction, actor: string): void;
+  /** Takes back the project's waiting archive or delete (of `action`, or either): its tasks stay held, as they were. */
+  cancelProject(projectId: string, action: ProjectIntentAction | null, actor: string): boolean;
   /** Takes back what waits to be done to `targetId` (of `action`, or all of it): its task stays held, as it was. */
   cancelOn(targetId: string, action: HeldIntentAction | null, actor: string): boolean;
   /** Takes back one waiting action (and those recorded with it), from the task panel. */
@@ -58,26 +74,68 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
     return (hold && repos.machines.get(hold.machineId)?.name) || "its machine";
   };
 
-  /** Removes the groups of these rows, marking their tasks so open boards update. */
-  const dropGroups = (rows: readonly HeldIntentRecord[], fx: { task(id: string): void }): void => {
+  /**
+   * Removes the groups of these rows, marking their tasks (and project, for a project's action) so open boards update.
+   * Returns the rows removed.
+   */
+  const dropGroups = (rows: readonly HeldIntentRecord[], fx: Effects): HeldIntentRecord[] => {
+    const dropped: HeldIntentRecord[] = [];
     for (const groupId of new Set(rows.map((r) => r.groupId))) {
-      for (const member of repos.holds.intentGroup(groupId)) fx.task(member.taskId);
+      for (const member of repos.holds.intentGroup(groupId)) {
+        fx.task(member.taskId);
+        if (isProjectAction(member.action) && member.args.projectId) fx.project(member.args.projectId);
+        dropped.push(member);
+      }
       repos.holds.deleteIntentGroup(groupId);
     }
+    return dropped;
   };
+
+  /** Cancels a project's action: said on each held task it waited for, since a project has no activity of its own. */
+  const dropProjectRows = (rows: readonly HeldIntentRecord[], fx: Effects, actor: string): void => {
+    for (const member of dropGroups(rows, fx)) {
+      fx.log(member.taskId, actor, "intent_cancelled", {
+        action: member.action,
+        ...(member.args.projectId ? { project: member.args.projectId } : {}),
+      });
+    }
+  };
+
+  const cancelProject: HeldIntentsService["cancelProject"] = (projectId, action, actor) =>
+    core.write((fx) => {
+      const rows = repos.holds.intentsForProjects([projectId]).filter((r) => action === null || r.action === action);
+      if (rows.length === 0) return false;
+      dropProjectRows(rows, fx, actor);
+      return true;
+    });
 
   const cancelOn: HeldIntentsService["cancelOn"] = (targetId, action, actor) =>
     core.write((fx) => {
       const rows = repos.holds.intentsOn([targetId]).filter((r) => action === null || r.action === action);
       if (rows.length === 0) return false;
-      dropGroups(rows, fx);
-      for (const a of new Set(rows.map((r) => r.action))) fx.log(targetId, actor, "intent_cancelled", { action: a });
+      const project = rows.filter((r) => isProjectAction(r.action));
+      if (project.length > 0) dropProjectRows(project, fx, actor);
+      const own = rows.filter((r) => !isProjectAction(r.action));
+      if (own.length > 0) {
+        dropGroups(own, fx);
+        for (const a of new Set(own.map((r) => r.action))) fx.log(targetId, actor, "intent_cancelled", { action: a });
+      }
       fx.task(targetId);
       return true;
     });
 
   const carryOut = (row: HeldIntentRecord): void => {
     const s = services();
+    // A project's action is done to the project, whatever became of the task it waited for (deleted with an action
+    // of its own first, say).
+    if (row.action === "archive_project" || row.action === "delete_project") {
+      const project = row.args.projectId ? repos.projects.get(row.args.projectId) : null;
+      // Gone already: nothing left to do to it.
+      if (!project) return;
+      if (row.action === "delete_project") s.projects.delete(project.id, row.actor);
+      else if (project.archivedAt === null) s.projects.update(project.id, { archived: true }, row.actor);
+      return;
+    }
     const target = repos.tasks.get(row.targetId);
     // Gone already (deleted here meanwhile): nothing left to do to it.
     if (!target) return;
@@ -130,11 +188,46 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
       });
     },
 
+    recordProject(projectId, heldTaskIds, action, actor) {
+      core.write((fx) => {
+        const project = repos.projects.get(projectId);
+        if (!project) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
+        const waiting = repos.holds.intentsForProjects([projectId]);
+        // Asked again, or an archive while a delete waits (the delete does more): nothing changes.
+        if (waiting.some((r) => r.action === action || r.action === "delete_project")) return;
+        // A delete replaces a waiting archive, which it makes moot.
+        dropGroups(waiting, fx);
+        const groupId = randomUUID();
+        const requestedAt = core.now().toISOString();
+        for (const taskId of new Set(heldTaskIds)) {
+          repos.holds.insertIntent({
+            id: randomUUID(),
+            groupId,
+            taskId,
+            targetId: taskId,
+            action,
+            args: { projectId },
+            actor,
+            requestedAt,
+          });
+          fx.log(taskId, actor, "intent_waiting", { action, machine: machineOf(taskId), project: projectId });
+          fx.task(taskId);
+        }
+        fx.project(projectId);
+      });
+    },
+
+    cancelProject,
+
     cancelOn,
 
     cancel(taskId, intentId, actor) {
       const row = repos.holds.intent(intentId);
       if (!row || row.taskId !== taskId) throw new AppError("NOT_FOUND", "Nothing waits for that any more");
+      if (isProjectAction(row.action) && row.args.projectId) {
+        cancelProject(row.args.projectId, row.action, actor);
+        return services().tasks.detail(taskId);
+      }
       core.write((fx) => {
         dropGroups([row], fx);
         fx.log(row.targetId, actor, "intent_cancelled", { action: row.action });
@@ -170,8 +263,9 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
             if (stillHeld) repos.holds.deleteIntent(row.id);
             else repos.holds.deleteIntentGroup(row.groupId);
             fx.task(taskId);
-            // The epic's card lists the held tasks it still waits for.
+            // The epic's card lists the held tasks it still waits for, and a project's settings the same.
             fx.task(row.targetId);
+            if (isProjectAction(row.action) && row.args.projectId) fx.project(row.args.projectId);
           });
           if (stillHeld) continue;
           try {
@@ -181,7 +275,11 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
             try {
               core.write((fx) => {
                 if (!repos.tasks.get(row.targetId)) return;
-                fx.log(row.targetId, BOARD_ACTOR, "intent_failed", { action: row.action, reason });
+                fx.log(row.targetId, BOARD_ACTOR, "intent_failed", {
+                  action: row.action,
+                  reason,
+                  ...(isProjectAction(row.action) && row.args.projectId ? { project: row.args.projectId } : {}),
+                });
                 fx.task(row.targetId);
               });
             } catch {

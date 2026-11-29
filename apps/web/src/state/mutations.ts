@@ -1,6 +1,7 @@
 import { applyWhereWrites, type AutopilotMode, type WhereTarget } from "@repo/contracts";
 import type {
   ModelPricesStatus,
+  HeldIntentAction,
   DeleteTasksResult,
   AddLinkResult,
   AgentModels,
@@ -110,8 +111,12 @@ export const useGeneralProject = (opts?: MutationOpts) =>
   useApiMutation(() => api<Project>("/api/projects/general", { method: "POST", body: {} }), opts);
 export const useReorderProjects = (opts?: MutationOpts) =>
   useApiMutation((ids: string[]) => api<void>("/api/projects/reorder", { body: { ids } }), opts);
+/** Deletes a project; one with tasks a machine holds answers with the project, its delete waiting for them. */
 export const useDeleteProject = (opts?: MutationOpts) =>
-  useApiMutation((id: string) => api<void>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
+  useApiMutation((id: string) => api<Project | undefined>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
+/** Takes back a project's archive or delete waiting for its held tasks. */
+export const useCancelProjectWaiting = (opts?: MutationOpts) =>
+  useApiMutation((id: string) => api<Project>(`/api/projects/${enc(id)}/waiting`, { method: "DELETE" }), opts);
 export const useImportT3Projects = (opts?: MutationOpts) =>
   useApiMutation(
     (t3ProjectIds: string[]) => api<Project[]>("/api/integrations/t3/import", { body: { t3ProjectIds } }),
@@ -204,7 +209,7 @@ export const useTakeBackByForce = (opts?: MutationOpts) =>
 /** Takes back what waits to be done to a task (of one action) for the machine that holds it. */
 export const useCancelWaiting = (opts?: MutationOpts) =>
   useApiMutation(
-    ({ taskId, action }: { taskId: string; action: "archive" | "delete" | "move_project" }) =>
+    ({ taskId, action }: { taskId: string; action: HeldIntentAction }) =>
       api<TaskDetail>(`/api/tasks/${enc(taskId)}/held-intents?action=${action}`, { method: "DELETE" }),
     opts,
   );

@@ -64,7 +64,7 @@ export interface HeldIntentRecord {
   groupId: string;
   /** The held task it waits for. */
   taskId: string;
-  /** The task it is done to: the held task, or its epic. */
+  /** The task it is done to: the held task, or its epic. For a project's action, the held task (`args.projectId`). */
   targetId: string;
   action: HeldIntentAction;
   args: HeldIntentArgs;
@@ -73,7 +73,7 @@ export interface HeldIntentRecord {
 }
 
 export interface HeldIntentArgs {
-  /** move_project: where to, and the epic there when one was given with it. */
+  /** move_project: where to, and the epic there when one was given with it. archive_project, delete_project: which. */
   projectId?: string;
   epicId?: string | null;
   /** delete of an epic: its tasks go with it. */
@@ -150,6 +150,16 @@ export function createHoldsRepo(sql: Sql) {
           projectId,
         )?.n ?? 0
       );
+    },
+    /** The tasks of a project a machine holds, by number. */
+    heldInProject(projectId: string): string[] {
+      return sql
+        .all<{ task_id: string }>(
+          `SELECT h.task_id FROM task_holds h JOIN tasks t ON t.id = h.task_id WHERE t.project_id = ?
+           ORDER BY t.number_prefix, t.number`,
+          projectId,
+        )
+        .map((r) => r.task_id);
     },
     any(): boolean {
       return sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM task_holds")!.n > 0;
@@ -253,6 +263,16 @@ export function createHoldsRepo(sql: Sql) {
         .all<IntentRow>(
           "SELECT * FROM held_intents WHERE target_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
           jsonList(targetIds),
+        )
+        .map(toIntent);
+    },
+    /** The archives and deletes of these projects waiting for held tasks of theirs, oldest first. */
+    intentsForProjects(projectIds: readonly string[]): HeldIntentRecord[] {
+      return sql
+        .all<IntentRow>(
+          `SELECT * FROM held_intents WHERE action IN ('archive_project', 'delete_project')
+           AND json_extract(args_json, '$.projectId') IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+          jsonList(projectIds),
         )
         .map(toIntent);
     },

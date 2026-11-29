@@ -762,8 +762,8 @@ machine's to read) and the tasks blocking it. **What stays the board's**: the ta
 archiving and deleting. Archiving a held task (by itself or with its epic), deleting it and moving it to another
 project wait until the machine gives it back, and are then done ([archiving, deleting and moving a held
 task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a finished one comes back by itself
-([handing a finished task back](#handing-a-finished-task-back)). It can't be made an epic, and its project can't be
-archived or deleted, until it is taken back. Its epic and its place in the lane change on the board without the
+([handing a finished task back](#handing-a-finished-task-back)). Its project's archive or delete waits for it too
+([below](#archiving-or-deleting-a-project-with-held-tasks)). It can't be made an epic until it is taken back. Its epic and its place in the lane change on the board without the
 machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
@@ -1079,8 +1079,31 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
   `get_task` says "Waiting for <machine>: archive".
 - **Moving to another board** is made on the other board, which can't reach this one's machine, so it can't wait:
   the board publishes who holds what (`heldBy` in `machine.json`), and the other board's Move tasks dialog refuses
-  the move with "<machine> holds it there: take it back from <machine> on that board first". Archiving or deleting
-  a project with held tasks is still refused.
+  the move with "<machine> holds it there: take it back from <machine> on that board first".
+
+#### Archiving or deleting a project with held tasks
+
+A project's archive or delete waits the same way, for every task of it a machine holds; `waitForHeldTasks` wraps
+`projects.update` (`archived: true`) and `projects.delete` too. It records one intent per held task in one group
+(`archive_project` or `delete_project`, the task itself as the target and the project in `args.projectId`, so
+`held_intents` needed no migration), logs `intent_waiting` on each held task (a project has no activity of its own),
+and returns at once: `DELETE /api/projects/:id` answers **202** with the project instead of 204. The last held task
+back carries it out through the ordinary `projects.update` / `projects.delete`, so tasks made in the project meanwhile
+go with it, and a project already gone or archived leaves nothing to do. It is done even when a held task's own
+delete went first and took its rows with it.
+
+- **While it waits** the project carries `waiting` (`ProjectWaiting`: archive or delete, the held tasks with their
+  labels and machines), derived in the projects repo on every read, so the board, REST and `project.upserted` all
+  have it. The lane stays on the board. Project settings shows "Deleted once engine gives back #12 and #E5" at the
+  top of its Danger zone with **Cancel** (`DELETE /api/projects/:id/waiting`), the archive toast and the delete
+  dialog say it will wait, and each held task's card and chip show it as **Archiving** or **Deleting** with
+  **Cancel**, which takes back the whole group.
+- **Asking again** changes nothing; a delete replaces a waiting archive, and an archive while a delete waits changes
+  nothing. Unarchiving the project takes a waiting archive back (`intent_cancelled` on each held task).
+- **No more hand-overs.** Handing another of its tasks to a machine is refused while it waits ("#4 isn't handed
+  over: its project is archived once #1, #2 are back from engine…"), so the wait can't grow without end.
+- A machine without `releaseIfIdle` is refused as for a task. A board's own runner (ADR 0017), which has no hand-back
+  pass, still refuses a project with held tasks ("take them back first").
 
 ### Where a task ran
 

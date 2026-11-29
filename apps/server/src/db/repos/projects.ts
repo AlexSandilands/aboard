@@ -5,11 +5,13 @@ import {
   overrideValue,
   parseModelChoice,
   type ProjectIcon,
+  type ProjectWaiting,
   readChecklist,
+  taskLabel,
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { parseJson } from "../database.ts";
-import type { Sql } from "./sql.ts";
+import { jsonList, type Sql } from "./sql.ts";
 
 interface ProjectRow {
   id: string;
@@ -73,16 +75,70 @@ const toRow = (p: Project): ProjectRow => ({
   updated_at: p.updatedAt,
 });
 
+interface WaitingRow {
+  project_id: string;
+  action: "archive_project" | "delete_project";
+  task_id: string;
+  number: number;
+  number_prefix: string;
+  machine: string | null;
+  requested_at: string;
+}
+
+/**
+ * The archive or delete waiting for each of these projects' held tasks (services/heldIntents.ts), read with them so
+ * every project the board sends says so. A delete replaces a waiting archive, so there is one per project.
+ */
+function waitingOf(sql: Sql, projectIds: readonly string[]): Map<string, ProjectWaiting> {
+  const out = new Map<string, ProjectWaiting>();
+  if (projectIds.length === 0) return out;
+  const rows = sql.all<WaitingRow>(
+    `SELECT json_extract(i.args_json, '$.projectId') AS project_id, i.action, i.task_id, t.number, t.number_prefix,
+       m.name AS machine, i.requested_at
+     FROM held_intents i JOIN tasks t ON t.id = i.task_id
+     LEFT JOIN task_holds h ON h.task_id = i.task_id LEFT JOIN machines m ON m.id = h.machine_id
+     WHERE i.action IN ('archive_project', 'delete_project')
+       AND json_extract(i.args_json, '$.projectId') IN (SELECT value FROM json_each(?))
+     ORDER BY i.seq`,
+    jsonList(projectIds),
+  );
+  for (const row of rows) {
+    const entry = out.get(row.project_id) ?? {
+      action: row.action === "delete_project" ? "delete" : "archive",
+      taskIds: [],
+      tasks: [],
+      machines: [],
+      requestedAt: row.requested_at,
+    };
+    entry.taskIds.push(row.task_id);
+    entry.tasks.push(taskLabel({ number: row.number, numberPrefix: row.number_prefix }));
+    if (row.machine && !entry.machines.includes(row.machine)) entry.machines.push(row.machine);
+    out.set(row.project_id, entry);
+  }
+  return out;
+}
+
 /** Typed access to the projects table. */
 export function createProjectsRepo(sql: Sql) {
+  const withWaiting = (projects: Project[]): Project[] => {
+    const waiting = waitingOf(
+      sql,
+      projects.map((p) => p.id),
+    );
+    if (waiting.size === 0) return projects;
+    return projects.map((p) => {
+      const w = waiting.get(p.id);
+      return w ? { ...p, waiting: w } : p;
+    });
+  };
   return {
     list(includeArchived = false): Project[] {
       const where = includeArchived ? "" : "WHERE archived_at IS NULL";
-      return sql.all<ProjectRow>(`SELECT * FROM projects ${where} ORDER BY position, id`).map(toProject);
+      return withWaiting(sql.all<ProjectRow>(`SELECT * FROM projects ${where} ORDER BY position, id`).map(toProject));
     },
     get(id: string): Project | null {
       const row = sql.get<ProjectRow>("SELECT * FROM projects WHERE id = ?", id);
-      return row ? toProject(row) : null;
+      return row ? withWaiting([toProject(row)])[0]! : null;
     },
     byKey(key: string): Project | null {
       const row = sql.get<ProjectRow>("SELECT * FROM projects WHERE workspace_key = ?", key);
