@@ -62,6 +62,8 @@ export interface RunUsageRecord {
 export interface AttributedUsage {
   row: UsageRow;
   taskId: string | null;
+  /** The link it counts through (the task's first link to the session or a thread behind it); null for a run's row. */
+  linkId: string | null;
   harness: string;
   purpose: string | null;
   /** An Autopilot automation spent it, not a run the user started or the board's reviewer. */
@@ -370,13 +372,14 @@ export function createUsageService(
     const price = pricer();
     return usage.rowsBetween(fromDay, toDay).map((row) => {
       const owner = row.taskId
-        ? { taskId: row.taskId, viaThread: false }
+        ? { taskId: row.taskId, viaThread: false, linkId: null }
         : (owners.get(`${row.harness}:${row.sessionId}`) ?? null);
       const t = row.tokens;
       const purpose = row.purpose ?? automations.get(row.sessionId) ?? null;
       return {
         row,
         taskId: owner?.taskId ?? null,
+        linkId: owner?.linkId ?? null,
         harness: row.harness === "t3" || owner?.viaThread ? "t3_thread" : row.harness,
         purpose,
         autopilot: purpose !== null && !BOARD_RUN_PURPOSES.has(purpose),

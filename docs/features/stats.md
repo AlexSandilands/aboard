@@ -1,6 +1,6 @@
 # Stats
 
-Board tasks: #64 (the API), #190 (the page), #191 (commits), #192 (flow and PR flow) and #197 (Back, spacing and the one-week view), epic #189.
+Board tasks: #64 (the API), #190 (the page), #191 (commits), #192 (flow and PR flow) and #197 (Back, spacing and the one-week view), epic #189; #263 (the model comparison), epic #261.
 
 Weekly trends over the board's history: how much work is created and finished, how long it takes, how often
 reviews loop, how many PRs merge, what Autopilot and agent sessions do, and where agents got stuck. The server computes them from data
@@ -26,6 +26,7 @@ The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
   (`previousFrom` to `from`), for "up or down on last time".
 - `breakdowns`: a **map by name** to `{ unit, items }`, the period split by a category rather than by week
   ([Breakdowns](#breakdowns)).
+- `models`: the tasks finished in the period compared by the model that built them ([Model comparison](#model-comparison)).
 - `from`, `to`, `previousFrom`, `projects` (`{ id, title }` for each project asked for, in the order asked; empty for the whole board), `weeks`.
 - `machines`: where the period's work ran, a row per machine ([Machines](#machines)); empty when no machine is set up.
 - `notes`: sentences about the numbers, e.g. a project whose commits weren't counted because its folder isn't a git
@@ -139,6 +140,66 @@ The page draws it as one table (`MachinesTable`): fixed column widths, figures a
 cell `CostBarCell` (a bar on a full-width track, then the figure in a fixed slot, whole dollars on every row), so the
 bars all start at the same x. It narrows rather than scrolls; below 35rem of the card the bar goes and the headers shorten to Tasks, Cost, Runs and Failed, so the machine's name keeps room. `CostBarCell` is
 the cost cell for any stats table that compares costs.
+
+## Model comparison
+
+Answers "is a cheaper model actually cheaper once review and rework are counted?". Every task finished in the period
+shown (as `tasks_completed` counts it; not the previous period, which has no comparison) gets its **whole** cost, on
+every day, split by the phase of its life each usage row went to, and the tasks are grouped by suggested tier and the
+model that built them. `models` (`StatsModelComparison`) holds the same tasks grouped two ways, so the client switches
+without asking again:
+
+- `byBuild`: one group per (tier, build model).
+- `byPlanAndBuild`: one group per (tier, plan model, build model).
+- `skipped`: tasks finished in the period with no build phase, which can't say what built them and so aren't grouped.
+
+Groups come in tier order (light, standard, deep, then any other tier, then none), most tasks first. Each
+(`ModelComparisonGroup`) has `tasks`, `medianCostUsd` (the median whole-task cost; tasks with no priced usage are
+left out of it), `phases` (for each of `plan`, `build`, `review`, `fixes` and `other`: the mean cost per task and each
+model's share of that phase's cost), `inProgressToDoneMs` (median, the same cycle as `cycle_time.in_progress_to_done`),
+`reviewRoundsPerTask` (local rounds, as `review_rounds_per_task`), `seriousFindingsPerTask` (blocking and major
+findings of its local reviews), `sentBackShare` (the share moved from Review back to In Progress at least once before
+finishing) and `fixAttemptsPerTask` (Fix PRs attempts on all its PRs, counted as `autopilot.fix_attempts_per_pr`
+counts them). Model names are normalised (`normalizeModelName`), so `Claude-Opus-5-5[1m]` and `claude-opus-5-5` group
+together. `projectIds` limits it like everything else.
+
+### Phases
+
+The rows are the ones the cost series attribute ([token-usage.md](token-usage.md#attribution)): a session counts once,
+under the task that linked it first, a thread folds the sessions behind it, and a run counts under its task. Each row
+of a task then goes to one phase (`apps/server/src/services/modelComparison.ts`):
+
+1. **By what a run was for.** A run's own row carries its purpose; a session or thread is matched to the task's
+   Autopilot run that started it: the oldest run with that session id, or for a T3 thread the oldest run whose
+   `threadUrl` is the thread, that began no later than the link. Autopilot links what it starts as it starts it, so a
+   run that began after the link only went back to it (Fix PRs messaging the thread the user started from the hand-off
+   menu) and the rules below decide. Start planned is **build**; Review PRs and the board's reviewer (`review`) are
+   **review**; Fix PRs is **fixes**; any other run (import, ask, custom automations, Improve) is **other**, which counts
+   toward the total but has no bar of its own. Orchestrate's task sessions carry on the work like a session the user
+   started, so they go by the task's status when they began.
+2. **Otherwise by the task's status when it began, and its label.** The status at the link's `created_at` (for an
+   Orchestrate task session, the run's start), replayed from its moves with `statusStays`: In Progress is **build**,
+   Review or Done **review** (a session linked after the task finished is looking back at it). Backlog or Planned is
+   what the session's label says, when it is one the board gives the sessions it starts and the prompts tell agents to
+   use (`sessionLabel`): "Planning #12" **plan**, "Implementing #12" or "Orchestrating #12" **build**. The session's own
+   link's label counts first (an agent in a T3 thread labels its session, not the thread), then the label of the link
+   it counts through. Without one it is **build** when the task went In Progress within 15 minutes (`PICKUP_MS`): an
+   agent links itself as it picks a task up and moves it a moment later. Otherwise **plan**. A label only settles a
+   session linked before the work started: one that reworks the change in Review is review, whatever it calls itself.
+   The exception is "Fixing the PR of #12", which is **fixes** whenever it began.
+
+Runs and labels are read because Autopilot and the hand-off menu link the thread or session they start while the task
+is still Planned, before the agent moves it. A Fix PRs run that resumes the build's session, or messages its thread, is
+matched to the run that started it, so its turns stay in the build: usage is stored per session, day and model, not per
+turn.
+
+### Which model
+
+- **Build model:** the model the task's last succeeded Start planned run recorded (`autopilot_runs.model_json`), when it
+  names a generation (an earlier build's model isn't used); a bare family or setting (`opus`, `inherit`) says nothing
+  about which ran. Otherwise the model that spent most in the build phase (by cost, then tokens for an unpriced model).
+- **Plan model:** the model that spent most in the plan phase; null when nothing was spent planning.
+- A task with no succeeded Start planned run and no build-phase usage is counted in `skipped`.
 
 ## One week, by day
 
@@ -267,6 +328,11 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
   is missing for the weeks it was archived.
 - **PR open time is when the board first saw the PR.** GitHub's own creation time isn't kept, and agents link a PR
   as soon as they open it, so the link's creation stands in for it. A PR linked long after it opened reads short.
+- **The model comparison is its own field, not a breakdown.** A breakdown is one number per category; a group carries
+  a cost split and several metrics, so it has a schema of its own. It covers the period shown only: tasks are few
+  enough per group that a previous-period column would mostly say "not enough tasks".
+- **Whole-task cost, every day.** A task that finished this week but was planned last month is compared by all it
+  cost, so usage is read from every day there is, once, and the period's series filter it by day.
 - **Merge time is when the board saw it.** GitHub's own merge time isn't kept; `pr_changes_json` stamps the poll
   that saw the PR merged. A PR merged while the board was off lands in the week the board next polled.
 
@@ -283,7 +349,8 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | File | What it does |
 | ---- | ------------ |
 | `packages/contracts/src/stats.ts` | `StatsQuery`, `StatsResponse`, `StatsSeries`, the allowed periods |
-| `apps/server/src/services/stats.ts` | Week and day boundaries, the series, the previous-period split |
+| `apps/server/src/services/stats.ts` | Week and day boundaries, the series, the previous-period split; gathers each finished task's phases for the model comparison |
+| `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`; tested) |
 | `apps/server/src/integrations/commitLog.ts` | The `git log` reader for a project's default branch |
 | `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `agentSessionsStartedBetween`, `sessionsStartedBetween` |
 | `apps/server/src/services/activity.ts` | `statusStays`, shared with the activity report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_activity` |
@@ -300,6 +367,6 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/SortedBars.tsx` | The sorted horizontal bars for a breakdown |
 | `apps/web/src/components/stats/stats.logic.ts` | Scales (linear, duration, log duration), series in use and legend toggles, formatting, change against the previous period, run grouping |
 | `apps/web/src/state/queries.ts` (`useStats`) | The query |
-| `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history |
+| `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history; `usageSeed.ts` (`ageLinks`) dates its sessions into phases for the model comparison |
 
 The Autopilot series read `autopilot_runs`, which the user can delete by hand ([run history](autopilot.md#run-history)), so deleted runs drop out of past weeks. Digests and `board_activity` read runs the same way.

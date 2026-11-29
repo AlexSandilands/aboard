@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { EMPTY_TOKEN_USAGE, type TokenUsage } from "@repo/contracts";
+import { AUTOPILOT_FIX_PRS, EMPTY_TOKEN_USAGE, fixRunKeyPrefix, type TokenUsage } from "@repo/contracts";
 import type { Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
 import type { UsageRow } from "../db/repos/sessionUsage.ts";
@@ -158,11 +158,53 @@ export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } 
   ]);
 
   // History: a session on each finished task, then every linked session gets a few days of use over twelve weeks.
+  // For the model comparison (stats.md#model-comparison) the finished tasks get a tier, most a planning session of
+  // their own, and some the board reviewer's and Fix PRs' runs; `ageLinks` then dates the links into their phases.
   const next = random(152);
   const harnesses = ["claude-code", "claude-code", "codex", "copilot-cli"] as const;
-  s.tasks
-    .summaries({ projectId: project.id, status: "done" })
-    .forEach((task, i) => link(task.id, harnesses[i % harnesses.length]!, 1000 + i));
+  const tiers = ["light", "standard", "standard", "deep", null] as const;
+  const runRows: UsageRow[] = [];
+  s.tasks.summaries({ projectId: project.id, status: "done" }).forEach((task, i) => {
+    link(task.id, harnesses[i % harnesses.length]!, BUILD_SESSION + i);
+    const tier = tiers[i % tiers.length];
+    if (tier) s.tasks.update(task.id, { suggestedModel: { tier } }, AGENT);
+    if (i % 3 !== 2) link(task.id, "claude-code", PLAN_SESSION + i, `Planning #${task.number}`);
+    const own = (purpose: string, n: number, cost: number) =>
+      runRows.push(
+        row({
+          harness: "claude-code",
+          sessionId: `seed-${purpose}-${i}-${n}`,
+          sourceFile: "",
+          source: "run_output",
+          day: daysAgo(Math.floor(next() * 84)),
+          model: purpose === "review" ? "claude-opus-5-5" : "claude-sonnet-5-5",
+          taskId: task.id,
+          purpose,
+          reportedCostUsd: cost,
+          tokens: t({ input: 3_000, output: 8_000, cacheRead: 140_000, cacheWrite5m: 15_000 }),
+        }),
+      );
+    if (i % 2 === 0) own("review", 0, Number((0.2 + next() * 0.6).toFixed(2)));
+    if (i % 3 === 0) return;
+    // Fixes on its PR: a Fix PRs run for each, so the comparison counts the attempts as well as their cost.
+    const pr = s.links.add(task.id, { value: `https://github.com/acme/app/pull/${500 + i}`, kind: "pr" }, AGENT);
+    for (let n = 0; n < i % 3; n++) {
+      own("fix_prs", n, Number((0.3 + next() * 1.2).toFixed(2)));
+      const run = s.autopilot.record({
+        automation: AUTOPILOT_FIX_PRS,
+        candidate: {
+          dedupeKey: `${fixRunKeyPrefix(pr.id)}${n}:checks`,
+          summary: "Fix the failing checks",
+          projectId: project.id,
+          taskId: task.id,
+        },
+        dryRun: false,
+      });
+      if (!run) continue;
+      s.autopilot.start(run.id);
+      s.autopilot.finish(run.id, { status: "succeeded" });
+    }
+  });
   const models: Record<string, string[]> = {
     "claude-code": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     codex: ["gpt-5.2-codex", "gpt-5.1"],
@@ -213,7 +255,50 @@ export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } 
       }),
     );
   }
-  usage.add(rows);
+  usage.add([...rows, ...runRows]);
+}
+
+/** Where the finished tasks' sessions are numbered from: their build sessions, then their planning ones. */
+const BUILD_SESSION = 1000;
+const PLAN_SESSION = 2000;
+
+/**
+ * After the seed's history is spread over the weeks: dates each finished task's planning session to just after it was
+ * created and its build session to just after it went In Progress (they were linked once it was done, so they would
+ * otherwise count as review), and gives its Start planned runs the model they ran on.
+ */
+export function ageLinks(db: Db): void {
+  const links = db
+    .prepare(
+      `SELECT l.id, l.task_id AS taskId, json_extract(l.ref_json, '$.sessionId') AS sessionId, t.created_at AS createdAt
+       FROM task_links l JOIN tasks t ON t.id = l.task_id
+       WHERE l.kind = 'agent_session' AND t.status = 'done' AND json_extract(l.ref_json, '$.sessionId') LIKE '00000000-0000-4000-9000-%'`,
+    )
+    .all() as { id: string; taskId: string; sessionId: string; createdAt: string }[];
+  const started = db.prepare(
+    `SELECT min(at) AS at FROM task_events
+     WHERE task_id = ? AND type = 'status_changed' AND json_extract(payload_json, '$.to') = 'in_progress'`,
+  );
+  const setAt = db.prepare("UPDATE task_links SET created_at = ? WHERE id = ?");
+  const minute = (iso: string) => new Date(Date.parse(iso) + 60_000).toISOString();
+  for (const link of links) {
+    const n = Number(link.sessionId.slice(-12));
+    if (n >= PLAN_SESSION) setAt.run(minute(link.createdAt), link.id);
+    else if (n >= BUILD_SESSION) {
+      const at = (started.get(link.taskId) as { at: string | null } | undefined)?.at;
+      if (at) setAt.run(minute(at), link.id);
+    }
+  }
+  const builds = db
+    .prepare("SELECT id FROM autopilot_runs WHERE automation = 'start_planned' AND task_id IS NOT NULL ORDER BY id")
+    .all() as { id: string }[];
+  const setModel = db.prepare("UPDATE autopilot_runs SET model_json = ? WHERE id = ?");
+  const models = ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-5.2-codex"];
+  builds.forEach((run, i) => {
+    const model = models[i % models.length]!;
+    const provider = model.startsWith("gpt") ? "codex" : "claude-code";
+    setModel.run(JSON.stringify({ provider, model, effort: null, source: "tier" }), run.id);
+  });
 }
 
 /** A LiteLLM entry at USD per million tokens, written per token as LiteLLM does. */

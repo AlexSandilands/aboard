@@ -1000,6 +1000,353 @@ describe("token usage", () => {
   });
 });
 
+describe("model comparison", () => {
+  const ids = {
+    plan: "11111111-1111-4111-8111-111111111111",
+    build: "22222222-2222-4222-8222-222222222222",
+    reviewer: "33333333-3333-4333-8333-333333333333",
+    late: "44444444-4444-4444-8444-444444444444",
+    deep: "55555555-5555-4555-8555-555555555555",
+  };
+  const FIXER = "66666666-6666-4666-8666-666666666666";
+
+  /** A row priced by what it reported, so costs are exact: a session's (no task) or a run's own (with its task). */
+  const spent = (sessionId: string, model: string, cost: number, own?: { taskId: string; purpose: string }) => ({
+    harness: "claude-code" as const,
+    sessionId,
+    sourceFile: "",
+    source: "run_output" as const,
+    taskId: own?.taskId ?? null,
+    purpose: own?.purpose ?? null,
+    reportedCostUsd: cost,
+    day: "2026-10-12",
+    model,
+    tokens: { ...EMPTY_TOKEN_USAGE, input: 10 },
+  });
+
+  function scenario() {
+    const h = setup();
+    const { s, alpha, beta, clock, finish } = h;
+    const repos = createRepos(h.db);
+    const session = (taskId: string, sessionId: string) =>
+      s.links.add(taskId, { agentSession: { harness: "claude-code", sessionId, cwd: "/w" } }, "agent");
+    const move = (taskId: string, status: "in_progress" | "review", when: Date) => {
+      clock(when);
+      s.tasks.move(taskId, { status }, "agent");
+    };
+    const run = (
+      automation: string,
+      taskId: string,
+      dedupeKey: string,
+      patch: Parameters<typeof s.autopilot.update>[1],
+    ) => {
+      const r = s.autopilot.record({
+        automation,
+        candidate: { dedupeKey, summary: "do it", projectId: alpha.id, taskId },
+        dryRun: false,
+      })!;
+      s.autopilot.start(r.id);
+      s.autopilot.update(r.id, patch);
+      s.autopilot.finish(r.id, { status: "succeeded" });
+      return r;
+    };
+
+    // A: planned by hand on Opus, built by Autopilot on Sonnet, reviewed, sent back and fixed.
+    clock(at(12, 8));
+    const a = s.tasks.create({ projectId: alpha.id, title: "A", plan });
+    s.tasks.update(a.id, { suggestedModel: { tier: "standard" } }, "user");
+    session(a.id, ids.plan);
+    clock(at(12, 9));
+    // Autopilot links the run's session before the task moves: the run, not the status, says it is the build.
+    run("start_planned", a.id, `start:${a.id}`, {
+      sessionId: ids.build,
+      model: { provider: "claude-code", model: "claude-sonnet-5-5", effort: null, source: "tier" },
+    });
+    session(a.id, ids.build);
+    move(a.id, "in_progress", at(12, 10));
+    move(a.id, "review", at(12, 11));
+    session(a.id, ids.reviewer);
+    s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
+    s.reviews.submit(
+      a.id,
+      {
+        findings: [
+          { severity: "blocking", title: "a" },
+          { severity: "minor", title: "b" },
+        ],
+      },
+      "reviewer",
+    );
+    move(a.id, "in_progress", at(12, 12));
+    const pr = s.links.add(a.id, { value: "https://github.com/acme/app/pull/9", kind: "pr" }, "agent");
+    run("fix_prs", a.id, `fix:pr:${pr.id}:h:checks@h`, {});
+    clock(at(13, 9));
+    finish(a.id);
+
+    // B: worked on with no session linked until it was in Review, so nothing says what built it.
+    clock(at(12, 8));
+    const b = s.tasks.create({ projectId: alpha.id, title: "B", plan });
+    s.tasks.update(b.id, { suggestedModel: { tier: "standard" } }, "user");
+    move(b.id, "in_progress", at(12, 9));
+    move(b.id, "review", at(12, 12));
+    clock(at(12, 13));
+    session(b.id, ids.late);
+    finish(b.id);
+
+    // C, in Beta: built in a session the user linked while it was In Progress.
+    clock(at(12, 8));
+    const c = s.tasks.create({ projectId: beta.id, title: "C", plan });
+    s.tasks.update(c.id, { suggestedModel: { tier: "deep" } }, "user");
+    move(c.id, "in_progress", at(12, 9));
+    session(c.id, ids.deep);
+    clock(at(13, 10));
+    finish(c.id);
+
+    repos.sessionUsage.add([
+      spent(ids.plan, "claude-opus-5-5", 1),
+      // The recorded model names the build even where another model spent more in it.
+      spent(ids.build, "claude-opus-5-5", 5),
+      spent(ids.build, "claude-sonnet-5-5[1m]", 4),
+      spent(ids.reviewer, "gpt-5.6-codex", 2),
+      spent("run-review", "claude-opus-5-5", 0.5, { taskId: a.id, purpose: "review" }),
+      spent("run-fix", "claude-sonnet-5-5", 1.5, { taskId: a.id, purpose: "fix_prs" }),
+      spent("run-import", "claude-haiku-5-5", 0.25, { taskId: a.id, purpose: "import" }),
+      spent(ids.late, "claude-opus-5-5", 3),
+      spent(ids.deep, "claude-opus-5-5", 6),
+    ]);
+    clock(at(14, 12));
+    return h;
+  }
+
+  it("splits each finished task's whole cost by phase and model, grouped by tier and build model", async () => {
+    const { stats } = scenario();
+    const { models } = await stats();
+    expect(models.skipped).toBe(1);
+    expect(models.byBuild.map((g) => [g.tier, g.buildModel, g.tasks])).toEqual([
+      ["standard", "claude-sonnet-5-5", 1],
+      ["deep", "claude-opus-5-5", 1],
+    ]);
+    const [a] = models.byBuild;
+    expect(a).toMatchObject({
+      planModel: null,
+      medianCostUsd: 14.25,
+      inProgressToDoneMs: 23 * HOUR,
+      reviewRoundsPerTask: 1,
+      seriousFindingsPerTask: 1,
+      sentBackShare: 1,
+      fixAttemptsPerTask: 1,
+    });
+    expect(a!.phases).toEqual({
+      plan: { meanCostUsd: 1, models: [{ model: "claude-opus-5-5", share: 1 }] },
+      build: {
+        meanCostUsd: 9,
+        models: [
+          { model: "claude-opus-5-5", share: 5 / 9 },
+          { model: "claude-sonnet-5-5", share: 4 / 9 },
+        ],
+      },
+      review: {
+        meanCostUsd: 2.5,
+        models: [
+          { model: "gpt-5.6-codex", share: 0.8 },
+          { model: "claude-opus-5-5", share: 0.2 },
+        ],
+      },
+      fixes: { meanCostUsd: 1.5, models: [{ model: "claude-sonnet-5-5", share: 1 }] },
+      other: { meanCostUsd: 0.25, models: [{ model: "claude-haiku-5-5", share: 1 }] },
+    });
+    expect(models.byPlanAndBuild.map((g) => [g.tier, g.planModel, g.buildModel])).toEqual([
+      ["standard", "claude-opus-5-5", "claude-sonnet-5-5"],
+      ["deep", null, "claude-opus-5-5"],
+    ]);
+  });
+
+  it("counts a T3 thread Autopilot started as the build, its own model unrecorded", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "D", plan });
+    // The run's thread is linked while the task is still Planned, and the agent in it links its own session later.
+    const thread = s.links.add(t.id, { t3Thread: { environmentId: "env", threadId: "thread-d" } }, "autopilot");
+    const r = s.autopilot.record({
+      automation: "start_planned",
+      candidate: { dedupeKey: `start:${t.id}`, summary: "start", projectId: alpha.id, taskId: t.id },
+      dryRun: false,
+    })!;
+    s.autopilot.start(r.id);
+    s.autopilot.update(r.id, {
+      runner: "t3",
+      threadUrl: thread.url,
+      model: { provider: "t3", model: "inherit", effort: null, source: "tier" },
+    });
+    s.autopilot.finish(r.id, { status: "succeeded" });
+    clock(at(12, 9));
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    s.links.add(t.id, { agentSession: { harness: "claude-code", sessionId: ids.build, cwd: "/w" } }, "agent");
+    repos.sessionUsage.setThreadSessions("thread-d", [{ harness: "claude-code", sessionId: ids.build }]);
+    repos.sessionUsage.add([spent(ids.build, "claude-sonnet-5-5", 3), spent(ids.build, "claude-haiku-5-5", 1)]);
+    clock(at(13, 9));
+    finish(t.id);
+    clock(at(14, 12));
+
+    const [group] = (await stats()).models.byBuild;
+    expect(group).toMatchObject({ tier: null, buildModel: "claude-sonnet-5-5", tasks: 1, medianCostUsd: 4 });
+    expect(group!.phases.build.meanCostUsd).toBe(4);
+    expect(group!.phases.plan).toEqual({ meanCostUsd: 0, models: [] });
+  });
+
+  it("counts a hand-off session linked while Planned as the build, by its label or by the move that followed", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    const built = (title: string, sessionId: string, label: string | undefined, moveAfterMs: number) => {
+      clock(at(12, 8));
+      const t = s.tasks.create({ projectId: alpha.id, title, plan });
+      s.links.add(
+        t.id,
+        { agentSession: { harness: "claude-code", sessionId, cwd: "/w" }, ...(label ? { label } : {}) },
+        "agent",
+      );
+      clock(new Date(at(12, 8).getTime() + moveAfterMs));
+      s.tasks.move(t.id, { status: "in_progress" }, "agent");
+      clock(at(13, 9));
+      finish(t.id);
+    };
+    // Started from the hand-off menu, whose agent moved the task an hour later.
+    built("Handed off", ids.build, "Implementing #1", HOUR);
+    // An agent that linked itself as it picked the task up.
+    built("Picked up", ids.deep, undefined, 60_000);
+    // A planning session the task waited a day after: still planning, so nothing built it here.
+    built("Planned only", ids.plan, undefined, 20 * HOUR);
+    // Built in Progress, then reworked in Review by a session that called itself the implementer, and fixed.
+    clock(at(12, 8));
+    const reworked = s.tasks.create({ projectId: alpha.id, title: "Reworked", plan });
+    s.tasks.move(reworked.id, { status: "in_progress" }, "agent");
+    s.links.add(reworked.id, { agentSession: { harness: "claude-code", sessionId: ids.late, cwd: "/w" } }, "agent");
+    clock(at(12, 10));
+    s.tasks.move(reworked.id, { status: "review" }, "agent");
+    clock(at(12, 11));
+    const rework = (sessionId: string, label: string) =>
+      s.links.add(reworked.id, { agentSession: { harness: "claude-code", sessionId, cwd: "/w" }, label }, "agent");
+    rework(ids.reviewer, "Implementing #4");
+    rework(FIXER, "Fixing the PR of #4");
+    clock(at(13, 9));
+    finish(reworked.id);
+    repos.sessionUsage.add([
+      spent(ids.build, "claude-sonnet-5-5", 2),
+      spent(ids.deep, "claude-opus-5-5", 3),
+      spent(ids.plan, "claude-opus-5-5", 1),
+      spent(ids.late, "claude-haiku-5-5", 1),
+      spent(ids.reviewer, "claude-haiku-5-5", 0.5),
+      spent(FIXER, "claude-haiku-5-5", 0.25),
+    ]);
+    clock(at(14, 12));
+
+    const { models } = await stats();
+    expect(models.byBuild.map((g) => [g.buildModel, g.tasks, g.phases.build.meanCostUsd])).toEqual([
+      ["claude-haiku-5-5", 1, 1],
+      ["claude-opus-5-5", 1, 3],
+      ["claude-sonnet-5-5", 1, 2],
+    ]);
+    const haiku = models.byBuild[0]!;
+    expect([haiku.phases.review.meanCostUsd, haiku.phases.fixes.meanCostUsd]).toEqual([0.5, 0.25]);
+    expect(models.skipped).toBe(1);
+  });
+
+  it("counts Orchestrate's task sessions by where the task was when they began, and the last build's model", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "E", plan });
+    const run = (automation: string, key: string, patch: Parameters<typeof s.autopilot.update>[1]) => {
+      const r = s.autopilot.record({
+        automation,
+        candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
+        dryRun: false,
+      })!;
+      s.autopilot.start(r.id);
+      s.autopilot.update(r.id, patch);
+      s.autopilot.finish(r.id, { status: "succeeded" });
+    };
+    const model = (name: string) => ({ provider: "claude-code", model: name, effort: null, source: "tier" });
+    // Built on Sonnet first, then built again on the tier's default, which recorded no generation.
+    run("start_planned", "start:1", { sessionId: ids.plan, model: model("claude-sonnet-5-5") });
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    run("start_planned", "start:2", { sessionId: ids.build, model: model("inherit") });
+    clock(at(12, 10));
+    run("task_sessions", "session:1", { sessionId: ids.deep });
+    s.links.add(t.id, { agentSession: { harness: "claude-code", sessionId: ids.deep, cwd: "/w" } }, "agent");
+    clock(new Date(2026, 9, 12, 10, 30));
+    s.tasks.move(t.id, { status: "review" }, "agent");
+    clock(at(12, 11));
+    run("task_sessions", "session:2", { sessionId: ids.reviewer });
+    clock(at(13, 9));
+    finish(t.id);
+    repos.sessionUsage.add([
+      spent(ids.plan, "claude-sonnet-5-5", 1, { taskId: t.id, purpose: "start_planned" }),
+      spent(ids.build, "claude-opus-5-5", 4, { taskId: t.id, purpose: "start_planned" }),
+      spent(ids.deep, "claude-haiku-5-5", 2),
+      spent(ids.reviewer, "claude-haiku-5-5", 0.5, { taskId: t.id, purpose: "task_sessions" }),
+    ]);
+    clock(at(14, 12));
+
+    const [group] = (await stats()).models.byBuild;
+    // The last build recorded no model, so the build phase's top spender names it, not the older Sonnet build.
+    expect(group!.buildModel).toBe("claude-opus-5-5");
+    expect(group!.phases.build.meanCostUsd).toBe(7);
+    expect(group!.phases.review).toEqual({ meanCostUsd: 0.5, models: [{ model: "claude-haiku-5-5", share: 1 }] });
+  });
+
+  it("keeps a hand-off thread's work in the build when Fix PRs later nudges the thread", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "F", plan });
+    // Started from the hand-off menu while Planned; its agent moves the task an hour later.
+    const thread = s.links.add(
+      t.id,
+      { t3Thread: { environmentId: "env", threadId: "thread-f" }, label: `Implementing #${t.number}` },
+      "user",
+    );
+    clock(at(12, 9));
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    const pr = s.links.add(t.id, { value: "https://github.com/acme/app/pull/12", kind: "pr" }, "agent");
+    clock(at(12, 12));
+    // Fix PRs only messages the thread that exists, and records its URL.
+    const fix = s.autopilot.record({
+      automation: "fix_prs",
+      candidate: { dedupeKey: `fix:pr:${pr.id}:h:checks@h`, summary: "fix", projectId: alpha.id, taskId: t.id },
+      dryRun: false,
+    })!;
+    s.autopilot.start(fix.id);
+    s.autopilot.update(fix.id, { runner: "t3", threadUrl: thread.url });
+    s.autopilot.finish(fix.id, { status: "succeeded" });
+    repos.sessionUsage.setThreadSessions("thread-f", [{ harness: "claude-code", sessionId: ids.build }]);
+    repos.sessionUsage.add([spent(ids.build, "claude-sonnet-5-5", 3)]);
+    clock(at(13, 9));
+    finish(t.id);
+    clock(at(14, 12));
+
+    const { models } = await stats();
+    expect(models.skipped).toBe(0);
+    const [group] = models.byBuild;
+    expect(group).toMatchObject({ buildModel: "claude-sonnet-5-5", fixAttemptsPerTask: 1 });
+    expect(group!.phases.build.meanCostUsd).toBe(3);
+    expect(group!.phases.fixes.meanCostUsd).toBe(0);
+  });
+
+  it("compares only the projects asked for, and only the period shown", async () => {
+    const { stats, beta, clock } = scenario();
+    const { models } = await stats(4, beta.id);
+    expect(models.byBuild.map((g) => [g.tier, g.buildModel, g.medianCostUsd])).toEqual([
+      ["deep", "claude-opus-5-5", 6],
+    ]);
+    expect(models.skipped).toBe(0);
+    // Five weeks on, the tasks finished in what is now the previous period: compared with, not compared.
+    clock(at(16, 12, 10));
+    expect((await stats(4)).models).toEqual({ byBuild: [], byPlanAndBuild: [], skipped: 0 });
+  });
+});
+
 describe("machines", () => {
   const machine = (id: string, name: string) => ({
     id,

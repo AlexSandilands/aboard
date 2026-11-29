@@ -148,7 +148,10 @@ link came first, so Stats and the panel agree; past weeks re-bucket on read. A r
 board. A session an Autopilot run kept (`autopilot_runs.session_id`) also counts under that run's automation. "Autopilot
 overhead" counts only automations; the board's own runs (`review`, `import`, `ask`) show beside them in the cost by
 run, never in Autopilot's figure. An import that fails after spending tokens records nothing: its output is lost
-with the error. Unlinking keeps the rows; purging a task deletes its run rows and
+with the error. The stats' model comparison takes the same attribution and splits a task's rows further, by the
+phase of its life each went to (planning, build, review, fixes), from the run that made it or the task's status when
+its session was linked ([stats.md](stats.md#phases)); `attributed` names the link each row counts through (`linkId`)
+for that. Unlinking keeps the rows; purging a task deletes its run rows and
 the rows of its own sessions and threads no other task links, never those of a session unlinked earlier or a
 task-less run's.
 
@@ -190,6 +193,7 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
 | Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_activity`'s Spend in `services/activity.ts`  |
+| Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                            |
 | `get_task` line                              | `apps/server/src/mcp/format.ts` (`usageLine`)                                            |
 | Panel section                                | `apps/web/src/components/task/UsageSection.tsx`, `usage.logic.ts`                        |
 | Stats section                                | `apps/web/src/components/stats/StatsPage.tsx` (Tokens & cost)                            |

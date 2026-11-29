@@ -153,6 +153,15 @@ describe("seed scenarios", () => {
     expect(stats.series["autopilot.runs"]!.total).toBeGreaterThan(40);
     // Priced from the seeded LiteLLM list on disk, with nothing fetched.
     expect(stats.prices).toMatchObject({ source: "litellm", status: "cached" });
+    // Finished tasks built by several models, in several tiers, with planning, review and fixes.
+    const { byBuild, byPlanAndBuild } = stats.models;
+    expect(new Set(byBuild.map((g) => g.buildModel)).size).toBeGreaterThan(2);
+    expect(new Set(byBuild.map((g) => g.tier)).size).toBeGreaterThan(2);
+    expect(byPlanAndBuild.length).toBeGreaterThan(byBuild.length);
+    for (const phase of ["plan", "build", "review", "fixes"] as const) {
+      expect(byBuild.some((g) => g.phases[phase].meanCostUsd > 0)).toBe(true);
+    }
+    expect(byBuild.some((g) => g.fixAttemptsPerTask > 0)).toBe(true);
     // Seeding plus the stats read (which spawns git for commits) took 17 s on a busy Windows runner, over the default.
   }, 60_000);
 
