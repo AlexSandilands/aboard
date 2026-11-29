@@ -1803,7 +1803,10 @@ talks to its T3 Code.
 
 A runner's T3 Code token was set on the machine alone. Settings → Machines now has a **T3 Code on the machine** part
 in each machine's card: a badge with the state `/machine/status` reports, a sentence saying what to do, and a field
-for a pairing link (or token) made in T3 Code on that machine under Settings → Connections.
+for a pairing link (or token) made in T3 Code's environment for that machine under Settings → Connections. While
+the field shows, an info hover by the part's title gives the steps: the desktop app's environment for the machine
+(often an SSH one, with no T3 app installed there), `t3 auth pairing create` on the machine as the alternative, and
+`t3 service install` to keep a server running once the app that started it over SSH disconnects.
 
 | State           | When                                                                           |
 | --------------- | ------------------------------------------------------------------------------ |

@@ -259,10 +259,14 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   board says which one, and offers a T3 Code thread on the machine instead (or, when its T3 Code isn't connected yet,
   takes you to connect it). Pasted images can't go with such a session yet.
 - **T3 Code threads** for the task start in the machine's own T3 Code, and open in your T3 Code app when that
-  machine is connected to it. Run T3 Code on the machine, then connect it from **Settings → Integrations →
-  Machines**: open the machine, and under **T3 Code on the machine** paste a pairing link made in T3 Code there under
-  Settings → Connections (allow "Operate tasks", or threads can't be started). A machine that runs the board app
-  itself uses that app's T3 Code connection: connect it there. Threads go in the project T3 Code there has for the
+  machine is connected to it. Run T3 Code on the machine (the desktop app's SSH environment for it counts), then
+  connect it from **Settings → Integrations → Machines**: open the machine, and under **T3 Code on the machine** paste
+  a pairing link. The info icon there has the steps: in the T3 Code desktop app, switch to the machine's
+  environment, open Settings → Connections there and create a link that allows "Operate tasks" (or threads can't be
+  started), then paste it and press **Connect**. On the machine itself, `t3 auth pairing create --ttl 10m` prints a
+  token that works too. A T3 server the desktop app started over SSH stops when the app disconnects, and the badge
+  then reads **Not running**; `t3 service install` (or `t3 up`) on the machine keeps one running. A machine that runs
+  the board app itself uses that app's T3 Code connection: connect it there. Threads go in the project T3 Code there has for the
   project's folder, so they sit with the threads you start yourself. Under each set-up folder in **Projects on
   <machine>**, a line says whether T3 Code there has it: **In T3 Code on <machine>** (it finds the folder itself, or
   another clone of the same repository you already opened there), or **Not in T3 Code** with **Add**, which makes

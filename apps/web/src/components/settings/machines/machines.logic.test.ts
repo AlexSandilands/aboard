@@ -206,11 +206,13 @@ describe("the machine's T3 Code", () => {
     expect(line("connected")).toMatchObject({ badge: { label: "Connected", tone: "success" }, connect: true });
     expect(line("read-only")).toMatchObject({ badge: { label: "Read-only", tone: "warning" }, connect: true });
     expect(line("read-only").text).toContain("“Operate tasks”");
-    expect(line("not-connected").text).toContain("T3 Code on engine under Settings → Connections");
+    // It points at T3 Code's environment for the machine, which may be only the desktop app's SSH one.
+    expect(line("not-connected").text).toContain("T3 Code's environment for engine, under Settings → Connections");
     expect(line("not-running")).toMatchObject({ badge: { label: "Not running" }, connect: true });
+    expect(line("not-running").text).toContain("“t3 service install”");
     expect(line("error", "Token expired or revoked. Paste a new pairing link")).toMatchObject({
       badge: { label: "Connection refused", tone: "error" },
-      text: "Token expired or revoked. Paste a new pairing link. Make one in T3 Code on engine under Settings → Connections.",
+      text: "Token expired or revoked. Paste a new pairing link. Make one in T3 Code's environment for engine, under Settings → Connections.",
     });
   });
 
