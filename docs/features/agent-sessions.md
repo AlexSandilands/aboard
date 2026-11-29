@@ -122,7 +122,7 @@ polling until the server restarted.
   is the app's); Codex's is `$CODEX_HOME`, else `~/.codex` (`SessionDirs.codexHome`). No format is documented, so anything unexpected reads as unknown rather than a guess.
 - agy makes `presence/<id>.lock` when a conversation opens and leaves the empty file behind when it exits, so the
   file says nothing; agy holds a lock on it (a FLOCK under its own pid) while the conversation is open (agy 1.5.19).
-  The board reads Linux's `/proc/locks` once a poll (`ProcessProbe.lockedInodes("agy")`), keeps the locks whose holder's
+  The board reads Linux's `/proc/locks` once a poll (`ProcessProbe.lockHolders("agy")`), keeps the locks whose holder's
   `/proc/<pid>/comm` starts with `agy`, and matches the file by inode but not device: `/proc/locks` names the
   filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
   lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
@@ -134,8 +134,13 @@ polling until the server restarted.
   locked while it has it loaded, even after `thread/unsubscribe`) and the ChatGPT app's bundled Codex hold it too,
   and have left the file behind. So Codex's `running` means a Codex process has the thread open, never whether a turn
   is going: Codex has no `busy` or `idle`. Every holder seen is named `codex`, so the board reads the locks the same
-  way as agy's (`lockedInodes("codex")`, once a poll, by inode), with the same `unknown` outside Linux. A thread open in
-  the ChatGPT app reads as plain `running`: `inApp` means inside T3 Code, which the app isn't.
+  way as agy's (`lockHolders("codex")`, once a poll, by inode), with the same `unknown` outside Linux.
+- T3 Code runs its Codex threads through a `codex app-server` of its own, which holds a thread's lock while it has
+  the thread loaded. When a holder's parent, or its parent's, and so on, is named `t3code` (`ProcessProbe.descendsFrom`
+  walks `/proc/<pid>/stat`), the session is `running` with `inApp`, so the card says Running in T3 and Open in
+  terminal offers the thread. That is right even when the conversation is long over: Codex refuses a second writer,
+  so `codex resume` in a terminal couldn't take the thread while T3 Code has it. A thread open in the ChatGPT app
+  reads as plain `running`, since `inApp` means inside T3 Code.
 - A pid counts only while `process.kill(pid, 0)` finds it. Claude Code removes its file on a clean exit; after
   a crash the file stays and the pid can be reused. On Windows `procStart` is the process's creation time as a
   FILETIME, compared with `Get-Process`'s start time in one PowerShell call for all pids, cached for five
@@ -146,7 +151,8 @@ polling until the server restarted.
   shows its own status instead, so Open in terminal still warns. The runner refreshes the link as it adds it,
   and the engine as the run ends, rather than waiting for the poll. Open in terminal and Fork work on a
   finished or failed session as on a stopped one.
-- `inApp` is set when Claude Code's `entrypoint` starts with `sdk` (T3 Code runs it through the Agent SDK).
+- `inApp` is set when Claude Code's `entrypoint` starts with `sdk` (T3 Code runs it through the Agent SDK), and for a
+  Codex thread whose lock a process under T3 Code holds.
 - A session that ran on a connected machine has that machine in its link (`ref.machine`: instance id and name),
   set by the runner's run or by `link` on a runner. Its files are there, so the board never reads it: the runner
   polls it (every 20 seconds, with no browser needed) and the snapshot arrives with the task's changes

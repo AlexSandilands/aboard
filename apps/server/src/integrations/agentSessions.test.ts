@@ -7,7 +7,8 @@ import { createTestHarness } from "../test/harness.ts";
 import {
   createAgentSessionsIntegration,
   createSessionStatusReader,
-  lockedInodesOf,
+  lockHoldersOf,
+  parentPidOf,
   parseProcLocks,
   scanClaudeSessions,
   SESSION_INTERVAL_MS,
@@ -15,6 +16,7 @@ import {
   sessionKey,
   START_TIME_TTL_MS,
   type AgentSessionServices,
+  type LockHolders,
   type ProcessProbe,
 } from "./agentSessions.ts";
 import { shQuote, type LaunchSpec, type TerminalHost } from "./terminal.ts";
@@ -73,7 +75,7 @@ function tempHome() {
 
 /**
  * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the inodes of
- * the files locks are held on (null: the probe can't tell).
+ * the files locks are held on, by pid 1000 (null: the probe can't tell). No process descends from another.
  */
 function fakeProbe(
   alive: number[],
@@ -87,10 +89,15 @@ function fakeProbe(
       calls.push([...pids]);
       return Promise.resolve(starts ? new Map(Object.entries(starts).map(([k, v]) => [Number(k), v])) : null);
     },
-    lockedInodes: () => (locked ? new Set(locked) : null),
+    lockHolders: () => heldBy(locked),
+    descendsFrom: () => false,
   };
   return { probe, calls };
 }
+
+/** Locks on these inodes, each held by pid 1000; null as it comes. */
+const heldBy = (inodes: readonly number[] | null, pid = 1000): LockHolders | null =>
+  inodes ? new Map(inodes.map((inode) => [inode, [pid]])) : null;
 
 const claude = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "claude-code", sessionId, cwd });
 const copilot = (sessionId: string, cwd = "C:\\Code"): AgentSessionRef => ({ harness: "copilot-cli", sessionId, cwd });
@@ -235,14 +242,14 @@ describe("Antigravity session status", () => {
 
   it("reads the held locks once a poll, and not at all with no Antigravity session", async () => {
     const home = tempHome();
-    const lockedInodes = vi.fn<(command: string) => ReadonlySet<number> | null>(() => new Set<number>());
-    const probe = { ...fakeProbe([]).probe, lockedInodes };
+    const lockHolders = vi.fn<(command: string) => LockHolders | null>(() => new Map());
+    const probe = { ...fakeProbe([]).probe, lockHolders };
     const reader = createSessionStatusReader({ dirs: home.dirs, probe });
     await reader.read([copilot(A)]);
-    expect(lockedInodes).not.toHaveBeenCalled();
+    expect(lockHolders).not.toHaveBeenCalled();
     await reader.read([antigravity(A), antigravity(B)]);
-    expect(lockedInodes).toHaveBeenCalledTimes(1);
-    expect(lockedInodes).toHaveBeenCalledWith("agy");
+    expect(lockHolders).toHaveBeenCalledTimes(1);
+    expect(lockHolders).toHaveBeenCalledWith("agy");
   });
 
   it("reads the locks processes hold from /proc/locks, not those they wait for", () => {
@@ -269,10 +276,18 @@ describe("Antigravity session status", () => {
       { pid: 20, inode: 333 },
       { pid: 30, inode: 444 },
       { pid: -1, inode: 555 },
+      { pid: 10, inode: 111 },
+      { pid: 11, inode: 111 },
     ];
-    expect(lockedInodesOf(locks, "agy", nameOf)).toEqual(new Set([111, 222]));
+    names[11] = "agy";
+    expect(lockHoldersOf(locks, "agy", nameOf)).toEqual(
+      new Map([
+        [111, [10, 11]],
+        [222, [10]],
+      ]),
+    );
     // Each holder's name is read once.
-    expect(nameOf).toHaveBeenCalledTimes(3);
+    expect(nameOf).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -307,17 +322,40 @@ describe("Codex session status", () => {
     home.codexThreadLock(B);
     home.antigravityConversation(A);
     const held: Record<string, number[]> = { codex: [codexInode], agy: [agyInode] };
-    const lockedInodes = vi.fn<(command: string) => ReadonlySet<number> | null>(
-      (command) => new Set(held[command] ?? []),
-    );
-    const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockedInodes } });
+    const lockHolders = vi.fn<(command: string) => LockHolders | null>((command) => heldBy(held[command] ?? []));
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockHolders } });
     const out = await reader.read([codex(A), codex(B), antigravity(A), antigravity(B)]);
-    expect(lockedInodes.mock.calls.map(([command]) => command).sort()).toEqual(["agy", "codex"]);
+    expect(lockHolders.mock.calls.map(([command]) => command).sort()).toEqual(["agy", "codex"]);
     expect(out.get(sessionKey(codex(A)))?.status).toBe("running");
     expect(out.get(sessionKey(codex(B)))?.status).toBe("not_running");
     // agy's lock on a file is not codex's, and the other way round.
     expect(out.get(sessionKey(antigravity(A)))?.status).toBe("not_running");
     expect(out.get(sessionKey(antigravity(B)))?.status).toBe("running");
+  });
+
+  it("is running inside T3 Code when the lock's holder runs under T3 Code", async () => {
+    const home = tempHome();
+    const inT3 = home.codexThreadLock(A);
+    const inTerminal = home.codexThreadLock(B);
+    // T3 Code's own `codex app-server` (pid 2000) holds A; a terminal's codex (pid 1000) holds B.
+    const lockHolders = () =>
+      new Map([
+        [inT3, [2000]],
+        [inTerminal, [1000]],
+      ]);
+    const descendsFrom = vi.fn<(pid: number, command: string) => boolean>(
+      (pid, command) => pid === 2000 && command === "t3code",
+    );
+    const probe = { ...fakeProbe([]).probe, lockHolders, descendsFrom };
+    const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A), codex(B)]);
+    expect(out.get(sessionKey(codex(A)))).toEqual({ status: "running", inApp: true });
+    expect(out.get(sessionKey(codex(B)))).toEqual({ status: "running", inApp: false });
+  });
+
+  it("reads a process's parent from /proc/<pid>/stat, even with spaces and parentheses in its name", () => {
+    expect(parentPidOf("4242 (codex) S 3046 4242 3046 0 -1 4194560")).toBe(3046);
+    expect(parentPidOf("4242 (my (odd) name) R 17 4242 17 0")).toBe(17);
+    expect(parentPidOf("garbage")).toBeNull();
   });
 });
 
@@ -342,7 +380,7 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
   };
   const ctx = createTestHarness({
     integrations: {
-      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockedInodes: () => new Set(locked) },
+      processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockHolders: () => heldBy(locked) },
       terminalHost: () => host,
       spawnTerminal: (spec) => {
         spawned.push(spec);
@@ -770,7 +808,8 @@ describe("the background poll", () => {
       const probe: ProcessProbe = {
         isAlive: () => true,
         startTimes: () => (hang ? new Promise(() => {}) : Promise.resolve(new Map([[100, "111"]]))),
-        lockedInodes: () => null,
+        lockHolders: () => null,
+        descendsFrom: () => false,
       };
       const { integration, add, stored, warnings } = pollWith(home, { probe });
       const link = add(claude(A));
