@@ -144,8 +144,10 @@ under the task that linked it first, a thread folds the sessions behind it, and 
 of a task then goes to one phase (`apps/server/src/services/modelComparison.ts`):
 
 1. **By what a run was for.** A run's own row carries its purpose; a session or thread is matched to the task's
-   Autopilot run that started it (the oldest run with that session id, or for a T3 thread the oldest run whose
-   `threadUrl` is the thread). Start planned is **build**; Review PRs and the board's reviewer (`review`) are
+   Autopilot run that started it: the oldest run with that session id, or for a T3 thread the oldest run whose
+   `threadUrl` is the thread, that began no later than the link. Autopilot links what it starts as it starts it, so a
+   run that began after the link only went back to it (Fix PRs messaging the thread the user started from the hand-off
+   menu) and the rules below decide. Start planned is **build**; Review PRs and the board's reviewer (`review`) are
    **review**; Fix PRs is **fixes**; any other run (import, ask, custom automations, Improve) is **other**, which counts
    toward the total but has no bar of its own. Orchestrate's task sessions carry on the work like a session the user
    started, so they go by the task's status when they began.

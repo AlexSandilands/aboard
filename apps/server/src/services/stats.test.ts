@@ -1296,6 +1296,44 @@ describe("model comparison", () => {
     expect(group!.phases.review).toEqual({ meanCostUsd: 0.5, models: [{ model: "claude-haiku-5-5", share: 1 }] });
   });
 
+  it("keeps a hand-off thread's work in the build when Fix PRs later nudges the thread", async () => {
+    const { s, alpha, db, clock, finish, stats } = setup();
+    const repos = createRepos(db);
+    clock(at(12, 8));
+    const t = s.tasks.create({ projectId: alpha.id, title: "F", plan });
+    // Started from the hand-off menu while Planned; its agent moves the task an hour later.
+    const thread = s.links.add(
+      t.id,
+      { t3Thread: { environmentId: "env", threadId: "thread-f" }, label: `Implementing #${t.number}` },
+      "user",
+    );
+    clock(at(12, 9));
+    s.tasks.move(t.id, { status: "in_progress" }, "agent");
+    const pr = s.links.add(t.id, { value: "https://github.com/acme/app/pull/12", kind: "pr" }, "agent");
+    clock(at(12, 12));
+    // Fix PRs only messages the thread that exists, and records its URL.
+    const fix = s.autopilot.record({
+      automation: "fix_prs",
+      candidate: { dedupeKey: `fix:pr:${pr.id}:h:checks@h`, summary: "fix", projectId: alpha.id, taskId: t.id },
+      dryRun: false,
+    })!;
+    s.autopilot.start(fix.id);
+    s.autopilot.update(fix.id, { runner: "t3", threadUrl: thread.url });
+    s.autopilot.finish(fix.id, { status: "succeeded" });
+    repos.sessionUsage.setThreadSessions("thread-f", [{ harness: "claude-code", sessionId: ids.build }]);
+    repos.sessionUsage.add([spent(ids.build, "claude-sonnet-5-5", 3)]);
+    clock(at(13, 9));
+    finish(t.id);
+    clock(at(14, 12));
+
+    const { models } = await stats();
+    expect(models.skipped).toBe(0);
+    const [group] = models.byBuild;
+    expect(group).toMatchObject({ buildModel: "claude-sonnet-5-5", fixAttemptsPerTask: 1 });
+    expect(group!.phases.build.meanCostUsd).toBe(3);
+    expect(group!.phases.fixes.meanCostUsd).toBe(0);
+  });
+
   it("compares only the projects asked for, and only the period shown", async () => {
     const { stats, beta, clock } = scenario();
     const { models } = await stats(4, beta.id);

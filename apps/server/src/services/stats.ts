@@ -590,19 +590,25 @@ export function createStatsService(
           // Oldest first, so a session or thread maps to the run that started it, not a later one that went back to it
           // (Fix PRs resumes the build's session or messages its thread).
           const runs = [...realRunsOf(task.id)].reverse();
-          const runBySession = new Map<string, AutopilotRun>();
-          const runByThread = new Map<string, AutopilotRun>();
+          const runsBySession = new Map<string, AutopilotRun[]>();
+          const runsByThread = new Map<string, AutopilotRun[]>();
+          const push = (map: Map<string, AutopilotRun[]>, key: string, run: AutopilotRun) =>
+            map.set(key, [...(map.get(key) ?? []), run]);
           for (const run of runs) {
-            for (const id of [run.sessionId, run.id]) {
-              if (id && !runBySession.has(id.toLowerCase())) runBySession.set(id.toLowerCase(), run);
-            }
-            if (run.threadUrl && !runByThread.has(run.threadUrl)) runByThread.set(run.threadUrl, run);
+            const keys = [run.sessionId, run.id].flatMap((key) => (key ? [key.toLowerCase()] : []));
+            for (const key of new Set(keys)) push(runsBySession, key, run);
+            if (run.threadUrl) push(runsByThread, run.threadUrl, run);
           }
+          // A run started a linked session or thread only if it began before the link: Autopilot links what it starts
+          // as it starts it. A later run only went back to it (Fix PRs nudging the thread the user started from the
+          // hand-off menu), so the link's own rules decide.
+          const starter = (candidates: readonly AutopilotRun[] | undefined, link: LinkRow | undefined) =>
+            candidates?.find((run) => !link || Date.parse(run.createdAt) <= Date.parse(link.created_at));
           const phaseOf = (entry: AttributedUsage): PhaseSpend["phase"] => {
             const link = entry.linkId ? linkById.get(entry.linkId) : undefined;
             const run =
-              runBySession.get(entry.row.sessionId.toLowerCase()) ??
-              (link?.kind === "t3_thread" ? runByThread.get(link.url) : undefined);
+              starter(runsBySession.get(entry.row.sessionId.toLowerCase()), link) ??
+              (link?.kind === "t3_thread" ? starter(runsByThread.get(link.url), link) : undefined);
             const purpose = entry.row.purpose ?? run?.automation ?? null;
             const byPurpose = purpose === null ? null : runPhase(purpose);
             if (byPurpose) return byPurpose;
