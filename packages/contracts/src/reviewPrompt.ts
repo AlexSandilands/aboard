@@ -33,6 +33,10 @@ job is to find what would make a careful maintainer send the change back, before
 - **Security and data:** injection, unchecked input at a trust boundary, secrets in code or logs, data loss,
   migrations that can't run on existing data.
 - **Does it do the task?** Requirements from the description or plan that are missing or half done.
+- **Acceptance criteria:** read the criteria (gates, checklists, "done when") in the task or issue, and the ticks
+  and evidence the author gives for them. A criterion that is unticked, or ticked without evidence, isn't met.
+  One the change could meet and doesn't is **blocking**. One that asks for something to happen in review (open
+  questions answered, a sign-off, a decision) is for a person to settle, not you: never waive it, say so.
 - **Tests:** changed behaviour with no test, tests that can't fail, tests that test the mock.
 - **Screenshots (UI tasks):** the change should come with screenshots of the changed surface in each state it
   introduced (menus open, warnings showing, a narrow phone width where the layout can change). Raise a **major**
@@ -44,12 +48,31 @@ job is to find what would make a careful maintainer send the change back, before
 
 Don't report what tools already enforce (formatting, import order) or taste without a reason.
 
+## Design docs, plans and runbooks
+
+When the change is mainly prose (a design doc, plan, runbook or decision record), judge what it says, not only
+that it has the sections it was asked for:
+
+- **Consistent with itself:** steps, tables and rules agree with each other. A procedure that contradicts the
+  scenarios it runs is a defect.
+- **Can be followed:** someone following it step by step reaches the stated result. Look for missing
+  prerequisites, steps that rely on state no earlier step creates, and shared resources (a branch, a directory,
+  a port, an account) that runs at the same time would fight over.
+- **Agrees with the project's rules:** it follows the repository's own engineering guidance (test levels,
+  conventions, decision records) and the design docs it builds on.
+- **Open questions:** if it leaves decisions open, check whether the task or issue expects them settled in
+  review. If it does, say so: that is an acceptance criterion for a person, not something to wave through.
+
 ## Severity
 
 - **blocking:** wrong behaviour, data loss, a security hole, or the task isn't done.
 - **major:** a likely bug, a risky edge case, or a changed path with no test.
 - **minor:** maintainability: duplication, unclear code, a weak test.
 - **nit:** small polish. Use sparingly.
+
+For documents: a contradiction, a step that can't be followed as written, or a claim that is wrong about the
+system is **major**; unclear wording is **minor**. Opinions on strategy go in your summary as observations, not
+findings, unless they break a written project rule.
 
 Blocking and major findings send the change back for another round; minor and nit may stay open.
 

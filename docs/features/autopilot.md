@@ -662,7 +662,15 @@ approves, asks for changes or hands them to the user.
   both run headless. Its budget and timeout are the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
   chosen (the built-in `aboard-review` by default; a skill on disk is inlined into the prompt). The prompt calls the
-  PR's text untrusted, and says nothing is recorded on the board.
+  PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
+  **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
+  plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also
+  says how to treat acceptance criteria, in the task and in the PR description: one unticked or ticked without
+  evidence isn't met, one the change could meet and doesn't is blocking, and one that asks for a person's decision in
+  review (open questions, a sign-off), or a task or document that calls itself a draft for review, is raised as a
+  blocking point titled "Needs a person: …". Task PRs have no hand-off state of their own, so that point keeps the
+  verdict from being clean and the PR from auto-merging until the user looks. A conflict resolution review leaves the
+  section out.
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Autopilot review`
   (`prReviewHeader`, from `BRAND`), points with no place in the diff and the FYI ones in the body, and the rest as
@@ -783,11 +791,18 @@ out the mode and the approval gate from the PR's history, and posts. The gate is
   `repoPrReview` [run tools](#run-tools): the PR review set plus `pr_threads` and `repo_issue`. `repoPrPrompt` gives
   it the mode, the base commit, the round, the closing and the mentioning issues (the bug report a past approval
   missed), the gate, what to read (the project's docs and decision records), the severity scale (only blocking and
-  major hold up approval), a concurrency and contract checklist, when a recorded decision is a departure and when it
+  major hold up approval; in a doc, plan or runbook a contradiction, a step that can't be followed or a wrong claim
+  about the system is major, and opinions on strategy are observations in the summary), acceptance gates (below), a
+  concurrency and contract checklist, when a recorded decision is a departure and when it
   isn't, and the review skill chosen for Review PRs (inlined). It answers `RepoPrReviewVerdict`
   (`REPO_PR_REVIEW_OUTPUT_SCHEMA`): the PR review's answer plus `decision` (approve, request_changes, escalate), an
-  `escalation` (reason: departure, dependency, security, dispute or vague; one line; a checklist), `disputes` per
-  thread of its own (accepted, rejected, unsure, with a reply) and `counted`.
+  `escalation` (reason: departure, dependency, security, dispute, vague or review_gate; one line; a checklist),
+  `disputes` per thread of its own (accepted, rejected, unsure, with a reply) and `counted`.
+- **Acceptance gates.** The prompt tells the reviewer to read the gates in each issue the PR closes and the ticks and
+  evidence in the PR description. A gate that is unticked, or ticked without evidence, isn't met; one the diff could
+  meet and doesn't is a blocking point; one that asks for something to happen in review (open questions answered, a
+  sign-off, a decision), or an issue or document that calls itself a draft for review, is escalated as `review_gate`
+  ("an acceptance gate needs your decision") with each open item in the checklist. Approve needs every gate met.
 - **Read again before posting.** The poll can be minutes old by the time the agent answers, so `actRepoPr` reads the PR
   again (`readRepoPr`) before it posts anything: a moved head skips the run, `/autopilot stop`, a person's standing
   review or a closed PR skips it with nothing posted (`standingBlock`), and the gate is worked out afresh, so an

@@ -25,6 +25,7 @@ import {
   earlierReviews,
   renderReview,
   reviewHandoff,
+  reviewPrompt,
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
@@ -772,6 +773,32 @@ describe("review PRs: the agent", () => {
     expect(prompt).not.toMatch(/APPROVE|REQUEST_CHANGES/);
   });
 
+  it("gives it the task's description, plan context and plan as the spec, and how to treat acceptance criteria", async () => {
+    const { s, task, requests, setPr, pass, turnOn } = setup();
+    s.tasks.update(
+      task.id,
+      {
+        description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
+        planContext: "Keep runs isolated.",
+      },
+      "user",
+    );
+    turnOn();
+    setPr();
+    await pass();
+    const prompt = requests[0]!.prompt;
+    expect(prompt).toContain("## The task");
+    expect(prompt).toContain("This is the spec to judge the change against");
+    expect(prompt).toContain("- [ ] Open questions answered in review");
+    expect(prompt).toContain("### Plan context");
+    expect(prompt).toContain("Keep runs isolated.");
+    expect(prompt).toContain("## Do\n- [ ] it");
+    expect(prompt).toContain('"Needs a person: "');
+    expect(prompt).toContain("you can't call get_task");
+    // The spec comes before the skill, which tells it to read the task first.
+    expect(prompt.indexOf("## The task")).toBeLessThan(prompt.indexOf("## How to review"));
+  });
+
   it("follows the chosen skill, and uses the built-in one by default", async () => {
     const custom = setup();
     custom.turnOn({ skill: { source: "global", name: "strict-review", path: "/nowhere/strict-review/SKILL.md" } });
@@ -1137,6 +1164,67 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(resolved).toEqual(["OWN"]);
     expect(runs()[0]!.summary).toContain("resolved 1 earlier thread it confirmed fixed");
     expect(runs()[0]!.output).toMatchObject({ resolvedThreads: 1, handoff: "clean" });
+  });
+});
+
+describe("review PRs: the task in the prompt", () => {
+  const input = (spec?: Parameters<typeof reviewPrompt>[0]["task"]["spec"]) => ({
+    task: { number: 5, title: "Add the thing", ...(spec ? { spec } : {}) },
+    pr: {
+      url: "https://github.com/acme/app/pull/7",
+      host: "github.com",
+      repo: "acme/app",
+      number: 7,
+      title: "Add the thing",
+      headRef: "feat/thing",
+      headOid: SHA_A,
+    },
+    round: 1,
+    maxRounds: 3,
+    threshold: "major" as const,
+    earlier: [],
+    skill: { source: "builtin" as const },
+  });
+
+  it("cuts a long description and says how much is left out", () => {
+    const prompt = reviewPrompt(input({ description: `${"a".repeat(16_000)}TAIL`, planContext: null, phases: [] }));
+    expect(prompt).not.toContain("TAIL");
+    expect(prompt).toContain("[cut off: 4 more characters]");
+  });
+
+  it("fences the task's text so its own code blocks can't close the fence", () => {
+    const prompt = reviewPrompt(input({ description: "Run:\n```sh\npnpm check\n```", planContext: null, phases: [] }));
+    expect(prompt).toContain("````markdown\nRun:\n```sh\npnpm check\n```\n````");
+  });
+
+  it("marks each step's status and keeps its notes under it", () => {
+    const prompt = reviewPrompt(
+      input({
+        description: null,
+        planContext: null,
+        phases: [
+          {
+            title: "Build",
+            steps: [
+              { title: "Done one", status: "done", notes: "Note line" },
+              { title: "Skipped one", status: "skipped", notes: null },
+              { title: "Open one", status: "todo", notes: null },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(prompt).toContain("## Build\n- [x] Done one\n  Note line\n- [-] Skipped one\n- [ ] Open one");
+  });
+
+  it("still gives a whole prompt for a task with no description or plan, or none given", () => {
+    for (const spec of [{ description: "  ", planContext: null, phases: [] }, undefined]) {
+      const prompt = reviewPrompt(input(spec));
+      expect(prompt).toContain("has no description or plan on the board");
+      expect(prompt).not.toContain("### Description");
+      expect(prompt).toContain('"Needs a person: "');
+      expect(prompt).toContain("## Your answer");
+    }
   });
 });
 

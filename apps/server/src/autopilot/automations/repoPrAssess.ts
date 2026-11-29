@@ -140,6 +140,7 @@ const asReason = (value: string | undefined): EscalationReason | null =>
   value === "security" ||
   value === "dispute" ||
   value === "vague" ||
+  value === "review_gate" ||
   value === "cap" ||
   value === "gate"
     ? value
