@@ -22,6 +22,7 @@ import { ApiError } from "~/lib/api";
 import { useAutopilotOverview, useBoard, useStats } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { priceSourceText } from "~/components/task/usage.logic";
+import type { StatsMachineRow } from "@repo/contracts";
 import { BucketKindContext, SERIES_COLORS, type ChartSeries } from "./chartParts";
 import { KpiTile } from "./KpiTile";
 import {
@@ -37,6 +38,7 @@ import {
   runsInStatuses,
   valuesOrZero,
 } from "./stats.logic";
+import { CostBarCell } from "./CostBarCell";
 import { SortedBars } from "./SortedBars";
 import {
   hasStatsCharts,
@@ -812,6 +814,15 @@ function StatsSections({ data }: { data: StatsResponse }) {
         </ChartCard>
       </StatsSection>
 
+      {data.machines.length > 0 ? (
+        <StatsSection
+          id="stats.machines"
+          description="Where the period's work ran. A task counts under the machine that held it when it finished; cost and runs count where they were spent."
+        >
+          <MachinesTable rows={data.machines} />
+        </StatsSection>
+      ) : null}
+
       <StatsSection
         id="stats.friction"
         description={`Where agents got stuck or needed you, by the ${per} it happened. None of these is a failure on its own.`}
@@ -920,6 +931,73 @@ function ChartCard({ id, title, children }: { id: StatsCardId; title: string; ch
     <div id={id} data-stats-nav={id} className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}>
       <h3 className="mb-2 text-sm font-medium">{title}</h3>
       {children}
+    </div>
+  );
+}
+
+/**
+ * One row per machine and this board. Fixed columns, numbers and headers right-aligned, so the figures line up down
+ * the table; it narrows rather than scrolling, and below 35rem the cost bar goes.
+ */
+function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
+  const maxCost = Math.max(0, ...rows.map((row) => row.costUsd));
+  const count = (n: number) => formatStatsValue(n, "count");
+  const narrow = "w-23 @max-[35rem]:w-12";
+  const cell = "ps-3 py-1.5 @max-[35rem]:ps-2";
+  return (
+    <div
+      id="stats.machines.where"
+      data-stats-nav="stats.machines.where"
+      className={cn(CARD_CLASS, JUMP_TARGET_CLASS, "@container")}
+    >
+      <h3 className="mb-2 text-sm font-medium">Where work ran</h3>
+      <table className="w-full table-fixed text-xs">
+        <colgroup>
+          <col />
+          <col className={narrow} />
+          <col className="w-45 @max-[35rem]:w-14" />
+          <col className={narrow} />
+          <col className={narrow} />
+        </colgroup>
+        <thead className="text-muted-foreground">
+          <tr className="align-bottom">
+            <th scope="col" className="py-1 pe-3 text-start font-normal @max-[35rem]:pe-2">
+              Machine
+            </th>
+            {/* Short headers on a narrow card, so the machine's name keeps some room. */}
+            {(
+              [
+                ["Tasks finished", "Tasks"],
+                ["Estimated cost", "Cost"],
+                ["Autopilot runs", "Runs"],
+                ["Failed runs", "Failed"],
+              ] as const
+            ).map(([label, short]) => (
+              <th key={label} scope="col" className="ps-3 py-1 text-end font-normal @max-[35rem]:ps-2">
+                <span className="@max-[35rem]:hidden">{label}</span>
+                <abbr title={label} className="hidden no-underline @max-[35rem]:inline">
+                  {short}
+                </abbr>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id ?? "board"} className="border-t border-border/40">
+              <th scope="row" className="py-1.5 pe-3 text-start font-normal break-words @max-[35rem]:pe-2">
+                {row.name}
+              </th>
+              <td className={cn(cell, "text-end tabular-nums")}>{count(row.tasksFinished)}</td>
+              <td className={cell}>
+                <CostBarCell value={row.costUsd} max={maxCost} />
+              </td>
+              <td className={cn(cell, "text-end tabular-nums")}>{count(row.autopilotRuns)}</td>
+              <td className={cn(cell, "text-end tabular-nums")}>{count(row.failedRuns)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
