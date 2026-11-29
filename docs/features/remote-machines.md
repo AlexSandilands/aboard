@@ -1115,8 +1115,9 @@ A project's archive or delete waits the same way, for every task of it a machine
 `held_intents` needed no migration), logs `intent_waiting` on each held task (a project has no activity of its own),
 and returns at once: `DELETE /api/projects/:id` answers **202** with the project instead of 204. The last held task
 back carries it out through the ordinary `projects.update` / `projects.delete`, so tasks made in the project meanwhile
-go with it, and a project already gone or archived leaves nothing to do. A task's own actions are done before its
-project's, whatever order they were asked in, so a task moved out of the project meanwhile leaves before the delete;
+go with it, and a project already gone or archived leaves nothing to do. Each pass does every released task's own
+actions before any project's, whatever order they were asked in, so a task moved out of the project meanwhile leaves
+before the delete, even when several holds end in one pass (a machine removed, a restart);
 and it is done even when a held task's own delete went first and took its rows with it.
 
 - **While it waits** the project carries `waiting` (`ProjectWaiting`: archive or delete, the held tasks with their

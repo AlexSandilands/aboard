@@ -158,6 +158,45 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
     }
   };
 
+  /**
+   * Settles one waiting row of a task no machine holds any more: drops it, or its whole group once no other member is
+   * held, and then carries the action out. True when it was carried out (or tried).
+   */
+  const settle = (row: HeldIntentRecord): boolean => {
+    // An epic's or a project's action waits for every held task it takes along: the last one back does it.
+    const stillHeld = repos.holds
+      .intentGroup(row.groupId)
+      .some((member) => member.taskId !== row.taskId && repos.holds.get(member.taskId));
+    core.write((fx) => {
+      if (stillHeld) repos.holds.deleteIntent(row.id);
+      else repos.holds.deleteIntentGroup(row.groupId);
+      fx.task(row.taskId);
+      // The epic's card lists the held tasks it still waits for, and a project's settings the same.
+      fx.task(row.targetId);
+      if (isProjectAction(row.action) && row.args.projectId) fx.project(row.args.projectId);
+    });
+    if (stillHeld) return false;
+    try {
+      carryOut(row);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      try {
+        core.write((fx) => {
+          if (!repos.tasks.get(row.targetId)) return;
+          fx.log(row.targetId, BOARD_ACTOR, "intent_failed", {
+            action: row.action,
+            reason,
+            ...(isProjectAction(row.action) && row.args.projectId ? { project: row.args.projectId } : {}),
+          });
+          fx.task(row.targetId);
+        });
+      } catch {
+        // The target went meanwhile: nothing to say it on.
+      }
+    }
+    return true;
+  };
+
   return {
     record(heldTaskIds, targetId, action, args, actor) {
       core.write((fx) => {
@@ -253,46 +292,20 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
     },
 
     applyDue() {
-      for (const taskId of repos.holds.releasedWithIntents()) {
-        // The task's own actions first, then its project's: a move out asked after the project's delete takes the task
-        // out of the way of that delete, rather than the delete taking it along.
-        const rows = repos.holds.intentsFor([taskId]);
-        const ordered = [
-          ...rows.filter((r) => !isProjectAction(r.action)),
-          ...rows.filter((r) => isProjectAction(r.action)),
-        ];
-        for (const row of ordered) {
-          // An epic's archive, delete or move waits for every held task it takes along: the last one back does it.
-          const stillHeld = repos.holds
-            .intentGroup(row.groupId)
-            .some((member) => member.taskId !== taskId && repos.holds.get(member.taskId));
-          core.write((fx) => {
-            if (stillHeld) repos.holds.deleteIntent(row.id);
-            else repos.holds.deleteIntentGroup(row.groupId);
-            fx.task(taskId);
-            // The epic's card lists the held tasks it still waits for, and a project's settings the same.
-            fx.task(row.targetId);
-            if (isProjectAction(row.action) && row.args.projectId) fx.project(row.args.projectId);
-          });
-          if (stillHeld) continue;
-          try {
-            carryOut(row);
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            try {
-              core.write((fx) => {
-                if (!repos.tasks.get(row.targetId)) return;
-                fx.log(row.targetId, BOARD_ACTOR, "intent_failed", {
-                  action: row.action,
-                  reason,
-                  ...(isProjectAction(row.action) && row.args.projectId ? { project: row.args.projectId } : {}),
-                });
-                fx.task(row.targetId);
-              });
-            } catch {
-              // The target went meanwhile: nothing to say it on.
-            }
-          }
+      const released = repos.holds.releasedWithIntents();
+      // Every released task's own actions first, then the projects': a move out asked after its project's delete takes
+      // the task out of the way of that delete, even when another task of the project came back in the same pass (a
+      // machine removed, a restart, one log read ending several holds). The project rows are read now: a task's own
+      // delete would cascade them away, and the project's action must still be done.
+      const projectRows = repos.holds.intentsFor(released).filter((r) => isProjectAction(r.action));
+      for (const taskId of released) {
+        for (const row of repos.holds.intentsFor([taskId]).filter((r) => !isProjectAction(r.action))) settle(row);
+      }
+      // A group is carried out once, by the first of its rows here whose other members are all back.
+      const done = new Set<string>();
+      for (const taskId of released) {
+        for (const row of projectRows.filter((r) => r.taskId === taskId)) {
+          if (!done.has(row.groupId) && settle(row)) done.add(row.groupId);
         }
       }
     },

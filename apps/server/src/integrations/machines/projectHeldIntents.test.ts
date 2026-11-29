@@ -101,6 +101,18 @@ describe("a project with held tasks", () => {
     expect(board.services.tasks.summary(second.id).projectId).toBe(elsewhere.id);
   });
 
+  it("lets a task moved out leave before the delete when its tasks all come back at once", async () => {
+    const { board, machine, project, first, second, current } = await setup();
+    const elsewhere = board.services.projects.create({ title: "Elsewhere" });
+    board.services.projects.delete(project.id);
+    board.services.tasks.update(second.id, { projectId: elsewhere.id }, "user");
+    // Removing the machine ends both holds in one pass.
+    await board.integrations.machines.remove(machine.id);
+    expect(current()).toBeUndefined();
+    expect(board.services.tasks.summary(second.id).projectId).toBe(elsewhere.id);
+    expect(() => board.services.tasks.summary(first.id)).toThrow(/not found/);
+  });
+
   it("changes nothing when asked again, and a delete replaces a waiting archive", async () => {
     const { board, project, first, intents, current } = await setup();
     board.services.projects.update(project.id, { archived: true });
