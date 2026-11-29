@@ -798,6 +798,7 @@ describe("review PRs: the agent", () => {
     expect(prompt).toContain("The plan shows the author's progress, not acceptance criteria");
     expect(prompt).toContain("an unticked one isn't met unless the change plainly meets it");
     expect(prompt).toContain("Only the user settles it");
+    expect(prompt).toContain("raise it again while the criterion still stands in the task above");
     expect(prompt).toContain("you can't call get_task");
     // The spec comes before the skill, which tells it to read the task first.
     expect(prompt.indexOf("## The task")).toBeLessThan(prompt.indexOf("## How to review"));
