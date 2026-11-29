@@ -91,6 +91,8 @@ export interface TransferService {
   applyTransfer(transfer: TaskTransfer, options: { actor: string; folder?: string }): ApplyOutcome;
   /** Tasks with an agent session or Autopilot run going, which another machine may copy but not move. */
   busyTaskIds(): string[];
+  /** Of those, the ones a machine holds, with its name: they move once taken back here. */
+  heldBy(): Record<string, string>;
 }
 
 export function createTransferService(
@@ -118,6 +120,18 @@ export function createTransferService(
         )
         .all() as Array<{ id: string }>
     ).map((r) => r.id);
+
+  const heldBy = (): Record<string, string> =>
+    Object.fromEntries(
+      (
+        db
+          .prepare(
+            `SELECT h.task_id AS id, m.name AS name FROM task_holds h JOIN machines m ON m.id = h.machine_id
+             ORDER BY h.task_id`,
+          )
+          .all() as Array<{ id: string; name: string }>
+      ).map((r) => [r.id, r.name]),
+    );
 
   const matchProjects = (dump: BoardDump, info: MachineInfo, remotes: ReadonlyMap<string, string>): ImportProject[] => {
     const live = repos.projects.list();
@@ -160,6 +174,7 @@ export function createTransferService(
         archived: task.archived_at !== null && task.archived_at !== undefined,
         onBoard: !onBoard ? "no" : onBoard.archivedAt === null ? "here" : "archived",
         busy: busy.has(id),
+        heldBy: info.heldBy?.[id] ?? null,
         movedTo: movedToOf(task) ?? movedAway.get(id) ?? null,
       };
     });
@@ -307,6 +322,14 @@ export function createTransferService(
             `${machine} already moved it to ${gone.machine} as ${taskLabel(gone)}; move it from ${gone.machine}`,
           );
         }
+        const holder = options.info.heldBy?.[taskId];
+        // Taken back on its own board, where the machine is: this board can't reach it.
+        if (options.mode === "move" && holder) {
+          throw new AppError(
+            "CONFLICT",
+            `${holder} holds it on ${machine}'s board; take it back from ${holder} there first, then move it`,
+          );
+        }
         if (options.mode === "move" && busy.has(taskId)) {
           throw new AppError(
             "CONFLICT",
@@ -389,6 +412,8 @@ export function createTransferService(
       // and what the machine changes from now on is not this board's.
       if (repos.holds.delete(task.id)) {
         for (const edit of repos.holds.editsForTask(task.id)) repos.holds.deleteEdit(edit.id);
+        // Archive, delete or move waiting for it: it is the other board's now.
+        repos.holds.deleteIntentsFor(task.id);
         fx.log(task.id, actor, "released", { moved: true });
       }
       // Its open tasks stay here, loose: an archived epic would hide them while they still claim it.
@@ -454,6 +479,7 @@ export function createTransferService(
     importTasks,
     applyTransfer,
     busyTaskIds,
+    heldBy,
   };
 }
 

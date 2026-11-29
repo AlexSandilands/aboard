@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { taskLabel, type HeldEditOp, type TaskReference } from "@repo/contracts";
+import { taskLabel, type HeldEditOp, type MachineCapability, type TaskReference } from "@repo/contracts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
@@ -43,6 +43,8 @@ export function routeHeldEdits(
      * runner from before that leaves its tasks' Autopilot to the board.
      */
     runsAutopilot?: (machineId: string) => boolean | null;
+    /** What a connected machine can do, as it last said; null while unknown. */
+    machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   },
 ): void {
   const { repos } = core;
@@ -161,21 +163,6 @@ export function routeHeldEdits(
     },
   };
 
-  const holderName = (machineId: string): string => repos.machines.get(machineId)?.name ?? "a machine";
-
-  /** What a board refuses on a held task outright: it would move the task out from under the machine holding it. */
-  const refuseOnBoard = (route: Route, task: TaskRecord, machineId: string, args: unknown[]): void => {
-    if (route.op !== "tasks.update") return;
-    const input = args[1] as { projectId?: string; archived?: boolean };
-    const moving = input.projectId !== undefined && input.projectId !== task.projectId;
-    if (!moving && input.archived !== true) return;
-    throw new AppError(
-      "CONFLICT",
-      `${taskLabel(task)} is held by ${holderName(machineId)}, so it can't be ` +
-        `${moving ? "moved to another project" : "archived"}; take it back first`,
-    );
-  };
-
   /** What a runner refuses: a change to a task it only refers to, or to what the board keeps to itself. */
   const refuseOnRunner = (route: Route, taskId: string, args: unknown[]): void => {
     const role = repos.workingCopies.get(taskId)?.role;
@@ -200,8 +187,6 @@ export function routeHeldEdits(
       if (taskId && deps.role === "runner") refuseOnRunner(route, taskId, args);
       const hold = taskId ? repos.holds.get(taskId) : null;
       if (!taskId || !hold) return call();
-      const task = repos.tasks.getAny(taskId);
-      if (task) refuseOnBoard(route, task, hold.machineId, args);
       const result = core.write((fx) => {
         const lastEvent = repos.events.lastId();
         depth += 1;
@@ -249,28 +234,10 @@ export function routeHeldEdits(
     }
   }
 
-  // What would take a held task out from under its machine is refused until the task is taken back.
   const { tasks, projects, holds } = services;
-  const deleteTasks = tasks.delete.bind(tasks);
-  tasks.delete = (ids, opts, actor) => {
-    const picked = ids.map((ref) => tasks.resolveId(ref));
-    // An epic deleted with its tasks takes them to the trash too.
-    const withThem = opts.withTasks ? repos.tasks.childrenOf(picked).map((child) => child.id) : [];
-    holds.assertNotHeld([...picked, ...withThem], "deleted");
-    return deleteTasks(ids, opts, actor);
-  };
-  // Archiving an epic archives its Done tasks with it, past the check each would get on its own.
-  const heldChildren = (epicId: string): string[] => repos.tasks.childrenOf([epicId]).map((child) => child.id);
-  const updateTask = tasks.update.bind(tasks);
-  tasks.update = (id, input, actor) => {
-    if (input.archived === true) holds.assertNotHeld(heldChildren(id), "archived with its epic");
-    return updateTask(id, input, actor);
-  };
-  const archiveFinishedEpic = tasks.archiveFinishedEpic.bind(tasks);
-  tasks.archiveFinishedEpic = (id, actor) => {
-    holds.assertNotHeld(heldChildren(id), "archived with its epic");
-    return archiveFinishedEpic(id, actor);
-  };
+  if (deps.role === "board") waitForHeldTasks(core, services, deps.machineCan);
+
+  // Only a task fresh from an issue import is made an epic; one a machine holds has a plan by then, and stays a task.
   const makeEpic = tasks.makeEpic.bind(tasks);
   tasks.makeEpic = (id, actor) => {
     holds.assertNotHeld([id], "made an epic");
@@ -299,4 +266,133 @@ export function routeHeldEdits(
       throw new AppError("CONFLICT", "An epic is made on the board, not on a machine it hands tasks to.");
     };
   }
+}
+
+/**
+ * On a board: archive, unarchive, delete and move to another project on a task a machine holds aren't refused. They
+ * wait (services/heldIntents.ts): the call records them and returns at once, the task keeps its place until its machine
+ * gives it back, and then they are carried out. The same goes for an epic whose archive, delete or move takes a held
+ * task along: it waits for that task.
+ */
+function waitForHeldTasks(
+  core: Core,
+  services: Services,
+  machineCan?: (machineId: string, capability: MachineCapability) => boolean | null,
+): void {
+  const { repos } = core;
+  const { tasks, heldIntents } = services;
+  const held = (ids: readonly string[]): string[] => [...repos.holds.forTasks(ids).keys()];
+  const childIds = (epicId: string, which: (child: TaskRecord) => boolean = () => true): string[] =>
+    repos.tasks
+      .childrenOf([epicId])
+      .filter(which)
+      .map((child) => child.id);
+  /** The held tasks an action on `task` waits for: itself, or for an epic the ones of its tasks it takes along. */
+  const waitsFor = (task: TaskRecord, which?: (child: TaskRecord) => boolean): string[] => {
+    const along = task.kind === "epic" ? held(childIds(task.id, which)) : held([task.id]);
+    // Only a machine that gives a task back while nothing works on it is asked to by itself; on an older one the
+    // action would wait for a pull-back nobody is told to make.
+    for (const [taskId, hold] of repos.holds.forTasks(along)) {
+      if (machineCan?.(hold.machineId, "releaseIfIdle") !== false) continue;
+      const machine = repos.machines.get(hold.machineId)?.name ?? "Its machine";
+      const label = taskLabel(repos.tasks.getAny(taskId) ?? task);
+      throw new AppError(
+        "CONFLICT",
+        `${machine} runs a version that can't give ${label} back by itself; update it, or take ${label} back first`,
+      );
+    }
+    return along;
+  };
+  /** Refuses a move now that would be refused once the task is back: the same checks the update makes. */
+  const checkMove = (projectId: string, epicId: string | null | undefined): void => {
+    services.projects.get(projectId);
+    if (!epicId) return;
+    const epic = repos.tasks.get(tasks.resolveId(epicId));
+    if (!epic || epic.kind !== "epic") throw new AppError("VALIDATION", `${epicId} is not an epic`);
+    if (epic.projectId !== projectId) {
+      throw new AppError("VALIDATION", `Epic ${taskLabel(epic)} is in another project`);
+    }
+    if (epic.archivedAt !== null)
+      throw new AppError("VALIDATION", `Epic ${taskLabel(epic)} is archived; unarchive it first`);
+  };
+
+  const updateTask = tasks.update.bind(tasks);
+  // One write: an update whose other fields are refused leaves nothing waiting.
+  tasks.update = (ref, input, actor) =>
+    core.write(() => {
+      const task = repos.tasks.get(tasks.resolveId(ref));
+      if (!task) return updateTask(ref, input, actor);
+      const rest = { ...input };
+      let waited = false;
+      if (input.archived === false) {
+        // Unarchiving what waits to be archived takes the archive back.
+        if (heldIntents.cancelOn(task.id, "archive", actor) && task.archivedAt === null) {
+          delete rest.archived;
+          waited = true;
+        }
+      } else if (input.archived === true && task.archivedAt === null) {
+        // An epic with open tasks is refused as before, by the update itself; what it takes along is Done.
+        const open = task.kind === "epic" && childIds(task.id, (c) => c.archivedAt === null && c.status !== "done");
+        if (!(open && open.length > 0)) {
+          const along = waitsFor(task, (c) => c.archivedAt === null);
+          if (along.length > 0) {
+            heldIntents.record(along, task.id, "archive", {}, actor);
+            delete rest.archived;
+            waited = true;
+          }
+        }
+      }
+      if (input.projectId !== undefined) {
+        if (input.projectId === task.projectId) {
+          // Back to where it is: a move waiting is taken back.
+          if (heldIntents.cancelOn(task.id, "move_project", actor)) waited = true;
+        } else {
+          const along = waitsFor(task);
+          if (along.length > 0) {
+            checkMove(input.projectId, input.epicId);
+            heldIntents.record(
+              along,
+              task.id,
+              "move_project",
+              { projectId: input.projectId, ...(input.epicId !== undefined ? { epicId: input.epicId } : {}) },
+              actor,
+            );
+            delete rest.projectId;
+            delete rest.epicId;
+            waited = true;
+          }
+        }
+      }
+      if (waited && Object.values(rest).every((value) => value === undefined)) return tasks.detail(task.id);
+      return updateTask(ref, rest, actor);
+    });
+
+  const deleteTasks = tasks.delete.bind(tasks);
+  tasks.delete = (refs, opts, actor) =>
+    core.write(() => {
+      const now: string[] = [];
+      for (const ref of refs) {
+        const task = repos.tasks.get(tasks.resolveId(ref));
+        // An epic deleted without its tasks leaves them loose, so only one deleted with them waits for them.
+        const along = !task ? [] : task.kind === "epic" ? (opts.withTasks ? waitsFor(task) : []) : waitsFor(task);
+        if (task && along.length > 0) {
+          heldIntents.record(along, task.id, "delete", opts.withTasks ? { withTasks: true } : {}, actor);
+        } else {
+          now.push(ref);
+        }
+      }
+      return now.length > 0 ? deleteTasks(now, opts, actor) : [];
+    });
+
+  // Auto-archive skips epics with a held task, so this is for one handed over between its pass and its action.
+  const archiveFinishedEpic = tasks.archiveFinishedEpic.bind(tasks);
+  tasks.archiveFinishedEpic = (id, actor) => {
+    const epic = repos.tasks.get(tasks.resolveId(id));
+    const open = epic ? childIds(epic.id, (c) => c.archivedAt === null && c.status !== "done") : [];
+    const along =
+      epic && epic.status === "done" && open.length === 0 ? waitsFor(epic, (c) => c.archivedAt === null) : [];
+    if (!epic || along.length === 0) return archiveFinishedEpic(id, actor);
+    heldIntents.record(along, epic.id, "archive", {}, actor);
+    return childIds(epic.id, (c) => c.archivedAt === null).length;
+  };
 }

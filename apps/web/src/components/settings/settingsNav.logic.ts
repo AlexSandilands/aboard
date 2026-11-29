@@ -197,6 +197,14 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     sections: [
       // The project picked at the top of the page: itself, and the few settings it sets over the board's.
       section("project.general", "General", ["name", "icon", "folder", "workspace"]),
+      section("project.checks", "Checks on each machine", [
+        "checklist",
+        "prerequisites",
+        "pnpm",
+        "node version",
+        "tools",
+        "regenerate",
+      ]),
       section("project.overrides", "This project's overrides", [
         "per project",
         "override",

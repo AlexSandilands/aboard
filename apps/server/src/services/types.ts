@@ -20,6 +20,8 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ProjectCheckFields,
+  SetProjectChecklistInput,
   PrChanges,
   PrSnapshot,
   ResolveFindingInput,
@@ -62,6 +64,7 @@ import type { AttentionService } from "./attention.ts";
 import type { MachineAuthService } from "./machineAuth.ts";
 import type { MachinesService } from "./machines.ts";
 import type { HoldsService } from "./holds.ts";
+import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerAutopilotService } from "./runnerAutopilot.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -110,6 +113,8 @@ export interface Services {
   machines: MachinesService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
+  /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
+  heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */
   workingCopies: WorkingCopiesService;
   /** A runner's Autopilot, as its board sends it (remote-machines.md#autopilot-on-the-machine). */
@@ -152,6 +157,17 @@ export interface ProjectsService {
    * it from T3 Code's own folder match, and a runner stores what it matched (integrations/machines/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
+  /**
+   * The user's edit of the project's checklist (docs/features/remote-machines.md#a-projects-checklist). Not part of
+   * `update`, so nothing an agent can call writes it: only the board's own REST route does.
+   */
+  setChecklist(id: string, input: SetProjectChecklistInput): Project;
+  /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
+  proposeChecks(
+    id: string,
+    proposed: readonly ProjectCheckFields[],
+    fingerprint: string | null,
+  ): { project: Project; capped: number };
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).

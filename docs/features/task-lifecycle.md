@@ -186,8 +186,10 @@ number, `parseTaskNumberRef` reads one, and an activity entry that names another
 (`42`, or `"E7"`), all in `packages/contracts/src/taskNumbers.ts`. A prefix may hold a digit, so `#E27` could be
 `E` 27 or `E2` 7: the first that is a task wins, shortest prefix first.
 
-A task a connected machine holds ([held tasks](remote-machines.md#held-tasks)) can't be archived, deleted, moved
-to another project or made an epic until it is taken back, and Autopilot doesn't start it.
+Archiving, deleting or moving to another project a task a connected machine holds ([held
+tasks](remote-machines.md#held-tasks)) waits until the machine gives it back, and is then done
+([archiving, deleting and moving a held task](remote-machines.md#archiving-deleting-and-moving-a-held-task)). It
+can't be made an epic until it is taken back, and Autopilot doesn't start it.
 
 ### Ordering and moving between projects
 

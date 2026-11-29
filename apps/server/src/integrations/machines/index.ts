@@ -130,7 +130,9 @@ export interface MachinesIntegration {
 }
 
 /** What `/api/demo` may stand in for: what a machine reports, and the board's own ssh check. */
-export type DemoMachineReport = Partial<Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh">>;
+export type DemoMachineReport = Partial<
+  Pick<Machine, "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh" | "fixes">
+>;
 
 interface Live {
   link: MachineLink;
@@ -262,6 +264,7 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       os: entry?.status?.os ?? null,
       readiness: entry?.status?.readiness ?? null,
       ssh: entry?.ssh ?? null,
+      fixes: entry?.capabilities?.includes("prerequisiteFixes") ? { sudo: entry.status?.sudo ?? null } : null,
       updatesWithApp: entry?.updatesWithApp ?? false,
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
@@ -686,6 +689,8 @@ export function createMachinesIntegration(deps: MachinesDeps): MachinesIntegrati
       live.delete(id);
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
+      // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
+      deps.services().heldIntents.applyDue();
       // And its runs going as the board last heard: nothing will end them now.
       deps.services().autopilot.endMachineRuns(id, `${machine.name} was removed before this run finished`);
       machines().remove(id);

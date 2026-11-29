@@ -349,18 +349,21 @@ describe("an edit made on the board to a held task", () => {
     expect(types(onBoard().events, "updated")).toHaveLength(1);
   });
 
-  it("isn't archived with its epic, by hand or by Autopilot's archiving", async () => {
+  it("isn't archived with its epic until the machine gives it back, by hand or by Autopilot's archiving", async () => {
     const { board, runner, project, task, sync } = await setup();
     const epic = board.services.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
     board.services.tasks.update(task.id, { epicId: epic.id }, "user");
     runner.services.tasks.close(task.id, { resolution: "wont_do" }, "claude");
     await sync();
     expect(board.services.tasks.summary(epic.id).status).toBe("done");
-    expect(() => board.services.tasks.update(epic.id, { archived: true }, "user")).toThrow(
-      /is held by engine, so it can't be archived with its epic/,
-    );
-    expect(() => board.services.tasks.archiveFinishedEpic(epic.id, "user")).toThrow(/archived with its epic/);
+    expect(board.services.tasks.update(epic.id, { archived: true }, "user").archivedAt).toBeNull();
+    expect(board.services.tasks.archiveFinishedEpic(epic.id, "user")).toBe(1);
+    // Asked twice, waiting once (heldIntents.test.ts carries it out).
+    expect(board.services.tasks.summary(task.id).hold?.intents).toMatchObject([
+      { action: "archive", targetId: epic.id },
+    ]);
     expect(board.services.tasks.summary(task.id).archivedAt).toBeNull();
+    expect(board.services.tasks.summary(epic.id).archivedAt).toBeNull();
   });
 
   it("keeps what is the board's own to itself", async () => {
@@ -373,13 +376,13 @@ describe("an edit made on the board to a held task", () => {
     expect(onBoard().hold?.waiting).toBe(0);
     expect(onRunner().parent).toBeNull();
 
-    expect(() => board.services.tasks.update(task.id, { projectId: elsewhere.id }, "user")).toThrow(
-      /is held by engine, so it can't be moved to another project; take it back first/,
-    );
-    expect(() => board.services.tasks.update(task.id, { archived: true }, "user")).toThrow(/can't be archived/);
-    expect(() => board.services.tasks.delete([task.id], {}, "user")).toThrow(
-      /is held by engine, so it can't be deleted/,
-    );
+    // Moving, archiving and deleting wait for the machine to give the task back (heldIntents.test.ts); none is
+    // sent to it.
+    board.services.tasks.update(task.id, { projectId: elsewhere.id, archived: true }, "user");
+    board.services.tasks.delete([task.id], {}, "user");
+    expect(onBoard().hold?.waiting).toBe(0);
+    expect(onBoard().hold?.intents?.map((i) => i.action)).toEqual(["archive", "move_project", "delete"]);
+    expect(onBoard().projectId).toBe(project.id);
     expect(() => board.services.projects.delete(project.id)).toThrow(/has tasks a machine holds/);
   });
 });
@@ -395,9 +398,9 @@ describe("taking a task back by force", () => {
     );
 
     const back = await board.integrations.machineSync.release(task.id, { force: true }, "user");
-    expect(back.hold).toBeNull();
-    expect(back.lastNote?.text).toBe("Never mind");
-    expect(back.events.find((e) => e.type === "released")?.payload).toMatchObject({ forced: true });
+    expect(back?.hold).toBeNull();
+    expect(back?.lastNote?.text).toBe("Never mind");
+    expect(back?.events.find((e) => e.type === "released")?.payload).toMatchObject({ forced: true });
 
     // What the machine did since is not the board's any more, and it is told to drop the task.
     runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");

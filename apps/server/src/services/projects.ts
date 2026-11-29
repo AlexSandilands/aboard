@@ -1,6 +1,8 @@
 import {
+  editChecklist,
   normalizeWorkspaceKey,
   overrideValue,
+  proposeChecks,
   RUN_HERE,
   workspaceBasename,
   type MachineProjectState,
@@ -271,6 +273,7 @@ export function createProjectsService(
           planSkill: null,
           variables: [],
           runOn: null,
+          checklist: null,
           position: nextPosition(),
           collapsed: false,
           archivedAt: null,
@@ -335,6 +338,34 @@ export function createProjectsService(
         repos.projects.update(next);
         fx.project(id);
         return next;
+      });
+    },
+
+    setChecklist(id, input) {
+      return core.write((fx) => {
+        const current = get(id);
+        const next: Project = {
+          ...current,
+          checklist: editChecklist(current.checklist ?? null, input, () => randomUUID().slice(0, 8)),
+          updatedAt: nowIso(),
+        };
+        repos.projects.update(next);
+        fx.project(id);
+        return next;
+      });
+    },
+
+    proposeChecks(id, proposed, fingerprint) {
+      return core.write((fx) => {
+        const current = get(id);
+        const now = nowIso();
+        const { checklist, capped } = proposeChecks(current.checklist ?? null, proposed, now, fingerprint, () =>
+          randomUUID().slice(0, 8),
+        );
+        const next: Project = { ...current, checklist, updatedAt: now };
+        repos.projects.update(next);
+        fx.project(id);
+        return { project: next, capped };
       });
     },
 

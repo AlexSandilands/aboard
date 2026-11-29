@@ -69,8 +69,11 @@ export interface AttributedUsage {
   tokens: number;
 }
 
-/** Purposes of the board's own runs that aren't Autopilot's: the local reviewer, issue import, Settings questions. */
-export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask"]);
+/**
+ * Purposes of the board's own runs that aren't Autopilot's: the local reviewer, issue import, Settings questions,
+ * project checklists.
+ */
+export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask", "checklist"]);
 
 export interface UsageService {
   /** Reads what was appended to an agent session's files since the last read; true when anything was added. */

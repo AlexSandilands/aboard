@@ -110,6 +110,7 @@ files under each app.
 - [0018 A run tool may ask the board for work, bound to the run's scope](decisions/0018-run-tools-may-ask-the-board.md)
 - [0019 A project has a checkout the user chose on each machine; a runner never clones on its own](decisions/0019-user-chosen-checkout-per-machine.md)
 - [0020 A task's code has one place; a session on a Backlog task goes where the user picks, by handing the task over](decisions/0020-code-location-and-session-location.md)
+- [0021 A project's checks on a machine are typed, accepted one by one, and judged by the board](decisions/0021-project-checks-are-typed-and-accepted.md)
 
 ### Reference
 

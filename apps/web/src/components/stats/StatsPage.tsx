@@ -432,7 +432,15 @@ function StatsSections({ data }: { data: StatsResponse }) {
     previousTotal: ratio(total("tokens.cache_read").previousTotal, inputOf("previousTotal")),
   };
   const purposeLabel = (key: string) =>
-    ({ review: "Board review", import: "Issue import", ask: "Settings questions", digest: "Digest" })[key] ??
+    (
+      {
+        review: "Board review",
+        import: "Issue import",
+        ask: "Settings questions",
+        checklist: "Project checklists",
+        digest: "Digest",
+      } as Record<string, string>
+    )[key] ??
     automationTitleOf(catalogue, key) ??
     key;
   const taskLabel = (key: string) => {

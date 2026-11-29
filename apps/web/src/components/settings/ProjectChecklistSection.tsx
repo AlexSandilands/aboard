@@ -1,0 +1,363 @@
+import {
+  checkCommand,
+  PROJECT_CHECKS_MAX,
+  PROJECT_PROPOSAL_MAX as PROPOSED_SHOWN,
+  type MachineCheckState,
+  type Project,
+  type ProjectCheck,
+  type ProjectCheckFields,
+  type ProjectChecklistView,
+} from "@repo/contracts";
+import { useState } from "react";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { cn } from "~/lib/utils";
+import {
+  useProjectChecklist,
+  useRegenerateProjectChecklist,
+  useRunProjectChecks,
+  useSaveProjectChecklist,
+} from "~/state/machines";
+import {
+  EMPTY_FORM,
+  checklistInput,
+  expectWords,
+  formOf,
+  machineStates,
+  readForm,
+  type CheckChange,
+  type CheckForm,
+} from "./projectChecklist.logic";
+import { SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
+
+// Project settings › Checks on each machine (docs/features/remote-machines.md#a-projects-checklist): what an agent
+// proposed from the repository, as drafts to accept one by one, the user's own checks, and how each stands on every
+// machine the project is set up on.
+
+const STATE_BADGES: Record<MachineCheckState, { variant: "success" | "warning" | "error" | "outline"; mark: string }> =
+  {
+    ok: { variant: "success", mark: "✓" },
+    failing: { variant: "warning", mark: "!" },
+    missing: { variant: "error", mark: "✕" },
+    unknown: { variant: "outline", mark: "?" },
+  };
+
+const FIELDS: ReadonlyArray<{ key: keyof CheckForm; label: string; mono?: boolean; wide?: boolean; hint?: string }> = [
+  { key: "label", label: "Name" },
+  { key: "program", label: "Program", mono: true, hint: "Found on the PATH there" },
+  { key: "args", label: "Arguments", mono: true, hint: "Separated by spaces" },
+  { key: "minVersion", label: "Lowest version", mono: true, hint: "24, 11.2; optional" },
+  { key: "stdoutMatches", label: "Output must match", mono: true, hint: "A regular expression; optional" },
+  { key: "exitCode", label: "Exit code", mono: true },
+  { key: "fix", label: "How to fix it", wide: true, hint: "Shown to copy; the board never runs it" },
+];
+
+function CheckEditor({
+  initial,
+  pending,
+  onSave,
+  onCancel,
+}: {
+  initial: CheckForm;
+  pending: boolean;
+  onSave: (fields: ProjectCheckFields) => void;
+  onCancel: () => void;
+}) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const save = () => {
+    const read = readForm(form);
+    if ("error" in read) setError(read.error);
+    else onSave(read.fields);
+  };
+  return (
+    <form
+      className="flex flex-col gap-2.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <div className="grid gap-2 sm:grid-cols-2">
+        {FIELDS.map((field) => (
+          <label key={field.key} className={cn("flex min-w-0 flex-col gap-1", field.wide && "sm:col-span-2")}>
+            <span className="text-xs text-muted-foreground">
+              {field.label}
+              {field.hint ? <span className="text-muted-foreground/70"> · {field.hint}</span> : null}
+            </span>
+            <Input
+              size="sm"
+              className={cn(field.mono && "font-mono")}
+              value={form[field.key]}
+              onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="xs" type="submit" disabled={pending}>
+          Save
+        </Button>
+        <Button size="xs" variant="ghost" type="button" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** One check: what it runs and must show, its fix, and how it stands on each machine; or its editor. */
+function CheckItem({
+  check,
+  view,
+  editing,
+  pending,
+  onEdit,
+  onCancel,
+  onSave,
+  onAccept,
+  onRemove,
+}: {
+  check: ProjectCheck;
+  view: ProjectChecklistView;
+  editing: boolean;
+  pending: boolean;
+  onEdit: () => void;
+  onCancel: () => void;
+  onSave: (fields: ProjectCheckFields) => void;
+  onAccept: () => void;
+  onRemove: () => void;
+}) {
+  const draft = !check.accepted;
+  return (
+    <li
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5 rounded-lg px-3 py-2.5",
+        draft ? "border border-dashed border-info/50 bg-info/4 dark:bg-info/8" : "border border-border/60",
+      )}
+    >
+      {editing ? (
+        <CheckEditor initial={formOf(check)} pending={pending} onSave={onSave} onCancel={onCancel} />
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-sm font-medium">{check.label}</span>
+              {draft ? <Badge variant="info">Proposed</Badge> : null}
+            </span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <code className="min-w-0 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-xs break-all">
+                {checkCommand(check)}
+              </code>
+              <span className="text-xs text-muted-foreground">{expectWords(check.expect)}</span>
+            </span>
+            {check.fix ? (
+              <span className="text-xs break-words text-muted-foreground">
+                Fix: <span className="font-mono">{check.fix}</span>
+              </span>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {check.accepted
+              ? machineStates(view, check.id).map(({ machineId, name, row }) => {
+                  const badge = STATE_BADGES[row?.state ?? "unknown"];
+                  return (
+                    <Badge key={machineId} variant={badge.variant} title={row?.detail ?? undefined}>
+                      {name} {badge.mark}
+                    </Badge>
+                  );
+                })
+              : null}
+            {draft ? (
+              <Button size="xs" disabled={pending} onClick={onAccept}>
+                Accept
+              </Button>
+            ) : null}
+            <Button size="xs" variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+            <Button size="xs" variant="ghost" disabled={pending} onClick={onRemove}>
+              {draft ? "Discard" : "Remove"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** What the agent's last run left out, and why. */
+function generationNote({ dropped, capped }: { dropped: number; capped: number }): string {
+  const parts = [
+    dropped > 0 ? `${dropped} of the checks the agent proposed broke the rules for a check` : null,
+    capped > 0
+      ? `${capped} more didn't fit (a proposal keeps ${PROPOSED_SHOWN} checks, and a checklist holds ${PROJECT_CHECKS_MAX})`
+      : null,
+  ].filter(Boolean);
+  return `Left out: ${parts.join("; ")}.`;
+}
+
+/** When the checks last ran on each machine, in a line. */
+function lastRunLine(view: ProjectChecklistView): string | null {
+  if (view.machines.length === 0) return null;
+  return view.machines
+    .map(({ name, checks }) =>
+      checks.running
+        ? `${name}: checking…`
+        : checks.error
+          ? `${name}: ${checks.error}`
+          : checks.checkedAt
+            ? `${name} ${formatRelativeTimeLabel(checks.checkedAt)}`
+            : `${name}: not run yet`,
+    )
+    .join(" · ");
+}
+
+function ChecklistBody({ project, view }: { project: Project; view: ProjectChecklistView }) {
+  const save = useSaveProjectChecklist(project.id);
+  const regenerate = useRegenerateProjectChecklist(project.id);
+  const run = useRunProjectChecks(project.id);
+  const [editing, setEditing] = useState<string | null>(null); // a check's id, or "new"
+  const checklist = view.checklist;
+  const checks = checklist?.checks ?? [];
+  const drafts = checks.filter((c) => !c.accepted).length;
+  const generating = view.generation.state === "running" || regenerate.isPending;
+  const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
+  const done = { onSuccess: () => setEditing(null) };
+  const lastRun = lastRunLine(view);
+  return (
+    <>
+      <SettingsRow
+        id="project.checks.enabled"
+        title="Run the checks"
+        description="What this project needs on a machine beyond the machine's own tools. The board runs the accepted checks on each machine it's set up on every 10 minutes, with no shell, and never installs anything."
+        status={
+          generating ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Spinner className="size-3" /> Reading the repository…
+            </span>
+          ) : view.generation.state === "failed" ? (
+            <span className="text-destructive-foreground">{view.generation.error}</span>
+          ) : view.generation.dropped + view.generation.capped > 0 ? (
+            generationNote(view.generation)
+          ) : null
+        }
+        control={
+          <>
+            <Button size="sm" variant="outline" disabled={generating} onClick={() => regenerate.mutate(undefined)}>
+              {checklist ? "Regenerate" : "Read the repository"}
+            </Button>
+            {checklist ? (
+              <Switch
+                aria-label="Run the checks"
+                checked={checklist.enabled}
+                disabled={save.isPending}
+                onCheckedChange={(enabled) => save.mutate(checklistInput(checklist, undefined, enabled))}
+              />
+            ) : null}
+          </>
+        }
+      >
+        {view.stale ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs dark:bg-warning/16">
+            <span>
+              <span className="font-medium">The checklist may be out of date.</span> The project's lockfiles, version
+              files or CI workflows changed since it was made.
+            </span>
+            <Button size="xs" variant="outline" disabled={generating} onClick={() => regenerate.mutate(undefined)}>
+              Regenerate
+            </Button>
+          </div>
+        ) : null}
+      </SettingsRow>
+      <SettingsRow
+        id="project.checks.list"
+        title="Checks"
+        description={
+          !checklist
+            ? "None yet. An agent proposes them the first time the project is set up on a machine, or now with Read the repository."
+            : !checklist.enabled
+              ? "Off: no check runs, and machine cards show none of this project's."
+              : drafts > 0
+                ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
+                : view.machines.length === 0
+                  ? "Set the project up on a machine (its Projects part under Settings › Machines) for them to run there."
+                  : `Last run: ${lastRun}.`
+        }
+        control={
+          <>
+            {checklist?.enabled && view.machines.length > 0 ? (
+              <Button size="sm" variant="ghost" disabled={run.isPending} onClick={() => run.mutate(undefined)}>
+                Run now
+              </Button>
+            ) : null}
+            <Button size="sm" variant="outline" disabled={editing === "new"} onClick={() => setEditing("new")}>
+              Add a check
+            </Button>
+          </>
+        }
+      >
+        {checks.length > 0 || editing === "new" ? (
+          <ul className={cn("mt-3 flex flex-col gap-1.5", checklist && !checklist.enabled && "opacity-60")}>
+            {checks.map((check) => (
+              <CheckItem
+                key={check.id}
+                check={check}
+                view={view}
+                editing={editing === check.id}
+                pending={save.isPending}
+                onEdit={() => setEditing(check.id)}
+                onCancel={() => setEditing(null)}
+                onSave={(fields) =>
+                  save.mutate(
+                    checklistInput(checklist, (all) => all.map((c) => (c.id === check.id ? { ...c, ...fields } : c))),
+                    done,
+                  )
+                }
+                onAccept={() => change((all) => all.map((c) => (c.id === check.id ? { ...c, accepted: true } : c)))}
+                onRemove={() => change((all) => all.filter((c) => c.id !== check.id))}
+              />
+            ))}
+            {editing === "new" ? (
+              <li className="rounded-lg border border-border/60 px-3 py-2.5">
+                <CheckEditor
+                  initial={EMPTY_FORM}
+                  pending={save.isPending}
+                  onCancel={() => setEditing(null)}
+                  onSave={(fields) =>
+                    save.mutate(
+                      checklistInput(checklist, (all) => [...all, { ...fields, accepted: true }]),
+                      done,
+                    )
+                  }
+                />
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+      </SettingsRow>
+    </>
+  );
+}
+
+/** The section, for a project with a folder here (one a machine can run, and an agent can read). */
+export function ProjectChecklistSection({ project }: { project: Project }) {
+  const query = useProjectChecklist(project.id);
+  if (!project.workspaceRoot) return null;
+  return (
+    <SettingsSubsection id="project.checks">
+      <SettingsSection id="project.checks.settings" title="Checks on each machine">
+        {query.data ? (
+          <ChecklistBody project={project} view={query.data} />
+        ) : (
+          <SettingsNote>{query.error ? query.error.message : "Loading the checklist…"}</SettingsNote>
+        )}
+      </SettingsSection>
+    </SettingsSubsection>
+  );
+}

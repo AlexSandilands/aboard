@@ -24,7 +24,7 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
     title: "Autopilot",
     operations: ["taskRun", "orchestrate", "improve", "digest", "customTask", "customDetached"],
   },
-  { id: "board", title: "Board tools", operations: ["launch", "issueImport", "ask"] },
+  { id: "board", title: "Board tools", operations: ["launch", "issueImport", "ask", "projectChecklist"] },
 ];
 
 /** What each operation is, in a line under its name. */
@@ -42,6 +42,7 @@ export const OPERATION_DESCRIPTIONS: Record<OperationId, string> = {
   customDetached: "A custom automation's agent that runs on a schedule, with no task.",
   issueImport: "Fills in a task pasted as a ticket or GitHub issue URL.",
   ask: "The Ask box in settings search.",
+  projectChecklist: "Reads a project's repository once to propose the checks it needs on each machine.",
 };
 
 /** The settings target of an operation's row. */

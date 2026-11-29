@@ -675,10 +675,14 @@ export function createRemoteWork(deps: {
   ) => {
     const s = services();
     const options = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
+    // A machine on this version starts a T3 Code thread in its own T3 Code when it can, and says why when it can't
+    // (`createMachineRunner`); an older one runs every job headless.
+    const t3There = deps.machines.can(machine.id, "t3Runs") !== false;
     const notes = [
       await unpushed(task.id, machine.name, [request.workspace?.branch, request.workspace?.baseRef]),
-      // Whatever the automation's runner says: a thread would start on the board's own machine, not the task's.
-      options.runner === "t3" ? `Ran headless on ${machine.name}: T3 Code threads don't run on a machine yet.` : null,
+      options.runner !== "headless" && !t3There
+        ? `Ran headless on ${machine.name}: its version runs Autopilot only headless; update it to use its T3 Code.`
+        : null,
     ].filter(Boolean);
     const withNotes = (patch: RunPatch): RunPatch =>
       notes.length > 0 && patch.detail !== undefined
@@ -704,7 +708,12 @@ export function createRemoteWork(deps: {
           kind: "run",
           taskId: task.id,
           // The board's own defaults resolved here: the machine has none of the board's Autopilot settings.
-          params: { request: { ...sent, options: { ...request.options, ...options, runner: "headless" } } },
+          params: {
+            request: {
+              ...sent,
+              options: { ...request.options, ...options, ...(t3There ? {} : { runner: "headless" }) },
+            },
+          },
         },
         RUN_GRACE_MS,
         (patch) => update(withNotes(patch)),
@@ -799,7 +808,8 @@ export function createRemoteWork(deps: {
     runner: (local) => ({
       start(request, update = () => {}) {
         const machine = holderOf(request.run.taskId);
-        // A nudge goes into a thread, which is on the board's machine whoever holds the task.
+        // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
+        // holding machine's T3 Code through that machine (withMachineThreads).
         if (!machine || request.kind === "nudge") return local.start(request, update);
         return startThere(machine, services().tasks.summary(request.run.taskId!), request, update);
       },

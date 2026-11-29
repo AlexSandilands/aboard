@@ -7,15 +7,24 @@ import {
   MachineOperationRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
+  BRAND,
+  implementingThread,
   taskLabel,
   type AppSettings,
   type MachineJobState,
+  type MachineT3Status,
+  type ProvidersStatus,
+  type TaskLink,
+  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
+import { needsHeadless } from "../../autopilot/runner.ts";
+import { readRunnerOptions } from "../../autopilot/runnerOptions.ts";
 import type { Runner, RunnerRequest, RunPatch } from "../../autopilot/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
+import type { T3Integration } from "../t3.ts";
 import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
@@ -23,8 +32,10 @@ import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
 // What a runner does for its board on a task it holds (docs/features/remote-machines.md#work-on-the-machine): a
-// headless run with the same runner code a board uses, and a custom automation's command or script, in this
-// machine's own checkout and as its own user.
+// run with the same runner code a board uses (in this machine's own T3 Code or headless), and a custom automation's
+// command or script, in this machine's own checkout and as its own user.
+
+type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
 
 /**
  * The board's settings a machine works by, since its own were never set by anyone: whether a move to Review opens a
@@ -55,17 +66,149 @@ export function machineSettingsOf(settings: AppSettings): Record<string, unknown
 }
 
 /**
- * A run as a runner does it, whoever asked: headless, since a T3 thread is the board's machine's, and from origin's
- * copy of its base, since only what was pushed is here. A nudge goes into a T3 thread, which no runner has.
+ * A run as a runner starts it, whoever asked: from origin's copy of its base, since only what was pushed is here, and
+ * headless unless `keepRunner` (this machine's T3 Code can take it: `createMachineRunner`).
  */
-export function asRunnerRequest(request: RunnerRequest): RunnerRequest {
-  if (request.kind === "nudge")
-    throw new Error("A nudge goes into a T3 Code thread, and T3 Code threads don't run on a machine");
+export function asRunnerRequest(request: RunnerRequest, keepRunner = false): RunnerRequest {
   return {
     ...request,
     kind: "start",
-    options: { ...request.options, runner: "headless" },
+    options: keepRunner ? request.options : { ...request.options, runner: "headless" },
     workspace: { ...request.workspace, fromOrigin: true },
+  };
+}
+
+/** Why this machine's T3 Code can't take a run, in the words of "Ran headless on engine: …"; null when it can. */
+export function t3StateBlocker(status: MachineT3Status): string | null {
+  switch (status.state) {
+    case "connected":
+      return null;
+    case "read-only":
+      return "its T3 Code connection can only read, so it can't start threads";
+    case "not-connected":
+      return "its T3 Code isn't connected";
+    case "not-running":
+      return status.detail ? `T3 Code isn't answering there (${status.detail})` : "T3 Code isn't running there";
+    case "error":
+      return `its T3 Code refused the connection${status.detail ? ` (${status.detail})` : ""}`;
+  }
+}
+
+/**
+ * Why this runner can't start a T3 Code thread for a task now, or null when it can: its T3 Code's state, looked at
+ * again when it isn't connected (the cached status can be a minute stale, and is empty just after a restart), then
+ * whether it has the task's project, found as a launch finds it.
+ */
+export function createT3Blocker(deps: {
+  services: () => Pick<Services, "projects">;
+  t3: Pick<T3Integration, "test" | "projectFor">;
+  /** This machine's T3 Code, as `/machine/status` reports it. */
+  status: () => MachineT3Status;
+  /** A board's own runner: it shares that board's T3 Code and has no Projects card to add a project from. */
+  hosted?: boolean;
+  /**
+   * Why an agent in a T3 Code thread here couldn't reach this runner's MCP server, or null when it can. The thread
+   * gets only the servers the user's CLI config names, unlike a headless run, which is given this runner's; without
+   * one, it couldn't read its task. Left out on a board's own runner, whose board passes such calls on to it.
+   */
+  agentMcp?: () => Promise<string | null>;
+}): (task: Pick<TaskSummary, "projectId">) => Promise<string | null> {
+  return async (task) => {
+    if (t3StateBlocker(deps.status())) await deps.t3.test().catch(() => null);
+    const off = t3StateBlocker(deps.status());
+    if (off) return off;
+    const project = deps.services().projects.get(task.projectId);
+    let found: boolean;
+    try {
+      found = (await deps.t3.projectFor(project.id)) !== null;
+    } catch (error) {
+      return `its T3 Code couldn't say whether it has ${project.title} (${messageOf(error)})`;
+    }
+    if (!found) {
+      return deps.hosted
+        ? `its T3 Code has no project for ${project.title}`
+        : `its T3 Code has no project for ${project.title}; add it under Settings › Machines, in its Projects`;
+    }
+    return deps.agentMcp ? deps.agentMcp() : null;
+  };
+}
+
+/**
+ * Why an agent in a T3 Code thread on this runner couldn't reach its MCP server, from the providers' check: no CLI
+ * found here has an entry pointing at it. Which CLI T3 Code will run isn't known before the launch, so any one counts.
+ */
+export async function agentMcpBlocker(status: () => Promise<ProvidersStatus>): Promise<string | null> {
+  let providers: ProvidersStatus;
+  try {
+    providers = await status();
+  } catch (error) {
+    return `its CLIs' MCP servers couldn't be checked (${messageOf(error)})`;
+  }
+  if (providers.providers.some((p) => p.cli?.found && p.mcp?.registered)) return null;
+  return `none of its CLIs has an MCP server for ${BRAND.name} on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code`;
+}
+
+/**
+ * Whether a thread is in this machine's own T3 Code: one it started (or an agent linked here) names this machine,
+ * which holds while its T3 Code is down (unless T3 Code now reports another environment: it was set up again); one
+ * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner shares that
+ * board's T3 Code, whose threads name no machine).
+ */
+export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId: string | null): boolean =>
+  link.ref.machine
+    ? link.ref.machine.id === machineId && (environmentId === null || link.ref.environmentId === environmentId)
+    : environmentId !== null && link.ref.environmentId === environmentId;
+
+/** Adds a note above whatever detail a run records, as the run's first line. */
+const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
+  patch.detail !== undefined ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") } : patch;
+
+/**
+ * The runner a machine's runs go through, whoever started them (its own Autopilot, or a job its board sent): a run
+ * set to T3 Code (or Auto) starts a thread in this machine's T3 Code when it is connected and has the task's project
+ * there, else runs headless and says why on its detail. A nudge goes into the task's thread when that is in this
+ * machine's T3 Code and it can be reached; otherwise the work starts afresh, from the branch the request names.
+ */
+export function createMachineRunner(deps: {
+  services: () => Pick<Services, "tasks" | "autopilot" | "settings">;
+  local: Runner;
+  /** Why this machine can't start a T3 Code thread for the task now (`createT3Blocker`), or null. */
+  t3Blocker: (task: TaskSummary) => Promise<string | null>;
+  /** Whether a thread is in this machine's T3 Code, which alone can message it. */
+  ownThread: (link: ThreadLinkOf) => boolean;
+}): Runner {
+  return {
+    async start(request, update = () => {}) {
+      const s = deps.services();
+      const name = s.settings.get().machineName;
+      const task = request.run.taskId ? s.tasks.summary(request.run.taskId) : null;
+      const { runner } = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
+      const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
+      const notes: string[] = [];
+      if (request.kind === "nudge") {
+        const thread = task ? implementingThread(task) : null;
+        // A thread in this machine's own T3 Code is nudged as a board nudges one: a T3 Code that is briefly down is
+        // waited for, and one that refuses fails the run. Never a second agent on the branch beside a thread that may
+        // pick up again; the thread needs no project mapping to be messaged either.
+        if (thread && deps.ownThread(thread)) return deps.local.start(request, update);
+        if (!request.workspace?.branch) {
+          throw new Error(`The task's T3 Code thread is in another T3 Code than ${name}'s, and nothing names a branch`);
+        }
+        // Only another T3 Code's thread (the board's, from before the hand-over) can never be messaged from here.
+        notes.push(
+          `Started afresh on ${name}: ${thread ? "the task's T3 Code thread is in another T3 Code" : "the task has no T3 Code thread to nudge"}.`,
+        );
+      }
+      const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
+      const keep = wantsT3 && !blocker;
+      if (wantsT3 && blocker) notes.push(`Ran headless on ${name}: ${blocker}.`);
+      const sent = asRunnerRequest(request, keep);
+      if (notes.length === 0) return deps.local.start(sent, update);
+      const note = notes.join("\n");
+      update({ detail: note });
+      const result = await deps.local.start(sent, (patch) => update(withNote(note, patch)));
+      return withNote(note, result);
+    },
   };
 }
 
@@ -109,6 +252,7 @@ export interface RunnerWork {
 export function createRunnerWork(deps: {
   services: () => Services;
   jobs: MachineJobs;
+  /** The machine's runner (`createMachineRunner`). */
   runner: Runner;
   /** A run ended, with the session it had: its link's state is read again at once. */
   runEnded?: (sessionId: string) => void;
@@ -247,7 +391,8 @@ export function createRunnerWork(deps: {
       if (sessionId) deps.runEnded?.(sessionId);
     };
     try {
-      const result = await deps.runner.start(asRunnerRequest({ ...sent, run: adopted, kind: "start" }), record);
+      // The runner given is the machine's (`createMachineRunner`), which starts it as every run here starts.
+      const result = await deps.runner.start({ ...sent, run: adopted, kind: "start" }, record);
       const { result: _text, output: _output, ...patch } = result;
       s.autopilot.settle(adopted.id, "succeeded", patch);
       sessionId = result.sessionId ?? sessionId;

@@ -706,6 +706,18 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are.",
     ["machine", "remote", "runner", "default machine", "where it runs"],
   ),
+  draft(
+    "project.checks.enabled",
+    "Run the project's checks",
+    "Checks of what the project needs on each machine (a pnpm or Node version), proposed by an agent from the repository and run by the board.",
+    ["checklist", "prerequisites", "regenerate", "machine", "tools", "on", "off"],
+  ),
+  draft(
+    "project.checks.list",
+    "Project checks",
+    "Each check the board runs on the project's machines: accept the agent's drafts, edit or add your own.",
+    ["checklist", "accept", "draft", "pnpm", "node", "version", "add a check"],
+  ),
   draft("project.general.t3-project", "Linked T3 project", "Set when the project is imported from T3 Code.", [
     "t3 code",
     "import",

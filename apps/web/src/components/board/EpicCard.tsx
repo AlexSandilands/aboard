@@ -1,5 +1,6 @@
 import { taskLabel, describeEpicRollup, type TaskSummary } from "@repo/contracts";
-import { ChevronRightIcon, GroupIcon } from "lucide-react";
+import { ChevronRightIcon, ClockIcon, GroupIcon } from "lucide-react";
+import { intentBadge } from "~/components/task/runOn.logic";
 import { memo, useState } from "react";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
 import { Badge } from "~/components/ui/badge";
@@ -41,6 +42,8 @@ export const EpicCard = memo(function EpicCard({
     done: 0,
     byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 0 },
   };
+  // Its archive, delete or move waiting for tasks of it a machine holds (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+  const waiting = intentBadge(epic);
   const selected = selectedTaskId === epic.id;
   const hasSelectedTask = tasks.some((task) => task.id === selectedTaskId);
   const [open, setOpen] = useState(hasSelectedTask);
@@ -106,11 +109,18 @@ export const EpicCard = memo(function EpicCard({
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {rollup.done}/{rollup.total} done
               </span>
+              {/* Beside the count, not the title: the title row has no room to spare. */}
+              {waiting ? (
+                <Badge variant="warning" size="sm" title={waiting.title}>
+                  <ClockIcon aria-hidden />
+                  {waiting.label}
+                </Badge>
+              ) : null}
             </span>
           </button>
           <EpicBranchBadge epic={epic} />
           <EpicActions epic={epic} />
-          {epic.archivedAt ? null : <ArchiveButton task={epic} />}
+          {epic.archivedAt || waiting ? null : <ArchiveButton task={epic} />}
         </div>
       </CardContextMenu>
       {open ? (

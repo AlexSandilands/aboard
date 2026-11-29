@@ -7,8 +7,11 @@ import {
   handsOverAtLaunch,
   resolveRunOn,
   runOnLocked,
+  taskLabel,
   taskNumberText,
+  type HeldIntent,
   type Machine,
+  type WaitingOnHeld,
   type MachineOption,
   type MachineProjectView,
   type MoveCheck,
@@ -49,6 +52,8 @@ export type Placement =
       machineName: string;
       machine: MachineLike | undefined;
       waiting: number;
+      /** Archive, delete or move asked here, done once the machine gives the task back. */
+      intents: readonly HeldIntent[];
       offline: boolean;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
@@ -67,6 +72,7 @@ export function placementOf(
       machineName: machine?.name ?? task.hold.machineName,
       machine,
       waiting: task.hold.waiting,
+      intents: task.hold.intents ?? [],
       offline: machine ? machineOffline(machine) : false,
     };
   }
@@ -270,9 +276,88 @@ export function runOnLabel(placement: Placement): string {
 /** The chip once a machine holds the task. */
 export function heldLabel(placement: Extract<Placement, { state: "held" }>): string {
   if (placement.offline) return `${placement.machineName} · offline`;
-  return placement.waiting > 0
-    ? `On ${placement.machineName} · ${placement.waiting} waiting`
-    : `On ${placement.machineName}`;
+  const waiting = placement.waiting + placement.intents.length;
+  return waiting > 0 ? `On ${placement.machineName} · ${waiting} waiting` : `On ${placement.machineName}`;
+}
+
+/** What an action waiting for the machine is, as a verb: "archive", "move to another project", "delete". */
+const INTENT_TEXT: Record<HeldIntent["action"], string> = {
+  archive: "archive",
+  delete: "delete",
+  move_project: "move to another project",
+};
+
+/** "Archive", or "Archive its epic" when the epic's archive waits for this task. */
+export function intentText(intent: HeldIntent, taskId: string): string {
+  const text = INTENT_TEXT[intent.action] + (intent.targetId === taskId ? "" : " its epic");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * What an update asked of a held task (or an epic with held tasks) that waits for the machine instead of happening now:
+ * the archive or move the response doesn't show yet. Null when it happened, or wasn't asked.
+ */
+export function waitingAfterUpdate(
+  input: { archived?: boolean; projectId?: string },
+  detail: Pick<TaskSummary, "number" | "numberPrefix" | "kind" | "archivedAt" | "projectId" | "hold">,
+): { action: "archive" | "move_project"; title: string; description: string } | null {
+  const label = taskLabel(detail);
+  const who = detail.hold ? detail.hold.machineName : null;
+  const once = who ? `once ${who} gives it back` : "once its tasks are back from their machine";
+  if (input.archived === true && detail.archivedAt === null) {
+    return {
+      action: "archive",
+      title: `${label} is archived ${once}`,
+      description: "It stays on the board until then.",
+    };
+  }
+  if (input.projectId !== undefined && input.projectId !== detail.projectId) {
+    return {
+      action: "move_project",
+      title: `${label} moves ${once}`,
+      description: "It stays in this project until then.",
+    };
+  }
+  return null;
+}
+
+const INTENT_LABEL: Record<HeldIntent["action"], string> = {
+  delete: "Deleting",
+  archive: "Archiving",
+  move_project: "Moving",
+};
+
+/** "Archived once #3 is back from engine": an epic's action waiting for held tasks of it. */
+export function waitingOnHeldText(waiting: WaitingOnHeld): string {
+  const done = { archive: "Archived", delete: "Deleted", move_project: "Moves to another project" }[waiting.action];
+  const which = listText(waiting.tasks);
+  const from = waiting.machines.length > 0 ? ` from ${listText(waiting.machines)}` : "";
+  return `${done} once ${which} ${waiting.tasks.length === 1 ? "is" : "are"} back${from}`;
+}
+
+/**
+ * The card's badge while an action waits for the machine: "Archiving", "Moving" or "Deleting", with its hover text;
+ * null with none.
+ */
+export function intentBadge(
+  task: Pick<TaskSummary, "id" | "hold" | "waitingOnHeld">,
+): { label: string; title: string } | null {
+  const intents = task.hold?.intents ?? [];
+  // A delete outranks the rest: the task is going either way.
+  const intent = intents.find((i) => i.action === "delete") ?? intents[0];
+  if (!intent || !task.hold) {
+    // An epic, which no machine holds, waiting for tasks of it that one does.
+    const waiting = task.waitingOnHeld?.find((w) => w.action === "delete") ?? task.waitingOnHeld?.[0];
+    return waiting ? { label: INTENT_LABEL[waiting.action], title: waitingOnHeldText(waiting) } : null;
+  }
+  const once = `once ${task.hold.machineName} gives it back`;
+  const epic = intent.targetId === task.id ? "" : "With its epic: ";
+  const what = {
+    delete: { label: "Deleting", title: `${epic}deleted ${once}` },
+    archive: { label: "Archiving", title: `${epic}archived ${once}` },
+    move_project: { label: "Moving", title: `${epic}moves to another project ${once}` },
+  }[intent.action];
+  return { label: what.label, title: what.title.charAt(0).toUpperCase() + what.title.slice(1) };
 }
 
 /** The panel's line once the task is back from its machine. */
@@ -296,9 +381,16 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
       const head = placement.offline
         ? `${name} holds this task but ${sinceText(placement.machine?.lastSeenAt ?? null, now)}. Its agent carries on there; what you change here waits for it.`
         : `${name} holds this task and orders its changes; what you change here goes through it.`;
-      if (placement.waiting === 0) return head;
-      const edits = placement.waiting === 1 ? "1 change made here is" : `${placement.waiting} changes made here are`;
-      return `${head} ${edits} waiting for it: shown already, applied once it can be reached.`;
+      const edits =
+        placement.waiting === 0
+          ? ""
+          : ` ${placement.waiting === 1 ? "1 change made here is" : `${placement.waiting} changes made here are`} waiting for it: shown already, applied once it can be reached.`;
+      const actions = [...new Set(placement.intents.map((i) => INTENT_TEXT[i.action]))];
+      const intents =
+        actions.length === 0
+          ? ""
+          : ` ${capitalized(listText(actions))} ${actions.length === 1 ? "is" : "are"} waiting for it: done once ${name} gives the task back.`;
+      return `${head}${edits}${intents}`;
     }
   }
 }
@@ -616,3 +708,7 @@ export function withMoveT3Branch(
     taskBranches: withTaskBranch(options.taskBranches, branch),
   };
 }
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** "a", "a and b", "a, b and c". */
+const listText = (items: readonly string[]) =>
+  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

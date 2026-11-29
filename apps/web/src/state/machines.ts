@@ -9,11 +9,16 @@ import {
   type UpdateHostedRunnerInput,
   type Machine,
   type MachineCheckoutCheck,
+  type MachineFixesResponse,
+  type MachineFixId,
   type MachineFolderSuggestions,
+  type StartMachineFixInput,
   type MachineProjectView,
   type MachineProjectsView,
   type MachineProjectT3,
   type MachinesResponse,
+  type ProjectChecklistView,
+  type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,6 +81,14 @@ export function useCheckMachine() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/machines/${enc(id)}/check`, { method: "POST" }),
     onError: failed("Couldn't check the machine"),
+  });
+}
+
+/** Runs every project's checks on the machine now; the results arrive with `machines.changed`. */
+export function useRunMachineProjectChecks() {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/api/machines/${enc(id)}/project-checks`, { method: "POST" }),
+    onError: failed("Couldn't run the project checks"),
   });
 }
 
@@ -157,6 +170,36 @@ export function useProjectCheckouts(
     byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
   });
   return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
+}
+
+/**
+ * The fixes asked of the machine (its card's Fix menu), running or ended. Under the machines key, so `machines.changed`
+ * (a fix starting or ending) refetches it.
+ */
+export function useMachineFixes(machineId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.machines, machineId, "fixes"],
+    queryFn: ({ signal }) => api<MachineFixesResponse>(`/api/machines/${enc(machineId)}/fixes`, { signal }),
+    enabled,
+  });
+}
+
+/** Starts a fix on the machine; the card follows it. */
+export function useStartMachineFix() {
+  return useMutation({
+    mutationFn: ({ machineId, ...input }: StartMachineFixInput & { machineId: string }) =>
+      api<void>(`/api/machines/${enc(machineId)}/fixes`, { method: "POST", body: input }),
+    onError: failed("Couldn't start the fix"),
+  });
+}
+
+/** Stops a fix still running, or forgets one that ended. */
+export function useDismissMachineFix() {
+  return useMutation({
+    mutationFn: ({ machineId, fix }: { machineId: string; fix: MachineFixId }) =>
+      api<void>(`/api/machines/${enc(machineId)}/fixes/${enc(fix)}`, { method: "DELETE" }),
+    onError: failed("Couldn't stop the fix"),
+  });
 }
 
 /** Clones of the project found on the machine. Apart from the machines key: the machine walks its home folder for it. */
@@ -316,4 +359,58 @@ export function useUnpairHostedRunner() {
     onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
     onError: failed("Couldn't unpair the board"),
   });
+}
+
+// --- A project's checklist on each machine (docs/features/remote-machines.md#a-projects-checklist) ---
+
+/**
+ * The project's checklist, how its agent run stands and each machine's last results. Under the machines key: the
+ * runs and the agent publish `machines.changed`, which refetches it.
+ */
+export const projectChecklistKey = (projectId: string) => [...queryKeys.machines, "checklist", projectId] as const;
+
+export function useProjectChecklist(projectId: string) {
+  return useQuery({
+    queryKey: projectChecklistKey(projectId),
+    queryFn: ({ signal }) => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { signal }),
+  });
+}
+
+/** The routes answer with the view, which goes straight into the cache. */
+function useChecklistMutation<Input>(
+  projectId: string,
+  request: (input: Input) => Promise<ProjectChecklistView>,
+  failure: string,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (view) => client.setQueryData(projectChecklistKey(projectId), view),
+    onError: failed(failure),
+  });
+}
+
+export function useSaveProjectChecklist(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    (input: SetProjectChecklistInput) =>
+      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
+    "Couldn't save the checklist",
+  );
+}
+
+export function useRegenerateProjectChecklist(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
+    "Couldn't read the repository",
+  );
+}
+
+export function useRunProjectChecks(projectId: string) {
+  return useChecklistMutation(
+    projectId,
+    () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
+    "Couldn't run the checks",
+  );
 }

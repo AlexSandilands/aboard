@@ -1834,9 +1834,12 @@ on the REST writes is unchanged, so this opens no path to setting up a command o
 
 ### Runners
 
-A run for a task a connected machine holds is carried out on that machine, always headless, by the same runner
-code; so are a custom automation's command and script for such a task
-([remote machines](remote-machines.md#work-on-the-machine)). The rest of this section is what happens on whichever
+A run for a task a connected machine holds is carried out on that machine, by the same runner code, from origin; so
+are a custom automation's command and script for such a task
+([remote machines](remote-machines.md#work-on-the-machine)). Set to T3 Code or Auto, it is a thread in the machine's
+own T3 Code when that is connected and has the project, else headless with a note saying why; there a T3 only
+automation runs headless rather than failing, and a nudge the machine can't deliver starts afresh from the PR's branch
+([T3 Code threads from Autopilot](remote-machines.md#t3-code-threads-from-autopilot)). The rest of this section is what happens on whichever
 machine runs it.
 
 An agent action calls `ctx.runner.start({ run, prompt, operation, options, … })` (`autopilot/runner.ts`); `operation` is what the run's model is resolved for ([Models](#models)). The engine
@@ -1870,7 +1873,8 @@ with that error.
   links named before the change stay marked as Autopilot sessions.
 - **`kind: "nudge"`** posts the prompt into the task's implementing T3 thread (`implementingThread`, see
   [agent-handoff.md](agent-handoff.md#follow-up-threads); `sendToThread`). It never starts a
-  session, and fails when the task has no live thread.
+  session, and fails when the task has no live thread. Fix PRs passes its `workspace` and `expectHead` with a nudge
+  too, which a board ignores and a machine starts afresh from when it can't reach the thread.
 - **`workspace.prBase`**: the branch the agent's PR goes to when it isn't the default branch (an integration
   epic's). The session starts from origin's copy of it (T3: `baseRef` with `startFromOrigin`; headless:
   `createWorktree` with `baseFromOrigin`), and both workspace notes say to open the PR against it with
@@ -2252,6 +2256,7 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Custom agents without a task (`customDetached`) | light | nothing                                 |
 | Issue import (`issueImport`)                 | light   | structured output, tool rules            |
 | Ask (`ask`)                                  | light   | structured output, no tools              |
+| Project checklists (`projectChecklist`)      | light   | structured output, untrusted lockdown    |
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
 

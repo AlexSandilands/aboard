@@ -1,0 +1,161 @@
+import type { Machine, MachineCheckout, Project, ProjectCheck } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EventBus } from "../../bus.ts";
+import type { Services } from "../../services/types.ts";
+import type { ChecklistGenerator } from "../projectChecklist.ts";
+import type { MachinesIntegration } from "./index.ts";
+import { createProjectChecks } from "./projectChecks.ts";
+import type { RemoteWork } from "./remoteWork.ts";
+
+// When the board runs a project's checks (docs/features/remote-machines.md#a-projects-checklist): every 10 minutes on
+// each machine it is set up on, again when asked while a run is going, on Check now, and an agent's proposal the first
+// time a project is set up anywhere. The machine's side is faked: what matters here is when a run is sent.
+
+const check = (id: string, accepted = true): ProjectCheck => ({
+  id,
+  label: id,
+  program: "node",
+  args: ["--version"],
+  expect: { exitCode: 0, stdoutMatches: null, minVersion: null },
+  fix: null,
+  accepted,
+});
+
+function setup() {
+  const clock = { now: 0 };
+  const project = {
+    id: "p",
+    title: "App",
+    workspaceRoot: null,
+    checklist: { enabled: true, checks: [check("a")], generatedAt: null, fingerprint: null },
+  } as unknown as Project;
+  const machine = { id: "m", name: "engine", connection: "connected" } as Machine;
+  const checkout: MachineCheckout = { projectId: "p", title: "App", path: "~/app", state: "ready" };
+  const services = {
+    projects: { list: () => [project], get: () => project },
+    machines: { get: () => machine },
+  } as unknown as Services;
+  const machines = {
+    list: () => ({ machines: [machine] }),
+    can: () => true,
+    checkouts: () => [checkout],
+    updatesWithApp: () => false,
+  } as unknown as Pick<MachinesIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+  const sent: string[][] = [];
+  const gate = { open: Promise.resolve(), release: () => {} };
+  const hold = () => {
+    gate.open = new Promise<void>((resolve) => (gate.release = resolve));
+  };
+  const work = {
+    taskless: async (_m: string, _t: unknown, _s: unknown, args: { checks: Array<{ id: string }> }) => {
+      sent.push(args.checks.map((c) => c.id));
+      await gate.open;
+      return {
+        results: args.checks.map((c) => ({
+          id: c.id,
+          found: true,
+          exitCode: 0,
+          timedOut: false,
+          stdout: "v24.1.0",
+          output: "",
+        })),
+      };
+    },
+  } as unknown as Pick<RemoteWork, "taskless">;
+  const generator = {
+    state: () => ({ state: "idle", error: null, dropped: 0, capped: 0 }),
+    start: vi.fn<(projectId: string) => void>(),
+    idle: () => Promise.resolve(),
+  } satisfies ChecklistGenerator;
+  const checks = createProjectChecks({
+    services: () => services,
+    machines,
+    work,
+    generator,
+    bus: { publish: () => {} } as unknown as EventBus,
+    now: () => clock.now,
+    log: { warn: () => {} },
+  });
+  return { clock, project, machine, checkout, sent, hold, gate, generator, checks };
+}
+
+const minutes = (n: number) => n * 60_000;
+
+describe("the board running a project's checks", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("runs them on each set-up machine at start, then every 10 minutes, never twice at once", async () => {
+    const { clock, sent, hold, gate, checks } = setup();
+    checks.start();
+    await checks.idle();
+    expect(sent).toEqual([["a"]]);
+
+    clock.now = minutes(5);
+    await vi.advanceTimersByTimeAsync(minutes(5));
+    expect(sent).toHaveLength(1);
+
+    hold();
+    clock.now = minutes(10);
+    await vi.advanceTimersByTimeAsync(minutes(5));
+    expect(sent).toHaveLength(2);
+    // Still going ten minutes on: the tick doesn't start another beside it.
+    clock.now = minutes(25);
+    await vi.advanceTimersByTimeAsync(minutes(15));
+    expect(sent).toHaveLength(2);
+    gate.release();
+    await checks.idle();
+    checks.stop();
+  });
+
+  it("doesn't run them on a machine that isn't connected, or where the folder isn't ready", async () => {
+    const { machine, checkout, sent, checks } = setup();
+    machine.connection = "unreachable";
+    checks.runNow("p");
+    machine.connection = "connected";
+    checkout.state = "missing";
+    checks.runOn("m");
+    await checks.idle();
+    expect(sent).toEqual([]);
+  });
+
+  it("runs again with the checklist as it is now when it is saved while a run is going", async () => {
+    const { project, sent, hold, gate, checks } = setup();
+    hold();
+    checks.runNow("p");
+    // The user accepts a second check while the first run is still on the machine.
+    project.checklist = { ...project.checklist!, checks: [check("a"), check("b")] };
+    checks.runNow("p");
+    expect(sent).toEqual([["a"]]);
+    gate.release();
+    await vi.waitFor(() => expect(sent).toEqual([["a"], ["a", "b"]]));
+    await checks.idle();
+    expect(checks.forMachine("m", "p")?.rows.map((r) => [r.id, r.state])).toEqual([
+      ["a", "ok"],
+      ["b", "ok"],
+    ]);
+  });
+
+  it("runs every project's checks on a machine for its card's Check now", async () => {
+    const { clock, sent, checks } = setup();
+    checks.runNow("p");
+    await checks.idle();
+    // Well inside the 10 minutes: Check now doesn't wait for the schedule.
+    clock.now = minutes(1);
+    checks.runOn("m");
+    await checks.idle();
+    expect(sent).toEqual([["a"], ["a"]]);
+  });
+
+  it("has an agent propose a checklist the first time the project is set up, and runs the checks there", async () => {
+    const { project, sent, generator, checks } = setup();
+    checks.checkoutSet("m", "p");
+    await checks.idle();
+    expect(generator.start).not.toHaveBeenCalled();
+    expect(sent).toEqual([["a"]]);
+
+    project.checklist = null;
+    checks.checkoutSet("m", "p");
+    expect(generator.start).toHaveBeenCalledWith("p");
+  });
+});

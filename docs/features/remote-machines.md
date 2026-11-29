@@ -567,11 +567,75 @@ brew), then `checked`. The status gains `os` and `readiness` (items `{id, group,
 `cli:<harness>`), both read tolerantly: null from an older runner, an item this board can't read dropped. On Windows
 nothing runs: tmux reads as missing, since sessions there can't hold one.
 
-**Fix commands** come from one table, `installFix`: `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
+**Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`, `sudo apt install tmux`, `sudo dnf install
 tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux` (gh is `github-cli` on pacman and apk),
 and npm for the CLIs (`npm install -g @openai/codex`). A login that is out gives its own (`claude`, `codex login`,
 `gh auth login`, `gh auth setup-git`). Each is shown with Copy and where to run it, on the machine or on this one.
-Nothing is run from here; the user does it, and the board checks again within a minute.
+The user runs it, and the board checks again within a minute, unless the board can run it for them
+([below](#fixing-from-the-board)).
+
+#### Fixing from the board
+
+Some of those commands the board can have the machine run (**Fix**), and some an agent there can finish without sudo
+(**Fix with agent**). Logins that open a browser or ask for a password, anything that needs sudo, and `ssh-copy-id`
+(which runs here) stay the user's, shown only as the command to copy.
+
+- **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `gh-setup-git`). The board sends the
+  id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the same table with
+  its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
+  Homebrew installs, npm installs of the CLIs, and `gh auth setup-git`. Anything else is refused on both sides with
+  "run `…` yourself"; an id outside the list doesn't parse.
+- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
+  card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
+  service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
+  missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
+  (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
+  Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`: `command -v
+  tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
+  of the output, secrets taken out.
+- **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
+  the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
+  `Bash(*"sudo *)`, …), no MCP servers
+  (`--strict-mcp-config`, so not the board's either), only the user's own settings, at most 30 turns and $1, and the
+  same no-prompt environment. Its prompt names the item, the usual command (and that it needs sudo), what the failed
+  Fix printed if there was one, the rules (no root, install under the home folder, put a folder on `PATH` in
+  `~/.profile`) and the check that means done. The check runs again when it ends. It runs on Claude Code's default
+  model, so it adds nothing to `OperationId`.
+- **What keeps the agent from becoming root.** The deny rules match commands as written, so they are a guard rail.
+  - **On Linux** the agent starts under `setpriv --no-new-privs` (util-linux): no setuid helper (sudo, su, doas,
+    pkexec) can raise its privileges, whatever sudoers or doas.conf say. Without `setpriv` it doesn't start.
+  - **Everywhere** it runs only where becoming root asks for a password, with nothing that could give one. The
+    runner's readiness check (`SUDO_CHECK_SCRIPT`, through the login shell, stdin closed) says `passwordless` for
+    `sudo -n true`, for `sudo -n -l` (which lists without a password only when some entry is NOPASSWD, as in
+    `NOPASSWD: /usr/bin/apt`), for `doas -n true`, and for membership of the docker, lxd or incus-admin groups, whose
+    sockets are root; `asks` otherwise, or `none` with neither sudo nor doas there. It is sent as `sudo` in
+    `/machine/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
+    password is logged as a failed attempt. `fix-with-agent` asks again just before it starts and refuses
+    `passwordless`, and an answer it couldn't get.
+  - Not covered: polkit rules that let this user act as root without authenticating (run0, systemctl) are rare on a
+    machine nobody is logged in to, and aren't probed.
+- **What is offered** is `fixOffer(machine, row, fixFailed)`: Fix where the plan is one the board may run; Fix with
+  agent only where Fix can't do the item (it needs sudo, the package manager isn't known, or that Fix failed), never
+  on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
+  Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. The board checks
+  the same before it sends anything (`integrations/machines/fixes.ts`).
+- **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
+  offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
+  with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
+  the row with its output until dismissed, and the row stays under Needs you until then, even once its check
+  passes. A row with no fix id (a login in a browser, `ssh-copy-id`), or on a runner without `prerequisiteFixes`,
+  keeps its command and Copy.
+- **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
+  `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
+  check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
+  forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
+  printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
+  an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
+  (npm installing outside the login shell's `PATH`) counts as failed. When one ends the board reads the machine's
+  status again, so the card's row shows the check's new answer at once.
+- **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
+  offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.
 
 **The ssh check** is the board's (`checkSsh` in `integrations/machines/index.ts`): a BatchMode `ssh` on the route a
 session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
@@ -695,11 +759,12 @@ the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual)
 attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
 poller read of them: each side polls for itself, except a session that ran on the machine, whose status is the
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
-archiving and deleting. A held task can't be archived (by itself, with its epic, or by Autopilot's Auto-archive),
-deleted, moved to another project or made an epic, and its project can't be archived or deleted, until it is taken
-back (a finished one comes back by itself: [handing a finished task back](#handing-a-finished-task-back)); its epic
-and its place in the lane change on the
-board without the machine hearing of it. Pasted images are sent beside the copy
+archiving and deleting. Archiving a held task (by itself or with its epic), deleting it and moving it to another
+project wait until the machine gives it back, and are then done ([archiving, deleting and moving a held
+task](#archiving-deleting-and-moving-a-held-task)); Auto-archive skips it, and a finished one comes back by itself
+([handing a finished task back](#handing-a-finished-task-back)). It can't be made an epic, and its project can't be
+archived or deleted, until it is taken back. Its epic and its place in the lane change on the board without the
+machine hearing of it. Pasted images are sent beside the copy
 ([below](#images)); token usage travels with the log's entries, not in the state.
 
 **Tasks it points at.** A held task's epic, its blockers, the tasks it blocks and the one it was closed against
@@ -974,7 +1039,9 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   `releaseIfIdle` capability (an older runner's tasks wait for the user to pull them back), and is settled
   ([after a wake](#after-a-wake)): what is judged is the board's copy of each task.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
-  (`"wont_do"`), and that nothing on the board's side still works on: no busy agent link (`agentAtWorkOn`, which
+  (`"wont_do"`), or that has an archive, delete or move [waiting for it](#archiving-deleting-and-moving-a-held-task)
+  (released with `ifIdle=1` and no `handBack`, so nothing is cleaned up there), and that nothing on the board's side
+  still works on: no busy agent link (`agentAtWorkOn`, which
   includes a session on the machine, whose status travels), no board run queued or going, and no run
   [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
   correction may change the task.
@@ -997,6 +1064,50 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
 - **What it says.** The board logs `released {machine, handedBack, kept}` as the machine: "devbox handed this back:
   done", with ". Kept 1 worktree there with work not pushed: <path>" when it kept any.
 
+### Archiving, deleting and moving a held task
+
+Archive, unarchive, delete and move to another project are the board's to do, and doing them under the machine would
+take the task out from under it, so on a held task none is refused: each **waits** for the machine to give the task
+back, and is then done (`services/heldIntents.ts`). Archiving a task's epic, moving it, or deleting it with its tasks
+waits the same way for each held task it takes along. The same goes for every way in: the panel and card, a bulk
+action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `services/heldEdits.ts`
+(`waitForHeldTasks`, board only) wraps `tasks.update`, `tasks.delete` and `tasks.archiveFinishedEpic`.
+
+- **Recording.** The call records an intent in `held_intents` (the held task it waits for, the task it is done to,
+  the action and its arguments, who asked and when; one `group_id` for rows recorded together), logs `intent_waiting`
+  on the target, and returns at once: an update returns the task's detail with what it asked still undone, and a
+  delete returns `{deleted, waiting}`. The rest of an update goes to the machine as any edit does, in the same write:
+  an update whose other fields are refused leaves nothing waiting. What would be refused once the task is back is
+  refused now: an epic with open tasks, a move into an epic of another project or an archived one. So is any of them
+  on a machine without the `releaseIfIdle` capability ("<machine> runs a version that can't give #N back by itself;
+  update it, or take #N back first"), since nothing would take the task back for it. Asking again for what already waits changes nothing; a new move replaces
+  the one waiting; unarchiving, or moving back to the task's own project, takes the waiting one back
+  (`intent_cancelled`).
+- **Carrying out.** Whenever a hold ends, whatever ended it, `heldIntents.applyDue` does what waited for tasks no
+  machine holds any more (after each read of a machine's log, a release, a pull-back, a machine's removal, and once
+  when the board starts), in the order asked, through the ordinary services (now unheld, so nothing waits again).
+  For an epic's action it waits until the last held task of its group is back. One that can't be done any more
+  (the epic got an open task meanwhile) logs `intent_failed` with the reason. The board takes the task back for it in
+  its [hand-back pass](#handing-a-finished-task-back), with `ifIdle`: while the machine is online that is within a
+  pass, once nothing works on the task there; while it is offline, after it is back. A **pull-back by hand**, by force
+  too, does it right after the release: deleting a task whose machine is offline offers **Take it back without
+  <machine> and delete now**, which deletes, then takes it back by force (with the usual warning that the machine's
+  unsent changes are lost).
+- **Not carried out.** A task moved to another board while held drops its intents with its hold
+  (`transfers.applyTransfer`). Like `task_holds`, `held_intents` isn't in a backup, and a restore clears it.
+- **Seeing and cancelling.** `TaskHold.intents` lists them on the held task; an epic waiting for held tasks of it
+  has `TaskSummary.waitingOnHeld` (the action, the held tasks, their machines), shown as the same badge on its card,
+  a line with **Cancel** under its panel's header, and "Waiting for #3 to come back from engine: archive" in
+  `get_task`. The card shows the number's warning dot and an
+  **Archiving**, **Moving** or **Deleting** badge where **Archived** goes; the hover and the panel's chip count them
+  with the edits waiting; the chip's popover lists each with **Cancel**
+  (`DELETE /api/tasks/:id/held-intents/:intentId`, or `?action=` on `/held-intents` for the toast's Cancel).
+  `get_task` says "Waiting for <machine>: archive".
+- **Moving to another board** is made on the other board, which can't reach this one's machine, so it can't wait:
+  the board publishes who holds what (`heldBy` in `machine.json`), and the other board's Move tasks dialog refuses
+  the move with "<machine> holds it there: take it back from <machine> on that board first". Archiving or deleting
+  a project with held tasks is still refused.
+
 ### Where a task ran
 
 A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
@@ -1013,8 +1124,9 @@ the machine is removed; a backup leaves out only the machine's id, which means n
 the board ends the hold when it applies that entry, after everything before it. With `{"force": true}` the board
 doesn't wait: the hold ends at once, the queued edits stay as the task's state, and whatever the machine changed
 since it was last read is lost; the machine drops its copy when it is next reached. Removing a machine takes back
-its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, so another board
-won't [move it](backup.md#moving-tasks-between-machines).
+its tasks by force. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
+to take it back from.
 
 ### Projects on a machine
 
@@ -1069,6 +1181,114 @@ blocked; a runner refuses a hand-over without `checkouts: true` from an older bo
 
 A task made on the runner names its project the same way (the board's id, else its repository), which is how the
 board finds its own.
+
+### A project's checklist
+
+What a project needs on a machine beyond the machine's own tools ([Ready for](#ready-for)) depends on its stack: a
+pnpm version, a Node version, a Rust toolchain. Engine had no pnpm, and the agent on #198 fell back to
+`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent proposes once from the
+repository and the board then runs on every machine the project is set up on, with no agent
+([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)).
+
+```text
+ board                                                          runner
+ the user sets the project's folder up on a machine
+   └─ no checklist yet: the Project checklists operation reads the board's checkout ─► drafts on the project
+ the user accepts each draft (PUT /api/projects/:id/checklist)
+ every 10 minutes, on demand, after an edit, when a folder is set
+   └─ remoteWork.taskless(project.checks, accepted checks) ──────► each program found on a login shell's PATH,
+        ◄── what each run showed                                  run without a shell, 15 seconds each
+   judged against the checklist as it is now (evaluateCheck)
+```
+
+**A check** (`ProjectCheck` in `packages/contracts/src/projectChecks.ts`) is typed, never a command line:
+
+| Field                  | Means                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `label`                | What it checks, in a few words ("pnpm 11")                                                  |
+| `program`              | A bare name on the PATH (`CHECK_PROGRAM`): no folder, so nothing from the checkout runs      |
+| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ + , -`, so no path)    |
+| `expect.exitCode`      | The exit code it must end with                                                              |
+| `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none         |
+| `expect.stdoutMatches` | A regular expression what it printed must match (stdout, else stderr); null for none        |
+| `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
+| `accepted`             | False for the agent's drafts, which never run                                               |
+
+Beyond its shape, a check **only asks a tool for its version or a package manager for one setting** (`checkRefusal`,
+an allowlist by program and arguments): `<program> --version` or `-version`, `<program> version` for `go`, `docker`,
+`deno`, `helm`, `kubectl`, `terraform`, `dotnet` and `npm`, and `<npm|pnpm|yarn|bun> config get <name>`; never no
+arguments or `-v`. Every schema a check passes through holds it (the agent's answer, the save route, the stored list),
+and so does `project.checks` on the machine ([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)
+says why). A stored list keeps its other checks when one no longer passes (`readChecklist`).
+
+The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
+proposed checks and the **stack fingerprint** it read then. It is written only through the board's REST routes;
+`projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
+
+**Proposing checks** (`integrations/projectChecklist.ts`) is the `projectChecklist` operation (Settings → Agents →
+Models → Board tools, light tier by default): read-only, isolated and under the untrusted lockdown, since a
+repository's files are text anyone with commit access wrote; in the board's checkout of the project; with a $0.25
+budget and four minutes; ephemeral, its cost recorded as the board run `checklist` (Usage and Stats show it as
+Project checklists). It starts by itself the first time a project with no checklist is set up on a machine
+(`projectChecks.checkoutSet`, from Set up and after a clone), and again only on Regenerate. Its answer is read row by
+row against the same rules as the user's checks: a row that breaks them is dropped and counted (`generation.dropped`),
+and a run whose every row broke them fails with that. A proposal keeps at most 10 checks (`PROJECT_PROPOSAL_MAX`), and
+the list at most 20; what doesn't fit is counted apart (`generation.capped`), and the page says both. What is kept
+goes in as drafts (`proposeChecks`): the user's accepted checks stay, the drafts from before go, and a proposal that
+repeats an accepted check is left out.
+
+**Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
+the project, so it runs in its checkout there. The runner finds each program on the PATH a login shell has (the
+readiness check's shell, with `EXTRA_PATH` in front; `createLoginPath`, read at most once a minute; the server's own
+on Windows, with `PATHEXT`), runs it with no shell and 15 seconds at most, one after another, and sends back whether it
+was found, its exit code, the start of its stdout (2,000 characters) and the end of what it printed. A Windows `.cmd`
+or `.bat` (npm's and corepack's shims) runs through `cmd.exe /d /c`, which the argument rules keep from reading
+anything as syntax. Nothing a check runs may install: corepack's download, its prompt and its auto-pin are off
+(`COREPACK_ENABLE_NETWORK=0`, `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`, `COREPACK_ENABLE_AUTO_PIN=0`), and so are update
+notifiers. With them off, `pnpm --version` in a project that pins a pnpm corepack hasn't got fails, which is the
+answer: that pnpm isn't there.
+
+**Judging** happens on the board (`evaluateCheck`), against the checklist as it is now: `missing` (not on the PATH),
+`failing` (another exit code, a lower version, output that doesn't match), `unknown` (no answer within 15 seconds,
+or not run since it was accepted or its program or arguments changed), else `ok`, each with a sentence. A changed
+expectation reads at once; a changed program reads "Not checked yet" until it runs again, which a save starts. The
+version and the regular expression are looked for in stdout first, then in the end of what it printed, stderr
+included, since some tools report there (`java -version`).
+
+**The schedule** (`integrations/machines/projectChecks.ts`) looks every minute, with background work on, for a
+project with accepted checks and a machine where its folder is `ready`, connected and not a board's own runner, last
+tried over 10 minutes ago. `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just
+set and the card's Check now (`POST /api/machines/:id/project-checks`, every project on that machine). Asked again
+while a run is going there, the board runs once more when it ends, with the checklist as it is then: the run going
+was sent what was accepted when it started. Results are kept in memory on the board, like the checkouts, and each run
+publishes `machines.changed`. A
+runner from before #228 refuses the operation ("doesn't know the operation \"project.checks\"; update it"), which
+shows as the machine's `error` for the project.
+
+**Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
+(by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
+`.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
+`engines` and `volta`, and go.mod's `go` and `toolchain` lines. When the board's checkout no longer matches the one the
+checklist was proposed from, the view says it may be out of date (`stale`). Only the board's checkout counts: it is
+what Regenerate reads, so Regenerate clears it; a machine's checkout on another branch is that machine's business.
+Nothing proposes checks again by itself.
+
+| Route                                       | Does                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /api/projects/:id/checklist`           | `ProjectChecklistView`: the checklist, the agent's run, `stale`, each machine's rows |
+| `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new |
+| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                     |
+| `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                             |
+
+`GET /api/machines/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
+off or has no accepted check, or the folder isn't set up there).
+
+**Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
+a folder): Regenerate and the on/off switch, the agent's run and the out-of-date callout, then the checks, drafts dashed
+with Accept / Edit / Discard, accepted ones with a badge per machine. On a machine's card, the project's row in
+[Projects](#projects-on-a-machine) gets a badge (`checksBadge`: "2 of 3 checks pass") and Show checks; a check that
+fails or is missing joins [Ready for](#ready-for)'s Needs you (`projectNeeds`), named with its project and with its
+fix to run in the project's folder there. There is no tile per project: the list grows only with what is wrong.
 
 ### Work on the machine
 
@@ -1214,13 +1434,18 @@ errors of a restart start with "The board restarted", so they don't count toward
 
 **Runs.** The board's runner is wrapped (`remoteWork.runner`): a request whose task is held goes to its machine,
 anything else (a task the board holds, a run with no task, a nudge into a T3 thread) runs here. On the machine
-`runnerWork` hands it to the same `createAutopilotRunner`, so the worktree is under the runner's data dir
-(`<data dir>/worktrees`), with the push guard and, for a run that has them, run tools minted and served by the
-runner itself. Three things differ from a run on a board:
+`runnerWork` hands it to the machine's runner (`createMachineRunner`, which its own Autopilot's runs go through too)
+and on to the same `createAutopilotRunner`, so the worktree is under the runner's data dir (`<data dir>/worktrees`),
+with the push guard and, for a run that has them, run tools minted and served by the runner itself. Three things
+differ from a run on a board:
 
-- It is always headless. An automation set to T3 Code still runs, and its detail says "Ran headless on devbox".
+- It runs in the machine's own T3 Code only when it can ([below](#t3-code-threads-from-autopilot)), else headless:
+  an automation set to T3 Code still runs, and its detail says why ("Ran headless on devbox: its T3 Code isn't
+  connected."). A machine from before this (no `t3Runs` capability) is sent every job headless, and the board's note
+  says to update it.
 - It starts from origin's copy of its base, after a fetch: the default branch, the epic's integration branch
-  (`prBase`) or the base the automation named, by the rules a board uses. Nothing names `origin/main`.
+  (`prBase`) or the base the automation named, by the rules a board uses, and a T3 thread's worktree the same way
+  (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
 - The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) on top of the CLI's own
   servers, since a machine set up only as a runner has no registration for it.
 
@@ -1364,8 +1589,8 @@ the machine, where its engine then picks the work up again. A retry the machine 
 the board's run its key back. A retry of a pinned automation's task-less run (the machine's own, or one from before the pin it has as
 history) goes in the config (`retried`, for a week) and the runner retires the same run.
 
-**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, headless and from
-origin (`asRunnerRequest`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
+**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, from origin and in
+its T3 Code or headless (`createMachineRunner`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
 and the board keeps it under the same id with `machine_id` and `machine_name` set (`autopilot.keepFromMachine`). A run
 the board sent as a job isn't logged: the board has it. Such runs show "on devbox" in the run history and the task's
 Autopilot section. The board's limits, `recover` and worktree cleanup leave them out, and the board counts each
@@ -1420,6 +1645,55 @@ button name such machines.
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
 automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
+
+#### T3 Code threads from Autopilot
+
+An automation set to T3 Code or Auto starts its run on the machine as a thread in the machine's own T3 Code, which
+shows in the user's T3 app like any thread there, when all of these hold, checked in this order (`createT3Blocker` in
+`runnerWork.ts`):
+
+- the machine's T3 Code is `connected` ([its states](#connecting-it-from-the-board)), looked at again first when it
+  isn't, since the cached status can be a minute stale and is empty just after a restart;
+- it has the task's project, found as a launch finds it (`T3Integration.projectFor`: by folder, the stored one, then
+  another clone, [its project in T3 Code](#its-project-in-t3-code));
+- an agent in the thread can reach this runner's MCP server, which its prompt needs to read the task: a thread gets
+  only the servers the user's CLI config there names, unlike a headless run, which is given the runner's own. So some
+  CLI found on the machine must have an entry pointing at the runner (`agentMcpBlocker`, from the providers' check,
+  cached a minute). Which CLI T3 Code will run isn't known before the launch, so any one counts. One pointing at a
+  board on the same machine doesn't. A board's own runner skips this: its board passes such calls on to it
+  ([a board that is also a runner](#a-board-that-is-also-a-runner)).
+
+Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
+
+| Detail                                                                                              | When                                  |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Ran headless on engine: its T3 Code isn't connected.                                                | No token                              |
+| Ran headless on engine: T3 Code isn't running there.                                                | Not found, or not answering           |
+| Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
+| Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
+
+A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
+may not run T3 Code there at all and the work still gets done. A run that can only be headless (read-only, with tools
+or structured output) stays headless without asking. The thread is linked with `ref.machine` like any the machine
+starts, polled there, and its snapshot reaches the board with the task's state. So the machine's Start planned keeps
+its slot taken while the thread works (`workingAgents`: its own runs have no `machine`), Review PRs waits on it
+(`prWaitsForAgent`), and the board counts it against the machine's limits (`machineAgentHold`).
+
+**Nudges.** Fix PRs on the machine nudges the task's thread (`implementingThread`) through the machine's own T3 Code
+whenever that thread is in it (`isOwnThread`: it names this machine, or names none and is in the environment its T3
+Code reports, as a board's own runner's threads are). It is nudged as a board nudges one, whatever T3 Code's state or
+the project mapping: a T3 Code that is briefly down (restarting) is waited for, up to ten minutes, and one that refuses
+fails the run. It never starts a second agent on the PR's branch beside a thread that may pick up again, and a stale
+thread isn't nudged at all (Fix PRs' `liveThread` needs a snapshot seen lately). Only a thread in another T3 Code (the
+board's, from before the hand-over) can never be messaged from there, so the fix starts afresh from the PR's branch,
+which Fix PRs names on every request, as a T3 thread of its own when it can, else headless; its detail says "Started
+afresh on engine: the task's T3 Code thread is in another T3 Code." The run's `via` is then `t3` or `headless`, not
+`nudge`.
+
+An agent in such a thread uses whatever MCP servers the user's CLI config on the machine names, like a thread the user
+starts there: the runner's own MCP endpoint is passed only to its headless runs, hence the check above.
 
 #### Orchestrate while the board is away
 
@@ -1879,9 +2153,12 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
 | `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
 | `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
-| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, `installFix`, the card's groups, `cliSessionAvailability` |
+| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer` |
+| `packages/contracts/src/machineFixes.ts` | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API |
+| `apps/server/src/integrations/machines/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
+| `apps/server/src/integrations/machines/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
 | `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
-| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use and the OS        |
+| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
 | `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
 | `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
 | `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
@@ -1899,12 +2176,17 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
 | `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
 | `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
+| `packages/contracts/src/projectChecks.ts` | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the board's view |
+| `apps/server/src/integrations/projectChecklist.ts` | The agent that proposes a project's checks from its repository |
+| `apps/server/src/integrations/machines/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
+| `apps/server/src/integrations/stackFingerprint.ts` | What a checklist was made from: lockfiles, version files, CI workflows |
+| `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks |
 | `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
 | `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
-| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings |
+| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
 | `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
 | `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
 | `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |

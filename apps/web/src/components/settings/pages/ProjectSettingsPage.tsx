@@ -32,6 +32,7 @@ import {
 } from "../settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
 import { useUnarchiveProject } from "../useArchivedProjects";
+import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
 import { ProjectMachineFolderRows } from "~/components/settings/ProjectMachineFolderRows";
 import { ProjectRunOnRow } from "~/components/settings/ProjectRunOnRow";
 
@@ -232,6 +233,7 @@ function ProjectSections({ project }: { project: Project }) {
           />
         </SettingsSection>
       </SettingsSubsection>
+      <ProjectChecklistSection project={project} />
       <SettingsSubsection id="project.overrides">
         <SettingsSection id="project.overrides.settings" title="This project's overrides">
           {settings ? (

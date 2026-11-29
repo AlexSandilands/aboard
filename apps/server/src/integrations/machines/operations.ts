@@ -1,6 +1,14 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { CLONE_PROJECT_OPERATION, type MachineOperationSpec } from "@repo/contracts";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { delimiter as hostDelimiter, dirname, extname, join } from "node:path";
+import {
+  CLONE_PROJECT_OPERATION,
+  PROJECT_CHECK_STDOUT_MAX,
+  PROJECT_CHECK_TIMEOUT_MS,
+  PROJECT_CHECKS_OPERATION,
+  type MachineOperationSpec,
+  type ObservedCheck,
+  type ProjectChecksResult,
+} from "@repo/contracts";
 import type { z } from "zod";
 import { captureProcess } from "../captureProcess.ts";
 import { redact } from "../claudeTranscript.ts";
@@ -28,6 +36,8 @@ export interface OperationExec {
   /** The start of stdout, with secrets taken out. */
   stdout: string;
   stdoutTruncated: boolean;
+  /** It was stopped at its own `timeoutMs`. */
+  timedOut: boolean;
 }
 
 export interface OperationContext<Args> {
@@ -41,13 +51,22 @@ export interface OperationContext<Args> {
   update: JobUpdate;
   /**
    * Runs a program (no shell) in `cwd`, or a folder of the operation's choosing, to its end. Its environment is the
-   * server's without the board's own variables and inherited git config; its output is capped and has secrets taken
-   * out.
+   * server's without the board's own variables and inherited git config, with `env` on top, or `env` alone with
+   * `cleanEnv`; its output is capped and has secrets taken out.
    */
   exec: (
     exe: string,
     args: string[],
-    opts?: { cwd?: string; env?: Record<string, string>; stdin?: string; onOutput?: (text: string) => void },
+    opts?: {
+      cwd?: string;
+      env?: Record<string, string>;
+      /** `env` is the whole environment, not added to the server's. */
+      cleanEnv?: boolean;
+      stdin?: string;
+      onOutput?: (text: string) => void;
+      /** Stops this program sooner than the job's own timeout. */
+      timeoutMs?: number;
+    },
   ) => Promise<OperationExec>;
 }
 
@@ -60,9 +79,12 @@ export interface MachineOperation<Args extends z.ZodType = z.ZodType> {
 export const defineOperation = <Args extends z.ZodType>(operation: MachineOperation<Args>): MachineOperation<Args> =>
   operation;
 
-/** The operations this version does, given what they need of the runner (#203's fixes and #228's checks join them). */
-export function machineOperations(deps: { folders: FolderRules }): readonly MachineOperation[] {
-  return [cloneProjectOperation(deps.folders)];
+/**
+ * The operations this version does, given what they need of the runner, but for the fixes (`fixOperations`, which
+ * build on these types) that `createIntegrations` adds.
+ */
+export function machineOperations(deps: { folders: FolderRules; checks: CheckHost }): readonly MachineOperation[] {
+  return [cloneProjectOperation(deps.folders), projectChecksOperation(deps.checks)];
 }
 
 /** The last thing git said of its progress ("Receiving objects:  42% (420/1000)"), without what follows it. */
@@ -139,10 +161,10 @@ export function operationExec(cwd: string, signal: AbortSignal, deadline: number
       exe,
       args,
       cwd: opts.cwd ?? cwd,
-      env: childEnvironment(opts.env ?? {}),
+      env: opts.cleanEnv ? (opts.env ?? {}) : childEnvironment(opts.env ?? {}),
       ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
       ...(opts.onOutput ? { onOutput: opts.onOutput } : {}),
-      timeoutMs: Math.max(1, deadline - Date.now()),
+      timeoutMs: Math.max(1, Math.min(opts.timeoutMs ?? Infinity, deadline - Date.now())),
       tail: OPERATION_OUTPUT_TAIL,
       signal,
     });
@@ -153,6 +175,124 @@ export function operationExec(cwd: string, signal: AbortSignal, deadline: number
       output: redact(got.output),
       stdout: redact(got.stdout.slice(0, OPERATION_STDOUT_MAX)),
       stdoutTruncated: got.stdoutTruncated || got.stdout.length > OPERATION_STDOUT_MAX,
+      timedOut: got.timedOut,
     };
   };
+}
+
+// --- A project's checks (#228, docs/features/remote-machines.md#a-projects-checklist) ---
+
+/** What a project's checks need of the machine: where a session finds programs, and how this OS runs them. */
+export interface CheckHost {
+  /** A login shell's PATH (createLoginPath). */
+  loginPath: () => Promise<string>;
+  platform: NodeJS.Platform;
+  /** Windows: the extensions a bare name may have (`PATHEXT`), and the shell `.cmd` and `.bat` files need. */
+  pathExt?: string;
+  comSpec?: string;
+  /** How long one check may run; PROJECT_CHECK_TIMEOUT_MS unless a test says less. */
+  checkTimeoutMs?: number;
+}
+
+/**
+ * What a check runs with on top of the server's environment: the login shell's PATH, and nothing that installs or
+ * prompts. Corepack would otherwise download the package manager a project pins the first time it is asked its
+ * version.
+ */
+export const checkEnvironment = (path: string): Record<string, string> => ({
+  PATH: path,
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  COREPACK_ENABLE_NETWORK: "0",
+  COREPACK_ENABLE_AUTO_PIN: "0",
+  NO_UPDATE_NOTIFIER: "1",
+  npm_config_update_notifier: "false",
+});
+
+const runnable = (path: string, platform: NodeJS.Platform): boolean => {
+  try {
+    if (!statSync(path).isFile()) return false;
+    if (platform !== "win32") accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The file a bare program name runs, looked up on `path` the way a shell would: the first folder that has it
+ * (executable), and on Windows with each of `PATHEXT`'s extensions unless the name has one. Null when none has it.
+ */
+export function resolveProgram(
+  program: string,
+  path: string,
+  platform: NodeJS.Platform,
+  pathExt = ".COM;.EXE;.BAT;.CMD",
+): string | null {
+  const windows = platform === "win32";
+  const folders = path.split(windows ? ";" : platform === process.platform ? hostDelimiter : ":").filter(Boolean);
+  const exts = windows && !extname(program) ? pathExt.split(";").filter(Boolean) : [""];
+  for (const folder of folders) {
+    for (const ext of exts) {
+      const candidate = join(folder, program + ext);
+      if (runnable(candidate, platform)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * How a resolved program is started without a shell. A Windows `.cmd` or `.bat` (npm's and corepack's shims, like
+ * `pnpm.cmd`) only runs through cmd.exe; a check's arguments can't hold anything cmd reads as syntax (CHECK_ARG), so
+ * passing them through it runs them as given.
+ */
+export function checkInvocation(
+  file: string,
+  args: readonly string[],
+  host: Pick<CheckHost, "platform" | "comSpec">,
+): { exe: string; args: string[] } {
+  if (host.platform === "win32" && /\.(cmd|bat)$/i.test(file)) {
+    return { exe: host.comSpec ?? "cmd.exe", args: ["/d", "/c", file, ...args] };
+  }
+  return { exe: file, args: [...args] };
+}
+
+/**
+ * `project.checks`: each of a project's accepted checks in its checkout here, one after another, each with its own
+ * timeout. What each showed goes back to the board, which judges it; nothing here installs or fixes anything.
+ */
+export function projectChecksOperation(host: CheckHost): MachineOperation<typeof PROJECT_CHECKS_OPERATION.args> {
+  return defineOperation({
+    spec: PROJECT_CHECKS_OPERATION,
+    async run({ args, exec, signal }): Promise<ProjectChecksResult> {
+      const path = await host.loginPath();
+      const env = checkEnvironment(path);
+      const results: ObservedCheck[] = [];
+      for (const check of args.checks) {
+        signal.throwIfAborted();
+        const file = resolveProgram(check.program, path, host.platform, host.pathExt);
+        if (!file) {
+          results.push({ id: check.id, found: false, exitCode: null, timedOut: false, stdout: "", output: "" });
+          continue;
+        }
+        const invocation = checkInvocation(file, check.args, host);
+        const got = await exec(invocation.exe, invocation.args, {
+          env,
+          timeoutMs: host.checkTimeoutMs ?? PROJECT_CHECK_TIMEOUT_MS,
+        }).catch((error: unknown) => {
+          if (signal.aborted) throw error;
+          // It was there and wouldn't start (a broken shim): it ran and failed, as far as the user can tell.
+          return { exitCode: 127, output: String(error), stdout: "", stdoutTruncated: false, timedOut: false };
+        });
+        results.push({
+          id: check.id,
+          found: true,
+          exitCode: got.timedOut ? null : got.exitCode,
+          timedOut: got.timedOut,
+          stdout: got.stdout.slice(0, PROJECT_CHECK_STDOUT_MAX),
+          output: got.output.slice(-500),
+        });
+      }
+      return { results };
+    },
+  });
 }

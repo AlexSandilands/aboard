@@ -184,6 +184,7 @@ export const OperationId = z.enum([
   "customDetached",
   "issueImport",
   "ask",
+  "projectChecklist",
   "launch",
 ]);
 export type OperationId = z.infer<typeof OperationId>;
@@ -258,6 +259,13 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   },
   // The user's own question, answered in an empty folder.
   ask: { label: "Ask", needs: ["outputSchema", "readOnly"], taskScoped: false, default: { tier: "light" } },
+  projectChecklist: {
+    label: "Project checklists",
+    // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.
+    needs: ["outputSchema", "untrusted"],
+    taskScoped: false,
+    default: { tier: "light" },
+  },
 };
 
 /** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to tool rules. */

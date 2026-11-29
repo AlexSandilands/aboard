@@ -5,6 +5,8 @@ import {
   type AppSettings,
   type Machine,
   type MachineCheckState,
+  type MachineProjectView,
+  type MachineFixProgress,
   type ProviderId,
   type ReadinessGroupState,
   type ReadinessGroupView,
@@ -15,11 +17,19 @@ import { useState, type Ref } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { useCheckMachineReadiness } from "~/state/machines";
+import {
+  useCheckMachineReadiness,
+  useMachineFixes,
+  useMachineProjects,
+  useRunMachineProjectChecks,
+} from "~/state/machines";
 import { useSettingsSelect } from "~/state/queries";
 import { CopyButton } from "../settingsLayout";
+import { useFixControls } from "./FixMenu";
 import { Part } from "./parts";
+import { needsYou } from "./fixMenu.logic";
 import { connectLine, groupNeeds, listWords, showConnectSummary } from "./machines.logic";
+import { projectNeeds } from "../projectChecklist.logic";
 
 // The machine card's "Ready for" part (docs/features/remote-machines.md#ready-for): a tile per kind of work the board
 // starts there, then only what needs the user, each with the command that fixes it; every check behind "Show all".
@@ -55,23 +65,47 @@ function MarkBadge({ mark }: { mark: Mark }) {
   );
 }
 
-/** One check: its mark, name and state, why, and the command that fixes it with where to run it. */
-export function CheckRow({ row, machineName }: { row: ReadinessRow; machineName: string }) {
+/**
+ * One check: its mark, name and state, why, and the command that fixes it with where to run it. Where the board can
+ * fix it (`fixes` given, the row has a fix id), a Fix menu takes the command's place.
+ */
+export function CheckRow({
+  row,
+  machine,
+  fixes,
+  where,
+}: {
+  row: ReadinessRow;
+  machine: Machine;
+  fixes: readonly MachineFixProgress[] | undefined;
+  /** Where to run the fix, when it's more than the machine ("in ~/Projects/app on engine"). */
+  where?: string | undefined;
+}) {
+  const machineName = machine.name;
+  const fix = useFixControls(machine, row, fixes);
+  // A project's check is named in words ("pnpm 11"); the machine's own are commands (`tmux`, `claude`).
+  const words = row.id.startsWith("project:") || row.id.startsWith("check:");
   return (
     <li className="flex min-w-0 items-start gap-2">
       <MarkBadge mark={CHECK_MARKS[row.state]} />
-      <div className="min-w-0">
-        <span className="font-mono text-xs break-words">{row.name}</span>{" "}
-        <span className="text-xs text-muted-foreground">{row.words}</span>
-        {row.detail ? <p className="text-xs break-words text-muted-foreground">{row.detail}</p> : null}
-        {row.fix ? (
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0">
+            <span className={cn("text-xs break-words", words ? "font-medium" : "font-mono")}>{row.name}</span>{" "}
+            <span className="text-xs text-muted-foreground">{row.words}</span>
+            {row.detail ? <p className="text-xs break-words text-muted-foreground">{row.detail}</p> : null}
+          </div>
+          {fix?.control}
+        </div>
+        {fix?.result}
+        {!fix && row.fix ? (
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
             <code className="min-w-0 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-xs break-all">
               {row.fix.command}
             </code>
             <CopyButton text={row.fix.command} label="Copy command" />
             <span className="text-2xs text-muted-foreground">
-              {row.fix.where === "here" ? "on this machine" : `on ${machineName}`}
+              {where ?? (row.fix.where === "here" ? "on this machine" : `on ${machineName}`)}
             </span>
           </div>
         ) : null}
@@ -93,6 +127,8 @@ function Tile({ group }: { group: ReadinessGroupView }) {
 }
 
 const NO_PROVIDERS: ProviderId[] = [];
+const NO_PROJECTS: MachineProjectView[] = [];
+const NO_FIXES: MachineFixProgress[] = [];
 const activeIds = (settings: AppSettings): ProviderId[] => settings.providers.filter((p) => p.enabled).map((p) => p.id);
 
 const providerNames = (ids: readonly ProviderId[]) => listWords(ids.map((id) => PROVIDERS[id].label));
@@ -109,8 +145,15 @@ export function ReadinessPart({
   anchorRef?: Ref<HTMLDivElement>;
 }) {
   const check = useCheckMachineReadiness();
+  const runProjectChecks = useRunMachineProjectChecks();
   const [all, setAll] = useState(false);
+  const canFix = machine.fixes !== null && machine.connection === "connected";
+  // Undefined where the machine can't fix anything: its rows then show their commands as before.
+  const fixes = useMachineFixes(machine.id, canFix).data?.fixes;
+  const fixesShown = canFix ? (fixes ?? NO_FIXES) : undefined;
   const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
+  // Each project's checks there that fail join the machine's own (#228): one list of what to fix on it.
+  const projects = useMachineProjects(machine.id).data?.projects ?? NO_PROJECTS;
   if (machine.connection === "needs-update" || !machine.logins) {
     return (
       <Part title="Ready for" ref={anchorRef}>
@@ -123,14 +166,30 @@ export function ReadinessPart({
     );
   }
   const view = machineReadiness(machine, providersInUse, active);
-  const missing = view.groups.flatMap((g) => g.missing);
+  // A row fixed from here stays until its result is dismissed, so it doesn't vanish as the check passes.
+  const projectRows = projectNeeds(projects);
+  const missing = [...needsYou(view, fixesShown), ...projectRows];
+  const folderOf = new Map(
+    projectRows.map((row) => {
+      const project = projects.find((p) => row.id.startsWith(`project:${p.projectId}:`));
+      return [row.id, project?.path ? `in ${project.path} on ${machine.name}` : undefined] as const;
+    }),
+  );
   const unknown = view.groups.every((g) => g.state === "unknown" || g.state === "ready") && missing.length === 0;
   return (
     <Part
       title="Ready for"
       ref={anchorRef}
       action={
-        <Button size="xs" variant="ghost" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={check.isPending}
+          onClick={() => {
+            check.mutate(machine.id);
+            runProjectChecks.mutate(machine.id);
+          }}
+        >
           {check.isPending ? "Checking…" : "Check now"}
         </Button>
       }
@@ -145,7 +204,7 @@ export function ReadinessPart({
           <p className="text-xs font-medium">Needs you</p>
           <ul className="grid gap-y-2">
             {missing.map((row) => (
-              <CheckRow key={row.id} row={row} machineName={machine.name} />
+              <CheckRow key={row.id} row={row} machine={machine} fixes={fixesShown} where={folderOf.get(row.id)} />
             ))}
           </ul>
         </div>
@@ -176,7 +235,7 @@ export function ReadinessPart({
               </p>
               <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
                 {group.rows.map((row) => (
-                  <CheckRow key={row.id} row={row} machineName={machine.name} />
+                  <CheckRow key={row.id} row={row} machine={machine} fixes={fixesShown} />
                 ))}
               </ul>
             </div>
@@ -187,8 +246,11 @@ export function ReadinessPart({
         {view.notChecked.length > 0
           ? `${providerNames(view.notChecked)} ${view.notChecked.length === 1 ? "isn't" : "aren't"} checked: nothing that runs on ${machine.name} uses ${view.notChecked.length === 1 ? "it" : "them"}. `
           : ""}
-        Agents on {machine.name} use its own logins and tools. Fix things there yourself; the board checks again within
-        a minute.
+        Agents on {machine.name} use its own logins and tools.{" "}
+        {canFix
+          ? `Fix runs only the command it names, on ${machine.name}, then checks again. Logins that open a browser, and anything that needs sudo, stay with you.`
+          : "Fix things there yourself; the board checks again within a minute."}
+        {projects.some((p) => p.checks) ? ` Each project's checks run every 10 minutes, or now with Check now.` : ""}
       </p>
     </Part>
   );

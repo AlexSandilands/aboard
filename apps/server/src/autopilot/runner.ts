@@ -104,6 +104,17 @@ export function headlessRun(
   return { driver: headlessDriverFor(resolved.provider), resolved, note };
 }
 
+/**
+ * Whether a run can only be headless, whatever its automation's runner: a T3 thread can't be held to read-only, given
+ * tools (its own or the board's run tools) or asked for structured output.
+ */
+export const needsHeadless = (request: RunnerRequest): boolean =>
+  (request.access ?? "edit") !== "edit" ||
+  (request.tools?.length ?? 0) > 0 ||
+  (request.deniedTools?.length ?? 0) > 0 ||
+  Boolean(request.outputSchema) ||
+  Boolean(request.runTools);
+
 /** Whether T3 Code can take a run now: detected, with a token that works. */
 const t3Ready = (status: ReturnType<T3Integration["status"]>) => status.detected && status.liveStatus === "ok";
 
@@ -390,14 +401,20 @@ export function createAutopilotRunner(deps: {
           ...(model.profile && !fallback
             ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
             : { defaultModel: true }),
-          // A pull request's branch is on origin, and origin's copy is the one to build on.
+          // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
+          // (`fromOrigin`) every base is origin's, since only what was pushed is there.
           ...(branch
             ? { baseRef: branch, startFromOrigin: true }
             : prBase
               ? { baseRef: prBase, startFromOrigin: true }
               : request.workspace?.baseRef
-                ? { baseRef: request.workspace.baseRef }
-                : {}),
+                ? {
+                    baseRef: request.workspace.baseRef,
+                    ...(request.workspace.fromOrigin ? { startFromOrigin: true } : {}),
+                  }
+                : request.workspace?.fromOrigin
+                  ? { startFromOrigin: true }
+                  : {}),
           ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
         },
         AUTOPILOT_ACTOR,
@@ -833,15 +850,7 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
       const task = taskOf(request.run.taskId);
       if (request.kind === "nudge") return nudge(request, task, update);
       const options = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
-      // A T3 thread can't be held to read-only, given tools (its own or the board's run tools) or asked for structured
-      // output.
-      const headlessOnly =
-        (request.access ?? "edit") !== "edit" ||
-        (request.tools?.length ?? 0) > 0 ||
-        (request.deniedTools?.length ?? 0) > 0 ||
-        Boolean(request.outputSchema) ||
-        Boolean(request.runTools);
-      if (headlessOnly) {
+      if (needsHeadless(request)) {
         if (options.runner === "t3")
           throw new Error("This action needs a headless run, but the automation runs only in T3 Code");
         return startHeadless(request, task, options, update);

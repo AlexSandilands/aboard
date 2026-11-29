@@ -1,5 +1,6 @@
 import {
   SetRunOnInput,
+  CancelHeldIntentsQuery,
   type AddLinkResult,
   AttentionDismissalInput,
   type DeleteTasksResult,
@@ -52,6 +53,14 @@ const MoveQuery = z.object({ to: RunOn, kind: z.enum(["t3", "session"]).default(
 /** /api/tasks — task cards, plan replacement, phases, links and notes scoped to a task. */
 export function registerTaskRoutes(app: Hono, { services, integrations }: AppContext): void {
   const taskId = (c: Context) => services.tasks.resolveId(idParam(c));
+  /** What a delete did now, and what waits for a machine to give it back first. */
+  const deleteTasks = (refs: readonly string[], opts: { withTasks?: boolean }, actor: string): DeleteTasksResult => {
+    // Resolved first: a task deleted now is in the trash after, where a number no longer finds it.
+    const ids = refs.map((ref) => services.tasks.resolveId(ref));
+    const deleted = services.tasks.delete(ids, opts, actor);
+    const waiting = services.heldIntents.deleting(ids);
+    return waiting.length > 0 ? { deleted, waiting } : { deleted };
+  };
 
   app.get(
     "/api/tasks",
@@ -102,7 +111,7 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     "/api/tasks/bulk-delete",
     handle(async (c) => {
       const input = await parseBody(c, TaskRefsInput);
-      return c.json({ deleted: services.tasks.delete(input.tasks, {}, actorOf(c)) } satisfies DeleteTasksResult);
+      return c.json(deleteTasks(input.tasks, {}, actorOf(c)));
     }),
   );
   app.post(
@@ -132,10 +141,21 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     "/api/tasks/:id",
     handle((c) => {
       const { withTasks } = parseQuery(c, DeleteTaskQuery);
-      return c.json({
-        deleted: services.tasks.delete([taskId(c)], { withTasks }, actorOf(c)),
-      } satisfies DeleteTasksResult);
+      return c.json(deleteTasks([taskId(c)], { withTasks }, actorOf(c)));
     }),
+  );
+  // An archive, delete or move waiting for the task's machine, taken back (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+  app.delete(
+    "/api/tasks/:id/held-intents",
+    handle((c) => {
+      const { action } = parseQuery(c, CancelHeldIntentsQuery);
+      services.heldIntents.cancelOn(taskId(c), action ?? null, actorOf(c));
+      return c.json(services.tasks.detail(taskId(c)));
+    }),
+  );
+  app.delete(
+    "/api/tasks/:id/held-intents/:intentId",
+    handle((c) => c.json(services.heldIntents.cancel(taskId(c), c.req.param("intentId") ?? "", actorOf(c)))),
   );
   // Taking a started task back from its machine, to carry on here (remote-machines.md#pulling-a-task-back).
   app.post(
