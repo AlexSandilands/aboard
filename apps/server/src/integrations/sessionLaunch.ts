@@ -617,11 +617,13 @@ export function createSessionLaunch(deps: {
           "claude-code": cliModel("claude-code"),
           codex: cliModel("codex"),
           "copilot-cli": cliModel("copilot-cli"),
+          antigravity: cliModel("antigravity"),
         },
         efforts: {
           "claude-code": cliEffort("claude-code"),
           codex: cliEffort("codex"),
           "copilot-cli": cliEffort("copilot-cli"),
+          antigravity: cliEffort("antigravity"),
         },
         tier,
         model: profile

@@ -576,6 +576,25 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Offer “New Copilot CLI session…” on tasks and lanes. Off hides it from the board's menus.",
     ["github copilot", "hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
   ),
+  // Providers › Antigravity
+  draft(
+    "agents.providers.antigravity.mcp",
+    "Antigravity MCP server",
+    `${MCP} agy writes it to ~/.gemini/config/mcp_config.json; the board only reads it.`,
+    ["agy", "gemini", "google", "add mcp", "register", "mcp_config", "command"],
+  ),
+  draft(
+    "agents.providers.antigravity.skill",
+    "Antigravity board skills",
+    `${BOARD_SKILL} In ~/.gemini/config/skills.`,
+    ["agy", "gemini", "google", ...BOARD_SKILL_KEYWORDS],
+  ),
+  draft(
+    "agents.providers.antigravity.cli-path",
+    "agy CLI path",
+    "Antigravity's own CLI, which the board asks for its version and models. Leave empty to use agy from your PATH.",
+    ["antigravity", "agy", "gemini", "executable", "binary"],
+  ),
   draft("agents.providers.codex.mcp", "Codex MCP server", MCP, ["openai", "add mcp", "register", "command"]),
   draft(
     "agents.providers.codex.cli-path",

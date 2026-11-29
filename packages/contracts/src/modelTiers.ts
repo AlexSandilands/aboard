@@ -58,6 +58,8 @@ export const CLI_EFFORTS: Record<AgentHarness, readonly CliEffort[]> = {
   // `minimal`.
   codex: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
   "copilot-cli": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+  // `agy --effort` (agy 1.5.14).
+  antigravity: ["low", "medium", "high", "xhigh", "max"],
 };
 
 /**

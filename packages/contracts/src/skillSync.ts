@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The harnesses the board can install its skills for, each reading global skills from its own folder. */
-export const SkillSyncHarness = z.enum(["claude", "copilot", "codex"]);
+export const SkillSyncHarness = z.enum(["claude", "copilot", "codex", "antigravity"]);
 export type SkillSyncHarness = z.infer<typeof SkillSyncHarness>;
 
 /**

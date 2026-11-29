@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import {
   AGENT_HARNESSES,
@@ -25,6 +26,8 @@ const CACHE_MS = 10 * 60_000;
 /** Claude Code runs its SessionStart hooks before it answers, which can take a few seconds. */
 const CLAUDE_SCAN_TIMEOUT_MS = 45_000;
 const COPILOT_SCAN_TIMEOUT_MS = 15_000;
+/** agy unpacks its bundled runtime before it answers. */
+const ANTIGRAVITY_SCAN_TIMEOUT_MS = 30_000;
 /** `codex app-server` answers in well under a second; this leaves room for a slow first start. */
 const CODEX_SCAN_TIMEOUT_MS = 20_000;
 
@@ -114,6 +117,26 @@ export function parseCopilotModels(helpText: string): AgentModel[] {
 }
 
 /**
+ * The models `agy models` prints: one `id<TAB>label` line each (agy 1.5.14), e.g.
+ * `gemini-4-neon-high\tGemini 4 Neon (High)`. A line with no tab is an id alone; blank lines and repeats are skipped,
+ * as is anything that isn't a model id `--model` could take. Throws when no model is listed, so that reads as a failed
+ * scan. agy lists no effort levels per model.
+ */
+export function parseAntigravityModels(stdout: string): AgentModel[] {
+  const seen = new Set<string>();
+  const models: AgentModel[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const [id = "", ...rest] = line.split("\t");
+    const value = id.trim();
+    if (!/^[\w.:@/[\]-]+$/.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    models.push({ value, label: textOf(rest.join("\t")), description: null, effortLevels: null });
+  }
+  if (!models.length) throw new Error("Antigravity listed no models");
+  return models;
+}
+
+/**
  * The models in Codex's `model/list` pages (`codex app-server`): each entry's `model` is what `--model` takes, with its
  * `displayName`, `description`, `supportedReasoningEfforts` (levels this board doesn't know are left out),
  * `defaultReasoningEffort` and `isDefault`, the model Codex runs when none is given. Hidden models are left out, as
@@ -159,6 +182,10 @@ export interface AgentModelProbes {
   copilotHelp: (exe: string, cwd: string) => Promise<string>;
   /** Each `model/list` page's result from `codex app-server`. */
   codexModels: (exe: string, cwd: string) => Promise<readonly unknown[]>;
+  /** `agy models`'s stdout. */
+  antigravityModels: (exe: string, cwd: string) => Promise<string>;
+  /** The executable's modified time, so a reinstalled CLI is asked again; null when it can't be read. */
+  mtime: (exe: string) => number | null;
 }
 
 export interface AgentModelsService {
@@ -192,6 +219,15 @@ export function createAgentModels(deps: {
     copilotHelp: (exe, cwd) =>
       claudeOutput(exe, ["help", "config"], { timeoutMs: COPILOT_SCAN_TIMEOUT_MS, cwd, label: "Copilot CLI" }),
     codexModels: (exe, cwd) => codexModelPages(exe, { cwd, timeoutMs: CODEX_SCAN_TIMEOUT_MS }),
+    antigravityModels: (exe, cwd) =>
+      claudeOutput(exe, ["models"], { timeoutMs: ANTIGRAVITY_SCAN_TIMEOUT_MS, cwd, label: "Antigravity" }),
+    mtime: (exe) => {
+      try {
+        return statSync(exe).mtimeMs;
+      } catch {
+        return null;
+      }
+    },
     ...deps.probes,
   };
 
@@ -219,6 +255,8 @@ export function createAgentModels(deps: {
           return found(parseCodexModels(await probes.codexModels(exe, tmpdir())));
         case "copilot-cli":
           return found(parseCopilotModels(await probes.copilotHelp(exe, tmpdir())));
+        case "antigravity":
+          return found(parseAntigravityModels(await probes.antigravityModels(exe, tmpdir())));
         default:
           return assertNever(harness, "harness");
       }
@@ -240,9 +278,12 @@ export function createAgentModels(deps: {
 
   const statusOf = (harness: AgentHarness, settings: AppSettings, refresh: boolean): Promise<AgentModelsStatus> => {
     const configured = harnessCliSetting(settings, harness);
-    const key = JSON.stringify([harness, probes.resolve(configured ?? AGENT_HARNESSES[harness].cli)]);
+    const exe = probes.resolve(configured ?? AGENT_HARNESSES[harness].cli);
+    const key = JSON.stringify([harness, exe, exe ? probes.mtime(exe) : null]);
     const hit = cache.get(harness);
-    if (hit?.key === key && (hit.pending || (!refresh && hit.ok && now() - hit.at < CACHE_MS))) return hit.result;
+    // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
+    const fresh = (at: number) => harness === "antigravity" || now() - at < CACHE_MS;
+    if (hit?.key === key && (hit.pending || (!refresh && hit.ok && fresh(hit.at)))) return hit.result;
     const entry: Entry = { key, at: now(), result: scan(harness, configured), pending: true, ok: false };
     cache.set(harness, entry);
     const settle = (status: AgentModelsStatus | null) => {

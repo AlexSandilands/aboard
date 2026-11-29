@@ -54,6 +54,6 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   calls it with `app.request` (no port) and collects published events.
 - MCP tests use the SDK client against the same app (`mcp/mcp.test.ts`).
 - No network: fake `gh`, T3 and the CLI. The harness's defaults do (runner logins and `ssh` included), and
-  `src/test/noRealClis.ts` fails a test that starts the real `gh`, `ssh`, `claude` or `codex`, even when the code
+  `src/test/noRealClis.ts` fails a test that starts the real `gh`, `ssh`, `claude`, `codex` or `agy`, even when the code
   swallows the error. A fake CLI in a temp folder is fine; a test that starts a whole server passes
   `withoutProcesses()` from the harness to `startServer`.

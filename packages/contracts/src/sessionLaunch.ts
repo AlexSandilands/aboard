@@ -7,7 +7,7 @@ import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
 
-// Starting a new Claude Code, Codex or Copilot CLI session on a task from the board: the CLI opens in a terminal with the
+// Starting a new Claude Code, Codex or Copilot CLI session (not Antigravity yet) on a task from the board: the CLI opens in a terminal with the
 // hand-off prompt, in a new worktree or the project's checkout. See docs/features/agent-sessions.md.
 
 /**
@@ -220,6 +220,9 @@ export function newSessionArgv(input: {
         "-i",
         input.prompt,
       ];
+    // Not in LAUNCHABLE_HARNESSES yet (#251).
+    case "antigravity":
+      throw new Error(`The board can't start ${info.label} sessions yet`);
     default:
       return assertNever(input.harness, "harness");
   }

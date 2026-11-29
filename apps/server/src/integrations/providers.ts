@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
@@ -114,7 +114,9 @@ export function mcpEntriesOf(json: unknown): McpEntry[] {
   const servers = record.mcpServers ?? record.servers;
   if (!servers || typeof servers !== "object") return [];
   return Object.entries(servers as Record<string, unknown>).map(([name, value]) => {
-    const url = value && typeof value === "object" ? (value as { url?: unknown }).url : null;
+    // Antigravity's mcp_config.json names a remote server's URL `serverUrl`.
+    const entry = value && typeof value === "object" ? (value as { url?: unknown; serverUrl?: unknown }) : null;
+    const url = entry ? (typeof entry.url === "string" ? entry.url : entry.serverUrl) : null;
     return { name, url: typeof url === "string" ? url : null };
   });
 }
@@ -200,7 +202,21 @@ export interface ProviderProbes {
   /** `claude mcp <args>`'s stdout; throws when it fails or times out. */
   claudeMcp: (exe: string, args: string[], timeoutMs: number) => Promise<string>;
   readFile: (path: string) => string | null;
+  /** The file's modified time, or null when it can't be read. */
+  mtime: (path: string) => number | null;
 }
+
+const mtimeOf = (path: string): number | null => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+};
+
+/** Antigravity's own folder: $GEMINI_HOME, else ~/.gemini. Its config, MCP servers and skills are under `config/`. */
+export const geminiHome = (env: NodeJS.ProcessEnv, userHome: string): string =>
+  env.GEMINI_HOME || join(userHome, ".gemini");
 
 const readText = (path: string): string | null => {
   try {
@@ -249,10 +265,32 @@ export function createProviders(deps: {
     version: executableVersion,
     claudeMcp: (exe, args, timeoutMs) => claudeOutput(exe, args, { timeoutMs, cwd: deps.userHome }),
     readFile: readText,
+    mtime: mtimeOf,
     ...deps.probes,
   };
 
-  const cliOf = async (harness: AgentHarness, configured: string | null): Promise<ProviderCliStatus> => {
+  // agy is a PyInstaller bundle that unpacks a whole runtime on each start, so its `--version` is asked once per
+  // binary (path and modified time) and again only on a re-check, not on every status refresh.
+  const onceVersions = new Map<string, Promise<string>>();
+  const versionOf = (harness: AgentHarness, path: string, refresh: boolean): Promise<string> => {
+    const label = AGENT_HARNESSES[harness].label;
+    const mtime = harness === "antigravity" ? probes.mtime(path) : null;
+    if (mtime === null) return probes.version(path, label);
+    const key = `${path}\0${mtime}`;
+    const hit = onceVersions.get(key);
+    if (hit && !refresh) return hit;
+    const asked = probes.version(path, label);
+    onceVersions.clear();
+    onceVersions.set(key, asked);
+    asked.catch(() => onceVersions.delete(key));
+    return asked;
+  };
+
+  const cliOf = async (
+    harness: AgentHarness,
+    configured: string | null,
+    refresh: boolean,
+  ): Promise<ProviderCliStatus> => {
     const command = configured ?? AGENT_HARNESSES[harness].cli;
     const path = probes.resolve(command);
     const base = { found: false, path, version: null, error: null };
@@ -263,7 +301,7 @@ export function createProviders(deps: {
       };
     }
     try {
-      return { ...base, found: true, version: await probes.version(path, AGENT_HARNESSES[harness].label) };
+      return { ...base, found: true, version: await versionOf(harness, path, refresh) };
     } catch (error) {
       return { ...base, error: messageOf(error).slice(0, 200) };
     }
@@ -343,6 +381,26 @@ export function createProviders(deps: {
       : NOT_REGISTERED("No MCP server in Codex's config.toml points at the board");
   };
 
+  /**
+   * Antigravity's MCP servers, from `config/mcp_config.json` under its home: read only, as the board never writes agy's
+   * config. An empty or missing file is no servers yet (agy creates it empty).
+   */
+  const antigravityMcp = (boardUrl: string): ProviderMcpStatus => {
+    const path = join(geminiHome(deps.host().env, deps.userHome), "config", "mcp_config.json");
+    const text = probes.readFile(path);
+    if (text === null || !text.trim()) return NOT_REGISTERED("No MCP servers set up for Antigravity yet");
+    const found = matching(entriesInFile(probes.readFile, path), boardUrl);
+    return found
+      ? {
+          registered: true,
+          connected: null,
+          scope: "user",
+          name: found.name,
+          detail: "In Antigravity's mcp_config.json",
+        }
+      : NOT_REGISTERED("No MCP server in Antigravity's mcp_config.json points at the board");
+  };
+
   const modelsOf = async (
     settings: AppSettings,
     harness: AgentHarness,
@@ -386,7 +444,9 @@ export function createProviders(deps: {
   const clis = (settings: AppSettings, refresh: boolean) => {
     const paths = AgentHarness.options.map((harness) => harnessCliSetting(settings, harness));
     return cliCache(JSON.stringify(paths), refresh, async () => {
-      const found = await Promise.all(AgentHarness.options.map((harness, i) => cliOf(harness, paths[i] ?? null)));
+      const found = await Promise.all(
+        AgentHarness.options.map((harness, i) => cliOf(harness, paths[i] ?? null, refresh)),
+      );
       return Object.fromEntries(AgentHarness.options.map((harness, i) => [harness, found[i]!])) as Record<
         AgentHarness,
         ProviderCliStatus
@@ -396,10 +456,11 @@ export function createProviders(deps: {
 
   /** Everything but T3 Code, whose status is live and cheap, so it is never cached. */
   const compute = async (settings: AppSettings, boardUrl: string, refresh: boolean): Promise<ProviderStatus[]> => {
-    const [cli, claudeModels, copilotModels] = await Promise.all([
+    const [cli, claudeModels, copilotModels, antigravityModels] = await Promise.all([
       clis(settings, refresh),
       modelsOf(settings, "claude-code", refresh),
       modelsOf(settings, "copilot-cli", refresh),
+      modelsOf(settings, "antigravity", refresh),
     ]);
     const claudeCli = cli["claude-code"];
     return [
@@ -412,6 +473,13 @@ export function createProviders(deps: {
       },
       { id: "codex", cli: cli.codex, mcp: codexMcp(boardUrl), t3: null, models: null },
       { id: "copilot-cli", cli: cli["copilot-cli"], mcp: copilotMcp(boardUrl), t3: null, models: copilotModels },
+      {
+        id: "antigravity",
+        cli: cli.antigravity,
+        mcp: antigravityMcp(boardUrl),
+        t3: null,
+        models: antigravityModels,
+      },
     ];
   };
 

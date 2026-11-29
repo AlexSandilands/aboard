@@ -4,10 +4,18 @@ import { join } from "node:path";
 
 /**
  * Folders that hold Agent Skills (`<name>/SKILL.md`), as the harnesses that read them define them: Claude
- * Code, Copilot, Codex and the cross-harness `.agents` convention.
+ * Code, Copilot, Codex, Antigravity (`~/.gemini/config/skills` and its CLI's own `~/.gemini/antigravity-cli/skills`; in a
+ * project `.gemini/skills` and `.agent/skills`) and the cross-harness `.agents` convention.
  */
-const GLOBAL_ROOTS = [".claude/skills", ".copilot/skills", ".codex/skills", ".agents/skills"];
-const PROJECT_ROOTS = [".claude/skills", ".github/skills", ".agents/skills"];
+const GLOBAL_ROOTS = [
+  ".claude/skills",
+  ".copilot/skills",
+  ".codex/skills",
+  ".gemini/config/skills",
+  ".gemini/antigravity-cli/skills",
+  ".agents/skills",
+];
+const PROJECT_ROOTS = [".claude/skills", ".github/skills", ".gemini/skills", ".agent/skills", ".agents/skills"];
 
 /** `name` and `description` from YAML frontmatter; enough for the one-line values skills use. */
 export function parseSkillFrontmatter(text: string): { name: string | null; description: string | null } {

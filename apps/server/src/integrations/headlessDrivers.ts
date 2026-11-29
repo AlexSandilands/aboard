@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, HEADLESS_CAPABILITIES, type AgentHarness, type OperationNeed } from "@repo/contracts";
+import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, type AgentHarness, type OperationNeed } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { claudeDriver, type AgentArgsInput, type AgentOutcome, type HeadlessDriver } from "./headlessAgent.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
@@ -267,14 +267,21 @@ export const copilotDriver: HeadlessDriver = {
 
 // ── Choosing one ─────────────────────────────────────────────────────────
 
-export const HEADLESS_DRIVERS: Record<AgentHarness, HeadlessDriver> = {
+/** Null for a harness with no headless driver yet, which operations never resolve to (HEADLESS_HARNESSES). */
+export const HEADLESS_DRIVERS: Record<AgentHarness, HeadlessDriver | null> = {
   "claude-code": claudeDriver,
   codex: codexDriver,
   "copilot-cli": copilotDriver,
+  // #252 adds it.
+  antigravity: null,
 };
 
-/** The driver of the provider an operation resolved to. */
-export const headlessDriverFor = (harness: AgentHarness): HeadlessDriver => HEADLESS_DRIVERS[harness];
+/** The driver of the provider an operation resolved to. Throws for a harness that has none. */
+export const headlessDriverFor = (harness: AgentHarness): HeadlessDriver => {
+  const driver = HEADLESS_DRIVERS[harness];
+  if (!driver) throw new Error(`${AGENT_HARNESSES[harness].label} can't run headless yet`);
+  return driver;
+};
 
 /**
  * Calls `run` with the driver's argv for `input`. A CLI that reads its output schema from a file (Codex) gets the

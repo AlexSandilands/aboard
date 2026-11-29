@@ -1,4 +1,4 @@
-import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
+import { AGENT_HARNESSES, type AgentHarness, harnessIdEnvVar, SELF_LINKING_HARNESSES } from "./agentSessions.ts";
 
 // How an agent links the session or thread it runs in to a task, on every host. Everything code-built that tells agents
 // this comes from here, and skills.test.ts ties the static skill files to it. See docs/features/agent-sessions.md.
@@ -25,7 +25,8 @@ export interface SelfLinkHost {
 const taskArg = (task: string | null): string => (task === "task" ? "task, " : task ? `task: ${task}, ` : "");
 
 const harnessHost = (harness: AgentHarness): SelfLinkHost => {
-  const { label, idEnvVar } = AGENT_HARNESSES[harness];
+  const { label } = AGENT_HARNESSES[harness];
+  const idEnvVar = harnessIdEnvVar(harness);
   return {
     id: harness,
     label,
@@ -66,7 +67,11 @@ const T3_CODE_HOST: SelfLinkHost = {
  * host is one more entry here, which the reminder picks up; the prompt lines and the Missing links hint name T3 Code and
  * the CLIs, so they need it too.
  */
-export const SELF_LINK_HOSTS: readonly SelfLinkHost[] = [T3_CODE_HOST, ...AgentHarness.options.map(harnessHost)];
+export const SELF_LINK_HOSTS: readonly SelfLinkHost[] = [T3_CODE_HOST, ...SELF_LINKING_HARNESSES.map(harnessHost)];
+
+/** The harness, when its sessions can link themselves; null for one that can't, as for an unknown client. */
+const selfLinking = (harness: AgentHarness | null): AgentHarness | null =>
+  harness && SELF_LINKING_HARNESSES.includes(harness) ? harness : null;
 
 const hostOf = (id: SelfLinkHostId): SelfLinkHost => SELF_LINK_HOSTS.find((host) => host.id === id)!;
 
@@ -111,16 +116,19 @@ export const selfLinkHostLine = (id: SelfLinkHostId, task: string | null, label:
 };
 
 /** The hosts a caller could be on: T3 Code hosts the CLIs, so it stays listed, and an unknown client gets them all. */
-export const selfLinkHostsFor = (harness: AgentHarness | null): readonly SelfLinkHostId[] =>
-  harness ? ["t3-code", harness] : SELF_LINK_HOSTS.map((host) => host.id);
+export const selfLinkHostsFor = (harness: AgentHarness | null): readonly SelfLinkHostId[] => {
+  const known = selfLinking(harness);
+  return known ? ["t3-code", known] : SELF_LINK_HOSTS.map((host) => host.id);
+};
 
 /** The reminder a result gives an agent starting work, a line each. A harness the board recognised narrows the hosts. */
 export function selfLinkReminder(input: { task: string; label: string; harness: AgentHarness | null }): string[] {
+  const harness = selfLinking(input.harness);
   return [
     "Only if you are the one working on this task, and unless you were told the board linked you. Linking again is harmless, even if another session is already linked.",
-    ...selfLinkHostsFor(input.harness).map((id) => selfLinkHostLine(id, input.task, input.label)),
+    ...selfLinkHostsFor(harness).map((id) => selfLinkHostLine(id, input.task, input.label)),
     SELF_LINK_ENV_RULE,
-    ...(input.harness ? [] : [SELF_LINK_OTHER_HOST]),
+    ...(harness ? [] : [SELF_LINK_OTHER_HOST]),
     SELF_LINK_FAILED,
     SELF_LINK_SUBAGENT,
   ];
@@ -137,7 +145,10 @@ export const orList = (items: readonly string[]): string =>
 
 /** The prompt line for the CLIs, naming every harness and the variable its id is in. */
 export function sessionLinkLine(input: { label: string; also?: boolean; everyTask?: boolean }): string {
-  const hosts = AgentHarness.options.map((harness) => AGENT_HARNESSES[harness]);
+  const hosts = SELF_LINKING_HARNESSES.map((harness) => ({
+    label: AGENT_HARNESSES[harness].label,
+    idEnvVar: harnessIdEnvVar(harness),
+  }));
   const own = input.everyTask ? "your own session to every task" : "your own session";
   const call = input.everyTask ? "link(task, agentSession: " : "link(agentSession: ";
   return (

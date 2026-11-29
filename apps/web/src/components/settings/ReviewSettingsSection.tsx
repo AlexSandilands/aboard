@@ -88,7 +88,7 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
         id="tasks.review.skill"
         title="Review skill"
         description="What the reviewer follows."
-        info="Skills installed for Claude Code, Copilot or Codex are listed. A project can pick one of its own under Projects."
+        info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
         status={
           overriding.length > 0 ? (
             <OverriddenInProjects projects={overriding} target="project.overrides.review-skill" />

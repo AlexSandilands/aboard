@@ -29,17 +29,24 @@ const INSTALLS: Record<PackageManager, (pkg: string) => string[]> = {
   brew: (pkg) => ["brew", "install", pkg],
 };
 
-/** Each CLI's npm package: no package manager carries all three, and npm installs them the same everywhere. */
-const CLI_PACKAGES: Record<AgentHarness, string> = {
+/**
+ * Each CLI's npm package: no package manager carries them all, and npm installs them the same everywhere. Null for a
+ * CLI npm doesn't carry (Antigravity's agy, until machines support it: #253), which then has no install fix.
+ */
+const CLI_PACKAGES: Record<AgentHarness, string | null> = {
   "claude-code": "@anthropic-ai/claude-code",
   codex: "@openai/codex",
   "copilot-cli": "@github/copilot",
+  antigravity: null,
 };
 
 const isHarness = (tool: InstallTool): tool is AgentHarness => AgentHarness.safeParse(tool).success;
 
 function installArgv(tool: InstallTool, os: MachineOs | null): string[] | null {
-  if (isHarness(tool)) return ["npm", "install", "-g", CLI_PACKAGES[tool]];
+  if (isHarness(tool)) {
+    const pkg = CLI_PACKAGES[tool];
+    return pkg ? ["npm", "install", "-g", pkg] : null;
+  }
   const pm = os?.packageManager;
   if (!pm) return null;
   return INSTALLS[pm](PACKAGE_NAMES[tool][pm] ?? tool);
@@ -74,7 +81,9 @@ export type MachineFixId = z.infer<typeof MachineFixId>;
 
 export const SETUP_GIT_COMMAND = "gh auth setup-git";
 
-export const installFixId = (tool: InstallTool): MachineFixId => `install-${tool}` as MachineFixId;
+/** The fix that installs `tool`, or null when the board knows no way to (a CLI with no package). */
+export const installFixId = (tool: InstallTool): MachineFixId | null =>
+  isHarness(tool) && CLI_PACKAGES[tool] === null ? null : (`install-${tool}` as MachineFixId);
 
 const toolOf = (fix: MachineFixId): InstallTool | null =>
   fix.startsWith("install-") ? (fix.slice("install-".length) as InstallTool) : null;

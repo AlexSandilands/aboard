@@ -1,5 +1,5 @@
 import type { ProviderId } from "@repo/contracts";
-import { ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
+import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { cn } from "~/lib/utils";
 
 /** Each provider's mark. A Record, so a new provider fails typecheck until it has its own rather than another's. */
@@ -8,6 +8,7 @@ const PROVIDER_MARKS: Record<ProviderId, typeof ClaudeAI> = {
   "claude-code": ClaudeAI,
   codex: OpenAI,
   "copilot-cli": CopilotCli,
+  antigravity: Antigravity,
 };
 
 /** A provider's mark, sized for the list and the dialog. */

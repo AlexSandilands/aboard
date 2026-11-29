@@ -121,6 +121,7 @@ const readerFor = (harness: AgentHarness, sessionId: string): UsageReader<unknow
     case "codex":
       return codexUsageReader;
     case "copilot-cli":
+    case "antigravity":
       return null;
     default:
       return assertNever(harness, "harness");
@@ -188,8 +189,9 @@ export function createUsageService(
         const file = codexUsageFile(deps.dirs.codexHome, sessionId);
         return file ? [file] : [];
       }
-      // Not read yet (docs/features/token-usage.md#copilot-cli).
+      // Not read yet (docs/features/token-usage.md#copilot-cli, #antigravity).
       case "copilot-cli":
+      case "antigravity":
         return [];
       default:
         return assertNever(harness, "harness");

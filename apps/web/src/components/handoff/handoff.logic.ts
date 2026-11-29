@@ -1,5 +1,5 @@
 import {
-  AgentHarness as AgentHarnessSchema,
+  LAUNCHABLE_HARNESSES,
   cliSessionAvailability,
   clampRuntimeMode,
   defaultBaseRef,
@@ -93,7 +93,8 @@ type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<P
 
 /**
  * The CLIs the menus offer a new session in: the providers added and on that run here, less those the user hid from
- * the menus. Codex is one: it can't be given a session id, so its session links itself (selfLinkLine).
+ * the menus, and those whose sessions the board can't start (LAUNCHABLE_HARNESSES: not Antigravity yet). Codex is one: it
+ * can't be given a session id, so its session links itself (selfLinkLine).
  */
 export const handoffClis = (
   clis: readonly AgentCliStatus[] | undefined,
@@ -103,7 +104,10 @@ export const handoffClis = (
   return (clis ?? [])
     .filter(
       (cli) =>
-        cli.available && providerActive(settings, providerOfHarness(cli.harness)) && menus?.[cli.harness] !== false,
+        cli.available &&
+        LAUNCHABLE_HARNESSES.includes(cli.harness) &&
+        providerActive(settings, providerOfHarness(cli.harness)) &&
+        menus?.[cli.harness] !== false,
     )
     .map((cli) => cli.harness);
 };
@@ -126,12 +130,12 @@ export function heldHandoffClis(
   now: number = Date.now(),
 ): HandoffCli[] {
   const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
-  return AgentHarnessSchema.options
-    .filter((harness) => providerActive(settings, providerOfHarness(harness)) && menus?.[harness] !== false)
-    .map((harness) => {
-      const found = machine ? cliSessionAvailability(machine, harness, now) : null;
-      return { harness, unavailable: found?.state === "unavailable" ? found.reason : null };
-    });
+  return LAUNCHABLE_HARNESSES.filter(
+    (harness) => providerActive(settings, providerOfHarness(harness)) && menus?.[harness] !== false,
+  ).map((harness) => {
+    const found = machine ? cliSessionAvailability(machine, harness, now) : null;
+    return { harness, unavailable: found?.state === "unavailable" ? found.reason : null };
+  });
 }
 
 /**

@@ -81,6 +81,8 @@ export function ProviderEditor(props: ProviderEditorProps) {
       return <CodexEditor {...props} />;
     case "copilot-cli":
       return <CopilotEditor {...props} />;
+    case "antigravity":
+      return <AntigravityEditor {...props} />;
   }
 }
 
@@ -544,6 +546,37 @@ function CodexEditor(props: ProviderEditorProps) {
           what="New Codex session"
           settings={settings}
         />
+      </EditorSection>
+    </>
+  );
+}
+
+// No hand-off menu row: the board can't start Antigravity sessions yet (#251).
+function AntigravityEditor(props: ProviderEditorProps) {
+  const { settings, status } = props;
+  return (
+    <>
+      <EditorSection title="Status">
+        <CliStatusRow {...props} id="antigravity" />
+      </EditorSection>
+      <EditorSection title="Connection">
+        <CliPathRow
+          id="antigravity"
+          rowId="agents.providers.antigravity.cli-path"
+          title="agy CLI path"
+          info="Antigravity's own CLI, which the board asks for its version and models. Not the Antigravity app: its antigravity command isn't the CLI."
+          settings={settings}
+        />
+      </EditorSection>
+      <EditorSection title="MCP & skill">
+        <McpRow
+          id="antigravity"
+          rowId="agents.providers.antigravity.mcp"
+          title="MCP server"
+          info="agy adds it to mcp_config.json in ~/.gemini/config (or $GEMINI_HOME/config). The board only reads that file."
+          status={status}
+        />
+        <BoardSkillRow id="agents.providers.antigravity.skill" harness="antigravity" title="Antigravity" />
       </EditorSection>
     </>
   );

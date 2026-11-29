@@ -239,8 +239,10 @@ export function createSessionStatusReader(deps: {
           case "copilot-cli":
             out.set(sessionKey(ref), copilot(ref));
             break;
-          // Codex leaves no trace of a live process to read: only an Autopilot run says how its session is doing.
+          // Codex and Antigravity leave no trace of a live process to read: only an Autopilot run says how its
+          // session is doing.
           case "codex":
+          case "antigravity":
             out.set(sessionKey(ref), { status: "unknown", inApp: false });
             break;
           default:

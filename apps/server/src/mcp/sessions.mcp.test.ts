@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { AGENT_HARNESSES, SELF_LINK_FAILED, SELF_LINK_OTHER_HOST } from "@repo/contracts";
+import { AGENT_HARNESSES, SELF_LINK_FAILED, SELF_LINK_OTHER_HOST, SELF_LINKING_HARNESSES } from "@repo/contracts";
 import { harnessOfClient } from "./format.ts";
 
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
@@ -218,7 +218,9 @@ describe("agent sessions over MCP", () => {
       name: "move_task",
       arguments: { task: `#${task.number}`, status: "in_progress" },
     });
-    for (const { idEnvVar } of Object.values(AGENT_HARNESSES)) expect(reminderOf(started)).toContain(`$${idEnvVar}`);
+    for (const harness of SELF_LINKING_HARNESSES) {
+      expect(reminderOf(started)).toContain(`$${AGENT_HARNESSES[harness].idEnvVar}`);
+    }
     expect(reminderOf(started)).toContain(SELF_LINK_OTHER_HOST);
   });
 

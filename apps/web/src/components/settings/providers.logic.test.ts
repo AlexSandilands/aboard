@@ -127,8 +127,12 @@ describe("the provider list", () => {
 
 describe("the Add provider dialog", () => {
   it("offers only the providers not added yet, in the registry's order", () => {
-    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "copilot-cli"]);
-    expect(addableProviders([on("copilot-cli"), on("t3-code", false)])).toEqual(["claude-code", "codex"]);
+    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
+    expect(addableProviders([on("copilot-cli"), on("t3-code", false)])).toEqual([
+      "claude-code",
+      "codex",
+      "antigravity",
+    ]);
   });
 
   it("says whether each is installed here", () => {
@@ -153,6 +157,7 @@ describe("agentClisOf", () => {
       { harness: "claude-code", available: true, path: "/bin/claude" },
       { harness: "codex", available: false, path: null },
       { harness: "copilot-cli", available: false, path: null },
+      { harness: "antigravity", available: false, path: null },
     ]);
     expect(agentClisOf(undefined)).toBeUndefined();
   });
