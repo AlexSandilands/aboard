@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { AGENT_HARNESSES, SELF_LINK_FAILED, SELF_LINK_OTHER_HOST, SELF_LINKING_HARNESSES } from "@repo/contracts";
+import { AGENT_HARNESSES, AgentHarness, SELF_LINK_FAILED, SELF_LINK_OTHER_HOST } from "@repo/contracts";
 import { harnessOfClient } from "./format.ts";
 
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
@@ -218,7 +218,7 @@ describe("agent sessions over MCP", () => {
       name: "move_task",
       arguments: { task: `#${task.number}`, status: "in_progress" },
     });
-    for (const harness of SELF_LINKING_HARNESSES) {
+    for (const harness of AgentHarness.options) {
       expect(reminderOf(started)).toContain(`$${AGENT_HARNESSES[harness].idEnvVar}`);
     }
     expect(reminderOf(started)).toContain(SELF_LINK_OTHER_HOST);
@@ -245,6 +245,7 @@ describe("agent sessions over MCP", () => {
     ["Claude Code", "claude-code"],
     ["github-copilot-cli", "copilot-cli"],
     ["codex-mcp-client", "codex"],
+    ["antigravity-client", "antigravity"],
     ["Codex", null],
     ["Visual Studio Code", null],
     [undefined, null],
@@ -262,7 +263,9 @@ describe("get_session_transcript over MCP", () => {
   async function setup() {
     const claudeDir = mkdtempSync(join(tmpdir(), "transcripts-"));
     dirs.push(claudeDir);
-    const h = createTestHarness({ sessionDirs: { claudeDir, copilotDir: join(claudeDir, "copilot") } });
+    const h = createTestHarness({
+      sessionDirs: { claudeDir, copilotDir: join(claudeDir, "copilot"), antigravityDir: join(claudeDir, "agy") },
+    });
     const client = await connect(h, "claude-code/2.1.0");
     clients.push(client);
     const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });

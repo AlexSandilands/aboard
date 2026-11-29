@@ -50,7 +50,11 @@ async function startBoard(overrides: Partial<Config> = {}): Promise<RunningServe
     pollers: false,
     userHome: "/nonexistent",
     harnessHomes: harnessHomesFrom({}, "/nonexistent"),
-    sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+    sessionDirs: {
+      claudeDir: "/nonexistent/.claude",
+      copilotDir: "/nonexistent/.copilot",
+      antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+    },
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),

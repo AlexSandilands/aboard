@@ -13,11 +13,25 @@ const tierCliEffort = (tiers: ModelTiers, tier: "light" | "deep", harness: Agent
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
 
 describe("new session argv", () => {
-  it("refuses Antigravity, whose sessions the board can't start yet", () => {
-    expect(LAUNCHABLE_HARNESSES).not.toContain("antigravity");
-    expect(() =>
-      newSessionArgv({ harness: "antigravity", sessionId: ID, model: null, name: "n", prompt: "p" }),
-    ).toThrow(/can't start Antigravity/);
+  it("starts Antigravity with its model, its effort and the prompt fused to -i=, with no id or name", () => {
+    expect(LAUNCHABLE_HARNESSES).toContain("antigravity");
+    expect(
+      newSessionArgv({
+        harness: "antigravity",
+        sessionId: ID,
+        model: "gemini-4-neon-high",
+        effort: "xhigh",
+        name: "Implementing #4",
+        prompt: "Go",
+      }),
+    ).toEqual(["agy", "--model", "gemini-4-neon-high", "--effort", "xhigh", "-i=Go"]);
+    // agy reads `-i -x` or `-i --continue` as flags; fused, a prompt that starts with "-" stays the prompt.
+    for (const prompt of ["- Go", "--continue", "-i=x"]) {
+      expect(newSessionArgv({ harness: "antigravity", sessionId: null, model: null, name: "n", prompt })).toEqual([
+        "agy",
+        `-i=${prompt}`,
+      ]);
+    }
   });
 
   it("gives each harness its own flags: Copilot CLI's -i and --reasoning-effort reach no other CLI", () => {

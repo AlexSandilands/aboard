@@ -592,8 +592,14 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "agents.providers.antigravity.cli-path",
     "agy CLI path",
-    "Antigravity's own CLI, which the board asks for its version and models. Leave empty to use agy from your PATH.",
-    ["antigravity", "agy", "gemini", "executable", "binary"],
+    "Antigravity's own CLI: what the board asks for its version and models, and opens for a new Antigravity session. Leave empty to use agy from your PATH.",
+    ["antigravity", "agy", "gemini", "executable", "binary", "session"],
+  ),
+  draft(
+    "agents.providers.antigravity.handoff-menus",
+    "Show Antigravity in hand-off menus",
+    "Offer “New Antigravity session…” on tasks and lanes. Off hides it from the board's menus.",
+    ["agy", "gemini", "hide", "show", "menu", "hand off", "handoff", "new session", "disable", "start"],
   ),
   draft("agents.providers.codex.mcp", "Codex MCP server", MCP, ["openai", "add mcp", "register", "command"]),
   draft(

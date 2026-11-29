@@ -261,15 +261,16 @@ describe("agent session links", () => {
     expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "link_added", actor: "autopilot" });
   });
 
-  it("refuses an Antigravity session, which the board can't resume or link yet", async () => {
+  it("links an Antigravity session", async () => {
     const { s, task, request } = setup("in_progress", []);
     const res = await request(`/api/tasks/${task.id}/links`, {
       method: "POST",
       json: { agentSession: { harness: "antigravity", sessionId: ID, cwd: "/work" } },
     });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("can't link Antigravity sessions yet");
-    expect(s.tasks.summary(task.id).links).toHaveLength(0);
+    expect(res.status).toBe(201);
+    expect(s.tasks.summary(task.id).links).toMatchObject([
+      { kind: "agent_session", url: `agent-session://antigravity/${ID}` },
+    ]);
   });
 
   it("rejects a session id that isn't a UUID or a relative folder over REST", async () => {

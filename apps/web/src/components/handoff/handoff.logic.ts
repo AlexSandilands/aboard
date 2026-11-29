@@ -93,8 +93,8 @@ type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<P
 
 /**
  * The CLIs the menus offer a new session in: the providers added and on that run here, less those the user hid from
- * the menus, and those whose sessions the board can't start (LAUNCHABLE_HARNESSES: not Antigravity yet). Codex is one: it
- * can't be given a session id, so its session links itself (selfLinkLine).
+ * the menus. Codex and Antigravity are among them: they can't be given a session id, so their sessions link themselves
+ * (selfLinkLine).
  */
 export const handoffClis = (
   clis: readonly AgentCliStatus[] | undefined,

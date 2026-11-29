@@ -13,8 +13,6 @@ import {
   SELF_LINK_SUBAGENT,
   SELF_LINK_T3_REFUSED,
   SELF_LINK_WHEN,
-  SELF_LINKING_HARNESSES,
-  harnessIdEnvVar,
   selfLinkHostLine,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -22,8 +20,7 @@ import { AppError } from "../../errors.ts";
 import { linkText } from "../format.ts";
 import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
-// Only the harnesses whose sessions can link themselves: one with no known id variable would read "$null".
-const HARNESS_NAMES = orList(SELF_LINKING_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
+const HARNESS_NAMES = orList(Object.values(AGENT_HARNESSES).map((h) => h.label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
 export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {
@@ -40,7 +37,7 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         "Autopilot's PR review waits for it, and a PR opened earlier is reviewed on GitHub too), otherwise before " +
         `move_task to review. ${SELF_LINK_WHEN} ${selfLinkHostLine("t3-code", null, "")} It lets the user jump back to ` +
         `your thread. In ${HARNESS_NAMES} ` +
-        "(inside T3 Code too), also pass `agentSession` with your own session: the board can reopen it in a terminal and, for " +
+        "(inside T3 Code too, except Antigravity, which links only its T3 thread there), also pass `agentSession` with your own session: the board can reopen it in a terminal and, for " +
         'some harnesses, shows whether it is running. Give a session a `label` saying what it does ("Implementing #107", "Planning #107", or "Orchestrating #107" for an epic you run): ' +
         `the board shows it as the session's name, and linking the same session again with a new label renames it. ${SELF_LINK_SUBAGENT} ` +
         `${SELF_LINK_ENV_RULE} ${SELF_LINK_OTHER_HOST} ${SELF_LINK_FAILED} Pass one of value, t3Thread or agentSession per call.`,
@@ -56,17 +53,14 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         t3Thread: t3ThreadField.optional(),
         agentSession: z
           .object({
-            // Antigravity's sessions can't link themselves yet (#251): the link service refuses them too.
-            harness: AgentHarness.exclude(["antigravity"]).describe(
-              `${orList(SELF_LINKING_HARNESSES.map((h) => `"${h}"`))}: the CLI you are running in.`,
+            harness: AgentHarness.describe(
+              `${orList(AgentHarness.options.map((h) => `"${h}"`))}: the CLI you are running in.`,
             ),
-            sessionId: z
-              .string()
-              .describe(
-                `Your session id, a UUID: ${SELF_LINKING_HARNESSES.map(
-                  (h) => `$${harnessIdEnvVar(h)} in ${AGENT_HARNESSES[h].label}`,
-                ).join(", ")}. Read that one variable with the shell; don't guess it.`,
-              ),
+            sessionId: z.string().describe(
+              `Your session id, a UUID: ${Object.values(AGENT_HARNESSES)
+                .map((h) => `$${h.idEnvVar} in ${h.label}`)
+                .join(", ")}. Read that one variable with the shell; don't guess it.`,
+            ),
             cwd: z.string().describe("Absolute path of the folder the session runs in (your cwd)."),
             launch: z
               .string()

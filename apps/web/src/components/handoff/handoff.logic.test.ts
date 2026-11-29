@@ -205,7 +205,7 @@ describe("visibility", () => {
   it("leaves out a target the user hid from the menus", () => {
     const hidden = {
       ...settings,
-      handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true },
+      handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
     };
     expect(canStartT3Thread(task, project, t3, hidden)).toBe(false);
     expect(canStartProjectT3Thread(project, t3, hidden)).toBe(false);
@@ -220,13 +220,15 @@ describe("visibility", () => {
     expect(handoffClis([{ harness: "claude-code", available: false, path: null }], undefined)).toEqual([]);
   });
 
-  it("never offers Antigravity, whose sessions the board can't start yet, even withAgy and installed", () => {
+  it("offers Antigravity once it is added and installed", () => {
+    const agy = [{ harness: "antigravity" as const, available: true, path: "/usr/bin/agy" }];
+    expect(handoffClis(agy, settings)).toEqual([]);
     const withAgy = {
       ...settings,
       providers: [...settings.providers, { id: "antigravity" as const, enabled: true, cliPath: null }],
     };
-    expect(handoffClis([{ harness: "antigravity", available: true, path: "/usr/bin/agy" }], withAgy)).toEqual([]);
-    expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).not.toContain("antigravity");
+    expect(handoffClis(agy, withAgy)).toEqual(["antigravity"]);
+    expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).toContain("antigravity");
   });
 
   it("offers Codex like the other CLIs, though its session links itself", () => {

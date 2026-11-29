@@ -58,5 +58,10 @@ repo. A folder the board hasn't seen becomes a new project automatically.
 Add **Antigravity** in **Settings → Agents → Providers** for Google's `agy` CLI. The board finds `agy` on your PATH (or
 the path you set; it never runs the `antigravity` command, which is the Antigravity app), lists its models in the model
 pickers, and installs the board skills for it. It only reads `~/.gemini/config/mcp_config.json` to tell whether the
-server is registered: add it with the `agy mcp add` line above. The board can't start, resume or link Antigravity
-sessions yet, run Autopilot on it, or count its tokens.
+server is registered: add it with the `agy mcp add` line above.
+
+**New Antigravity session…** in a task's hand-off menu opens `agy` in a terminal with the task's prompt. agy picks its
+own conversation id, so the session links itself to the task once it starts (with `$ANTIGRAVITY_CONVERSATION_ID`), and
+**Open in terminal** on the card reopens it with `agy --conversation <id>`. On Linux the card shows whether it is still
+running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. The board
+can't run Autopilot on Antigravity yet, or count its tokens.

@@ -73,7 +73,15 @@ describe("harness table", () => {
   it("refuses to fork a Codex session, but starts one from the board that links itself", () => {
     expect(canFork("codex")).toBe(false);
     expect(() => resumeArgv({ harness: "codex", sessionId: ID }, "fork")).toThrow(/can't be forked/);
-    expect(LAUNCHABLE_HARNESSES).toEqual(["claude-code", "codex", "copilot-cli"]);
+    expect(LAUNCHABLE_HARNESSES).toEqual(["claude-code", "codex", "copilot-cli", "antigravity"]);
+  });
+
+  it("resumes an Antigravity conversation with --conversation, never forks it, and has it link itself", () => {
+    expect(resumeArgv({ harness: "antigravity", sessionId: ID }, "resume")).toEqual(["agy", "--conversation", ID]);
+    expect(canFork("antigravity")).toBe(false);
+    expect(startedSessionLine("antigravity", "Implementing #4")).toContain(
+      'link(agentSession: {harness: "antigravity", sessionId: $ANTIGRAVITY_CONVERSATION_ID, cwd: your working directory}, label: "Implementing #4")',
+    );
   });
 
   it("tells a session the board couldn't link to link itself, and one it linked not to", () => {

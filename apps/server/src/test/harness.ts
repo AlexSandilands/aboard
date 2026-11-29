@@ -96,7 +96,11 @@ export function createTestHarness(
       t3Home: "/nonexistent",
       pollers: false,
       userHome: "/nonexistent",
-      sessionDirs: { claudeDir: "/nonexistent/.claude", copilotDir: "/nonexistent/.copilot" },
+      sessionDirs: {
+        claudeDir: "/nonexistent/.claude",
+        copilotDir: "/nonexistent/.copilot",
+        antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      },
       // An in-memory database has no folder to put worktrees next to.
       worktreesDir: join(tmpdir(), `${BRAND.id}-test-worktrees`),
       attachmentsDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-test-attachments-`)),

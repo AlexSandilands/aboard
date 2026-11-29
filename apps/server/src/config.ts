@@ -126,6 +126,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     sessionDirs: {
       claudeDir: env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
       copilotDir: env.COPILOT_HOME || join(homedir(), ".copilot"),
+      antigravityDir: join(homedir(), ".gemini", "antigravity-cli"),
     },
   };
 }

@@ -58,13 +58,15 @@ export interface SelfLinkAsk {
 
 /**
  * The harness an MCP client is, when it can link its own session: Claude Code says `claude-code`; Copilot CLI's name
- * has `copilot` in it, which VS Code's ("Visual Studio Code") doesn't; Codex says `codex-mcp-client` (codex-cli 0.166.0).
+ * has `copilot` in it, which VS Code's ("Visual Studio Code") doesn't; Codex says `codex-mcp-client` (codex-cli 0.166.0);
+ * Antigravity's agy says `antigravity-client` (agy 1.5.19), in T3 Code too.
  */
 export function harnessOfClient(client: string | undefined): AgentHarness | null {
   if (!client) return null;
   if (/claude[-_ ]?code/i.test(client)) return "claude-code";
   if (/copilot/i.test(client)) return "copilot-cli";
   if (/^codex[-_ ]mcp[-_ ]client$/i.test(client)) return "codex";
+  if (/^antigravity[-_ ]client$/i.test(client)) return "antigravity";
   return null;
 }
 

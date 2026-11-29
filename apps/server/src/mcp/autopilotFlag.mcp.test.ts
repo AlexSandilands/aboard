@@ -118,11 +118,11 @@ describe("the Autopilot flag over MCP", () => {
     expect(epic).not.toContain(HINT);
   });
 
-  it("names no harness without a session id variable in any tool description", async () => {
+  it("names every harness's session id variable in the tool descriptions", async () => {
     const { tools } = await agent.listTools();
     const text = JSON.stringify(tools);
     expect(text).not.toContain("$null");
-    expect(text).not.toContain('"antigravity"');
+    expect(text).toContain("$ANTIGRAVITY_CONVERSATION_ID");
   });
 
   it("gives agents no way to change Autopilot's own settings", async () => {

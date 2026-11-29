@@ -42,7 +42,7 @@ either to see the image large. Big images are shrunk in your browser first, and 
 (`get_task`) get the image's file path, so they can open a screenshot of the bug. The images are part of
 the board's backups, and are deleted with the task.
 
-The dialogs that start a T3 Code thread or a Claude Code, Codex or Copilot CLI session take images too: paste or drop them
+The dialogs that start a T3 Code thread or a Claude Code, Codex, Copilot CLI or Antigravity session take images too: paste or drop them
 into the first message, or use the image button. They go with the first message (T3 Code passes them to the agent;
 a CLI session gets each image's file path) and are kept with the task.
 
@@ -77,8 +77,9 @@ A task can link to:
   a preset. Pasting a key or URL makes a link to it, and with **Link keys in titles** on, a key in a task's title is
   linked by itself. A key no system matches stays plain text.
 - **T3 Code threads**, one click back to the conversation (see [T3 Code](t3-code.md)).
-- **Claude Code, Codex and Copilot CLI sessions**, which agents link themselves. The card shows whether a
-  Claude Code or Copilot CLI session is still running (a Codex session's status is unknown), and **Open in
+- **Claude Code, Codex, Copilot CLI and Antigravity sessions**, which agents link themselves. The card shows whether a
+  Claude Code, Copilot CLI or Antigravity session is still running (a Codex session's status is unknown, and an
+  Antigravity session's outside Linux), and **Open in
   terminal** resumes it in its folder (or forks it, for Claude Code, when it is still running). Choose the terminal in **Settings → Integrations → Terminal**; **Copy resume command**
   works anywhere.
 - **Any URL.**
@@ -107,7 +108,7 @@ their own.
 
 When a PR on a task has failing checks, a merge conflict or a review requesting changes, its row (in the task panel, and
 on the card as a wrench) offers **Fix in** instead of **Merge**: pick **T3 Code thread…**, **Claude Code session…**,
-**Codex session…** or **Copilot CLI session…**, or **Copy fix prompt** for any other agent. The usual launch dialog opens with the prompt
+**Codex session…**, **Copilot CLI session…** or **Antigravity session…**, or **Copy fix prompt** for any other agent. The usual launch dialog opens with the prompt
 filled in with what is wrong and how to read it (the failed run's log, the review), ready to edit. The session works on
 the PR's own branch: a CLI session in a new worktree on it (never your checkout), a T3 thread in a
 new worktree that starts from it. It is told to push its commits to the PR's branch, to fix conflicts with a merge rather
@@ -232,12 +233,13 @@ A task of an epic delivered through an integration branch (the branch button in 
 [Merge ready PRs](autopilot.md#merge-ready-prs)) is handed off to start from that branch: the prompt
 says to open its pull request against it, and the T3 dialog opens on a new worktree from it.
 
-When Claude Code, Codex or Copilot CLI is installed and added in **Settings → Agents → Providers** (on your PATH, or at the path
-set there), **New Claude Code session…**, **New Codex session…** and **New Copilot CLI session…** open the CLI in a
+When Claude Code, Codex, Copilot CLI or Antigravity is installed and added in **Settings → Agents → Providers** (on your PATH, or at the path
+set there), **New Claude Code session…**, **New Codex session…**, **New Copilot CLI session…** and **New Antigravity
+session…** open the CLI in a
 terminal with the task's prompt already typed in. The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
 suggested tier, set in **Settings → Agents → Models**) and choose where it runs: a new git worktree
 from a branch you pick (the default), the task's own worktree, or the project's own folder. The board links the session to the task straight
-away; a Codex session links itself once it starts, since Codex picks its own session id. On Windows Terminal, a task's sessions open as tabs of one window named after the task, and
+away; a Codex or Antigravity session links itself once it starts, since those CLIs pick their own session id. On Windows Terminal, a task's sessions open as tabs of one window named after the task, and
 opening a session that is still running brings that window back to the front. On Windows a prompt with a `%` in it,
 or longer than about 8,000 characters, can't go on the command line: the session starts with a short pointer to the
 task instead, and the full prompt is on your clipboard to paste.
@@ -254,7 +256,7 @@ task's hand-off menu, under **Custom hand-offs**.
 
 Each one has:
 
-- **Name in the menu**, and **Starts**: a T3 Code thread or a Claude Code, Codex or Copilot CLI session.
+- **Name in the menu**, and **Starts**: a T3 Code thread or a Claude Code, Codex, Copilot CLI or Antigravity session.
 - **Prompt**: what the agent is told. `{{task}}` becomes the task's number, title, board link and how to read it;
   `{{task.number}}`, `{{task.title}}`, `{{task.branch}}` and `{{boardUrl}}` fill in the same way. The chips under the
   field insert them. Leave `{{task}}` out and the task's reference goes at the top anyway.
@@ -289,7 +291,7 @@ Esc or a plain click drops the pick.
 
 To plan a batch of tasks in one go, Ctrl-click (⌘-click on a Mac) their cards to pick them, then use **Plan tasks…**
 in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose a new
-T3 Code thread, a Claude Code, Codex or Copilot CLI session, or **Copy planning prompt**, tick the tasks you want in the list
+T3 Code thread, a Claude Code, Codex, Copilot CLI or Antigravity session, or **Copy planning prompt**, tick the tasks you want in the list
 (picked cards are already ticked), and continue. One agent then walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
 ones one at a time, and saves each plan with its suggested model and labels. The thread or session is linked to every
