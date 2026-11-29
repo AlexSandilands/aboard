@@ -135,7 +135,7 @@ describe("agent sessions over MCP", () => {
     expect(session).toContain(SELF_LINK_ANTIGRAVITY_IN_T3);
   });
 
-  it("asks Codex for $CODEX_THREAD_ID, without promising a live status", async () => {
+  it("asks Codex for $CODEX_THREAD_ID, and says the board shows it running", async () => {
     // What codex-cli 0.166.0 sends; the stateless server reads the client from it on tool calls.
     const { h, client, task } = await setup("codex-mcp-client/0.166.0");
     h.services.tasks.move(task.id, { status: "in_progress" }, "test");
@@ -144,8 +144,7 @@ describe("agent sessions over MCP", () => {
     expect(before).toContain(
       `Your session: only if you're working on this task, link(task: "#${task.number}", agentSession: {harness: "codex", sessionId: <$CODEX_THREAD_ID>`,
     );
-    expect(before).toContain("so the user can reopen it in a terminal from the board");
-    expect(before).not.toContain("see it running");
+    expect(before).toContain("so the user can see it running and reopen it in a terminal from the board");
     await client.callTool({
       name: "link",
       arguments: {
@@ -287,6 +286,7 @@ describe("get_session_transcript over MCP", () => {
         copilotDir: join(claudeDir, "copilot"),
         antigravityDir: join(claudeDir, "agy"),
         antigravityAppDir: join(claudeDir, "agy-app"),
+        codexHome: join(claudeDir, "codex"),
       },
     });
     const client = await connect(h, "claude-code/2.1.0");
