@@ -213,7 +213,7 @@ function T3Part({ machine }: { machine: Machine }) {
       {line.connect ? (
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={inputId} className="sr-only">
-            Pairing link from T3 Code on {machine.name}
+            Pairing link from T3 Code's environment for {machine.name}
           </label>
           <Input
             id={inputId}

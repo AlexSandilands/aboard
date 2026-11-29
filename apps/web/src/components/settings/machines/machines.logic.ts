@@ -285,7 +285,7 @@ export function t3Line(machine: Machine): T3Line {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `T3 Code isn't running on ${name}. Open its environment in the T3 Code app, or run t3 service install there to keep it running, then connect it here.`,
+    "not-running": `T3 Code isn't running on ${name}. Open its environment in the T3 Code app, or run “t3 service install” there to keep it running, then connect it here.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };
