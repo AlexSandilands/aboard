@@ -670,7 +670,8 @@ approves, asks for changes or hands them to the user.
   doesn't count; an unticked one isn't met unless the change plainly meets it), one the change could meet and doesn't
   is blocking, and one that asks for a person's decision in
   review (open questions, a sign-off), or a task or document that calls itself a draft for review, is raised as a
-  blocking point titled "Needs a person: …". Task PRs have no hand-off state of their own, so that point keeps the
+  blocking point titled "Needs a person: …", which only the user settles (an answer in the change or in an
+  Autopilot-marked reply doesn't count), and Fix PRs' prompt tells its agent to leave such a point alone. Task PRs have no hand-off state of their own, so that point keeps the
   verdict from being clean and the PR from auto-merging until the user looks. A conflict resolution review leaves the
   section out.
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,

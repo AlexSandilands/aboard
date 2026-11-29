@@ -1318,6 +1318,8 @@ describe("fixPrompt", () => {
     });
     expect(prompt).toContain("Never force-push, never push to the default branch and never merge the pull request");
     expect(prompt).toContain("fix conflicts with a merge, not a rebase");
+    // A point the reviewer handed to the user isn't the agent's to answer.
+    expect(prompt).toContain('A point titled "Needs a person: …" asks the user to decide something');
     expect(prompt).toContain(`Its first line is exactly \`${prFixedReply("<sha>")}\``);
     expect(prompt).toContain(`\`${prDeclinedReply("<reason>")}\` for one you won't fix`);
     expect(prompt).toContain("Don't resolve threads: the reviewer does.");

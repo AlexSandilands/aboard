@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   taskLabel,
+  type StepStatus,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
   CONFLICT_REVIEWS_USED_UP,
@@ -150,7 +151,7 @@ function skillSection(skill: ReviewSkillRef): string[] {
 export interface TaskSpec {
   description: string | null;
   planContext: string | null;
-  phases: readonly { title: string; steps: readonly { title: string; status: string; notes: string | null }[] }[];
+  phases: readonly { title: string; steps: readonly { title: string; status: StepStatus; notes: string | null }[] }[];
 }
 
 export interface ReviewPromptInput {
@@ -184,7 +185,7 @@ const MAX_SPEC_PLAN = 12_000;
 const cutAt = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max)}\n\n[cut off: ${text.length - max} more characters]` : text;
 
-const STEP_MARK: Record<string, string> = { done: "x", in_progress: "~", blocked: "!", skipped: "-" };
+const STEP_MARK: Record<StepStatus, string> = { todo: " ", done: "x", in_progress: "~", blocked: "!", skipped: "-" };
 
 /** The plan as a Markdown checklist, the way the board writes one, with each step's notes under it. */
 function planChecklist(phases: TaskSpec["phases"]): string {
@@ -200,7 +201,7 @@ function planChecklist(phases: TaskSpec["phases"]): string {
                 .map((line) => `  ${line}`)
                 .join("\n")}`
             : "";
-          return `- [${STEP_MARK[step.status] ?? " "}] ${step.title}${notes}`;
+          return `- [${STEP_MARK[step.status]}] ${step.title}${notes}`;
         }),
       ].join("\n"),
     )
@@ -238,7 +239,7 @@ function taskSection(task: ReviewPromptInput["task"]): string[] {
     );
   }
   lines.push(
-    "The plan shows the author's progress, not acceptance criteria: a step still open (opening the PR, CI, review, merging) is not unmet in itself, so judge the change against what the steps ask for. Acceptance criteria are the ones the description or the PR description states (an acceptance list, \"done when\"), and count as the skill says: judge each on the evidence, a tick without evidence doesn't count, an unticked one isn't met unless the change plainly meets it, and one the change could meet and doesn't is a blocking point. One that asks for something to happen in review (open questions answered, a sign-off, a decision), or a task or document that calls itself a draft for review, is a person's to settle, never yours to wave through: raise it as a blocking point with no file, titled \"Needs a person: \" and what must be decided, listing each open question or decision in its body. That keeps the PR from merging until the user has looked.",
+    "The plan shows the author's progress, not acceptance criteria: a step still open (opening the PR, CI, review, merging) is not unmet in itself, so judge the change against what the steps ask for. Acceptance criteria are the ones the description or the PR description states (an acceptance list, \"done when\"), and count as the skill says: judge each on the evidence, a tick without evidence doesn't count, an unticked one isn't met unless the change plainly meets it, and one the change could meet and doesn't is a blocking point. One that asks for something to happen in review (open questions answered, a sign-off, a decision), or a task or document that calls itself a draft for review, is a person's to settle, never yours to wave through: raise it as a blocking point with no file, titled \"Needs a person: \" and what must be decided, listing each open question or decision in its body. That keeps the PR from merging until the user has looked. Only the user settles it: on a later round, an answer in the change itself or in a reply carrying Autopilot's mark (the agent that fixes points) doesn't count, so raise it again until the task's text or the user's own comment answers it.",
     "",
   );
   return lines;

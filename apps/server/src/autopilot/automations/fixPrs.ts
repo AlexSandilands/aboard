@@ -712,6 +712,7 @@ export function fixPrompt({
     manual
       ? `- Your worktree starts from the PR's branch \`${pr.headRef}\`. If it doesn't have commit ${pr.headOid}, run \`git fetch origin\` and \`git merge --ff-only ${shQuote(`origin/${pr.headRef}`)}\` first. Push your commits to the PR's branch with \`git push origin ${shQuote(`HEAD:${pr.headRef}`)}\`.`
       : `- Push your commits to the PR's branch \`${pr.headRef}\`.`,
+    `- A point titled "Needs a person: …" asks the user to decide something (open questions, a sign-off, a decision): it isn't yours to settle. Don't answer it in the files or in a reply, and don't change anything to make it go away; leave it for the user.`,
     `- Never force-push, never push to the default branch and never merge the pull request; fix conflicts with a merge, not a rebase.`,
     manual
       ? `- Reply on each review thread you addressed, or declined with a reason. Its first line is exactly \`${prFixSessionMarker()}\`, so ${BRAND.name} can tell your replies from the user's own; say what you did below it. Write the reply to \`${replyFile}\` in the worktree's root and post it with \`${hints.reply(replyFile)}\`; delete the file afterwards and never commit it. Don't resolve threads: the reviewer does.`
