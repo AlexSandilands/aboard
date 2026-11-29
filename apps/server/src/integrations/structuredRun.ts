@@ -1,7 +1,7 @@
 import type { RunModelUsage } from "./runUsage.ts";
 import type { z } from "zod";
 import { runHeadlessAgent, type AgentArgsInput, type HeadlessDriver, type RunAgent } from "./headlessAgent.ts";
-import { withDriverArgs } from "./headlessDrivers.ts";
+import { driverStdin, withDriverArgs } from "./headlessDrivers.ts";
 
 // One run on a headless driver that answers in a schema: the board reviewer, Ask and issue import, on whichever
 // provider their operation resolved to (docs/features/autopilot.md#headless-drivers).
@@ -41,7 +41,7 @@ export async function runStructured<T>(job: StructuredRun<T>): Promise<Structure
       command: driver.command,
       label: driver.label,
       cwd: job.cwd,
-      prompt: job.prompt,
+      prompt: driverStdin(driver, job.prompt),
       args,
       timeoutMs: job.timeoutMs,
       ...(job.env ? { env: job.env } : {}),

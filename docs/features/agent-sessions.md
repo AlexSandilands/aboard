@@ -27,8 +27,8 @@ var the agent reads with its shell:
 
 Antigravity (`agy`) is a harness and a provider (detection, MCP, models, board skills), but its sessions can't be
 started, resumed or linked yet (#251): its `idEnvVar` is null, which leaves it out of `SELF_LINKING_HARNESSES` and so
-out of every self-link text agents get, and it isn't in `LAUNCHABLE_HARNESSES`, so no hand-off menu offers it. It has
-no headless driver either (`HEADLESS_HARNESSES`, #252). Every per-harness branch is an exhaustive `switch` or `Record`
+out of every self-link text agents get, and it isn't in `LAUNCHABLE_HARNESSES`, so no hand-off menu offers it.
+Autopilot's headless runs do use it ([autopilot](autopilot.md#headless-drivers)), but they don't link its session. Every per-harness branch is an exhaustive `switch` or `Record`
 (`assertNever` in `packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
 
 Codex sessions are linked by agents running in Codex, like the other two, and by Autopilot's headless runs

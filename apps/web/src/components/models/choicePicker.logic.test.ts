@@ -151,10 +151,11 @@ describe("choicePickerModel", () => {
     );
   });
 
-  it("greys out Antigravity for operations, added and on, as it has no headless driver yet", () => {
+  it("offers Antigravity for task runs, and greys it out where a run must be read-only", () => {
     const agy = settings({ providers: [{ id: "antigravity", enabled: true }] });
-    expect(providerDisabledReason("antigravity", { settings: agy, op: "taskRun", lockedProvider: null })).toBe(
-      "Antigravity can't run the board's operations yet.",
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "taskRun", lockedProvider: null })).toBeNull();
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "boardReviewer", lockedProvider: null })).toBe(
+      "Antigravity can't run read-only, apart from your own setup, which Board reviewer needs.",
     );
     expect(providerDisabledReason("antigravity", { settings: agy, op: null, lockedProvider: null })).toBeNull();
   });

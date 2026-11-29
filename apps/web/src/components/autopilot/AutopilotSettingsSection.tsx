@@ -90,7 +90,7 @@ function EngineSections({ engine }: { engine: AutopilotEngineSettings }) {
           id="autopilot.limits.budget"
           title="Budget per headless run"
           description="Claude Code only."
-          info="Codex and Copilot CLI runs have no spending cap and report no cost: only the timeout stops them."
+          info="Codex, Copilot CLI and Antigravity runs have no spending cap and report no cost: only the timeout stops them."
           control={
             <LimitInput
               label="Budget per headless run"

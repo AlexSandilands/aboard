@@ -347,7 +347,7 @@ export const RUNNER_CHOICES: ReadonlyArray<{ value: RunnerChoice; label: string;
  */
 export const AutopilotAgentDefaults = z.object({
   runner: RunnerChoice,
-  /** Headless: `--max-budget-usd`, for Claude Code only (Codex and Copilot CLI have no cap). */
+  /** Headless: `--max-budget-usd`, for Claude Code only (Codex, Copilot CLI and Antigravity have no cap). */
   budgetUsd: z.number().positive().max(100),
   /** Headless: the run is stopped after this long. */
   timeoutMinutes: z

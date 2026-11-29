@@ -240,7 +240,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(job.args[job.args.indexOf("--name") + 1]).toBe("#1 Add exports · Autopilot: Fix PRs · PR #7");
     expect(job.args[job.args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(job.prompt).toContain("Do the task");
-    expect(job.prompt).toContain("already linked this session to the task, so don't link it yourself");
+    expect(job.prompt).toContain("Autopilot tracks this session on the task itself, so don't link it yourself");
     expect(job.prompt).toContain(`git push -u origin autopilot/${name}`);
     expect(job.prompt).toContain("never push to `main`");
     expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(`autopilot/${name}`);
@@ -722,6 +722,41 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(patches).toContainEqual({ detail: "Model: Other, from label other: gpt-5.5-codex on Codex" });
       const session = h.services.links.listByKind("agent_session")[0];
       expect(session).toMatchObject({ ref: { harness: "codex", sessionId: CODEX_ID } });
+    });
+
+    it("runs agy with the prompt as one stream-json message, and records its session without linking it", async () => {
+      const AGY_ID = "af239ec7-1ca4-4c49-b794-f9d581991cad";
+      const agyOutput = [
+        JSON.stringify({ event: "init", conversation_id: AGY_ID, init: { cwd: "/w", tools: [] } }),
+        JSON.stringify({ event: "result", result: { conversation_id: AGY_ID, status: "SUCCESS", response: "Pushed" } }),
+      ];
+      const { h, jobs, linked, start, patches } = setup({
+        agent: async (job) => {
+          for (const line of agyOutput) job.onStdoutLine?.(line);
+          return agyOutput.join("\n");
+        },
+      });
+      h.services.settings.update({
+        providers: [{ id: "antigravity", enabled: true, cliPath: "/opt/agy" }],
+        operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
+      });
+      const out = await start({ options: { runner: "headless" } });
+
+      const job = jobs[0]!;
+      expect(job).toMatchObject({ cli: "/opt/agy", command: "agy", label: "Antigravity" });
+      expect(job.args).toContain("--dangerously-skip-permissions");
+      // The model names its own level, so the effort isn't passed (agy refuses the pair).
+      expect(job.args).not.toContain("--effort");
+      const message = JSON.parse(job.prompt) as { event: string; message: { content: string } };
+      expect(message.event).toBe("user");
+      expect(message.message.content).toContain("Autopilot tracks this session on the task itself");
+      expect(job.prompt.trimEnd().split("\n")).toHaveLength(1);
+      expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
+      expect(out).toMatchObject({ runner: "headless", sessionId: AGY_ID, result: "Pushed" });
+      expect(patches).toContainEqual({ sessionId: AGY_ID });
+      // The board can't link Antigravity sessions yet (#251): no link, and no status refresh for one.
+      expect(h.services.links.listByKind("agent_session")).toEqual([]);
+      expect(linked).toEqual([]);
     });
 
     // What Task sessions asks for (taskSessions.ts): only the runner choice, on the taskRun operation.

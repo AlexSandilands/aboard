@@ -78,7 +78,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   antigravity: {
     label: "Antigravity",
-    blurb: "Antigravity's agy CLI: the board's skills, its MCP server and Antigravity's models in the pickers.",
+    blurb:
+      "Antigravity's agy CLI: headless Autopilot runs on an Antigravity model, the board's skills and its MCP server.",
     cli: "agy",
     harness: "antigravity",
     // Its sessions can't be started from the board yet (#251).
