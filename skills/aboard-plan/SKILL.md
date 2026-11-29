@@ -21,6 +21,10 @@ labels. Don't implement anything.
    "Backend"), testing as its own steps. Put the approach, key decisions and the files involved in the plan
    context. Pick the suggested model tier (light, standard or deep) with a one-line reason, and 1-3 labels,
    preferring ones the board already uses (`board_overview` lists them). Note any task it depends on.
+   A step only the user can do (open a desktop app window, install or sign in to a tool, try something by
+   hand) stops an unattended Autopilot run when it reaches it: settle it while planning if you can, otherwise
+   put it last, after the PR step, as a check for the user. A Screen capture step isn't one; the agent takes
+   it in a browser.
 
 ## UI tasks need a screen capture step
 
