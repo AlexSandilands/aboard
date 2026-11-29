@@ -6,6 +6,7 @@ import {
   PR_SETTLE_MS,
   agentAtWorkOn,
   busyLinks,
+  leftBehind,
   implementingThread,
   prWaitsForAgent,
   type PrAgentWaitInput,
@@ -300,5 +301,26 @@ describe("prWaitsForAgent", () => {
   it("still waits on the local loop past the ceiling", () => {
     const review = { ...minorsLeft, state: "pending" as const };
     expect(wait({ task: { links: [], status: "review", review }, now: NOW + 24 * 60 * 60_000 })).toBe(true);
+  });
+});
+
+describe("sessions left on a machine a task has moved from (#234)", () => {
+  const on = (link: TaskLink, machine: string): TaskLink =>
+    link.kind === "agent_session" ? { ...link, ref: { ...link.ref, machine: { id: machine, name: machine } } } : link;
+
+  it("counts only the agents where the task's code is when asked for one machine", () => {
+    const here = session("here", "busy");
+    const engine = on(session("engine", "busy"), "engine-instance");
+    expect(agentAtWorkOn({ links: [here, engine] })).toBe(engine);
+    expect(agentAtWorkOn({ links: [here, engine] }, Date.now(), null)).toBe(here);
+    expect(agentAtWorkOn({ links: [here] }, Date.now(), "engine-instance")).toBeNull();
+  });
+
+  it("marks a started task's session left elsewhere, but not a plan's before the task starts", () => {
+    const engine = on(session("engine", "idle"), "engine-instance");
+    expect(leftBehind({ status: "in_progress" }, engine, null)).toBe(true);
+    expect(leftBehind({ status: "in_progress" }, engine, "engine-instance")).toBe(false);
+    expect(leftBehind({ status: "review" }, session("here", "idle"), "engine-instance")).toBe(true);
+    expect(leftBehind({ status: "planned" }, session("here", "idle"), "engine-instance")).toBe(false);
   });
 });

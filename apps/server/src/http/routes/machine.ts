@@ -87,6 +87,7 @@ const CAPABILITIES: MachineCapability[] = [
   "tasklessJobs",
   "releaseIfIdle",
   "launchHandOver",
+  "codeState",
 ];
 
 /**
@@ -264,6 +265,11 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
       copies.refreshReferences((await parseBody(c, ReferencesUpdate)).references);
       return noContent(c);
     }),
+  );
+  // What a held task has that origin doesn't, read by the board before it moves the task to another machine (#234).
+  app.get(
+    `${MACHINE_TASKS_PATH}/:id/code`,
+    handle(async (c) => c.json(await integrations.runnerHost.release.codeState(idParam(c)))),
   );
   app.delete(
     `${MACHINE_TASKS_PATH}/:id`,

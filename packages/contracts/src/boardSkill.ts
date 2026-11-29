@@ -23,7 +23,8 @@ Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task ma
 machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
 <name>\` once it has (when Autopilot starts it, or for a Backlog task with the first session the user starts on it).
-Only the user chooses or changes that, and pulls a task back; there is no tool for it. A finished task (Done, Won't
+Only the user chooses or changes that, pulls a task back, or moves a started task to another machine (by
+starting a session that writes code on it there, once its work is pushed); there is no tool for it. A finished task (Done, Won't
 do or archived) comes back to the board by itself once nothing works on it there, and \`get_task\` then says
 \`Ran on: <name>\`.
 

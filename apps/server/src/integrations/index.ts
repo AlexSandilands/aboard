@@ -10,6 +10,10 @@ import {
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
+  linkBranches,
+  sessionWritesCode,
+  leftBehind,
+  type TaskLink,
 } from "@repo/contracts";
 import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
 import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
@@ -268,6 +272,24 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     defaultDir: deps.config.backupDefaultDir,
     instanceId: deps.config.instanceId,
   });
+  /** Why a started task's session can't be opened again: the task has moved to another machine since (#234). */
+  const sessionMovedAway = (link: Extract<TaskLink, { kind: "agent_session" }>): string | null => {
+    if (!link.taskId) return null;
+    const s = deps.services();
+    let task;
+    try {
+      task = s.tasks.summary(link.taskId);
+    } catch {
+      return null;
+    }
+    const holder = task.hold ? s.machines.list().find((m) => m.id === task.hold!.machineId) : undefined;
+    // A machine the board no longer has can't be told apart: left as it is.
+    if (task.hold && !holder) return null;
+    if (!leftBehind(task, link, holder?.instanceId ?? null)) return null;
+    const was = link.ref.machine?.name ?? "this machine";
+    const now = holder?.name ?? "this machine";
+    return `This session ran on ${was}, and ${taskLabel(task)} has moved to ${now} since: its code is there now. Start a new session on it from the hand-off menu.`;
+  };
   const sessions = createAgentSessionsIntegration({
     services: deps.services,
     bus: deps.bus,
@@ -275,6 +297,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     userHome: deps.config.userHome,
     machineId: deps.config.instanceId,
     always: deps.config.role === "runner",
+    ...(isRunner ? {} : { movedAway: (link: Extract<TaskLink, { kind: "agent_session" }>) => sessionMovedAway(link) }),
     machine: (instanceId) => {
       const record = deps.services().machines.byInstance(instanceId);
       return record ? { id: record.id, name: record.name, routes: record.routes } : null;
@@ -301,7 +324,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.autopilotGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
-    ...(isRunner ? {} : { remote: () => remoteWork, launchTarget: (taskId: string) => launchOn.target(taskId) }),
+    ...(isRunner
+      ? {}
+      : {
+          remote: () => remoteWork,
+          launchTarget: (taskId: string, moveTo?: string | null) => launchOn.target(taskId, moveTo),
+          moves: (taskId: string, moveTo: string) => launchOn.move(taskId, moveTo) !== null,
+        }),
     ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
     sessionAvailability: (machineId, harness) => {
       const machine = machines.list().machines.find((m) => m.id === machineId);
@@ -318,17 +347,21 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
    * A CLI session, on the machine a Backlog task is handed to first when it is set to run on one (ADR 0020); its input
    * is checked before the hand-over, so a launch refused anyway hands nothing over.
    */
-  const startSessionThere = (taskId: string, input: StartSessionInput, actor: string) =>
-    launchOn.around(
+  const startSessionThere = (taskId: string, input: StartSessionInput, actor: string) => {
+    // Only a session that writes code moves a started task (ADR 0020); a planning one runs where the task is.
+    const moveTo = input.moveTo && sessionWritesCode(input.mode) ? input.moveTo : undefined;
+    return launchOn.around(
       taskId,
       "session",
       actor,
       () => sessionLaunch.start(taskId, input, actor),
       () => {
-        const machine = launchOn.target(taskId);
+        const machine = launchOn.target(taskId, moveTo);
         if (machine) sessionLaunch.checkOnMachine(taskId, input, machine);
       },
+      moveTo,
     );
+  };
   // A custom hand-off on a Backlog task set to run on a machine hands it there first (ADR 0020), as the dialogs do.
   const customHandoffs = createCustomHandoffLauncher({
     services: deps.services,
@@ -547,6 +580,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         machines: () => machines,
         sync: () => machineSync,
         remote: () => remoteWork,
+        runGit: overrides.autopilotGit ?? defaultRunGit,
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
@@ -778,11 +812,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     testT3: () => t3.test(),
     connectT3: (value) => t3.connect(value),
-    async t3LaunchOptions(taskId, handoffId) {
+    async t3LaunchOptions(taskId, handoffId, moveTo) {
       const choice = handoffId ? customHandoffs.get(handoffId).model : undefined;
       // The task's branches come from git, beside T3's options; a git failure only leaves the pinned group out.
       // A Backlog task handed to a machine when the thread starts: that machine's T3 Code, and none of the branches here.
-      if (launchOn.target(taskId)) return { ...(await launchOn.t3Options(taskId, choice)), taskBranches: [] };
+      // A started task moved there for this thread (#234): the branches its links name, which that machine fetches.
+      if (launchOn.target(taskId, moveTo)) {
+        const options = await launchOn.t3Options(taskId, choice, moveTo);
+        if (!moveTo || !launchOn.move(taskId, moveTo)) return { ...options, taskBranches: [] };
+        const task = deps.services().tasks.summary(taskId);
+        return { ...options, taskBranches: linkBranches(task.links, { exclude: [task.integrationBranch] }) };
+      }
       const [options, taskBranches] = await Promise.all([
         t3.launchOptions(taskId, choice),
         sessionLaunch.taskBranches(taskId).catch(() => []),
@@ -792,7 +832,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3ProjectLaunchOptions: (projectId) => t3.projectLaunchOptions(projectId),
     t3ModelCatalog: () => t3.modelCatalog(),
     startT3Thread: (taskId, input, actor) =>
-      launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor)),
+      launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), undefined, input.moveTo),
+    moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
       const s = deps.services();
@@ -826,8 +867,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     terminalInfo: () => sessions.terminalInfo(),
     providers: (refresh, parts) => providers.status(refresh, parts),
     agentModels: (refresh) => agentModels.status(refresh),
-    sessionLaunchOptions: (taskId, handoffId) =>
-      sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined),
+    sessionLaunchOptions: (taskId, handoffId, moveTo) =>
+      sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),

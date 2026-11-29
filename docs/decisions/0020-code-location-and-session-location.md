@@ -54,8 +54,15 @@ What a session changes is of two kinds, and only one of them is hard to share be
 - **A Planned task is started the normal way.** It has a plan and may be flagged for Autopilot, whose Start planned
   hands it over; a session from the window on a Planned task set to run elsewhere keeps today's rule: planning runs on
   this machine, and work is refused with "Choose This machine to start it here".
-- **A started task stays where it started**, as before: the hold, or the board. Moving it for a session that writes
-  code is #234, which will push or refuse on unpushed work first.
+- **A started task moves for a session that writes code** (#234). Started from the hand-off window on another
+  machine than the one with its code (the strip's machine menu, "Engine → Devbox" while the pick moves it), the task
+  moves there first: pulled back from the machine that holds it, then handed to the new one, then the session starts.
+  Before it moves, the board checks the machine with the code, and refuses while that machine has commits on the
+  task's branches that origin doesn't, or uncommitted changes in its worktrees (a runner answers
+  `GET /machine/tasks/:id/code`; the board reads its own checkout with git), while an agent or an Autopilot run is at
+  work on it there, or while that machine can't be reached (the window then offers the existing take-back by force).
+  The new machine starts from origin: the window offers the branches the task's links name (its PR's head first) to
+  start the worktree from. Otherwise a started task stays where it is, and nothing but the user moves it.
 - **Sessions that don't write code on another machine for a started task are undecided** (#235, in Backlog). They
   need the runner to pass writes for a task it doesn't hold to the board (or queue them while the board is away), and
   a planning session there would read only what is pushed. Until then such a session runs where the task is.
@@ -76,6 +83,15 @@ What a session changes is of two kinds, and only one of them is hard to share be
 - A failed launch after a hand-over costs a hand-over and a take-back, a few requests to a connected machine; a thread
   or session that did start there before the failure was reported is left in the machine's T3 Code or tmux.
 
+- **What a move costs** (#234). One check (a request to the machine with the code, or a few git calls here), then the
+  pull-back (the board's queued edits sent, the release, up to a few log reads, `git fetch origin` here) and the
+  hand-over (the machine's settings and Autopilot switches, the task, then its images): about ten requests to
+  connected machines plus one fetch, most of it the fetch and the images; not timed on a real machine yet. The
+  session's own start comes after. A task moved and then moved back again pays it twice; nothing is kept warm.
+- **Sessions left behind.** A started task's sessions and threads linked on a machine it has moved from aren't its
+  agent any more (`agentAtWorkOn(…, at)` looks only where the code is), and Open in terminal refuses them with why
+  (`leftBehind`): resuming one would write code where the task no longer is.
+
 ## Alternatives considered
 
 | Option                                              | Why not chosen                                                                                      |
@@ -84,3 +100,5 @@ What a session changes is of two kinds, and only one of them is hard to share be
 | Let the runner pass writes for a task it doesn't hold to the board | Needed for #235; not for a Backlog task, which can simply be handed over first        |
 | Make Run on derived from where the code is          | A Backlog task has no code yet, and the project default still needs a place to be overridden       |
 | A writes-code flag on every session, chosen per launch | The kind already says it; only a custom hand-off's prompt can be either, so only it carries the flag |
+| Save the strip's pick onto a started task's Run on    | The move happens at launch; a saved pick would sit on the task after the window closed, and mean nothing to Autopilot on the machine that holds it |
+| Push the source's unpushed work for the user before a move | The board doesn't know which commits the user meant to keep local; refusing with what to push is safer than pushing it |

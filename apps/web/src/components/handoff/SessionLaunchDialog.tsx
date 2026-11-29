@@ -8,6 +8,8 @@ import {
   taskHandoffPrompt,
   taskWindowName,
   defaultHandoffMode,
+  customHandoffWritesCode,
+  sessionWritesCode,
   type AgentHarness,
   type AppSettings,
   type CliEffort,
@@ -35,6 +37,7 @@ import {
   useFollowupEpicBranch,
   usePrFix,
   useSessionLaunchOptions,
+  useMoveCheck,
   useSettingsSelect,
 } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
@@ -64,8 +67,8 @@ import {
   type SessionPicks,
   type SessionWhere,
 } from "./sessionLaunch.logic";
-import { useRunOn } from "~/components/task/RunOn";
-import { launchElsewhere } from "~/components/task/runOn.logic";
+import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
+import { launchElsewhere, moveBlocker, moveStatus } from "~/components/task/runOn.logic";
 
 /** What says which model a hand-off's choice comes down to. */
 const selectModelSettings = ({ modelTiers, modelProfiles, operationModels }: AppSettings) => ({
@@ -122,8 +125,21 @@ function SessionLaunch({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // A hand-off's options start on its model rather than the task's.
-  const options = useSessionLaunchOptions(task.id, preset?.id);
+  // Whether the session writes code, which decides whether the strip can move a started task for it (#234). The
+  // composer owns Plan with me and reports it here, where the launch options are read for wherever the pick is.
+  const [planning, setPlanning] = useState(() => !fixLinkId && !preset && defaultHandoffMode(task) === "plan");
+  const kind = fixLinkId
+    ? "fix"
+    : task.kind === "epic"
+      ? "orchestrate"
+      : defaultHandoffMode(task) === "followup"
+        ? "followup"
+        : planning
+          ? "plan"
+          : "work";
+  const move = useMovePick(task, preset ? customHandoffWritesCode(preset) : sessionWritesCode(kind));
+  // A hand-off's options start on its model rather than the task's; a move's are the new machine's.
+  const options = useSessionLaunchOptions(task.id, preset?.id, move.moveTo);
   const fix = usePrFix(fixLinkId, harness);
   return (
     <>
@@ -162,6 +178,8 @@ function SessionLaunch({
             }
             fix={fixLinkId ? (fix.data ?? null) : null}
             preset={preset}
+            move={move}
+            onPlanChange={setPlanning}
             onDone={onDone}
           />
         )}
@@ -177,6 +195,8 @@ function Composer({
   failure,
   fix,
   preset,
+  move,
+  onPlanChange,
   onDone,
 }: {
   task: TaskSummary;
@@ -189,6 +209,9 @@ function Composer({
   fix: PrFixInfo | null;
   /** The custom hand-off the dialog opens on: its prompt, and its model and workspace picked. */
   preset: CustomHandoff | null;
+  /** Where this session runs when it moves a started task (#234). */
+  move: MovePick;
+  onPlanChange: (plan: boolean) => void;
   onDone: () => void;
 }) {
   // An epic's session orchestrates its tasks, which carry the plans, so it has no "Plan with me"; nor has a follow-up
@@ -256,10 +279,22 @@ function Composer({
   // Where the session runs (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
+  // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).
+  const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
+  const moveLine = move.moveTo
+    ? moveStatus(
+        { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
+        "session",
+        taskLabel(task),
+        move.fromName,
+      )
+    : null;
   const elsewhere =
     task.kind === "epic"
       ? { blocker: null, status: null }
-      : launchElsewhere(placement, plan, "session", taskLabel(task));
+      : move.offered
+        ? { blocker: moveBlocker(moveLine), status: moveLine }
+        : launchElsewhere(placement, plan, "session", taskLabel(task));
   const blocker = !ready
     ? failure
       ? "The launch options didn't load"
@@ -294,6 +329,7 @@ function Composer({
       );
     }
     setPlan(next);
+    onPlanChange(next);
   };
 
   const submit = () => {
@@ -311,6 +347,7 @@ function Composer({
         // A model that takes no effort gets none, whatever was picked for the one before it.
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
+        ...(move.moveTo ? { moveTo: move.moveTo } : {}),
       },
       {
         onSuccess: (result) => {
@@ -398,7 +435,11 @@ function Composer({
           </div>
         </div>
       </div>
-      <HandoffWhereStrip runOnTask={task.kind === "epic" || fix ? undefined : task} status={elsewhere.status}>
+      <HandoffWhereStrip
+        runOnTask={task.kind === "epic" || (fix && !move.offered) ? undefined : task}
+        status={elsewhere.status}
+        move={move}
+      >
         {!ready ? (
           failure ? null : (
             <>

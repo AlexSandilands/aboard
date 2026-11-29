@@ -18,6 +18,7 @@ import {
   TaskStatusInput,
   UpdateTaskInput,
   ACTOR_HEADER,
+  RunOn,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -37,7 +38,16 @@ const TaskListQuery = z.object({
 const DeleteTaskQuery = z.object({ withTasks: queryFlag });
 
 /** A custom hand-off's id: the launch options then start on its model, for the dialog it opens. */
-const LaunchOptionsQuery = z.object({ handoff: z.string().trim().min(1).optional() });
+const LaunchOptionsQuery = z.object({
+  handoff: z.string().trim().min(1).optional(),
+  /** Where the window's strip puts a session that writes code on a started task: a machine's id, or `here` (#234). */
+  on: RunOn.optional(),
+});
+const launchOptionsArgs = (query: z.infer<typeof LaunchOptionsQuery>): [string | undefined, string | undefined] => [
+  query.handoff,
+  query.on,
+];
+const MoveQuery = z.object({ to: RunOn, kind: z.enum(["t3", "session"]).default("session") });
 
 /** /api/tasks — task cards, plan replacement, phases, links and notes scoped to a task. */
 export function registerTaskRoutes(app: Hono, { services, integrations }: AppContext): void {
@@ -153,8 +163,17 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   app.get(
     "/api/tasks/:id/t3-launch-options",
     handle(async (c) =>
-      c.json(await integrations.t3LaunchOptions(taskId(c), parseQuery(c, LaunchOptionsQuery).handoff)),
+      c.json(await integrations.t3LaunchOptions(taskId(c), ...launchOptionsArgs(parseQuery(c, LaunchOptionsQuery)))),
     ),
+  );
+  // Whether a started task can move to another machine for a session that writes code, asked as the strip's pick
+  // changes (#234); the launch asks again.
+  app.get(
+    "/api/tasks/:id/move",
+    handle(async (c) => {
+      const { to, kind } = parseQuery(c, MoveQuery);
+      return c.json(await integrations.moveCheck(taskId(c), to, kind));
+    }),
   );
   app.post(
     "/api/tasks/:id/t3-thread",
@@ -167,7 +186,9 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   app.get(
     "/api/tasks/:id/session-launch-options",
     handle(async (c) =>
-      c.json(await integrations.sessionLaunchOptions(taskId(c), parseQuery(c, LaunchOptionsQuery).handoff)),
+      c.json(
+        await integrations.sessionLaunchOptions(taskId(c), ...launchOptionsArgs(parseQuery(c, LaunchOptionsQuery))),
+      ),
     ),
   );
   app.post(

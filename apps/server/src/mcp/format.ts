@@ -918,7 +918,8 @@ export function renderTaskDetail(
         : "";
     lines.push(
       `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
-        "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back",
+        "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back " +
+        "or starts a session that writes code on it on another machine, which moves it there once its work is pushed",
     );
   } else if (opts.startsOn) {
     const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";

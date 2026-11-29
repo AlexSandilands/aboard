@@ -117,8 +117,35 @@ const workingLinks = (task: Pick<TaskSummary, "links">, now: number): BusyLink[]
  * recently for the poll to have read it), or a linked agent session that is busy. A follow-up thread (the user asking
  * about finished work) and an archived or settled thread don't count. Null when nothing is.
  */
-export function agentAtWorkOn(task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink | null {
-  return task.links.findLast((l): l is BusyLink => isBusyLink(l, now)) ?? null;
+export function agentAtWorkOn(
+  task: Pick<TaskSummary, "links">,
+  now = Date.now(),
+  /**
+   * Only links on this machine (an instance id, or null for the board's own): where the task's code is. A session left
+   * on a machine the task has moved from (#234) isn't its agent any more, and nothing refreshes its status.
+   */
+  at?: string | null,
+): BusyLink | null {
+  return (
+    task.links.findLast((l): l is BusyLink => isBusyLink(l, now) && (at === undefined || linkMachineOf(l) === at)) ??
+    null
+  );
+}
+
+/** The machine a session or thread link lives on (its instance id), or null for the board's own. */
+export function linkMachineOf(link: TaskLink): string | null {
+  return link.kind === "agent_session" || link.kind === "t3_thread" ? (link.ref.machine?.id ?? null) : null;
+}
+
+/**
+ * Whether a started task's session or thread is linked on another machine than the one with the task's code now
+ * (`codeAt`: an instance id, null for the board's own): the task moved since (#234), so resuming it there would write
+ * code where the task no longer is. Before a task starts, planning sessions run where the user starts them.
+ */
+export function leftBehind(task: Pick<TaskSummary, "status">, link: TaskLink, codeAt: string | null): boolean {
+  if (task.status === "backlog" || task.status === "planned") return false;
+  if (link.kind !== "agent_session" && link.kind !== "t3_thread") return false;
+  return linkMachineOf(link) !== codeAt;
 }
 
 /** How long Review PRs leaves a PR after its head moved, so a run of pushes settles before it is reviewed. */

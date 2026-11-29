@@ -1,0 +1,95 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { defaultRunGit } from "./backup.ts";
+import { codeStateRefusal, taskCodeState } from "./codeState.ts";
+
+// What the machine with a task's code has that origin doesn't (#234), read with real git in a temporary repository.
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...args: string[]) {
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "ignore" });
+}
+
+/** A clone of a bare origin with one commit on main, and a worktree on its own branch for the task. */
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "code-state-"));
+  dirs.push(dir);
+  const origin = join(dir, "origin.git");
+  const root = join(dir, "app");
+  const worktree = join(dir, "wt");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  execFileSync("git", ["clone", "-q", origin, root], { stdio: "ignore" });
+  writeFileSync(join(root, "README.md"), "hi\n");
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "first");
+  git(root, "push", "-q", "origin", "HEAD:main");
+  git(root, "worktree", "add", "-q", "-b", "aboard/7-abc", worktree, "main");
+  return { root, worktree };
+}
+
+const task = { links: [], integrationBranch: null };
+
+describe("taskCodeState", () => {
+  it("finds commits on the task's branch that origin doesn't have, then nothing once pushed", async () => {
+    const { root, worktree } = repo();
+    writeFileSync(join(worktree, "a.txt"), "a\n");
+    git(worktree, "add", ".");
+    git(worktree, "commit", "-q", "-m", "work");
+    const state = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [worktree],
+    });
+    expect(state).toEqual({ branch: null, unpushed: [{ branch: "aboard/7-abc", commits: 1 }], dirty: [] });
+    expect(codeStateRefusal(state, "engine")).toEqual({
+      reason: "unpushed",
+      headline: "1 commit on engine isn't pushed.",
+      detail: "Push aboard/7-abc there first, then start again.",
+    });
+
+    git(worktree, "push", "-q", "origin", "aboard/7-abc");
+    const pushed = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [worktree],
+    });
+    expect(pushed.unpushed).toEqual([]);
+    expect(codeStateRefusal(pushed, "engine")).toBeNull();
+  });
+
+  it("finds changes that aren't committed in the task's worktree", async () => {
+    const { root, worktree } = repo();
+    writeFileSync(join(worktree, "a.txt"), "a\n");
+    writeFileSync(join(worktree, "README.md"), "changed\n");
+    const state = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [worktree],
+    });
+    expect(state.dirty).toEqual([{ path: worktree, branch: "aboard/7-abc", files: 2 }]);
+    expect(codeStateRefusal(state, "this machine")).toMatchObject({
+      reason: "dirty",
+      headline: "This machine has uncommitted changes on aboard/7-abc.",
+    });
+  });
+
+  it("says nothing is left when the checkout isn't there, or a worktree is gone", async () => {
+    const gone = join(tmpdir(), "no-such-worktree-for-code-state");
+    expect(
+      await taskCodeState({ task, root: null, defaultBranch: null, runGit: defaultRunGit, worktrees: [gone] }),
+    ).toEqual({ branch: null, unpushed: [], dirty: [] });
+  });
+});

@@ -60,6 +60,11 @@ export const MachineCapability = z.enum([
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
   "launchHandOver",
+  /**
+   * `GET /machine/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
+   * changes), which the board checks before it moves the task to another machine (#234).
+   */
+  "codeState",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

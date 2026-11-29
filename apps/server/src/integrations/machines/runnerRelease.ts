@@ -6,11 +6,19 @@ import {
   type KeptWorktree,
   type LogPosition,
   type ReleaseQuery,
+  type TaskCodeState,
 } from "@repo/contracts";
-import { canonicalPath, isInside, removeWorktree, AUTOPILOT_BRANCH_PREFIX } from "../../autopilot/worktrees.ts";
+import {
+  canonicalPath,
+  defaultBranchOf,
+  isInside,
+  removeWorktree,
+  AUTOPILOT_BRANCH_PREFIX,
+} from "../../autopilot/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
+import { taskCodeState } from "../codeState.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { MachineJobs } from "./jobs.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
@@ -25,6 +33,8 @@ const RUNS_LOOKED_AT = 500;
 
 export interface RunnerRelease {
   release(taskId: string, query: ReleaseQuery): Promise<LogPosition>;
+  /** What a task held here has that origin doesn't, for the board before it moves the task elsewhere (#234). */
+  codeState(taskId: string): Promise<TaskCodeState>;
 }
 
 export function createRunnerRelease(deps: {
@@ -51,7 +61,7 @@ export function createRunnerRelease(deps: {
   };
 
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
-  const worktreesOf = (s: Services, taskId: string): string[] => {
+  const worktreesOf = (s: Services, taskId: string, includeRunning = false): string[] => {
     const root = canonicalPath(deps.worktreesDir);
     const paths = new Set<string>();
     for (const run of s.autopilot.runsForTask(taskId, RUNS_LOOKED_AT)) {
@@ -60,7 +70,10 @@ export function createRunnerRelease(deps: {
     for (const link of s.tasks.summary(taskId).links) {
       // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder, and so
       // does one linked too recently for its status to have been read.
-      if (link.kind === "agent_session" && link.snapshot && !isRunningSession(link.snapshot.status)) {
+      if (
+        link.kind === "agent_session" &&
+        (includeRunning || (link.snapshot && !isRunningSession(link.snapshot.status)))
+      ) {
         paths.add(link.ref.cwd);
       }
     }
@@ -128,6 +141,17 @@ export function createRunnerRelease(deps: {
         if (reason) throw new AppError("CONFLICT", `${reason}; it comes back once that ends`);
       }
       return copies.release(taskId, { reason: query.handBack, kept });
+    },
+
+    async codeState(taskId) {
+      const s = deps.services();
+      if (s.workingCopies.role(taskId) !== "held") {
+        throw new AppError("NOT_FOUND", `${s.settings.get().machineName} doesn't hold this task`);
+      }
+      const task = s.tasks.summary(taskId);
+      const root = s.projects.get(task.projectId).workspaceRoot;
+      const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
+      return taskCodeState({ task, root, defaultBranch, runGit: deps.runGit, worktrees: worktreesOf(s, taskId, true) });
     },
   };
 }

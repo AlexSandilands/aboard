@@ -160,8 +160,22 @@ window (Plan with me) is fine, since that doesn't start the task, and runs on th
 reached, or the project isn't set up there, when Autopilot starts the task, the run fails with the reason and nothing
 starts here.
 
-**Once a task has started it stays where it started.** A task that started here stays here; one that started on a
-machine stays there until it is finished, or until you pull it back.
+**Once a task has started it stays where it started**, until it is finished, you pull it back, or you move it for a
+new session. A task that started here stays here; one that started on a machine stays there.
+
+**Moving a started task.** To carry on with a started task on another machine, start a session that writes code on it
+(Start, a new CLI session, Fix a PR) and pick the machine in the chip under the composer, **This session runs on**. The
+chip then reads **Engine → Devbox**, and the line under it says the task moves there first. Before it does, the board
+checks the machine with the task's code:
+
+- Commits there that aren't pushed, or changes that aren't committed: push them first, then start again.
+- An agent or an Autopilot run still at work on the task there: wait for it to finish, or stop it.
+- The machine can't be reached: the line offers **Take back without Engine…**, which brings the task here without
+  asking it. What it hasn't sent is lost; commits it pushed are kept.
+
+Sending then pulls the task back from its machine, hands it to the one you picked, and starts the session there, from
+the task's branch as it is on origin. Plan with me and follow-ups don't move a task: they run where it is. A session
+left on the machine the task moved from can't be opened again from the board, since the task's code is elsewhere now.
 
 ## Tasks a machine holds
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RunOn } from "./runOn.ts";
 import { AgentHarness, AGENT_HARNESSES } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
@@ -113,6 +114,11 @@ export const StartSessionInput = z.object({
   workspace: SessionWorkspace,
   /** Names the session instead of the mode's label: a custom hand-off's name, e.g. "Sandbox check on #164". */
   label: z.string().trim().min(1).max(120).optional(),
+  /**
+   * A session that writes code on a started task, run on another machine than the one with its code: the task moves
+   * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
+   */
+  moveTo: RunOn.optional(),
 });
 export type StartSessionInput = z.infer<typeof StartSessionInput>;
 

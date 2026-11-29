@@ -37,6 +37,7 @@ import {
   type TaskBranch,
   type TaskSummary,
   withAttachedImages,
+  linkBranches,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../autopilot/worktrees.ts";
 import { AppError } from "../errors.ts";
@@ -87,7 +88,8 @@ export interface SessionLaunchIntegration {
    * What the launch dialog offers for a task: CLIs, branches, the tier's models. `choice` is a custom hand-off's model,
    * which the models then follow instead of the task's own.
    */
-  options(taskId: string, choice?: ModelChoice): Promise<SessionLaunchOptions>;
+  /** `moveTo`: the machine (or `here`) the window's strip picked for a session that writes code on a started task. */
+  options(taskId: string, choice?: ModelChoice, moveTo?: string): Promise<SessionLaunchOptions>;
   /** The task's own branches and their worktrees, for the T3 dialog's picker (the session dialog's options carry them). */
   taskBranches(taskId: string): Promise<TaskBranch[]>;
   /**
@@ -237,7 +239,9 @@ export function createSessionLaunch(deps: {
    * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
    * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
    */
-  launchTarget?: (taskId: string) => { id: string; name: string } | null;
+  launchTarget?: (taskId: string, moveTo?: string | null) => { id: string; name: string } | null;
+  /** Whether a session that writes code started with `moveTo` moves the task (machines/launchOn.ts `move`, #234). */
+  moves?: (taskId: string, moveTo: string) => boolean;
   /** Runs `ssh` to ask a machine whether a session can open there. */
   spawnSsh?: SpawnSsh;
   /** Whether a CLI session can open on a machine, from its last checks; a session is offered unless it can't. */
@@ -556,7 +560,7 @@ export function createSessionLaunch(deps: {
   };
 
   return {
-    async options(taskId, choice) {
+    async options(taskId, choice, moveTo) {
       const { task, root } = subject(taskId);
       const settings = deps.services().settings.get();
       const h = deps.host();
@@ -582,7 +586,11 @@ export function createSessionLaunch(deps: {
       const resolved = terminal(settings, h);
       // A task a machine holds runs its session there: the CLI is that machine's (checked before it opens), and the
       // worktrees of this machine's checkout aren't there. So does a Backlog task that is handed over when it starts.
-      const holder = deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null;
+      // A started task moved for this session (#234): where it goes, which may be here.
+      const moved = moveTo !== undefined && (deps.moves?.(task.id, moveTo) ?? false);
+      const holder = moved
+        ? (deps.launchTarget?.(task.id, moveTo) ?? null)
+        : (deps.remote?.().holder(task.id) ?? deps.launchTarget?.(task.id) ?? null);
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
@@ -591,7 +599,12 @@ export function createSessionLaunch(deps: {
         isRepo,
         branches,
         defaultBaseRef,
-        taskBranches: holder ? [] : await taskBranches({ task, root, defaultBranch, runGit: deps.runGit, worktrees }),
+        taskBranches: holder
+          ? // The machine starts from origin, so the branches the links name are what it can carry on from (#234).
+            moved
+            ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch] })
+            : []
+          : await taskBranches({ task, root, defaultBranch, runGit: deps.runGit, worktrees }),
         models: {
           "claude-code": cliModel("claude-code"),
           codex: cliModel("codex"),

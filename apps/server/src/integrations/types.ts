@@ -47,6 +47,7 @@ import type {
   TaskDetail,
   TaskLink,
   TerminalInfo,
+  MoveCheck,
 } from "@repo/contracts";
 import type { DigestStart } from "../autopilot/digest.ts";
 import type { AutopilotRecovery } from "../services/autopilot.ts";
@@ -170,7 +171,10 @@ export interface Integrations {
    * Models, refs and defaults for starting a T3 Code thread for a task. With `handoffId` the suggested model is that
    * custom hand-off's, for the dialog it opens.
    */
-  t3LaunchOptions(taskId: string, handoffId?: string): Promise<T3LaunchOptions>;
+  /** `moveTo`: where the window's strip puts a session that writes code on a started task (#234). */
+  t3LaunchOptions(taskId: string, handoffId?: string, moveTo?: string): Promise<T3LaunchOptions>;
+  /** Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234). */
+  moveCheck(taskId: string, to: string, kind: "t3" | "session"): Promise<MoveCheck>;
   /** The same for a thread about a whole project, such as Suggest epics. */
   t3ProjectLaunchOptions(projectId: string): Promise<T3LaunchOptions>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
@@ -208,7 +212,7 @@ export interface Integrations {
    * What the new-session dialog offers for a task (see SessionLaunchIntegration). With `handoffId`, like
    * t3LaunchOptions, the models follow that custom hand-off's model.
    */
-  sessionLaunchOptions(taskId: string, handoffId?: string): Promise<SessionLaunchOptions>;
+  sessionLaunchOptions(taskId: string, handoffId?: string, moveTo?: string): Promise<SessionLaunchOptions>;
   /** Starts a custom hand-off on a task without the dialog (see customHandoff.ts). */
   startCustomHandoff(
     taskId: string,
