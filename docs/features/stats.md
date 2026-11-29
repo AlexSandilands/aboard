@@ -128,9 +128,8 @@ for it. It shares the series' scope: `projectIds` limits every column.
   back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
   out), so a held task is matched to a machine by name. One known limit follows: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row). Removing a machine
-  is not a limit: it releases each task it holds by force first (a `released` event with `forced: true`, actor `user`),
-  so a task finished on this board afterwards counts on this board
-  (`integrations/machines/removal.test.ts`).
+  first releases each task it holds by force (a `released` event with `forced: true`, actor `user`), so a task
+  finished on this board afterwards counts on this board (`integrations/machines/removal.test.ts`).
 - **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
   machine that read it; null is this board.
 - **Autopilot runs** and **failed runs** are the runs `autopilot.runs` counts, by `autopilot_runs.machine_id`.
