@@ -54,6 +54,7 @@ async function startBoard(overrides: Partial<Config> = {}): Promise<RunningServe
       claudeDir: "/nonexistent/.claude",
       copilotDir: "/nonexistent/.copilot",
       antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      antigravityAppDir: "/nonexistent/.gemini/antigravity",
     },
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),

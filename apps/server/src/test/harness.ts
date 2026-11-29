@@ -100,6 +100,7 @@ export function createTestHarness(
         claudeDir: "/nonexistent/.claude",
         copilotDir: "/nonexistent/.copilot",
         antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+        antigravityAppDir: "/nonexistent/.gemini/antigravity",
       },
       // An in-memory database has no folder to put worktrees next to.
       worktreesDir: join(tmpdir(), `${BRAND.id}-test-worktrees`),

@@ -140,8 +140,8 @@ export const AGENT_HARNESSES: Record<AgentHarness, HarnessInfo> = {
     presetSessionId: true,
     readsStatus: true,
   },
-  // Antigravity's CLI. Never `antigravity`, which is the Antigravity IDE. agy puts the conversation's id in its tools'
-  // environment, the `conversation_id` stream-json reports, and takes no id of the board's (checked on agy 1.5.19).
+  // Antigravity's CLI. Never `antigravity`, which opens the Antigravity desktop app. agy puts the conversation's id in
+  // its tools' environment, the `conversation_id` stream-json reports, and takes no id of the board's (agy 1.5.19).
   antigravity: {
     label: "Antigravity",
     idEnvVar: "ANTIGRAVITY_CONVERSATION_ID",

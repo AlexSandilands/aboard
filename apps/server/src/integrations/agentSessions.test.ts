@@ -53,12 +53,23 @@ function tempHome() {
     writeFileSync(lock, "");
     return statSync(lock).ino;
   };
+  const antigravityAppDir = join(root, ".gemini", "antigravity");
+  mkdirSync(join(antigravityAppDir, "presence"), { recursive: true });
+  mkdirSync(join(antigravityAppDir, "conversations"), { recursive: true });
+  /** A conversation the Antigravity desktop app keeps, with its presence file; the inode of that file. */
+  const antigravityAppConversation = (id: string): number => {
+    writeFileSync(join(antigravityAppDir, "conversations", `${id}.db`), "");
+    const lock = join(antigravityAppDir, "presence", `${id}.lock`);
+    writeFileSync(lock, "");
+    return statSync(lock).ino;
+  };
   return {
     root,
-    dirs: { claudeDir, copilotDir, antigravityDir },
+    dirs: { claudeDir, copilotDir, antigravityDir, antigravityAppDir },
     claudeFile,
     copilotLock,
     antigravityConversation,
+    antigravityAppConversation,
   };
 }
 
@@ -156,7 +167,12 @@ describe("Claude Code session status", () => {
 
   it("says unknown when the sessions folder is missing", async () => {
     const reader = createSessionStatusReader({
-      dirs: { claudeDir: join(tmpdir(), "no-such-claude-dir"), copilotDir: "x", antigravityDir: "x" },
+      dirs: {
+        claudeDir: join(tmpdir(), "no-such-claude-dir"),
+        copilotDir: "x",
+        antigravityDir: "x",
+        antigravityAppDir: "x",
+      },
       probe: fakeProbe([1]).probe,
     });
     expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))).toEqual({ status: "unknown", inApp: false });
@@ -221,6 +237,24 @@ describe("Antigravity session status", () => {
     rmSync(join(home.dirs.antigravityDir, "presence"), { recursive: true });
     const elsewhere = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, [inode]).probe });
     expect((await elsewhere.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("unknown");
+  });
+
+  it("is unknown for a conversation the Antigravity app keeps, even with agy's presence folder there", async () => {
+    const home = tempHome();
+    const appInode = home.antigravityAppConversation(A);
+    const cliInode = home.antigravityConversation(B);
+    const reader = createSessionStatusReader({
+      dirs: home.dirs,
+      probe: fakeProbe([], null, [appInode, cliInode]).probe,
+    });
+    const out = await reader.read([antigravity(A), antigravity(B)]);
+    expect(out.get(sessionKey(antigravity(A)))).toEqual({ status: "unknown", inApp: false });
+    // agy's still reads from its lock.
+    expect(out.get(sessionKey(antigravity(B)))?.status).toBe("running");
+    // agy's copy wins over the app's: one it keeps is one it can say runs or not.
+    home.antigravityConversation(A);
+    const both = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, []).probe });
+    expect((await both.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("not_running");
   });
 
   it("reads the held locks once a poll, and not at all with no Antigravity session", async () => {
@@ -444,6 +478,18 @@ describe("resuming a session", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
       /agy can't reopen this Antigravity conversation.*T3 Code/,
+    );
+    expect(app.spawned).toHaveLength(0);
+  });
+
+  it("refuses an Antigravity conversation the Antigravity app keeps, saying to open it there", async () => {
+    const app = appWith();
+    app.home.antigravityAppConversation(A);
+    const l = app.link(antigravity(A, app.home.root));
+    const res = await app.post(l.id, {});
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toMatch(
+      /ran in the Antigravity app\. Open it in the Antigravity app/,
     );
     expect(app.spawned).toHaveLength(0);
   });
