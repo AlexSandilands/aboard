@@ -16,7 +16,7 @@ import {
   yForLog,
   type ChartSeries,
 } from "./chartParts";
-import { niceDurationScale, niceLogDurationScale, niceScale } from "./stats.logic";
+import { formatLogDurationTick, niceDurationScale, niceLogDurationScale, niceScale } from "./stats.logic";
 
 /** The path of one series: a line per run of buckets that have a value, so a quiet bucket is a gap and not a drop to zero. */
 function linePath(
@@ -64,11 +64,13 @@ export function TrendLine({
   const highest = Math.max(0, ...present);
   let ticks: number[];
   let y: (value: number) => number;
+  let tickLabel = (value: number) => format(value);
   if (durations && toggle.scale === "log") {
     const positive = present.filter((v) => v > 0);
     const log = niceLogDurationScale(Math.min(...positive), Math.max(...positive));
     ticks = log.ticks;
     y = (value) => yForLog(value, log.min, log.max);
+    tickLabel = formatLogDurationTick;
   } else {
     const linear = durations ? niceDurationScale(highest) : niceScale(highest);
     ticks = linear.ticks;
@@ -101,7 +103,7 @@ export function TrendLine({
       }
       table={<ChartTable caption={label} buckets={buckets} series={series} format={format} />}
     >
-      <YAxis ticks={ticks} y={y} format={(v) => format(v)} />
+      <YAxis ticks={ticks} y={y} format={tickLabel} />
       {cursor.active !== null ? (
         <line
           x1={xs[cursor.active]}

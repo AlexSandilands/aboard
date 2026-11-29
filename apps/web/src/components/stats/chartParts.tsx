@@ -10,7 +10,15 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "~/lib/utils";
-import { axisLabelIndices, bucketLabel, bucketTitle, resolveHidden, seriesInUse, toggleHidden } from "./stats.logic";
+import {
+  axisLabelIndices,
+  bucketLabel,
+  bucketTitle,
+  keepUndrawnHidden,
+  resolveHidden,
+  seriesInUse,
+  toggleHidden,
+} from "./stats.logic";
 import { useCardChartPrefs } from "./useChartPrefs";
 
 /** What the charts' buckets are, set once by the page: it words the axes, tooltips and screen reader text. */
@@ -75,7 +83,7 @@ export function useSeriesToggle(series: ReadonlyArray<ChartSeries>) {
   const toggle = (key: string): boolean => {
     const next = toggleHidden(hidden, key, keys);
     if (next === null) return false;
-    setHidden(next);
+    setHidden(keepUndrawnHidden(prefs.hidden, next, keys));
     return true;
   };
   return { drawn, visible, hidden, toggle, scale: prefs.scale };
@@ -185,7 +193,6 @@ export function Legend({
   /** False when the toggle was refused. */
   onToggle: (key: string) => boolean;
 }) {
-  const [refused, setRefused] = useState<{ key: string; n: number } | null>(null);
   const [hint, setHint] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -195,26 +202,26 @@ export function Legend({
       <ul className="contents">
         {series.map((s) => {
           const on = !hidden.includes(s.key);
-          const shaking = refused?.key === s.key;
           return (
             <li key={s.key}>
               <button
-                // A new key restarts the shake on a second refused click.
-                key={shaking ? refused.n : undefined}
                 type="button"
                 aria-pressed={on}
                 className={cn(
                   "flex items-center gap-1.5 rounded-md border border-transparent px-2 py-0.5 outline-none hover:border-border hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
                   on ? "text-foreground" : "text-muted-foreground/70",
-                  shaking && "legend-refused",
                 )}
-                onClick={() => {
+                onAnimationEnd={(event) => event.currentTarget.classList.remove("legend-refused")}
+                onClick={(event) => {
                   if (onToggle(s.key)) {
-                    setRefused(null);
                     setHint(false);
                     return;
                   }
-                  setRefused((r) => ({ key: s.key, n: (r?.n ?? 0) + 1 }));
+                  // Restarted on the element itself: remounting the button to replay it would drop keyboard focus.
+                  const button = event.currentTarget;
+                  button.classList.remove("legend-refused");
+                  void button.offsetWidth;
+                  button.classList.add("legend-refused");
                   setHint(true);
                   clearTimeout(timer.current);
                   timer.current = setTimeout(() => setHint(false), REFUSED_HINT_MS);

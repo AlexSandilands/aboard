@@ -11,6 +11,8 @@ import {
   formatStatsValue,
   isQuiet,
   niceDurationScale,
+  formatLogDurationTick,
+  keepUndrawnHidden,
   niceLogDurationScale,
   niceScale,
   parseChartPrefs,
@@ -108,6 +110,16 @@ describe("chart series", () => {
     expect(toggleHidden([], "a", ["a", "b"])).toEqual(["a"]);
     expect(toggleHidden(["a"], "a", ["a", "b"])).toEqual([]);
     expect(toggleHidden(["a"], "b", ["a", "b"])).toBeNull();
+  });
+  it("keeps hidden series that aren't drawn this period", () => {
+    expect(keepUndrawnHidden(["gone", "a"], ["b"], ["a", "b"])).toEqual(["gone", "b"]);
+    expect(keepUndrawnHidden(["gone"], ["gone"], ["a"])).toEqual(["gone"]);
+  });
+  it("labels whole weeks on the log axis", () => {
+    expect(formatLogDurationTick(7 * 86_400_000)).toBe("1w");
+    expect(formatLogDurationTick(28 * 86_400_000)).toBe("4w");
+    expect(formatLogDurationTick(2 * 86_400_000)).toBe("2d");
+    expect(formatLogDurationTick(30 * 60_000)).toBe("30m");
   });
   it("reads stored preferences defensively", () => {
     expect(parseChartPrefs(null)).toEqual({ hidden: [], scale: "linear" });

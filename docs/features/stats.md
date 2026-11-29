@@ -208,9 +208,10 @@ The charts are hand-rolled SVG with no dependency:
   in the card header; on Log the ticks are `niceLogDurationScale`'s 1m, 5m, 30m, 2h, 12h, 2d, 1w, 4w within the
   range, and values below a minute sit on the floor. Stacked bars have no log scale.
 - Each card remembers its hidden series and scale in this browser (`useChartPrefs`, keyed by the card id through
-  `storageKey`). Stored keys for series the chart doesn't draw now are ignored, and if they would hide everything,
-  everything shows.
-  The logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
+  `storageKey`). Stored keys for series the chart doesn't draw now are ignored (but kept, so a series hidden before
+  stays hidden when it has data again), and if the rest would hide everything, everything shows.
+
+The scale, series and legend logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
 
 To try it with a history, run `pnpm sandbox --seed stats` (the showcase board plus twelve weeks of finished tasks and
 runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).

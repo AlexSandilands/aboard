@@ -86,6 +86,11 @@ export function niceLogDurationScale(min: number, max: number): { min: number; m
   return { min: ticks[lo]!, max: top, ticks: ticks.slice(lo, hi + 1) };
 }
 
+/** A log axis tick: whole weeks as weeks ("1w", "4w"), anything shorter as a duration. */
+export function formatLogDurationTick(ms: number): string {
+  return ms >= WEEK && ms % WEEK === 0 ? `${ms / WEEK}w` : formatDuration(ms);
+}
+
 /** Whether a series has anything to draw in the period: a value that isn't null or zero. */
 export function hasData(values: ReadonlyArray<number | null>): boolean {
   return values.some((v) => v !== null && v !== 0);
@@ -107,6 +112,18 @@ export function seriesInUse<T extends { values: ReadonlyArray<number | null> }>(
 export function resolveHidden(stored: ReadonlyArray<string>, drawn: ReadonlyArray<string>): string[] {
   const hidden = stored.filter((key, i) => drawn.includes(key) && stored.indexOf(key) === i);
   return hidden.length >= drawn.length ? [] : hidden;
+}
+
+/**
+ * What to store after a legend click: the new hidden list, plus stored keys for series not drawn this period, so a
+ * series hidden before stays hidden when it has data again.
+ */
+export function keepUndrawnHidden(
+  stored: ReadonlyArray<string>,
+  next: ReadonlyArray<string>,
+  drawn: ReadonlyArray<string>,
+): string[] {
+  return [...new Set([...stored.filter((key) => !drawn.includes(key)), ...next])];
 }
 
 /**
