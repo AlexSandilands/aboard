@@ -404,6 +404,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
     host: overrides.terminalHost ?? systemTerminalHost,
     userHome: deps.config.userHome,
+    // Only a board's own T3 Code: a runner's profiles are on its machine, and a hosted runner shares this one's.
+    ...(isRunner ? {} : { t3Home: deps.config.t3Home }),
     t3Status: () => t3.status(),
     t3Refresh: () => t3.test(),
     models: (harness, refresh) => agentModels.harness(harness, refresh),
@@ -958,6 +960,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     resumeSession: (linkId, input) => sessions.resume(linkId, input),
     terminalInfo: () => sessions.terminalInfo(),
     providers: (refresh, parts) => providers.status(refresh, parts),
+    repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),
     sessionLaunchOptions: (taskId, handoffId, moveTo) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),

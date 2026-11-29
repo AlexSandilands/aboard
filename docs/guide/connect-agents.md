@@ -60,3 +60,9 @@ the path you set; it never runs the `antigravity` command, which is the Antigrav
 pickers, and installs the board skills for it. It only reads `~/.gemini/config/mcp_config.json` to tell whether the
 server is registered: add it with the `agy mcp add` line above. The board can't start, resume or link Antigravity
 sessions yet, run Autopilot on it, or count its tokens.
+
+**With T3 Code.** T3 Code gives Antigravity a private profile and links your `~/.gemini` skill folders into it each time
+it starts Antigravity. If a stray file sits where that link goes (such as an `IntxLNK` placeholder left by Cygwin or
+MSYS), T3 Code can't make the link, and its Antigravity threads never see the board skills. The Antigravity provider then
+shows **T3 Code's Antigravity can't see your skills**, naming the path. **Repair** deletes only that file, after you
+confirm; T3 Code makes the link the next time it starts Antigravity.

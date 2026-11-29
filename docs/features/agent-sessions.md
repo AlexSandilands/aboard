@@ -226,6 +226,27 @@ empty or missing file is nothing set up yet. The board never
 writes it: the row shows the `agy mcp add` command. Config files are only read for
 server names and `url` strings, never headers or env, and no URL or token is put in the result.
 
+#### Antigravity in T3 Code
+
+T3 Code runs Antigravity with a private `GEMINI_HOME` per profile (`<T3 home>/userdata/providers/antigravity/<hash>/`)
+and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills` into it. A regular
+file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
+never reach Antigravity threads in T3. `t3AntigravityLinks.ts` finds such files for the Antigravity provider's
+`t3Links` (a full check on a board, not a runner, outside the minute's cache: it is a few `lstat`s), and
+`POST /api/providers/antigravity/t3-links/repair` deletes one after the user confirms in the editor.
+
+It is the one place the board touches T3's private folder, which holds Antigravity's sign-in, so it is kept narrow:
+
+- Only the two folder links are looked at, with `lstat`; a regular file's first 8 bytes are read for the `IntxLNK`
+  magic, only to say what it is. No other file in the profile is opened.
+- A path is flagged only while its target under `~/.gemini` exists: without it T3 skips the link anyway.
+- The repair takes a profile hash and a path from the fixed list (zod, never a free path), checks again that a regular
+  file is there and its target exists, and unlinks it. It never deletes folders or links, and never makes the link:
+  T3 does on its next Antigravity launch.
+- The file links T3 also makes (`AGENTS.md`, `GEMINI.md`, `config/skills.json`) aren't checked: T3's fix keeps a
+  regular file there as the profile's own copy, and removes any regular file at the folder links, which is the rule
+  this follows.
+
 A provider's dot (`providerDot` in `settings/providers.logic.ts`) is grey while switched off, green when the CLI runs
 and the MCP entry exists (a project-only entry that the CLI can't confirm is amber: it is missing in other folders),
 and for T3 Code green once a saved token connects; `connected: false` only adds a note, because a harness can report
@@ -584,6 +605,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/integrations/sessionLaunch.ts` | The launch options, starting and linking a session (`start`, and `startPlanning` for several tasks) |
 | `packages/contracts/src/providers.ts` | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive` |
 | `apps/server/src/integrations/providers.ts` | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested) |
+| `apps/server/src/integrations/t3AntigravityLinks.ts` | Stray files at T3 Code's Antigravity skill links, and their repair (tested) |
 | `apps/server/src/db/codeMigrations.ts` | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`) |
 | `apps/web/src/components/settings/agents/ProvidersSection.tsx`, `ProviderEditors.tsx` | Settings → Agents → Providers: the list, the Add provider dialog and each provider's editor (`providers.logic.ts` is tested) |
 | `apps/web/src/components/models/` | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested) |

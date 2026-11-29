@@ -141,6 +141,8 @@ function service(
     t3?: T3IntegrationStatus;
     t3Refresh?: () => Promise<unknown>;
     models?: (harness: string, refresh: boolean) => Promise<AgentModelsStatus>;
+    t3Home?: string;
+    userHome?: string;
   } = {},
 ) {
   const settings = {
@@ -166,7 +168,8 @@ function service(
       }) as never,
     mcpUrl: () => BOARD,
     host: () => host(opts.env),
-    userHome: "/home/u",
+    userHome: opts.userHome ?? "/home/u",
+    ...(opts.t3Home ? { t3Home: opts.t3Home } : {}),
     t3Status: () => opts.t3 ?? T3_OFF,
     ...(opts.t3Refresh ? { t3Refresh: opts.t3Refresh } : {}),
     ...(opts.models ? { models: opts.models } : {}),
@@ -663,5 +666,35 @@ describe("providers: the CLI-only answer", () => {
     await svc.status();
     expect(version).toHaveBeenCalledTimes(4);
     expect(claudeMcp).toHaveBeenCalled();
+  });
+});
+
+describe("providers: T3 Code's Antigravity profiles", () => {
+  it("lists a stray file at a link path on Antigravity, in the full check only, and sees a repair at once", async () => {
+    const root = mkdtempSync(join(tmpdir(), "providers-t3-links-"));
+    try {
+      const t3Home = join(root, "t3");
+      const userHome = join(root, "home");
+      mkdirSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
+      const profile = join(t3Home, "userdata", "providers", "antigravity", "abcdef0123456789");
+      mkdirSync(join(profile, "config"), { recursive: true });
+      writeFileSync(join(profile, "config", "skills"), "IntxLNK\x01");
+      const { svc } = service({}, { t3Home, userHome });
+      expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([
+        { profile: "abcdef0123456789", path: "config/skills", kind: "placeholder" },
+      ]);
+      expect(providerOf(await svc.status(), "claude-code").t3Links).toBeUndefined();
+      expect(providerOf(await svc.status(false, "cli"), "antigravity").t3Links).toBeUndefined();
+      expect(svc.repairT3AntigravityLink({ profile: "abcdef0123456789", path: "config/skills" })).toEqual([]);
+      // Still inside the minute's cache of the other checks.
+      expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("has no check without T3 Code's home", async () => {
+    const { svc } = service({});
+    expect(providerOf(await svc.status(), "antigravity").t3Links).toBeUndefined();
   });
 });
