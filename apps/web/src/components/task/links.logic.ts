@@ -32,7 +32,25 @@ export function describeLinkInput(
     case "agent_session":
       return { kind: "agent_session", label: "Agent session" };
     case "url":
+      if (isClaudeArtifactUrl(link.url)) return { kind: "url", label: CLAUDE_ARTIFACT_LABEL };
       return { kind: "url", label: `Link to ${hostnameOf(link.url) ?? link.url}` };
+  }
+}
+
+/** What an unlabelled Claude artifact link reads as, instead of the hostname. */
+export const CLAUDE_ARTIFACT_LABEL = "Claude artifact";
+
+/** A published Claude artifact: https://claude.ai/artifact/<id> or https://claude.ai/code/artifact/<uuid>. */
+export function isClaudeArtifactUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "claude.ai" || parsed.hostname === "www.claude.ai") &&
+      /^\/(?:code\/)?artifact\/[^/]+\/?$/.test(parsed.pathname)
+    );
+  } catch {
+    return false;
   }
 }
 

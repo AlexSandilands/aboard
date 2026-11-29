@@ -335,6 +335,11 @@ starts collapsed.
 PRs, then issues, tickets and other URLs, each kind in link order (`groupLinks`). Its header has **Copy link**
 and the list ends with **Add link**; pasting a T3 thread there still works, and the thread lands in Sessions.
 
+A URL that is a published Claude artifact (`https://claude.ai/artifact/<id>` or `/code/artifact/<id>`,
+`isClaudeArtifactUrl`) shows the Claude mark and a muted **Artifact** tag instead of the globe, so it isn't mistaken for
+a Claude Code session; with no label it reads "Claude artifact" rather than the hostname. It is still a plain `url`
+link. Every other URL keeps the globe.
+
 A PR row's status (merge conflicts, checks, "checked … ago", review decision) gives up text as the panel narrows, using
 the panel's own width (it is the `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
 says it), below 520px the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
