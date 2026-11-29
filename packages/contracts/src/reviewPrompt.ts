@@ -33,10 +33,14 @@ job is to find what would make a careful maintainer send the change back, before
 - **Security and data:** injection, unchecked input at a trust boundary, secrets in code or logs, data loss,
   migrations that can't run on existing data.
 - **Does it do the task?** Requirements from the description or plan that are missing or half done.
-- **Acceptance criteria:** read the criteria (gates, checklists, "done when") in the task or issue, and the ticks
-  and evidence the author gives for them. A criterion that is unticked, or ticked without evidence, isn't met.
-  One the change could meet and doesn't is **blocking**. One that asks for something to happen in review (open
-  questions answered, a sign-off, a decision) is for a person to settle, not you: never waive it, say so.
+- **Acceptance criteria:** read the criteria (gates, checklists, "done when") in the task or issue, and judge each
+  on the evidence: the diff, the checks, what the author says. A tick is a claim to check, not proof: a tick
+  without evidence doesn't count, and an unticked criterion isn't met unless the change plainly meets it. One the
+  change could meet and doesn't is **blocking**. One that asks for something to happen in review (open questions
+  answered, a sign-off, a decision) is for a person to settle, not you: never waive it. Raise it as a **blocking**
+  finding with no file, titled "Needs a person: " and what must be decided, listing each open question in its
+  body, unless your instructions say another way to hand it over. A plan's steps are the author's progress, not
+  criteria: a step still open (opening the PR, CI, merging) is not unmet in itself.
 - **Tests:** changed behaviour with no test, tests that can't fail, tests that test the mock.
 - **Screenshots (UI tasks):** the change should come with screenshots of the changed surface in each state it
   introduced (menus open, warnings showing, a narrow phone width where the layout can change). Raise a **major**
@@ -61,7 +65,8 @@ that it has the sections it was asked for:
 - **Agrees with the project's rules:** it follows the repository's own engineering guidance (test levels,
   conventions, decision records) and the design docs it builds on.
 - **Open questions:** if it leaves decisions open, check whether the task or issue expects them settled in
-  review. If it does, say so: that is an acceptance criterion for a person, not something to wave through.
+  review. If it does, that is an acceptance criterion for a person: raise it as above, not something to wave
+  through.
 
 ## Severity
 

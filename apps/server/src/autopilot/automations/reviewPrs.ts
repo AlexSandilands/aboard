@@ -238,7 +238,7 @@ function taskSection(task: ReviewPromptInput["task"]): string[] {
     );
   }
   lines.push(
-    "Acceptance criteria, in the task and in the PR description, count as the skill says: one that is unticked, or ticked without evidence, isn't met, and one the change could meet and doesn't is a blocking point. One that asks for something to happen in review (open questions answered, a sign-off, a decision), or a task or document that calls itself a draft for review, is a person's to settle, never yours to wave through: raise it as a blocking point with no file, titled \"Needs a person: \" and what must be decided, listing each open question or decision in its body. That keeps the PR from merging until the user has looked.",
+    "The plan shows the author's progress, not acceptance criteria: a step still open (opening the PR, CI, review, merging) is not unmet in itself, so judge the change against what the steps ask for. Acceptance criteria are the ones the description or the PR description states (an acceptance list, \"done when\"), and count as the skill says: judge each on the evidence, a tick without evidence doesn't count, an unticked one isn't met unless the change plainly meets it, and one the change could meet and doesn't is a blocking point. One that asks for something to happen in review (open questions answered, a sign-off, a decision), or a task or document that calls itself a draft for review, is a person's to settle, never yours to wave through: raise it as a blocking point with no file, titled \"Needs a person: \" and what must be decided, listing each open question or decision in its body. That keeps the PR from merging until the user has looked.",
     "",
   );
   return lines;

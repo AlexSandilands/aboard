@@ -632,6 +632,8 @@ describe("other people's PRs: changes and hand-offs", () => {
     expect(prompt).toContain("- Acceptance gates:");
     expect(prompt).toContain("(`review_gate`");
     expect(prompt).toContain("every acceptance gate is met");
+    // Ticks are claims to check: a PR whose author ticked nothing can still meet its gates.
+    expect(prompt).toContain("an unticked gate isn't met unless the change plainly meets it");
     expect(prompt).toContain("a step that can't be followed as written");
     expect(t.comments[0]!.body).toContain(`(${ESCALATION_REASON_TEXT.review_gate})`);
     expect(t.comments[0]!.body).toContain("Which runner owns the sandbox branch?");
