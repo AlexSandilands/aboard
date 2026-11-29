@@ -1880,6 +1880,7 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
       claudeDir: "/nonexistent/.claude",
       copilotDir: "/nonexistent/.copilot",
       antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      antigravityAppDir: "/nonexistent/.gemini/antigravity",
     },
   });
   try {

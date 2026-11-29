@@ -282,7 +282,12 @@ describe("get_session_transcript over MCP", () => {
     const claudeDir = mkdtempSync(join(tmpdir(), "transcripts-"));
     dirs.push(claudeDir);
     const h = createTestHarness({
-      sessionDirs: { claudeDir, copilotDir: join(claudeDir, "copilot"), antigravityDir: join(claudeDir, "agy") },
+      sessionDirs: {
+        claudeDir,
+        copilotDir: join(claudeDir, "copilot"),
+        antigravityDir: join(claudeDir, "agy"),
+        antigravityAppDir: join(claudeDir, "agy-app"),
+      },
     });
     const client = await connect(h, "claude-code/2.1.0");
     clients.push(client);

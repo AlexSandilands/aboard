@@ -42,6 +42,7 @@ function seedFresh(scenario: ScenarioName) {
       claudeDir: "/nonexistent/.claude",
       copilotDir: "/nonexistent/.copilot",
       antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+      antigravityAppDir: "/nonexistent/.gemini/antigravity",
     },
   });
   const tasks = ctx.services.tasks.summaries({ includeArchived: true });
@@ -134,6 +135,7 @@ describe("seed scenarios", () => {
         claudeDir: "/nonexistent/.claude",
         copilotDir: "/nonexistent/.copilot",
         antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+        antigravityAppDir: "/nonexistent/.gemini/antigravity",
       },
     });
     const stats = await ctx.services.stats.weekly(12);
