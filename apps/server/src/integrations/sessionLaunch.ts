@@ -230,6 +230,16 @@ function launchEffort(harness: AgentHarness, effort: CliEffort | null | undefine
   return level;
 }
 
+/**
+ * Refuses a harness the board can't start a session in yet (not in LAUNCHABLE_HARNESSES: Antigravity until #251), before
+ * any worktree, claimed image, machine folder or link is made.
+ */
+function assertLaunchable(harness: AgentHarness): void {
+  if (!LAUNCHABLE_HARNESSES.includes(harness)) {
+    throw new AppError("VALIDATION", `The board can't start ${AGENT_HARNESSES[harness].label} sessions yet`);
+  }
+}
+
 export function createSessionLaunch(deps: {
   services: () => SessionServices;
   host: () => TerminalHost;
@@ -317,6 +327,7 @@ export function createSessionLaunch(deps: {
    * is the machine's, found on its PATH there: neither the path set here nor this machine's install says anything.
    */
   const prepare = (harnessId: AgentHarness, onMachine = false) => {
+    assertLaunchable(harnessId);
     const settings = deps.services().settings.get();
     const h = deps.host();
     const cli = cliStatus(settings, harnessId, h);
@@ -496,6 +507,7 @@ export function createSessionLaunch(deps: {
   /** The input, checked as `start` does before it looks at where the task is. */
   const checkInput = (taskId: string, rawInput: unknown) => {
     const input = StartSessionInputSchema.parse(rawInput);
+    assertLaunchable(input.harness);
     const { task, root } = subject(taskId);
     // An epic's session orchestrates its tasks; a task's does its own work.
     const modeError = handoffModeError(task, input.mode === "fix" ? "work" : input.mode);
@@ -738,6 +750,7 @@ export function createSessionLaunch(deps: {
 
     async startPlanning(projectId, rawInput, actor) {
       const input = StartPlanningSessionInputSchema.parse(rawInput);
+      assertLaunchable(input.harness);
       // Checked before anything starts, so a list with a task that can't be planned starts nothing.
       const tasks = tasksToPlan(deps.services(), projectId, input.taskIds);
       const root = projectRoot(projectId);
