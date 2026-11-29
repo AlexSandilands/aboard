@@ -27,6 +27,7 @@ The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
 - `breakdowns`: a **map by name** to `{ unit, items }`, the period split by a category rather than by week
   ([Breakdowns](#breakdowns)).
 - `from`, `to`, `previousFrom`, `projects` (`{ id, title }` for each project asked for, in the order asked; empty for the whole board), `weeks`.
+- `machines`: where the period's work ran, a row per machine ([Machines](#machines)); empty when no machine is set up.
 - `notes`: sentences about the numbers, e.g. a project whose commits weren't counted because its folder isn't a git
   repository. Empty when there is nothing to say.
 - `prices`: where the cost series' prices came from, `{ source, asOf, status }` (LiteLLM's fetched list or the
@@ -114,6 +115,31 @@ counted (the commits it brought are). Commit times are bucketed like every other
   read is kept for 30 seconds only, as a timeout or a lock may pass. A new commit can take that long to show, and nothing is fetched for it: `origin/<branch>` is as fresh as the
   last fetch.
 
+### Machines
+
+`machines` is one row for this board (`id` null, named "This board"), then one per machine set up, in the order they
+were added, each `{ id, name, tasksFinished, costUsd, autopilotRuns, failedRuns }` for the period shown (not the one
+before). It is empty when the board has no machines, and then the page has no Machines section and the rail no entry
+for it. It shares the series' scope: `projectIds` limits every column.
+
+- **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
+  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. A task handed
+  back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
+  out), so a held task is matched to a machine by name. Two known limits follow: a machine renamed since gets
+  its earlier tasks in a row under its old name (and two machines with one name share a row), and a machine removed
+  while holding a task logs no `released` for it, so a later finish on this board still counts under the removed
+  machine.
+- **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
+  machine that read it; null is this board.
+- **Autopilot runs** and **failed runs** are the runs `autopilot.runs` counts, by `autopilot_runs.machine_id`.
+- A machine removed since keeps a row while it has work in the period: under its id and the name its runs kept, or,
+  for tasks, as `name:<name>`. Usage from a removed machine reads "Removed machine".
+
+The page draws it as one table (`MachinesTable`): fixed column widths, figures and headers right-aligned, and the cost
+cell `CostBarCell` (a bar on a full-width track, then the figure in a fixed slot, whole dollars on every row), so the
+bars all start at the same x. It narrows rather than scrolls; below 35rem of the card the bar goes and the headers shorten to Tasks, Cost, Runs and Failed, so the machine's name keeps room. `CostBarCell` is
+the cost cell for any stats table that compares costs.
+
 ## One week, by day
 
 `weeks=1` has `bucket: "day"` and 7 buckets: **the last 7 days ending today** (today and the 6 before), each from
@@ -152,8 +178,8 @@ and refetches when the window regains focus and when the period or projects chan
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
 The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
-Tokens & cost, Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot and
-Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
+Tokens & cost, Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot,
+Machines (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
 its id from that list (typed, so a card the list doesn't know fails the typecheck). A later metric adds a section, or a chart in one, by reading its series by
 name. The headline tile compares `total` with `previousTotal` (`changeVsPrevious`); only series where a direction is
@@ -175,7 +201,8 @@ section. Scroll-spy (the shared `useScrollSpy`, see [board-layout.md](board-layo
 sections and cards (`data-stats-nav`) and lights the one being read: a section while its tiles are in view, then each
 card. A pick is lit at once and the spy waits until the scroll comes to rest. The rail keeps the lit item in view.
 
-The rail lists exactly the cards drawn (`visibleStatsCards`): Runs by automation only when some automation ran. While
+The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Runs by automation
+only when some automation ran, and Machines only when `machines` has rows (so not while the stats load). While
 the stats load, on an error, or when nothing happened, it lists only the sections, disabled.
 
 A search box tops the rail, as in Settings (`StatsSearch`, without Settings' Ask row): typing lists the sections and
@@ -268,6 +295,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
 | `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings, `afterScroll` (the logic is tested) |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
+| `apps/web/src/components/stats/CostBarCell.tsx` | The cost cell of the stats tables: a bar on a fixed track and the figure in whole dollars |
 | `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |
 | `apps/web/src/components/stats/SortedBars.tsx` | The sorted horizontal bars for a breakdown |
 | `apps/web/src/components/stats/stats.logic.ts` | Scales (linear, duration, log duration), series in use and legend toggles, formatting, change against the previous period, run grouping |

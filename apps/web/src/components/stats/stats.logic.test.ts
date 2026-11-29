@@ -23,6 +23,7 @@ import {
   runsByAutomation,
   runsByStatusWeekly,
   runsInStatuses,
+  formatWholeDollars,
 } from "./stats.logic";
 
 describe("niceScale", () => {
@@ -330,5 +331,11 @@ describe("isQuiet", () => {
   });
   it("is not quiet once anything else has a value", () => {
     expect(isQuiet({ "open_tasks.backlog": level, tasks_created: { ...none, total: 1 } })).toBe(false);
+  });
+});
+
+describe("formatWholeDollars", () => {
+  it("rounds every cost to the dollar, with thousands separated", () => {
+    expect([0, 0.4, 21.3, 612.5, 1204.2].map(formatWholeDollars)).toEqual(["$0", "$0", "$21", "$613", "$1,204"]);
   });
 });

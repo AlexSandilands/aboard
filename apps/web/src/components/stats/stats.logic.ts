@@ -196,6 +196,11 @@ export function formatStatsValue(value: number | null, unit: StatsUnit): string 
   }
 }
 
+/** Dollars rounded to the dollar, for a table's cost column, where every row should read alike: "$0", "$1,204". */
+export function formatWholeDollars(value: number): string {
+  return `$${Math.round(value).toLocaleString("en-US")}`;
+}
+
 export type StatsChange = {
   /** "+12%", "−8%", "no change", or "new" when there was nothing before. */
   label: string;

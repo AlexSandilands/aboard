@@ -7,10 +7,14 @@ import {
   statsSection,
   statsSectionOf,
   visibleStatsCards,
+  visibleStatsSections,
 } from "./statsNav.logic";
 
 const series = (total: number): StatsSeries => ({ unit: "count", values: [total], total, previousTotal: 0 });
-const response = (named: Record<string, StatsSeries>): Pick<StatsResponse, "series"> => ({ series: named });
+const response = (
+  named: Record<string, StatsSeries>,
+  machines: StatsResponse["machines"] = [],
+): Pick<StatsResponse, "series" | "machines"> => ({ series: named, machines });
 
 describe("STATS_SECTIONS", () => {
   it("gives every section and card a unique id, each card under its section's", () => {
@@ -32,6 +36,7 @@ describe("STATS_SECTIONS", () => {
       "PR flow",
       "Sessions",
       "Autopilot",
+      "Machines",
       "Friction",
     ]);
   });
@@ -104,5 +109,31 @@ describe("searchStatsNav", () => {
   it("needs every word to match, and leaves out cards the page doesn't draw", () => {
     expect(ids("open merged")).toEqual(["stats.pr-flow.open-to-merged"]);
     expect(ids("runs by automation")).toEqual([]);
+  });
+});
+
+describe("Machines", () => {
+  const row = (id: string | null, name: string) => ({
+    id,
+    name,
+    tasksFinished: 1,
+    costUsd: 1,
+    autopilotRuns: 0,
+    failedRuns: 0,
+  });
+  const machines = [row(null, "This board"), row("m1", "studio")];
+  const ids = (data: Parameters<typeof visibleStatsSections>[0]) => visibleStatsSections(data).map((s) => s.id);
+
+  it("leaves the section out on a board with no machines, and while the stats load", () => {
+    expect(ids(response({ tasks_completed: series(1) }))).not.toContain("stats.machines");
+    expect(ids(undefined)).not.toContain("stats.machines");
+    expect(searchStatsNav(response({ tasks_completed: series(1) }), "machines")).toEqual([]);
+  });
+
+  it("lists the section and its card once machines are set up", () => {
+    const data = response({ tasks_completed: series(1) }, machines);
+    expect(ids(data)).toContain("stats.machines");
+    expect(visibleStatsCards(statsSection("stats.machines"), data).map((c) => c.id)).toEqual(["stats.machines.where"]);
+    expect(searchStatsNav(data, "machines")[0]?.id).toBe("stats.machines");
   });
 });

@@ -5,6 +5,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   type LucideIcon,
+  ServerIcon,
   TerminalIcon,
   TimerIcon,
   TrendingUpIcon,
@@ -25,10 +26,10 @@ import {
 import { cn } from "~/lib/utils";
 import {
   hasStatsCharts,
-  STATS_SECTIONS,
   type StatsSectionId,
   statsSectionOf,
   visibleStatsCards,
+  visibleStatsSections,
 } from "./statsNav.logic";
 import { StatsSearch } from "./StatsSearch";
 
@@ -41,6 +42,7 @@ const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
   "stats.pr-flow": GitMergeIcon,
   "stats.sessions": TerminalIcon,
   "stats.autopilot": BotIcon,
+  "stats.machines": ServerIcon,
   "stats.friction": TriangleAlertIcon,
 };
 
@@ -96,7 +98,7 @@ export function StatsRail({
           <SidebarContent className="overflow-x-hidden">
             <SidebarGroup>
               <SidebarMenu ref={listRef}>
-                {STATS_SECTIONS.map((section) => {
+                {visibleStatsSections(data).map((section) => {
                   const Icon = SECTION_ICONS[section.id];
                   const here = section.id === activeSection;
                   const cards = visibleStatsCards(section, data);
