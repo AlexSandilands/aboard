@@ -37,6 +37,7 @@ import { useEffect, useState, type FC, type ReactNode } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { PR_AUTOPILOT_LABEL, PR_AUTOPILOT_TITLE } from "~/components/handoff/fixPr.logic";
 import { copyTaskReference } from "~/components/handoff/HandoffActions";
+import { ClaudeAI } from "~/components/handoff/providerIcons";
 import { T3Icon } from "~/components/sessions/SessionParts";
 import { mergeButtonLabel } from "~/components/merge/merge.logic";
 import { Badge } from "~/components/ui/badge";
@@ -60,9 +61,11 @@ import { useDialogs } from "~/state/ui";
 import { copyToClipboard } from "./InlineInput";
 import {
   checkedAgoLabel,
+  CLAUDE_ARTIFACT_LABEL,
   describeLinkInput,
   hostnameOf,
   ISSUE_STATE,
+  isClaudeArtifactUrl,
   isWebUrl,
   groupLinks,
   prReviewLine,
@@ -100,6 +103,11 @@ export const LINK_KIND_ICON: Record<TaskLink["kind"], FC<{ className?: string }>
   agent_session: SquareTerminalIcon,
   url: GlobeIcon,
 };
+
+/** The icon for a URL link: the Claude mark for a published Claude artifact, a globe for anything else. */
+export function UrlIcon({ url, className }: { url: string; className?: string }) {
+  return isClaudeArtifactUrl(url) ? <ClaudeAI className={className} /> : <GlobeIcon className={className} />;
+}
 
 /** Anchor props: web URLs open in a new tab, app deep links (t3code://) in place. */
 export const linkProps = (href: string) => (isWebUrl(href) ? { href, target: "_blank", rel: "noreferrer" } : { href });
@@ -191,7 +199,8 @@ function LinkRow({
         </RowWithMenu>
       );
     }
-    case "url":
+    case "url": {
+      const artifact = isClaudeArtifactUrl(link.url);
       return (
         <RowWithMenu
           href={link.url}
@@ -206,10 +215,19 @@ function LinkRow({
             </>
           }
         >
-          <GlobeIcon className={PANEL_ICON_CLASS} />
-          <PanelLabel className="flex-1">{link.label ?? hostnameOf(link.url) ?? link.url}</PanelLabel>
+          <UrlIcon url={link.url} className={PANEL_ICON_CLASS} />
+          <PanelLabel className="flex-1">
+            {link.label ?? (artifact ? CLAUDE_ARTIFACT_LABEL : (hostnameOf(link.url) ?? link.url))}
+          </PanelLabel>
+          {/* Tells an artifact from a Claude Code session, which wears the same mark. */}
+          {artifact ? (
+            <Badge variant="secondary" size="sm" className="me-1 shrink-0 text-muted-foreground">
+              Artifact
+            </Badge>
+          ) : null}
         </RowWithMenu>
       );
+    }
   }
 }
 
@@ -579,7 +597,11 @@ function AddLinkPopover({
           <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
             {preview && PreviewIcon ? (
               <>
-                <PreviewIcon className="size-3.5 shrink-0" />
+                {classified?.kind === "url" ? (
+                  <UrlIcon url={classified.url} className="size-3.5 shrink-0" />
+                ) : (
+                  <PreviewIcon className="size-3.5 shrink-0" />
+                )}
                 <span className="min-w-0 truncate text-foreground/80">{preview.label}</span>
                 <span className="ms-auto shrink-0">Enter to add</span>
               </>
