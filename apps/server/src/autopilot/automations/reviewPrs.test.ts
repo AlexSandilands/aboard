@@ -25,6 +25,7 @@ import {
   earlierReviews,
   renderReview,
   reviewHandoff,
+  reviewPrompt,
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
@@ -772,6 +773,37 @@ describe("review PRs: the agent", () => {
     expect(prompt).not.toMatch(/APPROVE|REQUEST_CHANGES/);
   });
 
+  it("gives it the task's description, plan context and plan as the spec, and how to treat acceptance criteria", async () => {
+    const { s, task, requests, setPr, pass, turnOn } = setup();
+    s.tasks.update(
+      task.id,
+      {
+        description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
+        planContext: "Keep runs isolated.",
+      },
+      "user",
+    );
+    turnOn();
+    setPr();
+    await pass();
+    const prompt = requests[0]!.prompt;
+    expect(prompt).toContain("## The task");
+    expect(prompt).toContain("This is the spec to judge the change against");
+    expect(prompt).toContain("- [ ] Open questions answered in review");
+    expect(prompt).toContain("### Plan context");
+    expect(prompt).toContain("Keep runs isolated.");
+    expect(prompt).toContain("## Do\n- [ ] it");
+    expect(prompt).toContain('"Needs a person: "');
+    // An open step (the PR, CI, merging) isn't an unmet criterion, and a missing tick isn't a failure by itself.
+    expect(prompt).toContain("The plan shows the author's progress, not acceptance criteria");
+    expect(prompt).toContain("an unticked one isn't met unless the change plainly meets it");
+    expect(prompt).toContain("Only the user settles it");
+    expect(prompt).toContain("again until the task above says it is settled");
+    expect(prompt).toContain("you can't call get_task");
+    // The spec comes before the skill, which tells it to read the task first.
+    expect(prompt.indexOf("## The task")).toBeLessThan(prompt.indexOf("## How to review"));
+  });
+
   it("follows the chosen skill, and uses the built-in one by default", async () => {
     const custom = setup();
     custom.turnOn({ skill: { source: "global", name: "strict-review", path: "/nowhere/strict-review/SKILL.md" } });
@@ -1067,6 +1099,43 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(requests[1]!.prompt).toContain("this is the last round");
   });
 
+  it("hands a point only the user can settle to the user, not to Fix PRs, and keeps the PR from merging", async () => {
+    const { s, project, task, setPr, pass, turnOn, setIssues, runs } = setup();
+    s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
+    setIssues([
+      issue("blocking", { title: "Needs a person: who owns the sandbox branch?", file: undefined, line: undefined }),
+    ]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    const [run] = runs();
+    // Still counted, so the merge gate stays shut, but nothing for Fix PRs to do.
+    expect(prReviewOutput(run!)).toMatchObject({
+      handoff: "needs_person",
+      actionable: 1,
+      needsPerson: ["Needs a person: who owns the sandbox branch?"],
+    });
+    expect(run).toMatchObject({ status: "succeeded", needsAttention: true });
+    expect(s.tasks.summary(task.id).attention).toContainEqual(
+      expect.objectContaining({ kind: "autopilot", message: expect.stringContaining("who owns the sandbox branch?") }),
+    );
+    expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
+  });
+
+  it("asks the user about a Needs a person point even while Fix PRs fixes the rest", async () => {
+    const { setPr, pass, turnOn, setIssues, runs } = setup();
+    setIssues([issue("major"), issue("blocking", { title: "Needs a person: sign off the plan", file: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    const [run] = runs();
+    expect(prReviewOutput(run!)).toMatchObject({ handoff: "fix", actionable: 2 });
+    expect(run).toMatchObject({ needsAttention: true });
+    expect(run!.summary).toContain("1 at or above major to fix");
+    expect(run!.summary).toContain("sign off the plan");
+  });
+
   it("gives up on the last round with issues still open: Needs attention and a notification", async () => {
     const { s, task, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
     prSettings({ rounds: 2 });
@@ -1137,6 +1206,67 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(resolved).toEqual(["OWN"]);
     expect(runs()[0]!.summary).toContain("resolved 1 earlier thread it confirmed fixed");
     expect(runs()[0]!.output).toMatchObject({ resolvedThreads: 1, handoff: "clean" });
+  });
+});
+
+describe("review PRs: the task in the prompt", () => {
+  const input = (spec?: Parameters<typeof reviewPrompt>[0]["task"]["spec"]) => ({
+    task: { number: 5, title: "Add the thing", ...(spec ? { spec } : {}) },
+    pr: {
+      url: "https://github.com/acme/app/pull/7",
+      host: "github.com",
+      repo: "acme/app",
+      number: 7,
+      title: "Add the thing",
+      headRef: "feat/thing",
+      headOid: SHA_A,
+    },
+    round: 1,
+    maxRounds: 3,
+    threshold: "major" as const,
+    earlier: [],
+    skill: { source: "builtin" as const },
+  });
+
+  it("cuts a long description and says how much is left out", () => {
+    const prompt = reviewPrompt(input({ description: `${"a".repeat(16_000)}TAIL`, planContext: null, phases: [] }));
+    expect(prompt).not.toContain("TAIL");
+    expect(prompt).toContain("[cut off: 4 more characters]");
+  });
+
+  it("fences the task's text so its own code blocks can't close the fence", () => {
+    const prompt = reviewPrompt(input({ description: "Run:\n```sh\npnpm check\n```", planContext: null, phases: [] }));
+    expect(prompt).toContain("````markdown\nRun:\n```sh\npnpm check\n```\n````");
+  });
+
+  it("marks each step's status and keeps its notes under it", () => {
+    const prompt = reviewPrompt(
+      input({
+        description: null,
+        planContext: null,
+        phases: [
+          {
+            title: "Build",
+            steps: [
+              { title: "Done one", status: "done", notes: "Note line" },
+              { title: "Skipped one", status: "skipped", notes: null },
+              { title: "Open one", status: "todo", notes: null },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(prompt).toContain("## Build\n- [x] Done one\n  Note line\n- [-] Skipped one\n- [ ] Open one");
+  });
+
+  it("still gives a whole prompt for a task with no description or plan, or none given", () => {
+    for (const spec of [{ description: "  ", planContext: null, phases: [] }, undefined]) {
+      const prompt = reviewPrompt(input(spec));
+      expect(prompt).toContain("has no description or plan on the board");
+      expect(prompt).not.toContain("### Description");
+      expect(prompt).toContain('"Needs a person: "');
+      expect(prompt).toContain("## Your answer");
+    }
   });
 });
 
@@ -1280,6 +1410,34 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(requests).toHaveLength(2);
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
   });
+
+  it.each(["resolved", "clean"] as const)(
+    "keeps an open Needs a person point waiting on the user across a base merge (%s)",
+    async (kind) => {
+      const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
+      s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
+      const question = "Needs a person: who owns the sandbox branch?";
+      setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
+      turnOn();
+      setPr({ baseRef: "main" });
+      await pass();
+      // The merge's own review finds nothing new: the earlier point is still the user's.
+      setIssues([]);
+      moveHead(SHA_A, SHA_B, kind);
+      setPr({ headOid: SHA_B, baseRef: "main" });
+      await pass();
+      await pass();
+      const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
+      expect(reviewOf(latest)).toMatchObject({
+        basis: kind === "resolved" ? "conflict_review" : "carried",
+        handoff: "needs_person",
+        needsPerson: [question],
+      });
+      expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
+      expect(latest.summary).toContain("who owns the sandbox branch?");
+      expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
+    },
+  );
 
   it("stops after five resolution reviews and says so; retrying allows one more", async () => {
     const { s, requests, setPr, pass, turnOn, moveHead, runs } = setup();

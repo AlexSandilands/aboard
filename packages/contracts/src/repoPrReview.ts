@@ -21,14 +21,30 @@ export const RepoPrMode = z.enum([
 export type RepoPrMode = z.infer<typeof RepoPrMode>;
 
 /**
- * Why a PR goes to the user. The agent gives the first five; `cap` and `gate` are the server's. `gate` is the lighter
+ * Why a PR goes to the user. The agent gives the first six; `cap` and `gate` are the server's. `gate` is the lighter
  * path: the review is clean and only the approval gate (or the Approve switch) stops an approval.
  */
-export const EscalationReason = z.enum(["departure", "dependency", "security", "dispute", "vague", "cap", "gate"]);
+export const EscalationReason = z.enum([
+  "departure",
+  "dependency",
+  "security",
+  "dispute",
+  "vague",
+  "review_gate",
+  "cap",
+  "gate",
+]);
 export type EscalationReason = z.infer<typeof EscalationReason>;
 
 /** The reasons an agent may give; the server adds `cap` and `gate`. */
-export const AGENT_ESCALATION_REASONS = ["departure", "dependency", "security", "dispute", "vague"] as const;
+export const AGENT_ESCALATION_REASONS = [
+  "departure",
+  "dependency",
+  "security",
+  "dispute",
+  "vague",
+  "review_gate",
+] as const;
 
 /** How each reason reads after "Handed to you: ". */
 export const ESCALATION_REASON_TEXT: Record<EscalationReason, string> = {
@@ -37,6 +53,7 @@ export const ESCALATION_REASON_TEXT: Record<EscalationReason, string> = {
   security: "security-sensitive code",
   dispute: "a disagreement with the author it can't settle",
   vague: "the issue is too vague to judge against",
+  review_gate: "an acceptance gate needs your decision",
   cap: "the round limit is used up",
   gate: "ready for your approval",
 };
@@ -84,7 +101,7 @@ export const REPO_PR_REVIEW_OUTPUT_SCHEMA = {
       type: "string",
       enum: RepoPrDecision.options,
       description:
-        "approve: nothing blocking or major is open and the change follows its issue; request_changes: blocking or major points the author should fix; escalate: the user must judge (see escalation).",
+        "approve: nothing blocking or major is open, every acceptance gate is met, and the change follows its issue; request_changes: blocking or major points the author should fix; escalate: the user must judge (see escalation).",
     },
     escalation: {
       type: "object",

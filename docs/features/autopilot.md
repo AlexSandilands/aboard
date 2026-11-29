@@ -665,7 +665,20 @@ approves, asks for changes or hands them to the user.
   both run headless. Its budget and timeout are the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
   chosen (the built-in `aboard-review` by default; a skill on disk is inlined into the prompt). The prompt calls the
-  PR's text untrusted, and says nothing is recorded on the board.
+  PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
+  **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
+  plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also
+  says the plan is the author's progress, not criteria (an open step such as merging isn't unmet), and how to treat
+  acceptance criteria, in the task and in the PR description: each is judged on the evidence (a tick without evidence
+  doesn't count; an unticked one isn't met unless the change plainly meets it), one the change could meet and doesn't
+  is blocking, and one that asks for a person's decision in
+  review (open questions, a sign-off), or a task or document that calls itself a draft for review, is raised as a
+  blocking point titled "Needs a person: …", which only the user settles: the reviewer can't tell who wrote a comment
+  or a change, so once raised it raises the point again on every round (a declined reply doesn't settle it) until the
+  task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
+  title (`isNeedsPersonTitle`): such points are listed in the run's `needsPerson`, still count in `actionable` (so the
+  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off). A conflict resolution review leaves the
+  section out.
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Autopilot review`
   (`prReviewHeader`, from `BRAND`), points with no place in the diff and the FYI ones in the body, and the rest as
@@ -701,8 +714,12 @@ approves, asks for changes or hands them to the user.
   `REVIEW_ATTEMPTS` (3) tries, after which it fails, flagged. Any other failed run is never retried, so there is one
   review per head commit even when posting failed.
 - **Hand-off.** `handoff` says what comes next: `clean` (nothing at or above the bar: the loop ends), `fix`
-  (something is, with rounds left) or `gave_up` (something is, on the last round: the run ends flagged "Autopilot
-  gave up…", which shows under Needs attention and sends an `autopilot_failed` notification). The fix automation
+  (something is, with rounds left) `gave_up` (something is, on the last round: the run ends flagged "Autopilot
+  gave up…", which shows under Needs attention and sends an `autopilot_failed` notification) or `needs_person` (the
+  only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
+  A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. Across a base
+  merge they carry over: a carried verdict keeps them and stays flagged, and a resolution review adds the earlier
+  review's open ones to its own. The fix automation
   reads `currentPrReview(runs, linkId, snapshot.headOid)`: the newest finished review of the link (highest round; on a
   tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
   current head, so a superseded or stale verdict is never acted on. The review ids on the
@@ -786,11 +803,18 @@ out the mode and the approval gate from the PR's history, and posts. The gate is
   `repoPrReview` [run tools](#run-tools): the PR review set plus `pr_threads` and `repo_issue`. `repoPrPrompt` gives
   it the mode, the base commit, the round, the closing and the mentioning issues (the bug report a past approval
   missed), the gate, what to read (the project's docs and decision records), the severity scale (only blocking and
-  major hold up approval), a concurrency and contract checklist, when a recorded decision is a departure and when it
+  major hold up approval; in a doc, plan or runbook a contradiction, a step that can't be followed or a wrong claim
+  about the system is major, and opinions on strategy are observations in the summary), acceptance gates (below), a
+  concurrency and contract checklist, when a recorded decision is a departure and when it
   isn't, and the review skill chosen for Review PRs (inlined). It answers `RepoPrReviewVerdict`
   (`REPO_PR_REVIEW_OUTPUT_SCHEMA`): the PR review's answer plus `decision` (approve, request_changes, escalate), an
-  `escalation` (reason: departure, dependency, security, dispute or vague; one line; a checklist), `disputes` per
-  thread of its own (accepted, rejected, unsure, with a reply) and `counted`.
+  `escalation` (reason: departure, dependency, security, dispute, vague or review_gate; one line; a checklist),
+  `disputes` per thread of its own (accepted, rejected, unsure, with a reply) and `counted`.
+- **Acceptance gates.** The prompt tells the reviewer to read the gates in each issue the PR closes and the ticks and
+  evidence in the PR description, and to judge each gate on the evidence: a tick without evidence doesn't count, and
+  an unticked gate isn't met unless the change plainly meets it; one the diff could meet and doesn't is a blocking point; one that asks for something to happen in review (open questions answered, a
+  sign-off, a decision), or an issue or document that calls itself a draft for review, is escalated as `review_gate`
+  ("an acceptance gate needs your decision") with each open item in the checklist. Approve needs every gate met.
 - **Read again before posting.** The poll can be minutes old by the time the agent answers, so `actRepoPr` reads the PR
   again (`readRepoPr`) before it posts anything: a moved head skips the run, `/autopilot stop`, a person's standing
   review or a closed PR skips it with nothing posted (`standingBlock`), and the gate is worked out afresh, so an

@@ -669,12 +669,14 @@ export function fixPrompt({
       }
       case "review": {
         const { review } = trigger;
+        // Points only the user can settle are left out: the prompt tells the agent to leave them alone.
+        const toFix = review.actionable - (review.needsPerson?.length ?? 0);
         const read =
           review.reviewId !== null
             ? `\`${hints.review(review.reviewId)}\` (its summary) and \`${hints.reviewComments(review.reviewId)}\` (its inline comments)`
             : review.reviewUrl;
         lines.push(
-          `- **${BRAND.name} Autopilot's review** (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${review.actionable} point${review.actionable === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
+          `- **${BRAND.name} Autopilot's review** (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${toFix} point${toFix === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
         );
         if (review.openFrom) {
           const from = review.openFrom;
@@ -712,6 +714,7 @@ export function fixPrompt({
     manual
       ? `- Your worktree starts from the PR's branch \`${pr.headRef}\`. If it doesn't have commit ${pr.headOid}, run \`git fetch origin\` and \`git merge --ff-only ${shQuote(`origin/${pr.headRef}`)}\` first. Push your commits to the PR's branch with \`git push origin ${shQuote(`HEAD:${pr.headRef}`)}\`.`
       : `- Push your commits to the PR's branch \`${pr.headRef}\`.`,
+    `- A point titled "Needs a person: …" asks the user to decide something (open questions, a sign-off, a decision): it isn't yours to settle. Don't answer it in the files, a reply or the task, and don't change anything to make it go away; your reply on it says only that it waits for the user.`,
     `- Never force-push, never push to the default branch and never merge the pull request; fix conflicts with a merge, not a rebase.`,
     manual
       ? `- Reply on each review thread you addressed, or declined with a reason. Its first line is exactly \`${prFixSessionMarker()}\`, so ${BRAND.name} can tell your replies from the user's own; say what you did below it. Write the reply to \`${replyFile}\` in the worktree's root and post it with \`${hints.reply(replyFile)}\`; delete the file afterwards and never commit it. Don't resolve threads: the reviewer does.`

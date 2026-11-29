@@ -1,5 +1,6 @@
 import {
   AUTOPILOT_REVIEW_PRS,
+  ESCALATION_REASON_TEXT,
   parseReviewMarker,
   prReviewHeader,
   RepoPrReviewRunOutput,
@@ -611,6 +612,56 @@ describe("other people's PRs: changes and hand-offs", () => {
     expect(t.comments[1]!.body).toContain("_Round 2 of 3");
     expect(t.s.tasks.summaries({ projectId: t.project.id })).toHaveLength(1);
     expect(t.s.tasks.summary(task!.id).attentionRequest).toBeNull();
+  });
+
+  it("hands an acceptance gate that waits on review to the user, and knows the hand-off again after a push", async () => {
+    const t = setup();
+    t.turnOn();
+    t.answer({
+      decision: "escalate",
+      summary: "The plan is sound, but its issue wants the open questions answered in review.",
+      issues: [],
+      escalation: {
+        reason: "review_gate",
+        why: "The issue asks for the plan's open questions to be answered in review",
+        checklist: ["Which runner owns the sandbox branch?", "Is the smoke tier run by hand?"],
+      },
+    });
+    await t.pass();
+    const prompt = t.requests[0]!.prompt;
+    expect(prompt).toContain("- Acceptance gates:");
+    expect(prompt).toContain("(`review_gate`");
+    expect(prompt).toContain("every acceptance gate is met");
+    // Ticks are claims to check: a PR whose author ticked nothing can still meet its gates.
+    expect(prompt).toContain("an unticked gate isn't met unless the change plainly meets it");
+    expect(prompt).toContain("a step that can't be followed as written");
+    expect(t.comments[0]!.body).toContain(`(${ESCALATION_REASON_TEXT.review_gate})`);
+    expect(t.comments[0]!.body).toContain("Which runner owns the sandbox branch?");
+    expect(parseReviewMarker(t.comments[0]!.body)).toMatchObject({ event: "escalated", reason: "review_gate" });
+    expect(t.state()).toMatchObject({ outcome: "escalated", reason: "review_gate" });
+
+    // Read back from the PR, the same reason edits the hand-off instead of adding another.
+    t.setPr({
+      headOid: B,
+      commits: [
+        { oid: A, committedDate: hourAgo(), parents: 1 },
+        { oid: B, committedDate: hourAgo(), parents: 1 },
+      ],
+      comments: [
+        {
+          id: 901,
+          nodeId: "IC_901",
+          url: `${URL42}#issuecomment-901`,
+          author: ME,
+          body: t.comments[0]!.body,
+          createdAt: hourAgo(),
+          editedAt: null,
+        },
+      ],
+    });
+    await t.pass();
+    expect(t.requests[1]!.prompt).toContain("Mode: **followup**");
+    expect(t.comments[1]!.edit).toBe("IC_901");
   });
 
   it("closes the hand-off task when a later round approves", async () => {

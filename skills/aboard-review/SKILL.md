@@ -28,6 +28,14 @@ job is to find what would make a careful maintainer send the change back, before
 - **Security and data:** injection, unchecked input at a trust boundary, secrets in code or logs, data loss,
   migrations that can't run on existing data.
 - **Does it do the task?** Requirements from the description or plan that are missing or half done.
+- **Acceptance criteria:** read the criteria (gates, checklists, "done when") in the task or issue, and judge each
+  on the evidence: the diff, the checks, what the author says. A tick is a claim to check, not proof: a tick
+  without evidence doesn't count, and an unticked criterion isn't met unless the change plainly meets it. One the
+  change could meet and doesn't is **blocking**. One that asks for something to happen in review (open questions
+  answered, a sign-off, a decision) is for a person to settle, not you: never waive it. Raise it as a **blocking**
+  finding with no file, titled "Needs a person: " and what must be decided, listing each open question in its
+  body, unless your instructions say another way to hand it over. A plan's steps are the author's progress, not
+  criteria: a step still open (opening the PR, CI, merging) is not unmet in itself.
 - **Tests:** changed behaviour with no test, tests that can't fail, tests that test the mock.
 - **Screenshots (UI tasks):** the change should come with screenshots of the changed surface in each state it
   introduced (menus open, warnings showing, a narrow phone width where the layout can change). Raise a **major**
@@ -39,6 +47,22 @@ job is to find what would make a careful maintainer send the change back, before
 
 Don't report what tools already enforce (formatting, import order) or taste without a reason.
 
+## Design docs, plans and runbooks
+
+When the change is mainly prose (a design doc, plan, runbook or decision record), judge what it says, not only
+that it has the sections it was asked for:
+
+- **Consistent with itself:** steps, tables and rules agree with each other. A procedure that contradicts the
+  scenarios it runs is a defect.
+- **Can be followed:** someone following it step by step reaches the stated result. Look for missing
+  prerequisites, steps that rely on state no earlier step creates, and shared resources (a branch, a directory,
+  a port, an account) that runs at the same time would fight over.
+- **Agrees with the project's rules:** it follows the repository's own engineering guidance (test levels,
+  conventions, decision records) and the design docs it builds on.
+- **Open questions:** if it leaves decisions open, check whether the task or issue expects them settled in
+  review. If it does, that is an acceptance criterion for a person: raise it as above, not something to wave
+  through.
+
 ## Severity
 
 - **blocking:** wrong behaviour, data loss, a security hole, or the task isn't done.
@@ -46,13 +70,18 @@ Don't report what tools already enforce (formatting, import order) or taste with
 - **minor:** maintainability: duplication, unclear code, a weak test.
 - **nit:** small polish. Use sparingly.
 
+For documents: a contradiction, a step that can't be followed as written, or a claim that is wrong about the
+system is **major**; unclear wording is **minor**. Opinions on strategy go in your summary as observations, not
+findings, unless they break a written project rule.
+
 Blocking and major findings send the change back for another round; minor and nit may stay open.
 
 ## Earlier rounds
 
 The task lists earlier findings and how they were resolved. Findings still open stay open on their own: don't
 raise them again, just mention in your summary that they are unresolved. Check every finding marked fixed: if
-the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong.
+the fix doesn't hold, raise it again as a new finding. Accept a reasoned "won't fix" unless the reason is wrong,
+and a "won't fix" on a "Needs a person" finding that says it waits for the user: that is the right answer.
 Your findings are only what's new: problems nobody has raised yet, and fixes that didn't work.
 
 ## Each finding
