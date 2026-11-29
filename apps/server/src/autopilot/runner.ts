@@ -15,6 +15,7 @@ import {
   resolveOperationChoice,
   resolveOperationModel,
   runModelRecord,
+  SELF_LINKING_HARNESSES,
   type AgentHarness,
   type AppSettings,
   type OperationSettings,
@@ -33,7 +34,13 @@ import {
   type HeadlessDriver,
   type RunAgent,
 } from "../integrations/headlessAgent.ts";
-import { driverNeeds, headlessDriverFor, withDriverArgs, type DriverNeeds } from "../integrations/headlessDrivers.ts";
+import {
+  driverNeeds,
+  driverStdin,
+  headlessDriverFor,
+  withDriverArgs,
+  type DriverNeeds,
+} from "../integrations/headlessDrivers.ts";
 import {
   isT3Unavailable,
   t3Unavailable,
@@ -545,7 +552,7 @@ export function createAutopilotRunner(deps: {
           command: driver.command,
           label: driver.label,
           cwd: where.cwd,
-          prompt: where.prompt,
+          prompt: driverStdin(driver, where.prompt),
           timeoutMs: options.timeoutMinutes * 60_000,
           ...(Object.keys(env).length > 0 ? { env } : {}),
           ...(request.signal ? { signal: request.signal } : {}),
@@ -718,6 +725,8 @@ export function createAutopilotRunner(deps: {
         { runner: "headless", worktreePath: worktree.path },
         update,
         (harness, id) => {
+          // The board can't link (or resume) an Antigravity session yet (#251): the run keeps its id alone.
+          if (!SELF_LINKING_HARNESSES.includes(harness)) return;
           try {
             // So the card offers "Open in terminal" to resume the session in its worktree.
             s.links.add(

@@ -134,8 +134,8 @@ with its description or the models it runs; pick one to edit it on the right. **
 - **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
   PR review and fixes), Autopilot (task runs, Orchestrate, the digest, custom automations) and Board tools (new
   sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
-  on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Copilot CLI provider is added and
-  switched on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
+  on which provider and why, or why nothing can run it. Until a Claude Code, Codex, Copilot CLI or Antigravity provider is added
+  and switched on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
   and a task can still pick their own reviewer, and
   each automation its own Model.
 

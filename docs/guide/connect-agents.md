@@ -58,5 +58,6 @@ repo. A folder the board hasn't seen becomes a new project automatically.
 Add **Antigravity** in **Settings → Agents → Providers** for Google's `agy` CLI. The board finds `agy` on your PATH (or
 the path you set; it never runs the `antigravity` command, which is the Antigravity app), lists its models in the model
 pickers, and installs the board skills for it. It only reads `~/.gemini/config/mcp_config.json` to tell whether the
-server is registered: add it with the `agy mcp add` line above. The board can't start, resume or link Antigravity
-sessions yet, run Autopilot on it, or count its tokens.
+server is registered: add it with the `agy mcp add` line above. Autopilot can run task runs, PR fixes and custom
+automations on a task with it ([Autopilot](autopilot.md)). The board can't start, resume or link Antigravity sessions
+yet, or count its tokens.

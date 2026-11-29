@@ -264,13 +264,16 @@ added they fail and say what is missing, rather than running somewhere else. Cod
 the settings Ask, and, if you choose it, PR review and GitHub issue import. For those two the model picker shows a
 warning: Codex can't keep its file reads inside the checkout, so text in a pull request or issue could make it leak
 local files into what it writes. Autopilot never picks Codex for them on its own, not even through a tier that prefers Codex unless you set that tier
-for PR review or issue import itself, and the run repeats the warning. Codex and Copilot have no budget and report no
+for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
+automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
+Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
+out. Its run's session isn't linked on the card yet. Codex, Copilot and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
 Headless agents can't force-push, delete a branch or push to the default branch: their worktree's `pre-push` hook
 refuses it, whatever the CLI (your repository's own hooks still run). Claude Code and Copilot CLI are also refused
-`gh pr merge`; Codex is only told not to merge. A worktree is removed
+`gh pr merge`; Codex and Antigravity are only told not to merge. A worktree is removed
 once the task's PR merges, or after **Worktree retention** days (7 by default). One with uncommitted changes is
 kept.
 

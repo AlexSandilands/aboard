@@ -6,7 +6,7 @@ import { BRAND } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 
-// A pre-push hook for the worktrees Autopilot's headless agents work in. Codex and the Copilot CLI can't be given
+// A pre-push hook for the worktrees Autopilot's headless agents work in. Codex, the Copilot CLI and agy can't be given
 // rules that refuse a force-push (Claude Code gets pushDenyRules), so git itself refuses it: every headless worktree
 // gets a pre-push that refuses force, delete and default-branch pushes. The agent's process points git at it through
 // GIT_CONFIG_PARAMETERS, so neither the repository's config nor the user's own git commands change. It is a guard

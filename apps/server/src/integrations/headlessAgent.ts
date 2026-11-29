@@ -341,10 +341,15 @@ export interface HeadlessDriver {
   /** How runs and errors name it. */
   label: string;
   capabilities: DriverCapabilities;
-  /** The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes. */
-  schemaFile?: boolean;
+  /**
+   * The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes: in strict form
+   * (strictSchema, for a CLI that only takes that) or as the run gave it.
+   */
+  schemaFile?: "strict" | "as-is";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */
   args(input: AgentArgsInput): string[];
+  /** What the CLI reads on stdin for the prompt (driverStdin), for one that doesn't take it as plain text. */
+  stdin?(prompt: string): string;
   /** The run's outcome; with the run's output schema, its structured output is checked for and read. */
   parse(stdout: string, outputSchema?: object | null): AgentOutcome;
   /** The session id a stdout line reports, for a CLI that picks its own. */

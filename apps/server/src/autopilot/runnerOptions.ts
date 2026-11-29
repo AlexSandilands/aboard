@@ -59,7 +59,7 @@ export const RUNNER_FIELDS: AutopilotField[] = [
     step: 0.5,
     unit: "USD",
     help: "Claude Code only.",
-    info: "Codex and Copilot CLI runs have no spending cap and report no cost: only the timeout stops them.",
+    info: "Codex, Copilot CLI and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
   },
   {
     key: "timeoutMinutes",

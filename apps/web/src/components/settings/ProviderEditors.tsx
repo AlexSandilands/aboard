@@ -564,7 +564,7 @@ function AntigravityEditor(props: ProviderEditorProps) {
           id="antigravity"
           rowId="agents.providers.antigravity.cli-path"
           title="agy CLI path"
-          info="Antigravity's own CLI, which the board asks for its version and models. Not the Antigravity app: its antigravity command isn't the CLI."
+          info="Antigravity's own CLI, which the board asks for its version and models and which headless Autopilot runs start for a model that runs on Antigravity. Not the Antigravity app: its antigravity command isn't the CLI."
           settings={settings}
         />
       </EditorSection>

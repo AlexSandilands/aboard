@@ -420,19 +420,30 @@ describe("resolveOperationModel: picking a provider", () => {
       reason:
         "Orchestrate is set to run gpt-5.5 on Copilot CLI, which isn't added and switched on in Settings → Agents → Providers.",
     });
-    // Added and on, Antigravity still can't run one: it has no headless driver yet.
-    expect(
+    // Added and on, Antigravity runs work in a folder, but not an operation that must run read-only or use run tools.
+    const agy = (op: "taskRun" | "boardReviewer" | "prReview") =>
       resolveOperationModel(
-        "taskRun",
+        op,
         {},
         settings({
           providers: [{ id: "antigravity", enabled: true, cliPath: null }],
-          operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high" } },
+          operationModels: { [op]: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
         }),
-      ),
-    ).toEqual({
+      );
+    expect(agy("taskRun")).toMatchObject({
+      ok: true,
+      provider: "antigravity",
+      model: "gemini-4-neon-high",
+      effort: "high",
+    });
+    expect(agy("boardReviewer")).toEqual({
       ok: false,
-      reason: "Task runs is set to run gemini-4-neon-high on Antigravity, which can't run it yet.",
+      reason: "Board reviewer is set to run on Antigravity, which can't run read-only, apart from your own setup.",
+    });
+    expect(agy("prReview")).toEqual({
+      ok: false,
+      reason:
+        "PR review is set to run on Antigravity, which can't lock a run down to read untrusted input and use the board's run tools.",
     });
   });
 });

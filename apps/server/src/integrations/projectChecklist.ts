@@ -14,7 +14,7 @@ import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import { resolveExecutable } from "./claudeCli.ts";
 import { runHeadlessAgent, type RunAgent } from "./headlessAgent.ts";
-import { headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
 import { stackFingerprint } from "./stackFingerprint.ts";
 import { messageOf, type Logger } from "./util.ts";
 
@@ -182,7 +182,7 @@ export function createChecklistGenerator(deps: {
           command: driver.command,
           label: driver.label,
           cwd,
-          prompt: checklistPrompt(project.title),
+          prompt: driverStdin(driver, checklistPrompt(project.title)),
           timeoutMs: CHECKLIST_TIMEOUT_MS,
           args,
         }),

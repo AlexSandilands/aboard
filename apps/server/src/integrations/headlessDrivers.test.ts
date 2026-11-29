@@ -5,12 +5,18 @@ import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { describe, expect, it } from "vitest";
 import { agentArgs, claudeDriver, type AgentArgsInput } from "./headlessAgent.ts";
 import {
+  antigravityArgs,
+  antigravityDriver,
+  antigravitySessionId,
   codexArgs,
   codexDriver,
   codexSessionId,
   copilotArgs,
   copilotDriver,
   driverNeeds,
+  driverStdin,
+  headlessDriverFor,
+  parseAntigravityOutput,
   parseCodexOutput,
   parseCopilotOutput,
   withDriverArgs,
@@ -20,8 +26,9 @@ const ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
 const FIRST_ID = "01a1a0ab-0000-7000-8000-000000000001";
 const SECOND_ID = "01a1a0ab-0000-7000-8000-000000000002";
 const THIRD_ID = "01a1a0ab-0000-7000-8000-000000000003";
-const fixture = (name: string) =>
-  readFileSync(fileURLToPath(new URL(`./fixtures/codex/${name}.jsonl`, import.meta.url)), "utf8").trimEnd();
+const fixture = (name: string, harness = "codex") =>
+  readFileSync(fileURLToPath(new URL(`./fixtures/${harness}/${name}.jsonl`, import.meta.url)), "utf8").trimEnd();
+const agyFixture = (name: string) => fixture(name, "antigravity");
 const jsonl = (...events: object[]) => events.map((e) => JSON.stringify(e)).join("\n");
 const input = (extra: Partial<AgentArgsInput> = {}): AgentArgsInput => ({
   access: "edit",
@@ -322,6 +329,108 @@ describe("the Copilot CLI driver", () => {
   });
 });
 
+describe("the Antigravity driver", () => {
+  // Fixtures recorded from agy 1.5.19, with paths shortened and the init tool list cut down.
+  const CONVERSATION = "af239ec7-1ca4-4c49-b794-f9d581991cad";
+
+  it("approves an edit run's tools up front and reads a stream-json prompt from stdin", () => {
+    expect(antigravityArgs(input({ model: "gemini-4-neon-high", name: "Autopilot · #1" }))).toEqual([
+      "--output-format",
+      "stream-json",
+      "--input-format",
+      "stream-json",
+      "--disable-slash-commands",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-4-neon-high",
+    ]);
+    // Headless agy refuses every unsandboxed shell command: a run that may not edit approves nothing.
+    expect(antigravityArgs(input({ access: "read-only" }))).not.toContain("--dangerously-skip-permissions");
+    expect(driverStdin(antigravityDriver, 'Fix "it"\nthen push')).toBe(
+      '{"event":"user","message":{"content":"Fix \\"it\\"\\nthen push"}}\n',
+    );
+    expect(driverStdin(codexDriver, "as is")).toBe("as is");
+    expect(headlessDriverFor("antigravity")).toBe(antigravityDriver);
+  });
+
+  it("passes the effort only to a model that doesn't name its own level", () => {
+    // agy refuses `--model gemini-3.8-flash-low --effort high`: the id carries the level.
+    expect(antigravityArgs(input({ model: "gemini-3.8-flash-low", effort: "high" }))).not.toContain("--effort");
+    expect(antigravityArgs(input({ model: "gemini-pro-orchestrator", effort: "high" })).slice(-2)).toEqual([
+      "--effort",
+      "high",
+    ]);
+    expect(antigravityArgs(input({ effort: "low" })).slice(-2)).toEqual(["--effort", "low"]);
+  });
+
+  it("writes the output schema to a file as given, then removes it", async () => {
+    const schema = { type: "object", properties: { a: { type: "string" } } };
+    let path = "";
+    const written = await withDriverArgs(antigravityDriver, input({ outputSchema: schema }), (args) => {
+      path = args[args.indexOf("--json-schema") + 1]!;
+      return Promise.resolve(JSON.parse(readFileSync(path, "utf8")) as unknown);
+    });
+    expect(written).toEqual(schema);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("reads the conversation from the first line, and the answer from the result", () => {
+    const stdout = agyFixture("success");
+    expect(antigravitySessionId(stdout.split("\n")[0]!)).toBe(CONVERSATION);
+    expect(antigravitySessionId(stdout.split("\n")[1]!)).toBeNull();
+    expect(parseAntigravityOutput(stdout)).toEqual({
+      ok: true,
+      error: null,
+      result: 'The file [a.txt](file:///work/repo/a.txt) contains the text "hello file".',
+      output: undefined,
+      sessionId: CONVERSATION,
+      costUsd: null,
+      // agy reports token counts, which the board leaves alone (epic #250).
+      usage: [],
+    });
+  });
+
+  it("returns the structured output a schema asked for, and fails a run that gave none", () => {
+    const stdout = agyFixture("structured");
+    expect(parseAntigravityOutput(stdout, { type: "object" })).toMatchObject({
+      ok: true,
+      output: { verdict: "pass", reason: "a.txt contains the word 'hello' (line 1: 'hello file')." },
+    });
+    expect(parseAntigravityOutput(agyFixture("success"), { type: "object" })).toMatchObject({
+      ok: false,
+      error: "its answer wasn't the JSON its output schema asks for",
+      output: undefined,
+    });
+  });
+
+  it("leaves a failed tool call to the agent", () => {
+    expect(parseAntigravityOutput(agyFixture("tool-error"))).toMatchObject({ ok: true, result: "GONE" });
+  });
+
+  it("fails on an error status or a turn cut short, even one that says SUCCESS", () => {
+    expect(parseAntigravityOutput(agyFixture("error"))).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("model no-such-model is not recognized"),
+      sessionId: null,
+    });
+    expect(parseAntigravityOutput(agyFixture("print-timeout"))).toMatchObject({
+      ok: false,
+      error: "its print timeout ran out with the turn still going",
+      sessionId: "1c5db92c-098a-45b0-b162-a0f36582a2d4",
+    });
+    const quota = jsonl({ event: "result", result: { status: "ERROR", response: "", error: "quota exhausted" } });
+    expect(parseAntigravityOutput(quota)).toMatchObject({ ok: false, error: "quota exhausted" });
+    // Killed by the runner's timeout before its result.
+    const cut = agyFixture("success").split("\n").slice(0, 4).join("\n");
+    expect(parseAntigravityOutput(cut)).toMatchObject({
+      ok: false,
+      error: "Antigravity ended before its result",
+      sessionId: CONVERSATION,
+    });
+    expect(parseAntigravityOutput("")).toMatchObject({ ok: false, error: "no output" });
+  });
+});
+
 describe("choosing a driver", () => {
   it("knows what each harness can do", () => {
     expect(codexDriver.capabilities).toEqual({
@@ -333,6 +442,16 @@ describe("choosing a driver", () => {
       budget: false,
       presetSessionId: false,
       runTools: true,
+    });
+    expect(antigravityDriver.capabilities).toEqual({
+      outputSchema: true,
+      readOnly: false,
+      untrusted: false,
+      noTools: false,
+      toolRules: false,
+      budget: false,
+      presetSessionId: false,
+      runTools: false,
     });
     expect(copilotDriver.capabilities.presetSessionId).toBe(true);
     expect(copilotDriver.capabilities.runTools).toBe(false);
