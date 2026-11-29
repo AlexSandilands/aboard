@@ -35,7 +35,8 @@ checked. A Copilot session shows "not tracked" in the panel and adds nothing. It
 ### Antigravity
 
 Not read: the board has no reader for agy's sessions (`readerFor` returns null), so an Antigravity session shows "not
-tracked" and adds nothing. Any harness without a reader is shown that way.
+tracked" and adds nothing. Any harness without a reader is shown that way. A T3 Code thread on T3's `antigravity`
+driver is counted from T3's own turns (`t3_turn`), as for any driver without a reader.
 
 ### Parsing
 

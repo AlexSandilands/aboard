@@ -65,3 +65,9 @@ own conversation id, so the session links itself to the task once it starts (wit
 **Open in terminal** on the card reopens it with `agy --conversation <id>`. On Linux the card shows whether it is still
 running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. The board
 can't run Autopilot on Antigravity yet, or count its tokens.
+
+**With T3 Code.** T3 Code gives Antigravity a private profile and links your `~/.gemini` skill folders into it each time
+it starts Antigravity. If a stray file sits where that link goes (such as an `IntxLNK` placeholder left by Cygwin or
+MSYS), T3 Code can't make the link, and its Antigravity threads never see the board skills. The Antigravity provider then
+shows **T3 Code's Antigravity can't see your skills**, naming the path. **Repair** deletes only that file, after you
+confirm; T3 Code makes the link the next time it starts Antigravity.

@@ -7,10 +7,14 @@ import {
   type IntegrationsStatus,
   type ProviderId,
   type ProviderStatus,
+  type ProvidersStatus,
+  type RepairT3AntigravityLinkInput,
+  type T3AntigravityBrokenLink,
   type T3IntegrationStatus,
 } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -576,6 +580,7 @@ function AntigravityEditor(props: ProviderEditorProps) {
           status={status}
         />
         <BoardSkillRow id="agents.providers.antigravity.skill" harness="antigravity" title="Antigravity" />
+        <T3LinksRow links={status?.t3Links} />
       </EditorSection>
       <EditorSection title="Hand-off menu">
         <HandoffMenuRow
@@ -586,6 +591,100 @@ function AntigravityEditor(props: ProviderEditorProps) {
         />
       </EditorSection>
     </>
+  );
+}
+
+const linkKey = (link: Pick<T3AntigravityBrokenLink, "profile" | "path">) => `${link.profile}/${link.path}`;
+
+/**
+ * A stray file where T3 Code links the user's Antigravity skills into one of its private profiles (t3code #45309), with
+ * a Repair that deletes it. Shown only while there is one, and after a repair, to say what happens next.
+ */
+function T3LinksRow({ links }: { links: T3AntigravityBrokenLink[] | undefined }) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState<T3AntigravityBrokenLink | null>(null);
+  const [shown, setShown] = useState(confirming);
+  if (confirming && confirming !== shown) setShown(confirming);
+  const [repaired, setRepaired] = useState<string[]>([]);
+  const repair = useMutation({
+    mutationFn: (input: RepairT3AntigravityLinkInput) =>
+      api<{ t3Links: T3AntigravityBrokenLink[] }>("/api/providers/antigravity/t3-links/repair", {
+        method: "POST",
+        body: input,
+      }),
+    onSuccess: ({ t3Links }, input) => {
+      setRepaired((list) => [...list, linkKey(input)]);
+      queryClient.setQueryData<ProvidersStatus>(queryKeys.providers, (current) =>
+        current
+          ? {
+              ...current,
+              providers: current.providers.map((p) => (p.id === "antigravity" ? { ...p, t3Links } : p)),
+            }
+          : current,
+      );
+    },
+    // Refused because the file changed meanwhile (gone already, say): ask again, so the row shows what is there now.
+    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.providers, exact: true }),
+  });
+  const broken = links ?? [];
+  if (broken.length === 0 && repaired.length === 0) return null;
+  const ok = broken.length === 0;
+  return (
+    <SettingsRow
+      id="agents.providers.antigravity.t3-links"
+      title={ok ? "T3 Code's Antigravity skills" : "T3 Code's Antigravity can't see your skills"}
+      description={
+        ok
+          ? "Repaired. T3 Code links your skills into its Antigravity profile on its next Antigravity launch."
+          : "A stray file sits where T3 Code links your ~/.gemini skills into its Antigravity profile, so it can't make the link and its Antigravity threads don't get the board's skills."
+      }
+      info="T3 Code gives Antigravity a private profile and links your skill folders from ~/.gemini into it on each launch. A regular file in the link's place, such as an IntxLNK placeholder from Cygwin or MSYS, makes that fail every time. Repair deletes only that file; T3 Code makes the link itself."
+      status={
+        ok ? (
+          <StatusLine badge={<Badge variant="success">Repaired</Badge>} />
+        ) : (
+          <StatusLine badge={<Badge variant="warning">Not linked</Badge>} />
+        )
+      }
+    >
+      {broken.length > 0 ? (
+        <ul className="mt-2 space-y-2">
+          {broken.map((link) => (
+            <li key={linkKey(link)} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 break-words text-muted-foreground">
+                <span className="font-mono text-foreground">{link.path}</span>
+                {link.kind === "placeholder" ? " (an IntxLNK placeholder)" : " (a file)"} in profile{" "}
+                <span className="font-mono" title={link.profile}>
+                  {link.profile.slice(0, 12)}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={repair.isPending}
+                onClick={() => {
+                  repair.reset();
+                  setConfirming(link);
+                }}
+              >
+                Repair
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {repair.error ? <p className="mt-2 text-xs text-destructive-foreground">{repair.error.message}</p> : null}
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => !open && setConfirming(null)}
+        title="Delete the stray file?"
+        description={`The board deletes the file at ${shown?.path ?? ""} in T3 Code's Antigravity profile ${shown?.profile.slice(0, 12) ?? ""}, and nothing else. T3 Code links your skills there on its next Antigravity launch.`}
+        confirmLabel="Delete file"
+        onConfirm={() => {
+          if (shown) repair.mutate({ profile: shown.profile, path: shown.path });
+        }}
+      />
+    </SettingsRow>
   );
 }
 

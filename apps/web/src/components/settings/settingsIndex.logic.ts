@@ -590,6 +590,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["agy", "gemini", "google", ...BOARD_SKILL_KEYWORDS],
   ),
   draft(
+    "agents.providers.antigravity.t3-links",
+    "T3 Code's Antigravity skills",
+    "Shown when a stray file stops T3 Code linking your ~/.gemini skills into its Antigravity profile, with a Repair.",
+    ["agy", "gemini", "t3 code", "skills", "link", "symlink", "intxlnk", "placeholder", "repair", "broken"],
+  ),
+  draft(
     "agents.providers.antigravity.cli-path",
     "agy CLI path",
     "Antigravity's own CLI: what the board asks for its version and models, and opens for a new Antigravity session. Leave empty to use agy from your PATH.",

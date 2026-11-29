@@ -135,6 +135,22 @@ describe("the runner's check of what a CLI session there would find", () => {
     ]);
   });
 
+  it("looks for Antigravity's agy and gives Google's installer when it's missing", async () => {
+    const { found, scripts } = detector("tmux=yes\ncli.antigravity=no\nos.id=ubuntu\npm=apt\nchecked\n", {
+      enabled: ["antigravity"],
+    });
+    const ready = await found.within(1_000);
+    expect(scripts[0]).toContain("agy");
+    expect(ready?.items).toEqual([
+      expect.objectContaining({ id: "tmux", state: "ok" }),
+      expect.objectContaining({
+        id: "cli:antigravity",
+        state: "missing",
+        fix: { command: "curl -fsSL https://antigravity.google/cli/install.sh | bash", where: "machine" },
+      }),
+    ]);
+  });
+
   it("looks only for the CLIs the board says are in use, and every one added without that", async () => {
     const { found, scripts } = detector("tmux=yes\nchecked\n");
     await found.within(1_000);

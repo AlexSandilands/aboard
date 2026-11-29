@@ -11,6 +11,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import { fixError } from "./fixes.ts";
 import { defineOperation } from "./operations.ts";
 
 const cleanups: Array<() => void> = [];
@@ -183,6 +184,16 @@ async function withStandIns(command: "fails" | "waits" | "unverified") {
     });
   return { ...pair, agentArgs, fixes, start };
 }
+
+describe("a fix's error", () => {
+  it("says to update a runner too old to know the fix", () => {
+    const refused = new Error(`The operation "fix-command" can't take those arguments: Invalid option`);
+    expect(fixError(refused, "engine", "install-antigravity")).toBe(
+      "engine's runner can't install Antigravity yet; update it",
+    );
+    expect(fixError(new Error("It timed out"), "engine", "install-antigravity")).toBe("It timed out");
+  });
+});
 
 describe("following a fix on the board", () => {
   it("stops a fix still running, cancelling its job on the machine", async () => {
