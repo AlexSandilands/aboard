@@ -589,7 +589,8 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the same table with
   its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`, `pkexec` nor `run0`:
   Homebrew installs, npm installs of the CLIs, Google's installer for agy, and `gh auth setup-git`. Anything else is refused on both sides with
-  "run `…` yourself"; an id outside the list doesn't parse.
+  "run `…` yourself"; an id outside the list doesn't parse. A runner older than a fix (one on a release from before
+  `install-antigravity`) refuses its id, and the card says to update that runner (`fixError`).
 - **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
   card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
   service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
