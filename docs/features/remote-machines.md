@@ -1115,8 +1115,9 @@ A project's archive or delete waits the same way, for every task of it a machine
 `held_intents` needed no migration), logs `intent_waiting` on each held task (a project has no activity of its own),
 and returns at once: `DELETE /api/projects/:id` answers **202** with the project instead of 204. The last held task
 back carries it out through the ordinary `projects.update` / `projects.delete`, so tasks made in the project meanwhile
-go with it, and a project already gone or archived leaves nothing to do. It is done even when a held task's own
-delete went first and took its rows with it.
+go with it, and a project already gone or archived leaves nothing to do. A task's own actions are done before its
+project's, whatever order they were asked in, so a task moved out of the project meanwhile leaves before the delete;
+and it is done even when a held task's own delete went first and took its rows with it.
 
 - **While it waits** the project carries `waiting` (`ProjectWaiting`: archive or delete, the held tasks with their
   labels and machines), derived in the projects repo on every read, so the board, REST and `project.upserted` all
@@ -1127,7 +1128,9 @@ delete went first and took its rows with it.
 - **Asking again** changes nothing; a delete replaces a waiting archive, and an archive while a delete waits changes
   nothing. Unarchiving the project takes a waiting archive back (`intent_cancelled` on each held task).
 - **No more hand-overs.** Handing another of its tasks to a machine is refused while it waits ("#4 isn't handed
-  over: its project is archived once #1, #2 are back from engine…"), so the wait can't grow without end.
+  over: its project is archived once #1, #2 are back from engine…"), so the wait can't grow without end. Moving one
+  of its held tasks to another machine for a session is refused too (`moveCheck`, reason `project`): the pull-back
+  would archive or delete the project under the session.
 - A machine without `releaseIfIdle` is refused as for a task. A board's own runner (ADR 0017), which has no hand-back
   pass, still refuses a project with held tasks ("take them back first").
 

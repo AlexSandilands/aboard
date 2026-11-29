@@ -1,4 +1,4 @@
-import type { Project } from "@repo/contracts";
+import type { MoveCheck, Project } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 
@@ -89,6 +89,18 @@ describe("a project with held tasks", () => {
     expect(current()?.archivedAt).not.toBeNull();
   });
 
+  it("lets a held task moved out after the project's delete leave before the delete", async () => {
+    const { board, project, first, second, pullBack, current } = await setup();
+    const elsewhere = board.services.projects.create({ title: "Elsewhere" });
+    board.services.projects.delete(project.id);
+    board.services.tasks.update(second.id, { projectId: elsewhere.id }, "user");
+    await pullBack(first.id);
+    // The last one back: its own move comes first, then the project goes without it.
+    await pullBack(second.id);
+    expect(current()).toBeUndefined();
+    expect(board.services.tasks.summary(second.id).projectId).toBe(elsewhere.id);
+  });
+
   it("changes nothing when asked again, and a delete replaces a waiting archive", async () => {
     const { board, project, first, intents, current } = await setup();
     board.services.projects.update(project.id, { archived: true });
@@ -155,6 +167,18 @@ describe("a project with held tasks", () => {
 });
 
 describe("through the API", () => {
+  it("refuses moving a held task to another machine for a session while its project waits", async () => {
+    const { board, project, first, current } = await setup();
+    board.services.projects.update(project.id, { archived: true });
+    const res = await board.request(`/api/tasks/${first.id}/move?to=here`);
+    expect(((await res.json()) as MoveCheck).refusal).toMatchObject({
+      reason: "project",
+      headline: `#${first.number}'s project is archived once #${first.number}, #${first.number + 1} are back.`,
+    });
+    expect(board.services.tasks.summary(first.id).hold).not.toBeNull();
+    expect(current()?.archivedAt).toBeNull();
+  });
+
   it("answers a delete that waits with 202 and the project, and cancels it", async () => {
     const { board, project, current } = await setup();
     const res = await board.request(`/api/projects/${project.id}`, { method: "DELETE" });

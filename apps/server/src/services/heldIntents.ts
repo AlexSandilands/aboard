@@ -254,7 +254,14 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
 
     applyDue() {
       for (const taskId of repos.holds.releasedWithIntents()) {
-        for (const row of repos.holds.intentsFor([taskId])) {
+        // The task's own actions first, then its project's: a move out asked after the project's delete takes the task
+        // out of the way of that delete, rather than the delete taking it along.
+        const rows = repos.holds.intentsFor([taskId]);
+        const ordered = [
+          ...rows.filter((r) => !isProjectAction(r.action)),
+          ...rows.filter((r) => isProjectAction(r.action)),
+        ];
+        for (const row of ordered) {
           // An epic's archive, delete or move waits for every held task it takes along: the last one back does it.
           const stillHeld = repos.holds
             .intentGroup(row.groupId)

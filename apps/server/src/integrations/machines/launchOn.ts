@@ -197,6 +197,19 @@ export function createLaunchHandOver(deps: {
     });
     const on = moving.from ? `on ${moving.from.name}` : "on this machine";
 
+    // Its project waits for its held tasks to come back (services/heldIntents.ts): pulling the task back would archive
+    // or delete the project under the session, and handing it over is refused anyway.
+    const waiting = s.projects.get(task.projectId).waiting;
+    if (waiting) {
+      const done = waiting.action === "delete" ? "deleted" : "archived";
+      const are = waiting.tasks.length === 1 ? "is" : "are";
+      return result({
+        reason: "project",
+        headline: `${label}'s project is ${done} once ${waiting.tasks.join(", ")} ${are} back.`,
+        detail: "Cancel that in the project's settings to move the task.",
+      });
+    }
+
     if (moving.to) {
       try {
         checkMachine(task, moving.to, kind);
