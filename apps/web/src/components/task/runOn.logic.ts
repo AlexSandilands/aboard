@@ -285,6 +285,8 @@ const INTENT_TEXT: Record<HeldIntent["action"], string> = {
   archive: "archive",
   delete: "delete",
   move_project: "move to another project",
+  archive_project: "archive its project",
+  delete_project: "delete its project",
 };
 
 /** "Archive", or "Archive its epic" when the epic's archive waits for this task. */
@@ -325,11 +327,19 @@ const INTENT_LABEL: Record<HeldIntent["action"], string> = {
   delete: "Deleting",
   archive: "Archiving",
   move_project: "Moving",
+  delete_project: "Deleting",
+  archive_project: "Archiving",
 };
 
 /** "Archived once #3 is back from engine": an epic's action waiting for held tasks of it. */
 export function waitingOnHeldText(waiting: WaitingOnHeld): string {
-  const done = { archive: "Archived", delete: "Deleted", move_project: "Moves to another project" }[waiting.action];
+  const done = {
+    archive: "Archived",
+    delete: "Deleted",
+    move_project: "Moves to another project",
+    archive_project: "Its project is archived",
+    delete_project: "Its project is deleted",
+  }[waiting.action];
   const which = listText(waiting.tasks);
   const from = waiting.machines.length > 0 ? ` from ${listText(waiting.machines)}` : "";
   return `${done} once ${which} ${waiting.tasks.length === 1 ? "is" : "are"} back${from}`;
@@ -344,7 +354,7 @@ export function intentBadge(
 ): { label: string; title: string } | null {
   const intents = task.hold?.intents ?? [];
   // A delete outranks the rest: the task is going either way.
-  const intent = intents.find((i) => i.action === "delete") ?? intents[0];
+  const intent = intents.find((i) => i.action === "delete" || i.action === "delete_project") ?? intents[0];
   if (!intent || !task.hold) {
     // An epic, which no machine holds, waiting for tasks of it that one does.
     const waiting = task.waitingOnHeld?.find((w) => w.action === "delete") ?? task.waitingOnHeld?.[0];
@@ -356,6 +366,8 @@ export function intentBadge(
     delete: { label: "Deleting", title: `${epic}deleted ${once}` },
     archive: { label: "Archiving", title: `${epic}archived ${once}` },
     move_project: { label: "Moving", title: `${epic}moves to another project ${once}` },
+    delete_project: { label: "Deleting", title: `its project is deleted ${once}` },
+    archive_project: { label: "Archiving", title: `its project is archived ${once}` },
   }[intent.action];
   return { label: what.label, title: what.title.charAt(0).toUpperCase() + what.title.slice(1) };
 }
@@ -710,5 +722,5 @@ export function withMoveT3Branch(
 }
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** "a", "a and b", "a, b and c". */
-const listText = (items: readonly string[]) =>
+export const listText = (items: readonly string[]) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

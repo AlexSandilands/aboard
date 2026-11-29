@@ -376,14 +376,19 @@ describe("an edit made on the board to a held task", () => {
     expect(onBoard().hold?.waiting).toBe(0);
     expect(onRunner().parent).toBeNull();
 
-    // Moving, archiving and deleting wait for the machine to give the task back (heldIntents.test.ts); none is
-    // sent to it.
+    // Moving, archiving and deleting wait for the machine to give the task back (heldIntents.test.ts), as does its
+    // project's delete (projectHeldIntents.test.ts); none is sent to it.
     board.services.tasks.update(task.id, { projectId: elsewhere.id, archived: true }, "user");
     board.services.tasks.delete([task.id], {}, "user");
+    board.services.projects.delete(project.id);
     expect(onBoard().hold?.waiting).toBe(0);
-    expect(onBoard().hold?.intents?.map((i) => i.action)).toEqual(["archive", "move_project", "delete"]);
+    expect(onBoard().hold?.intents?.map((i) => i.action)).toEqual([
+      "archive",
+      "move_project",
+      "delete",
+      "delete_project",
+    ]);
     expect(onBoard().projectId).toBe(project.id);
-    expect(() => board.services.projects.delete(project.id)).toThrow(/has tasks a machine holds/);
   });
 });
 

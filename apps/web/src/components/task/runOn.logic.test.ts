@@ -175,6 +175,16 @@ describe("the chip's words", () => {
     expect(intentText(intent("archive", "epic"), "t1")).toBe("Archive its epic");
   });
 
+  it("names its project's archive or delete waiting for the task", () => {
+    const withIntents = (intents: HeldIntent[]) => ({ id: "t1", hold: { ...hold(0), intents } });
+    expect(intentBadge(withIntents([intent("archive_project")]))).toEqual({
+      label: "Archiving",
+      title: "Its project is archived once engine gives it back",
+    });
+    expect(intentBadge(withIntents([intent("archive"), intent("delete_project")]))?.label).toBe("Deleting");
+    expect(intentText(intent("delete_project"), "t1")).toBe("Delete its project");
+  });
+
   it("shows an epic's action waiting for held tasks of it on the epic", () => {
     const waiting = { action: "archive" as const, tasks: ["#3"], machines: ["engine"] };
     expect(intentBadge({ id: "epic", hold: null, waitingOnHeld: [waiting] })).toEqual({

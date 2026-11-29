@@ -146,7 +146,11 @@ export interface ProjectsService {
    * returned instead. Appends to the end of the lane order.
    */
   create(input: CreateProjectInput): Project;
-  update(id: string, input: UpdateProjectInput): Project;
+  /**
+   * `actor` is who asked, for the activity of held tasks an archive waits for (services/heldIntents.ts); the user when
+   * not given.
+   */
+  update(id: string, input: UpdateProjectInput, actor?: string): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
    * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
@@ -179,8 +183,11 @@ export interface ProjectsService {
   ensureGeneral(): void;
   /** Sets lane order to the given id order. */
   reorder(ids: string[]): void;
-  /** Hard delete, cascading to tasks. */
-  delete(id: string): void;
+  /**
+   * Hard delete, cascading to tasks. On a board, one with tasks a machine holds waits for them instead (see `update`
+   * for `actor`).
+   */
+  delete(id: string, actor?: string): void;
 }
 
 export interface TaskQuery {

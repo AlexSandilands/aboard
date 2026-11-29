@@ -772,6 +772,33 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 });
 
 describe("start planned tasks: skipped when no longer eligible", () => {
+  it("leaves a task it would hand to a machine while its project waits for held tasks", async () => {
+    const { s, task, turnOn } = setup();
+    task("Flagged");
+    turnOn();
+    const waiting = {
+      action: "archive" as const,
+      taskIds: ["x"],
+      tasks: ["#9"],
+      machines: ["engine"],
+      requestedAt: "",
+    };
+    const check = (handsOver: boolean) =>
+      startPlanned.check({
+        services: s,
+        engine: s.autopilot.engine(),
+        now: new Date(),
+        projects: s.projects
+          .list()
+          .map((project) => ({ project: { ...project, waiting }, config: startPlanned.defaults, dryRun: false })),
+        board: null,
+        handsOver: () => handsOver,
+      });
+    expect(await check(true)).toEqual([]);
+    // Started here, nothing is handed over: the wait doesn't hold it back.
+    expect(await check(false)).toHaveLength(1);
+  });
+
   it("skips a task whose flag was switched off between the check and the action", async () => {
     const { s, task, turnOn } = setup();
     const t = task("Flagged");

@@ -251,6 +251,15 @@ describe("a task a machine holds", () => {
       "asked to delete this once engine gives #3, #E5 back",
     );
     expect(text("intent_cancelled", { action: "move_project" })).toBe("cancelled the move waiting for its machine");
+    expect(text("intent_waiting", { action: "delete_project", machine: "engine", project: "p2" })).toBe(
+      "asked to delete project storefront once engine gives it back",
+    );
+    expect(text("intent_waiting", { action: "archive_project", machine: "engine", project: "gone" })).toBe(
+      "asked to archive its project once engine gives it back",
+    );
+    expect(text("intent_cancelled", { action: "archive_project", project: "p2" })).toBe(
+      "cancelled the project archive waiting for its machine",
+    );
     const failed = describeEvent(
       event("intent_failed", { action: "archive", reason: "Epic #4 still has open tasks (#6)" }),
       ctx,

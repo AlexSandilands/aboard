@@ -88,8 +88,9 @@ export function movesForCode(task: {
 /**
  * Why a move is refused. `offline`: the machine with the code can't be reached, so it can be taken back by force.
  * `outdated`: it can't say what is pushed (an older runner). `destination`: the new machine can't take the task.
+ * `project`: its project waits to be archived or deleted once its held tasks are back.
  */
-export const MoveRefusal = z.enum(["unpushed", "dirty", "live", "offline", "outdated", "destination"]);
+export const MoveRefusal = z.enum(["unpushed", "dirty", "live", "offline", "outdated", "destination", "project"]);
 export type MoveRefusal = z.infer<typeof MoveRefusal>;
 
 /** `GET /api/tasks/:id/move?to=<machine id|here>`: whether the task can move there for a session that writes code. */

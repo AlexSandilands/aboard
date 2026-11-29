@@ -273,6 +273,9 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   also take the task back without it, losing what its agent did since it was last reached. Cancel one from the
   task's machine chip. **Moving it to another board** is the one thing to do by hand: take it back first, then move
   it from the other board.
+- **Archiving or deleting its project waits the same way**, for every task of it a machine holds. The lane stays on
+  the board until the last of them is back; the project's settings say which ones it waits for, with **Cancel**, and
+  no more of its tasks can be handed to a machine meanwhile.
 - **A task made on the machine while the board can't be reached** gets the machine's prefix in its number, like
   `#E7`, and keeps it. Use it like any other number: `#E7` finds the task in search, and is a link in notes.
 

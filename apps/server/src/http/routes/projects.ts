@@ -43,13 +43,27 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
   );
   app.patch(
     "/api/projects/:id",
-    handle(async (c) => c.json(services.projects.update(idParam(c), await parseBody(c, UpdateProjectInput)))),
+    handle(async (c) =>
+      c.json(services.projects.update(idParam(c), await parseBody(c, UpdateProjectInput), actorOf(c))),
+    ),
   );
+  // A project with tasks a machine holds is deleted once they are back: 202 with the project, saying what it waits for.
   app.delete(
     "/api/projects/:id",
     handle((c) => {
-      services.projects.delete(idParam(c));
-      return noContent(c);
+      const id = idParam(c);
+      services.projects.delete(id, actorOf(c));
+      const waiting = services.projects.list({ includeArchived: true }).find((p) => p.id === id);
+      return waiting ? c.json(waiting, 202) : noContent(c);
+    }),
+  );
+  // Takes back the project's archive or delete waiting for its held tasks.
+  app.delete(
+    "/api/projects/:id/waiting",
+    handle((c) => {
+      const id = idParam(c);
+      services.heldIntents.cancelProject(id, null, actorOf(c));
+      return c.json(services.projects.get(id));
     }),
   );
   // The project's checklist on each machine (docs/features/remote-machines.md#a-projects-checklist). Only these

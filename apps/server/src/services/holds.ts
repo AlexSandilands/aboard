@@ -307,6 +307,17 @@ export function createHoldsService(
       }
       if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
       if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
+      // The project waits for its held tasks to come back; handing it another would keep it waiting.
+      const waiting = deps.projects.get(task.projectId).waiting;
+      if (waiting) {
+        const done = waiting.action === "delete" ? "deleted" : "archived";
+        throw new AppError(
+          "CONFLICT",
+          `${label} isn't handed over: its project is ${done} once ${waiting.tasks.join(", ")} ` +
+            `${waiting.tasks.length === 1 ? "is" : "are"} back from ${waiting.machines.join(", ") || "their machine"}. ` +
+            "The user can cancel that in the project's settings, then hand it over",
+        );
+      }
       const hold = holds.get(taskId);
       if (hold) {
         const holder = repos.machines.get(hold.machineId)?.name ?? "a machine";
