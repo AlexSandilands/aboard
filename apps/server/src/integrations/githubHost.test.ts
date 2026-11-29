@@ -19,6 +19,7 @@ import { GithubApiError } from "./githubApi.ts";
 import { mapPrSnapshot } from "./githubSnapshot.ts";
 import { MergeTargetError } from "./prMerge.ts";
 import type { PrPollerServices } from "./prPoller.ts";
+import type { FetchFn } from "./t3.ts";
 import type { LinkSnapshot, TasksService } from "../services/types.ts";
 
 /** The services the poller and the merges read. */
@@ -277,6 +278,45 @@ describe("github poller", () => {
     expect(calls).toBe(4);
     expect(snapshots.size).toBe(0);
     expect(warnings).toEqual(["[github] github.com: GitHub API rate limit reached on github.com"]);
+  });
+
+  it("polls only hot PRs while the poll's GitHub allowance runs low, and says so once", async () => {
+    const links: TaskLink[] = [ghLink("hot", 1), ghLink("warm", 2)];
+    const { services, snapshots } = fakeServices(links);
+    const gh = createFakeGithub();
+    gh.prs.set("o/r#1", fakePr({ number: 1 }));
+    gh.prs.set("o/r#2", fakePr({ number: 2 }));
+    let remaining = 4000;
+    const reset = String(Math.ceil(Date.now() / 1000) + 1800);
+    const fetch: FetchFn = async (url, init) => {
+      const answer = await gh.fetch(url, init);
+      const headers = new Headers(answer.headers);
+      headers.set("x-ratelimit-limit", "5000");
+      headers.set("x-ratelimit-remaining", String(remaining));
+      headers.set("x-ratelimit-reset", reset);
+      headers.set("x-ratelimit-resource", "graphql");
+      return new Response(await answer.text(), { status: answer.status, headers });
+    };
+    const { log, warnings } = silentLog();
+    const github = createGithubStack({ services: () => services, runGh: gh.runGh, fetch, log });
+    await github.pollAll();
+    // The warm PR: read an hour ago, nothing going on since.
+    const old = new Date(Date.now() - 60 * 60_000).toISOString();
+    const warm = links[1] as PrLink;
+    const read = snapshots.get("warm") as PrSnapshot;
+    links[1] = { ...warm, syncedAt: old, snapshot: { ...read, updatedAt: old, checks: "passing" } };
+    remaining = 100;
+    await github.pollAll();
+    snapshots.clear();
+    await github.pollAll();
+    expect([...snapshots.keys()]).toEqual(["hot"]);
+    expect(warnings).toEqual(["[github] github.com: API limit running low: polling only active PRs until it resets"]);
+
+    remaining = 4000;
+    await github.pollAll();
+    snapshots.clear();
+    await github.pollAll();
+    expect([...snapshots.keys()].sort()).toEqual(["hot", "warm"]);
   });
 
   it("refresh fetches one PR and ignores links that aren't GitHub PRs", async () => {

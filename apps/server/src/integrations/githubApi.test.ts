@@ -15,6 +15,7 @@ import {
   rateLimitResetAt,
 } from "./githubApi.ts";
 import { isTransientHostError, rateLimitOf, toAppError } from "./gitHost.ts";
+import { createGithubRateLimits } from "./githubRateLimits.ts";
 import type { FetchFn } from "./t3.ts";
 
 // Built at runtime so no token-shaped literal sits in the source.
@@ -37,7 +38,7 @@ function fakeFetch(handler: (url: string, init: RequestInit) => Response) {
     calls.push({
       url,
       auth: new Headers(init.headers).get("authorization"),
-      body: JSON.parse(init.body as string),
+      body: typeof init.body === "string" ? JSON.parse(init.body) : null,
     });
     return handler(url, init);
   };
@@ -153,6 +154,39 @@ describe("rateLimitOf", () => {
     expect(rateLimitOf(new GithubApiError("request", "github.com", "rate limit"))).toBeNull();
     expect(rateLimitOf(new AppError("VALIDATION", "API rate limit"))).toBeNull();
     expect(toAppError(new Error("boom"))).toMatchObject({ code: "VALIDATION", message: "boom" });
+  });
+});
+
+describe("createGithubApi and the rate limits", () => {
+  it("records each answer's limit and doesn't send what a used-up limit would refuse", async () => {
+    const reset = Math.ceil(Date.now() / 1000) + 1800;
+    const limitHeaders = (remaining: number) => ({
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-remaining": String(remaining),
+      "x-ratelimit-reset": String(reset),
+      "x-ratelimit-resource": "core",
+    });
+    let remaining = 1;
+    const net = fakeFetch(() =>
+      remaining > 0
+        ? Response.json({ ok: true }, { headers: limitHeaders(--remaining) })
+        : Response.json({ message: "API rate limit exceeded" }, { status: 403, headers: limitHeaders(0) }),
+    );
+    const warnings: string[] = [];
+    const rateLimits = createGithubRateLimits({ log: { warn: (m: string) => void warnings.push(m) } });
+    const api = createGithubApi({
+      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
+      fetch: net.fetch,
+      rateLimits,
+    });
+    expect(await api.rest("github.com", "/repos/o/r")).toEqual({ ok: true });
+    expect(warnings).toHaveLength(1);
+    const refused = await api.rest("github.com", "/repos/o/r").catch((e: unknown) => e);
+    expect(refused).toMatchObject({ kind: "rate_limited", resetAt: new Date(reset * 1000).toISOString() });
+    // Only the first went out; GraphQL has its own limit and still goes.
+    expect(net.calls).toHaveLength(1);
+    await api.graphql("github.com", "{ viewer { login } }").catch(() => null);
+    expect(net.calls).toHaveLength(2);
   });
 });
 

@@ -32,9 +32,10 @@ import {
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
+import { createGithubRateLimits } from "./githubRateLimits.ts";
 import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
 import type { FetchFn } from "./t3.ts";
-import { messageOf } from "./util.ts";
+import { messageOf, type Logger } from "./util.ts";
 
 // GitHub's GitHost: GraphQL and REST with the token gh holds for each host (ADR 0006). The board's own rules (which PRs
 // to poll, when, the merge guards) are host-neutral and live in prPoller.ts and prMerge.ts.
@@ -247,10 +248,11 @@ export function githubAgentHints(pr: { host: string; repo: string; number: numbe
 
 const GITHUB = "github.com";
 
-export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}): GitHost {
+export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger } = {}): GitHost {
   const runGh = deps.runGh ?? defaultRunGh;
   const tokens = createGhTokens({ runGh });
-  const api: GithubApi = createGithubApi({ tokens, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+  const rateLimits = createGithubRateLimits(deps.log ? { log: deps.log } : {});
+  const api: GithubApi = createGithubApi({ tokens, rateLimits, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const gh = createGhStatus(runGh);
   const repoPrs = createGithubRepoPrs(api);
   const timers: NodeJS.Timeout[] = [];
@@ -348,6 +350,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
     claims,
     reaches: (host) => gh.signedInTo(host.toLowerCase()),
     requireSignedIn,
+    // The poll reads over GraphQL, which has a limit of its own.
+    pollBudgetLow: (host) => rateLimits.low(host, "graphql"),
     holdsTasks: (host) => {
       const h = host.toLowerCase();
       return h === GITHUB || polls(h);

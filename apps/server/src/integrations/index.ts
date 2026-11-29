@@ -193,6 +193,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const github = createGithubHost({
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
     ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
+    ...(overrides.log ? { log: overrides.log } : {}),
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({

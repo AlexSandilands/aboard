@@ -8,6 +8,7 @@ import {
   PANEL_REFRESH_AGE_MS,
   POLL_TICK_MS,
   prIsDue,
+  prTier,
   WARM_INTERVAL_MS,
 } from "./prPolling.ts";
 import { mapWithConcurrency, messageOf, type Logger } from "./util.ts";
@@ -193,7 +194,18 @@ export function createPrPoller(deps: {
       for (const [taskId] of viewedAt) if (!isViewed(taskId, now)) viewedAt.delete(taskId);
       const links = await pollableLinks(now);
       if (!links) return;
-      const due = links.filter((l) => prIsDue(l.link, now, isViewed(l.link.taskId, now)));
+      // A host whose allowance runs low keeps to its hot PRs (open panels, recent activity) until the reset.
+      const hostsOf = new Map(links.map((l) => [l.link.ref.host, l.host]));
+      const low = new Set([...hostsOf].filter(([name, host]) => host.pollBudgetLow(name)).map(([name]) => name));
+      for (const [name, host] of hostsOf) {
+        if (!low.has(name)) loggedErrors.delete(`low:${name}`);
+        else logOnce(host, `low:${name}`, name, "API limit running low: polling only active PRs until it resets");
+      }
+      const due = links.filter((l) => {
+        const viewed = isViewed(l.link.taskId, now);
+        if (low.has(l.link.ref.host) && prTier(l.link, now, viewed) !== "hot") return false;
+        return prIsDue(l.link, now, viewed);
+      });
       if (due.length === 0) return;
       const reads = await pollLinks(due);
       // Only when the number of PRs it polls changes: a line every 20 s was most of an idle runner's log, and how many

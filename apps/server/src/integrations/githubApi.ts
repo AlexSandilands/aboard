@@ -2,6 +2,7 @@ import { rateLimitMessage, type GitHostAccount, type GitHostRateLimit } from "@r
 import { z } from "zod";
 import { GhError, type RunGh } from "./gh.ts";
 import { GitHostError, type GitHostErrorReason } from "./gitHost.ts";
+import type { GithubApiKind, GithubRateLimits } from "./githubRateLimits.ts";
 import type { FetchFn } from "./t3.ts";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -232,9 +233,32 @@ export interface GithubApi {
   rest(host: string, path: string): Promise<unknown>;
 }
 
-export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; timeoutMs?: number }): GithubApi {
+export function createGithubApi(deps: {
+  tokens: GithubTokens;
+  fetch?: FetchFn;
+  timeoutMs?: number;
+  /** Where each answer's rate-limit headers go; a request its limit would refuse isn't sent. */
+  rateLimits?: GithubRateLimits;
+}): GithubApi {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const limits = deps.rateLimits;
+
+  /** Refuses here what GitHub would refuse anyway, until the limit resets: it would only count as another call. */
+  const checkLimit = (host: string, kind: GithubApiKind) => {
+    const hit = limits?.exhausted(host, kind);
+    if (hit) throw new GithubApiError("rate_limited", host, rateLimitMessage("GitHub", host, hit.resetAt), hit.resetAt);
+  };
+
+  /** Classifies an answer, noting a rate limit it reports so the next request isn't sent. */
+  const classified = <T>(host: string, kind: GithubApiKind, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      if (error instanceof GithubApiError && error.kind === "rate_limited") limits?.refused(host, kind, error.resetAt);
+      throw error;
+    }
+  };
 
   const send = async (host: string, token: string, body: string | null, restPath?: string): Promise<Response> => {
     try {
@@ -269,13 +293,17 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
 
   /** Sends with the host's token, asking gh again once when a cached token is refused. */
   const authorized = async (host: string, body: string | null, restPath?: string): Promise<Response> => {
+    const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
+    checkLimit(host, kind);
     let { token, cached } = await deps.tokens.get(host);
     let response = await send(host, token, body, restPath);
+    limits?.record(host, kind, response.headers);
     // A cached token may have been revoked or switched since; ask gh once more before failing.
     if (response.status === 401 && cached) {
       deps.tokens.clear(host);
       ({ token, cached } = await deps.tokens.get(host));
       response = await send(host, token, body, restPath);
+      limits?.record(host, kind, response.headers);
     }
     if (response.status === 401) {
       deps.tokens.clear(host);
@@ -297,7 +325,9 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
     const host = rawHost.toLowerCase();
     const response = await authorized(host, JSON.stringify({ query, variables }));
     const text = await response.text();
-    return classifyGraphqlResponse(host, response.status, response.headers, text, partial);
+    return classified(host, "graphql", () =>
+      classifyGraphqlResponse(host, response.status, response.headers, text, partial),
+    );
   };
 
   return {
@@ -306,7 +336,8 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
     async rest(rawHost, path) {
       const host = rawHost.toLowerCase();
       const response = await authorized(host, null, path);
-      return classifyRestResponse(host, response.status, response.headers, await response.text());
+      const text = await response.text();
+      return classified(host, "rest", () => classifyRestResponse(host, response.status, response.headers, text));
     },
   };
 }

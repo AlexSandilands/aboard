@@ -442,6 +442,11 @@ export interface GitHost extends GitHostReads {
    * whether gh works can't let one merge finish a task whose other PR is open. Other hosts only while they're polled.
    */
   holdsTasks(host: string): boolean;
+  /**
+   * Whether the allowance the poll spends on `host` is running low (under a tenth left before its reset), so the
+   * poller reads only the PRs someone is watching until it resets.
+   */
+  pollBudgetLow(host: string): boolean;
 
   /**
    * Many PRs of one repository, in one go where the host allows it: one entry per number, in order, a snapshot or why
