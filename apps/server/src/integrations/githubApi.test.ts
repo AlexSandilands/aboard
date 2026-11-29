@@ -13,6 +13,7 @@ import {
   parseGhAuthStatus,
   parseGhRateLimit,
   rateLimitResetAt,
+  SECONDARY_LIMIT_WAIT_MS,
 } from "./githubApi.ts";
 import { isTransientHostError, rateLimitOf, toAppError } from "./gitHost.ts";
 import { createGithubRateLimits } from "./githubRateLimits.ts";
@@ -332,6 +333,19 @@ describe("classifyGraphqlResponse", () => {
       "2026-11-28T19:01:00.000Z",
     );
     expect(rateLimitResetAt(headers(), now)).toBeNull();
+    // A secondary limit: the primary window still has calls left, so its reset (up to an hour off) isn't the wait.
+    expect(
+      rateLimitResetAt(headers({ "x-ratelimit-remaining": "4000", "x-ratelimit-reset": String(reset) }), now),
+    ).toBe("2026-11-28T19:01:00.000Z");
+    const secondary = thrown(() =>
+      classifyGraphqlResponse(
+        "github.com",
+        403,
+        headers({ "x-ratelimit-remaining": "4000", "x-ratelimit-reset": String(reset) }),
+        "You have exceeded a secondary rate limit",
+      ),
+    );
+    expect(Date.parse(secondary.resetAt!) - Date.now()).toBeLessThanOrEqual(SECONDARY_LIMIT_WAIT_MS);
     const unknown = thrown(() => classifyGraphqlResponse("github.com", 429, headers(), ""));
     expect(unknown.resetAt).toBeNull();
     expect(unknown.message).toBe("GitHub API rate limit reached on github.com");

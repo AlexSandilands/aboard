@@ -64,7 +64,7 @@ export function gitHostAccountRow(
   const limit = liveRateLimit(account, now);
   if (limit) {
     return {
-      description: `${signedIn} ${rateLimitMessage(definition.label, null, limit.resetAt)}: PR status and Autopilot's work there wait until then.`,
+      description: `${signedIn} ${rateLimitMessage(definition.label, null, limit.resetAt)}. Autopilot's work and the board's actions there wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
     };
   }

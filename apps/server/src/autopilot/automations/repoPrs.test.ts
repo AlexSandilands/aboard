@@ -6,6 +6,7 @@ import {
   type PrReviewIssue,
   type RepoPrReviewVerdict,
 } from "@repo/contracts";
+import { AppError } from "../../errors.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type PostedComment, type RepoPr } from "../../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
@@ -81,7 +82,8 @@ function setup() {
   let duringReview: (() => void) | null = null;
   let postErrors: string[] = [];
   let landThenFail = false;
-  let readErrors: string[] = [];
+  let readErrors: Array<string | Error> = [];
+  let listError: Error | null = null;
   let reads = 0;
   let onRead: ((n: number) => void) | null = null;
   const runner: Runner = {
@@ -98,11 +100,15 @@ function setup() {
   };
   const gitHosts: GitHostActions = {
     ...NO_GIT_HOSTS,
-    listOpenPrs: async () => [{ number: pr.number, author: pr.author, draft: pr.draft }],
+    listOpenPrs: async () => {
+      if (listError) throw listError;
+      return [{ number: pr.number, author: pr.author, draft: pr.draft }];
+    },
     readRepoPr: async () => {
       reads += 1;
       onRead?.(reads);
-      if (readErrors.length > 0) throw new Error(readErrors.shift());
+      const failure = readErrors.shift();
+      if (failure) throw typeof failure === "string" ? new Error(failure) : failure;
       return pr;
     },
     unchangedSince: async () => false,
@@ -201,7 +207,8 @@ function setup() {
     setHeads: (next: string[]) => (heads = next),
     whileReviewing: (fn: (() => void) | null) => (duringReview = fn),
     failPosts: (...messages: string[]) => (postErrors = messages),
-    failReads: (...messages: string[]) => (readErrors = messages),
+    failReads: (...messages: Array<string | Error>) => (readErrors = messages),
+    failList: (error: Error | null) => (listError = error),
     landThenFail: (on: boolean) => (landThenFail = on),
     onRead: (fn: ((n: number) => void) | null) => {
       reads = 0;
@@ -211,6 +218,28 @@ function setup() {
     state: () => s.repoPrReviews.get("github.com", "acme/app", 42),
   };
 }
+
+describe("other people's PRs: rate limits", () => {
+  const limited = () =>
+    new AppError("CONFLICT", "GitHub API rate limit reached on github.com", {
+      rateLimit: { host: "github.com", resetAt: new Date(Date.now() + 30 * 60_000).toISOString() },
+    });
+
+  it("doesn't fail a run when the read of the repository hits the API rate limit", async () => {
+    const t = setup();
+    t.turnOn();
+    t.failList(limited());
+    await t.pass();
+    t.failReads(limited());
+    t.failList(null);
+    await t.pass();
+    expect(t.runs().filter((r) => r.status === "failed")).toEqual([]);
+    expect(t.requests).toHaveLength(0);
+    // Once the limit is gone, the next read reviews the PR.
+    await t.pass();
+    expect(t.requests).toHaveLength(1);
+  });
+});
 
 describe("other people's PRs: approving", () => {
   it("approves a clean PR when the gate passes, as a review with the marker", async () => {

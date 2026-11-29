@@ -1560,8 +1560,9 @@ const autopilot: Scenario = (s, opts) => {
     },
     AGENT,
   );
-  // Run health: a run deferred because its PR moved on, Fix PRs failing three times in a row in one project (so it
-  // pauses itself there), giving up on two PRs (a tuning hint), and a run of an automation the board no longer has.
+  // Run health: a run deferred because its PR moved on, one deferred for a rate limit, Fix PRs failing three times in a
+  // row in one project (so it pauses itself there), giving up on two PRs (a tuning hint), and a run of an automation the
+  // board no longer has.
   const tasks = s.tasks.summaries({}).filter((t) => t.kind !== "epic" && t.archivedAt === null);
   const shopTasks = tasks.filter((t) => t.projectId === tasks[0]!.projectId);
   const finished = (
@@ -1583,6 +1584,14 @@ const autopilot: Scenario = (s, opts) => {
     status: "skipped",
     deferred: "head_moved",
     summary: "PR #214 moved on while it was being reviewed",
+  });
+  // A run put off until the account's GitHub API limit resets.
+  const retryAt = new Date(Date.now() + 40 * 60_000).toISOString();
+  finished("review_prs", "seed-rate-limited", shopTasks[2]!.id, {
+    status: "skipped",
+    deferred: "rate_limited",
+    summary: "review PR #208 at 4f2a9c1 (round 1 of 3): waiting for GitHub's API rate limit on github.com to reset",
+    output: { rateLimitedHost: "github.com", retryAt },
   });
   finished("fix_prs", "fix:gave_up:seed-a:review", shopTasks[2]!.id, {
     status: "skipped",

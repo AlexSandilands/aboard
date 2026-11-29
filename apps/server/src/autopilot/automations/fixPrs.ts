@@ -43,7 +43,7 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { shQuote } from "../../integrations/terminal.ts";
-import type { PrAgentHints } from "../../integrations/gitHost.ts";
+import { rateLimitOf, type PrAgentHints } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
@@ -1393,6 +1393,9 @@ async function resolveFixedThreads(
     try {
       await gitHosts.resolveReviewThread(data.host, thread.id);
     } catch (error) {
+      // The host's API limit ran out: the rest would be refused too. The engine defers the run to the reset, when the
+      // threads still open make the candidate again.
+      if (rateLimitOf(error)) throw error;
       failed.push(messageOf(error));
     }
   }

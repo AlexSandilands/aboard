@@ -342,16 +342,23 @@ export function createGithubApi(deps: {
   };
 }
 
+/** How long a secondary limit that said nothing of when to come back is waited out (GitHub: "at least a minute"). */
+export const SECONDARY_LIMIT_WAIT_MS = 60_000;
+
 /**
- * When a used-up limit comes back, from the answer's headers: `x-ratelimit-reset` (epoch seconds) for the primary
- * limits, `retry-after` (seconds from now) for the secondary ones. Null when it says neither.
+ * When a refused request may go again, from the answer's headers, as GitHub's guidance has it: `retry-after` (seconds)
+ * when sent; else `x-ratelimit-reset` (epoch seconds) when the primary limit is the one used up (`remaining` 0); else
+ * it was a secondary limit, and a minute is waited (SECONDARY_LIMIT_WAIT_MS). Null when the answer has no rate-limit
+ * headers at all.
  */
 export function rateLimitResetAt(headers: Headers, now = Date.now()): string | null {
-  const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
-  // A secondary limit can come with a primary reset that is still an hour off: retry-after is the one that applies.
   const after = Number(headers.get("retry-after") ?? NaN);
   if (Number.isFinite(after) && after >= 0) return new Date(now + after * 1000).toISOString();
-  if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
+  const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
+  const remaining = headers.get("x-ratelimit-remaining");
+  if (remaining === "0" && Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
+  // The primary window still has calls left (or wasn't named): a secondary limit, which a pause gets past.
+  if (remaining !== null || Number.isFinite(reset)) return new Date(now + SECONDARY_LIMIT_WAIT_MS).toISOString();
   return null;
 }
 

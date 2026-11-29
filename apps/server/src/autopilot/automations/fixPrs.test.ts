@@ -21,6 +21,7 @@ import {
 } from "@repo/contracts";
 import type { PrThreadState, ReviewThreadDetail } from "../../integrations/gitHost.ts";
 import { afterEach, describe, expect, it } from "vitest";
+import { GithubApiError } from "../../integrations/githubApi.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
@@ -130,6 +131,9 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.stop();
 });
 
+/** A thread refusal that is the API rate limit running out. */
+const RATE_LIMITED = "rate limited";
+
 function setup() {
   const requests: RunnerRequest[] = [];
   let runnerError: Error | null = null;
@@ -162,6 +166,10 @@ function setup() {
     reviewThreads: async () => threadState,
     resolveReviewThread: async (_host, id) => {
       const refusal = typeof failResolve === "string" ? failResolve : failResolve?.[id];
+      if (refusal === RATE_LIMITED) {
+        const resetAt = new Date(Date.now() + 30 * 60_000).toISOString();
+        throw new GithubApiError("rate_limited", "github.com", "GitHub API rate limit reached on github.com", resetAt);
+      }
       if (refusal) throw new Error(refusal);
       resolved.push(id);
     },
@@ -1241,6 +1249,17 @@ describe("fix PRs: resolving threads it fixed", () => {
     await pass();
     expect(runs()[0]).toMatchObject({ status: "failed" });
     expect(runs()[0]!.error).toContain("Resource not accessible by integration");
+  });
+
+  it("defers the run, unflagged, when the API rate limit runs out while resolving", async () => {
+    const { setPr, pass, turnOn, runs, resolved, setThreadState, failResolve } = setup();
+    turnOn();
+    setThreadState({ threads: [thread("T1"), thread("T2")] });
+    setPr({ reviewThreads: [polled(thread("T1")), polled(thread("T2"))] });
+    failResolve({ T2: RATE_LIMITED });
+    await pass();
+    expect(resolved).toEqual(["T1"]);
+    expect(runs()[0]).toMatchObject({ status: "skipped", deferred: "rate_limited", needsAttention: false });
   });
 
   it("flags a run where GitHub refused some threads, and tries those again on their own", async () => {

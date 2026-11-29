@@ -34,7 +34,7 @@ describe("integration dots", () => {
     expect(gitHostDot(gh({ accounts: [account] }), now)).toEqual({ tone: "warning", label: "API rate limit reached" });
     const row = gitHostAccountRow("github", account, now);
     expect(row).toEqual({
-      description: `Signed in as octo. GitHub API rate limit reached, resets at ${clockTime(resetAt)}: PR status and Autopilot's work there wait until then.`,
+      description: `Signed in as octo. GitHub API rate limit reached, resets at ${clockTime(resetAt)}. Autopilot's work and the board's actions there wait until then.`,
       badge: { variant: "warning", text: "Rate limited" },
     });
     expect(row.description).not.toMatch(/gh auth login/);
