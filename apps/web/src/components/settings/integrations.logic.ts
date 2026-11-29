@@ -1,4 +1,12 @@
-import { gitHostDefinition, type GitHostStatus, type ModelPricesStatus, type TerminalInfo } from "@repo/contracts";
+import {
+  gitHostDefinition,
+  rateLimitMessage,
+  type GitHostAccount,
+  type GitHostRateLimit,
+  type GitHostStatus,
+  type ModelPricesStatus,
+  type TerminalInfo,
+} from "@repo/contracts";
 
 export type IntegrationTone = "success" | "warning" | "muted";
 
@@ -10,14 +18,57 @@ export interface IntegrationDot {
 
 const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({ tone, label });
 
-/** A git host's dot: its CLI missing or signed out, or a host's sign-in expired, warns. */
-export function gitHostDot(status: GitHostStatus | undefined): IntegrationDot {
+/** The host's used-up API limit, while it hasn't reset at `now`; else null. */
+export function liveRateLimit(account: GitHostAccount, now: number): GitHostRateLimit | null {
+  const limit = account.rateLimit ?? null;
+  return limit && Date.parse(limit.resetAt) > now ? limit : null;
+}
+
+/**
+ * A git host's dot: its CLI missing or signed out, or a host's sign-in expired, warns; so does a host whose API limit
+ * ran out, which is still signed in.
+ */
+export function gitHostDot(status: GitHostStatus | undefined, now = Date.now()): IntegrationDot {
   if (!status) return dot("muted", "Checking");
   const { cli } = gitHostDefinition(status.kind);
   if (!status.available) return dot("warning", `${cli.name} not found`);
   if (!status.authenticated) return dot("warning", `${cli.name} not signed in`);
   if (status.accounts.some((host) => !host.authenticated)) return dot("warning", "A host's sign-in has expired");
+  if (status.accounts.some((host) => liveRateLimit(host, now))) return dot("warning", "API rate limit reached");
   return dot("success", "Ready");
+}
+
+/** One signed-in host's row: what it says and its badge. */
+export interface GitHostAccountRow {
+  description: string;
+  badge: { variant: "success" | "warning"; text: string };
+}
+
+/**
+ * A host's row. A used-up API limit says when it resets and keeps the host signed in, with no hint to sign in again:
+ * signing in again wouldn't help, the limit is the account's.
+ */
+export function gitHostAccountRow(
+  kind: GitHostStatus["kind"],
+  account: GitHostAccount,
+  now = Date.now(),
+): GitHostAccountRow {
+  const definition = gitHostDefinition(kind);
+  if (!account.authenticated) {
+    return {
+      description: `Sign-in expired. Run \`${definition.cli.loginCommand(account.host)}\`.`,
+      badge: { variant: "warning", text: "Not signed in" },
+    };
+  }
+  const signedIn = `Signed in${account.login ? ` as ${account.login}` : ""}.`;
+  const limit = liveRateLimit(account, now);
+  if (limit) {
+    return {
+      description: `${signedIn} ${rateLimitMessage(definition.label, null, limit.resetAt)}: PR status and Autopilot's work there wait until then.`,
+      badge: { variant: "warning", text: "Rate limited" },
+    };
+  }
+  return { description: signedIn, badge: { variant: "success", text: "Signed in" } };
 }
 
 export function terminalDot(info: TerminalInfo | undefined): IntegrationDot {

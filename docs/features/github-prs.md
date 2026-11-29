@@ -33,6 +33,33 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   back to the exit code of `gh auth status`, which can't name hosts, so only github.com is used then.
 - The token is `gh auth token --hostname <host>`, kept in memory for five minutes (`githubApi.ts`).
   A 401 on a cached token asks `gh` once more before failing.
+- **A used-up rate limit isn't being signed out.** `gh auth status` checks a login by calling the API, so when the
+  account's limit has run out it calls the token invalid (`HTTP 403: API rate limit exceeded`). `parseGhAuthStatus`
+  marks such a host `rateLimited`, and `createGhStatus` confirms it with `gh api rate_limit --hostname <host>`. That
+  call doesn't count against the limit, and only a token the host accepts gets an answer. Once confirmed, the host
+  stays signed in (its token may still go there) with `GitHostAccount.rateLimit` = `{ resource, resetAt }`. If the
+  call fails, the host is signed out as before. The status is read again once the reset has passed.
+  `requireSignedIn` then refuses with "GitHub API rate limit reached on github.com, resets at HH:MM" (an AppError
+  CONFLICT carrying `details.rateLimit`), not "run `gh auth login`". Settings → Integrations shows the host as signed
+  in with a **Rate limited** badge and the reset time, without a sign-in hint.
+
+### Rate limits
+
+`apps/server/src/integrations/githubRateLimits.ts` reads the `x-ratelimit-limit/remaining/used/reset/resource` headers
+of every answer to the board's own requests, per host and resource (REST spends `core`, the poll spends `graphql`):
+
+- **Who spent it.** The board counts its own calls in each window. When an answer shows a limit used up, it logs once:
+  `[github] core limit used up on github.com (5000/5000, resets 19:54); the board made 212 of those calls`. The first
+  number is GitHub's own count for the account, so what the board didn't make came from elsewhere, usually agents'
+  own `gh`.
+- **Not sending what would be refused.** Until a used-up limit resets, `createGithubApi` refuses requests that spend
+  it on the spot (`GithubApiError` `rate_limited`, with `resetAt`), rather than send another call GitHub would only
+  refuse. A secondary limit's `retry-after` holds requests back the same way.
+- **Easing off.** Below a tenth of the poll's limit left (`LOW_WATER`, `GitHost.pollBudgetLow`), the poller reads only
+  hot PRs until the reset, and logs once that it is doing so.
+- A rate-limit failure carries when the limit resets (`GitHostError.resetAt`, from `retry-after` or
+  `x-ratelimit-reset`), and wrappers keep it (`toAppError`). `rateLimitOf(error)` finds it, which is how Autopilot
+  defers the run to the reset rather than fail it ([autopilot.md](autopilot.md#runs)).
 
 ### Polling
 
@@ -294,7 +321,8 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
 | `apps/server/src/integrations/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
 | `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
-| `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`                             |
+| `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit` |
+| `apps/server/src/integrations/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |
 | `apps/server/src/integrations/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |
 | `apps/server/src/integrations/gh.ts`                     | Running `gh`                                                    |

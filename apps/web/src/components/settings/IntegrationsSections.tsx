@@ -2,7 +2,7 @@ import { gitHostDefinition, type AppSettings, type GitHostStatus } from "@repo/c
 import { Badge } from "~/components/ui/badge";
 import { Switch } from "~/components/ui/switch";
 import { useUpdateSettings } from "~/state/mutations";
-import { gitHostDot, type IntegrationDot } from "./integrations.logic";
+import { gitHostAccountRow, gitHostDot, type IntegrationDot } from "./integrations.logic";
 import { SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
 
 const Dot = ({ dot }: { dot: IntegrationDot }) => <StatusDot tone={dot.tone} label={dot.label} />;
@@ -69,25 +69,18 @@ function GitHostSection({
           )
         }
       />
-      {status?.accounts.map((account) => (
-        <SettingsRow
-          key={account.host}
-          id={`integrations.github.host-${account.host}`}
-          title={account.host}
-          description={
-            account.authenticated
-              ? `Signed in${account.login ? ` as ${account.login}` : ""}.`
-              : `Sign-in expired. Run \`${cli.loginCommand(account.host)}\`.`
-          }
-          control={
-            account.authenticated ? (
-              <Badge variant="success">Signed in</Badge>
-            ) : (
-              <Badge variant="warning">Not signed in</Badge>
-            )
-          }
-        />
-      ))}
+      {status?.accounts.map((account) => {
+        const row = gitHostAccountRow(status.kind, account);
+        return (
+          <SettingsRow
+            key={account.host}
+            id={`integrations.github.host-${account.host}`}
+            title={account.host}
+            description={row.description}
+            control={<Badge variant={row.badge.variant}>{row.badge.text}</Badge>}
+          />
+        );
+      })}
       {withPolling ? (
         <SettingsRow
           id="integrations.github.poll-prs"

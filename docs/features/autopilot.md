@@ -230,10 +230,20 @@ of a custom automation keeps in `detail` what it would have run (`Candidate.prev
 leave them out.
 
 - **Deferred runs.** A skipped run whose work comes again later says why in `deferred` (migration 045,
-  `AutopilotRunDeferral`, `ActionResult.deferred`). Today that is only `head_moved`: Review PRs, Fix PRs and Merge into
-  epic branch stopped because the PR's head moved before or while they ran, so the new head is acted on next. The UI
-  shows these as **Deferred: head moved** (`runStatusLabel`, a warning badge), not as a plain skip, and the history's
-  outcome filter has them apart. The status stays `skipped`, so dedupe keys, rounds and attempts read them as before.
+  `AutopilotRunDeferral`, `ActionResult.deferred`). `head_moved`: Review PRs, Fix PRs and Merge into epic branch
+  stopped because the PR's head moved before or while they ran, so the new head is acted on next. The UI shows these as
+  **Deferred: head moved** (`runStatusLabel`, a warning badge), not as a plain skip, and the history's outcome filter
+  has them apart. The status stays `skipped`, so dedupe keys, rounds and attempts read them as before.
+- **Rate limits.** A run whose action fails on a git host's used-up API limit (`rateLimitOf`, through any wrapping:
+  [GitHub PRs](github-prs.md#rate-limits)) isn't failed or flagged. The engine ends it skipped and deferred
+  `rate_limited` (`rateLimitDeferral`), with `output.rateLimitedHost` and `output.retryAt` (`RateLimitDeferralOutput`):
+  the host's reset, or 10 minutes when it didn't say (`RATE_LIMIT_FALLBACK_MS`). The UI shows **Deferred: API rate
+  limit until 19:54**. Automations that retry passing failures (Review PRs' posting, other people's PRs, Merge into
+  main, Merge into epic branch) let a rate limit through, so it uses up none of their tries. At the start of each pass,
+  `releaseRateLimited` retires the key of every such run whose `retryAt` has passed, as `retry` would (no flag; the
+  task's activity says it will try again now the limit has reset), and the candidate comes back. Until then the host
+  stays held: a candidate naming that host (`Candidate.gitHost`, set by the PR automations) isn't recorded. The engine
+  also sets a timer for a pass just after the reset. Only the board's own runs hold a host; a machine's runs don't.
 
 - A task's runs log `autopilot_run` activity under the actor `autopilot`: when it starts, when it ends, and
   once for a dry-run preview.

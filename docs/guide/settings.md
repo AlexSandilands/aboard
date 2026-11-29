@@ -54,6 +54,9 @@ and a click tries again.
   General and for a project with no folder.
 - GitHub, Ticket systems and Terminal each have a dot by their name: green when working, amber when something needs
   fixing.
+- When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
+  as still signed in, with **Rate limited** and the time it resets. Signing in again won't help. PR status and
+  Autopilot's work on that host wait until the reset, then carry on by themselves.
 - A session whose CLI isn't available here has no **Open in terminal** or **Fork in terminal** in its menus, only
   the copy commands.
 - On the Autopilot page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /

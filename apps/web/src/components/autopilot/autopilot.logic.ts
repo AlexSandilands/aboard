@@ -6,7 +6,9 @@ import {
   CONFLICT_REVIEWS_USED_UP,
   FIX_GAVE_UP_KEY_PREFIX,
   REVIEW_ROUNDS_USED_UP,
+  clockTime,
   DEFERRAL_TEXT,
+  RateLimitDeferralOutput,
   isRetried,
   ScheduledAgentRunOutput,
   type AutopilotActiveRun,
@@ -229,12 +231,20 @@ export function parseLimit(
 type BadgeVariant = "info" | "warning" | "error" | "success" | "outline";
 
 export function runStatusLabel(
-  run: Pick<AutopilotRun, "status" | "dryRun"> & { dedupeKey?: string; deferred?: AutopilotRun["deferred"] },
+  run: Pick<AutopilotRun, "status" | "dryRun"> & {
+    dedupeKey?: string;
+    deferred?: AutopilotRun["deferred"];
+    output?: AutopilotRun["output"];
+  },
 ): string {
   // A retried run's work went back to the engine; what it did itself is still the status below.
   if (run.dedupeKey && isRetried(run.dedupeKey)) return run.status === "failed" ? "Failed, retried" : "Retried";
   // It stopped short so its work is done again later, which a plain "Skipped" would hide.
-  if (run.status === "skipped" && run.deferred) return `Deferred: ${DEFERRAL_TEXT[run.deferred]}`;
+  if (run.status === "skipped" && run.deferred) {
+    const label = `Deferred: ${DEFERRAL_TEXT[run.deferred]}`;
+    const waiting = run.deferred === "rate_limited" ? RateLimitDeferralOutput.safeParse(run.output) : null;
+    return waiting?.success ? `${label} until ${clockTime(waiting.data.retryAt)}` : label;
+  }
   switch (run.status) {
     case "queued":
       return "Queued";
