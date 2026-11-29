@@ -113,6 +113,7 @@ export function StatsPage() {
                 projects={projects}
                 selectedIds={projectIds}
                 onChange={(ids) => setSearch({ project: formatProjectScope(ids, allIds) })}
+                projectSettings={false}
                 trigger={
                   <Button
                     variant="outline"

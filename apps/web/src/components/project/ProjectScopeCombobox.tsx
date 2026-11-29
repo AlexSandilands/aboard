@@ -24,7 +24,7 @@ interface ScopeItem {
 const ALL_PROJECTS: ScopeItem = { value: ALL_PROJECTS_VALUE, label: "All projects" };
 
 /**
- * A multi-select over the projects, with search, favicons and a settings gear per row. Nothing ticked is the whole
+ * A multi-select over the projects, with search, favicons and (optionally) a settings gear per row. Nothing ticked is the whole
  * board, which the "All projects" row stands for. The board's sidebar filter and the Stats window both use it, each
  * turning the ids into its own URL.
  */
@@ -35,6 +35,7 @@ export function ProjectScopeCombobox({
   trigger,
   children,
   anchor,
+  projectSettings = true,
 }: {
   projects: ReadonlyArray<Project>;
   selectedIds: ReadonlyArray<string>;
@@ -46,6 +47,8 @@ export function ProjectScopeCombobox({
   children: ReactNode;
   /** What the popup lines up under; the trigger when not given. */
   anchor?: RefObject<Element | null>;
+  /** A settings gear on each project row, and right-click, open that project's settings. */
+  projectSettings?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -101,7 +104,7 @@ export function ProjectScopeCombobox({
                 hideIndicator
                 value={item}
                 onContextMenu={(event) => {
-                  if (!project) return;
+                  if (!project || !projectSettings) return;
                   event.preventDefault();
                   setOpen(false);
                   openSettings("project", { project: project.id });
@@ -120,7 +123,7 @@ export function ProjectScopeCombobox({
                   <FolderIcon className="size-4 shrink-0" />
                 )}
                 <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
-                {project ? (
+                {project && projectSettings ? (
                   <Button
                     size="icon-xs"
                     variant="ghost-muted"
