@@ -95,7 +95,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
   // `--json-schema` only. Neither `--mode plan` nor `--sandbox` stops its file tools writing, `--settings` can't add an
-  // MCP server for one run, and it picks its own conversation id.
+  // MCP server for one run, and it picks its own conversation id. `agy acp` can be given the run's server and made to
+  // ask before writes, but its hosted `search_web` can't be turned off, so it isn't read-only either.
   antigravity: { ...LIMITED, outputSchema: true, presetSessionId: false, runTools: false },
 };
 
