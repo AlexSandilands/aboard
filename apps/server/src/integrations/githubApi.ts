@@ -1,7 +1,8 @@
-import type { GitHostAccount } from "@repo/contracts";
+import { rateLimitMessage, type GitHostAccount, type GitHostRateLimit } from "@repo/contracts";
 import { z } from "zod";
 import { GhError, type RunGh } from "./gh.ts";
 import { GitHostError, type GitHostErrorReason } from "./gitHost.ts";
+import type { GithubApiKind, GithubRateLimits } from "./githubRateLimits.ts";
 import type { FetchFn } from "./t3.ts";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -57,8 +58,9 @@ export class GithubApiError extends GitHostError {
     readonly kind: GithubApiErrorKind,
     host: string,
     message: string,
+    resetAt: string | null = null,
   ) {
-    super(REASONS[kind], host, message);
+    super(REASONS[kind], host, message, resetAt);
     this.name = "GithubApiError";
   }
 }
@@ -125,17 +127,24 @@ const AuthStatusJson = z.object({
           active: z.boolean().optional(),
           host: z.string().optional(),
           login: z.string().optional(),
+          error: z.string().optional(),
         })
         .loose(),
     ),
   ),
 });
 
+/** What GitHub answers a token whose API limit ran out (`HTTP 403: API rate limit exceeded for user ID …`). */
+const RATE_LIMIT_TEXT = /rate limit/i;
+
+/** One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit. */
+export type GhAuthAccount = GitHostAccount & { rateLimited: boolean };
+
 /**
  * Parses `gh auth status --json hosts` into one entry per host: its active (or first signed-in)
  * account. Null when the output isn't that shape, as from a `gh` too old for `--json`.
  */
-export function parseGhAuthStatus(stdout: string): GitHostAccount[] | null {
+export function parseGhAuthStatus(stdout: string): GhAuthAccount[] | null {
   let json: unknown;
   try {
     json = JSON.parse(stdout);
@@ -146,13 +155,37 @@ export function parseGhAuthStatus(stdout: string): GitHostAccount[] | null {
   if (!parsed.success) return null;
   return Object.entries(parsed.data.hosts).map(([host, accounts]) => {
     const signedIn = accounts.filter((a) => a.state === "success");
-    const account = signedIn.find((a) => a.active) ?? signedIn[0] ?? accounts[0];
+    // gh checks a login by asking the API, so a used-up limit makes it call the token invalid.
+    const limited = accounts.filter((a) => a.state !== "success" && RATE_LIMIT_TEXT.test(a.error ?? ""));
+    const account =
+      signedIn.find((a) => a.active) ?? signedIn[0] ?? limited.find((a) => a.active) ?? limited[0] ?? accounts[0];
     return {
       host: host.toLowerCase(),
       login: account?.login ?? null,
       authenticated: signedIn.length > 0,
+      rateLimited: signedIn.length === 0 && limited.length > 0,
     };
   });
+}
+
+const RateLimitJson = z.object({
+  resources: z.record(
+    z.string(),
+    z.object({ limit: z.number(), remaining: z.number(), reset: z.number(), used: z.number().optional() }).loose(),
+  ),
+});
+
+/**
+ * The used-up limit in `gh api rate_limit` output (core first, else the one that resets last), or null when none is
+ * used up at `now`. Throws when the output isn't that shape.
+ */
+export function parseGhRateLimit(stdout: string, now: number): GitHostRateLimit | null {
+  const parsed = RateLimitJson.parse(JSON.parse(stdout));
+  const out = Object.entries(parsed.resources)
+    .filter(([, r]) => r.remaining <= 0 && r.reset * 1000 > now)
+    .sort(([a, x], [b, y]) => Number(b === "core") - Number(a === "core") || y.reset - x.reset);
+  const [resource, r] = out[0] ?? [];
+  return resource && r ? { resource, resetAt: new Date(r.reset * 1000).toISOString() } : null;
 }
 
 // ── GraphQL ──────────────────────────────────────────────────────────────
@@ -200,9 +233,32 @@ export interface GithubApi {
   rest(host: string, path: string): Promise<unknown>;
 }
 
-export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; timeoutMs?: number }): GithubApi {
+export function createGithubApi(deps: {
+  tokens: GithubTokens;
+  fetch?: FetchFn;
+  timeoutMs?: number;
+  /** Where each answer's rate-limit headers go; a request its limit would refuse isn't sent. */
+  rateLimits?: GithubRateLimits;
+}): GithubApi {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const limits = deps.rateLimits;
+
+  /** Refuses here what GitHub would refuse anyway, until the limit resets: it would only count as another call. */
+  const checkLimit = (host: string, kind: GithubApiKind) => {
+    const hit = limits?.exhausted(host, kind);
+    if (hit) throw new GithubApiError("rate_limited", host, rateLimitMessage("GitHub", host, hit.resetAt), hit.resetAt);
+  };
+
+  /** Classifies an answer, noting a rate limit it reports so the next request isn't sent. */
+  const classified = <T>(host: string, kind: GithubApiKind, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      if (error instanceof GithubApiError && error.kind === "rate_limited") limits?.refused(host, kind, error.resetAt);
+      throw error;
+    }
+  };
 
   const send = async (host: string, token: string, body: string | null, restPath?: string): Promise<Response> => {
     try {
@@ -237,13 +293,17 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
 
   /** Sends with the host's token, asking gh again once when a cached token is refused. */
   const authorized = async (host: string, body: string | null, restPath?: string): Promise<Response> => {
+    const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
+    checkLimit(host, kind);
     let { token, cached } = await deps.tokens.get(host);
     let response = await send(host, token, body, restPath);
+    limits?.record(host, kind, response.headers);
     // A cached token may have been revoked or switched since; ask gh once more before failing.
     if (response.status === 401 && cached) {
       deps.tokens.clear(host);
       ({ token, cached } = await deps.tokens.get(host));
       response = await send(host, token, body, restPath);
+      limits?.record(host, kind, response.headers);
     }
     if (response.status === 401) {
       deps.tokens.clear(host);
@@ -265,7 +325,9 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
     const host = rawHost.toLowerCase();
     const response = await authorized(host, JSON.stringify({ query, variables }));
     const text = await response.text();
-    return classifyGraphqlResponse(host, response.status, response.headers, text, partial);
+    return classified(host, "graphql", () =>
+      classifyGraphqlResponse(host, response.status, response.headers, text, partial),
+    );
   };
 
   return {
@@ -274,10 +336,36 @@ export function createGithubApi(deps: { tokens: GithubTokens; fetch?: FetchFn; t
     async rest(rawHost, path) {
       const host = rawHost.toLowerCase();
       const response = await authorized(host, null, path);
-      return classifyRestResponse(host, response.status, response.headers, await response.text());
+      const text = await response.text();
+      return classified(host, "rest", () => classifyRestResponse(host, response.status, response.headers, text));
     },
   };
 }
+
+/** How long a secondary limit that said nothing of when to come back is waited out (GitHub: "at least a minute"). */
+export const SECONDARY_LIMIT_WAIT_MS = 60_000;
+
+/**
+ * When a refused request may go again, from the answer's headers, as GitHub's guidance has it: `retry-after` (seconds)
+ * when sent; else `x-ratelimit-reset` (epoch seconds) when the primary limit is the one used up (`remaining` 0); else
+ * it was a secondary limit, and a minute is waited (SECONDARY_LIMIT_WAIT_MS). Null when the answer has no rate-limit
+ * headers at all.
+ */
+export function rateLimitResetAt(headers: Headers, now = Date.now()): string | null {
+  const after = Number(headers.get("retry-after") ?? NaN);
+  if (Number.isFinite(after) && after >= 0) return new Date(now + after * 1000).toISOString();
+  const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
+  const remaining = headers.get("x-ratelimit-remaining");
+  if (remaining === "0" && Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
+  // The primary window still has calls left (or wasn't named): a secondary limit, which a pause gets past.
+  if (remaining !== null || Number.isFinite(reset)) return new Date(now + SECONDARY_LIMIT_WAIT_MS).toISOString();
+  return null;
+}
+
+const rateLimited = (host: string, headers: Headers): GithubApiError => {
+  const resetAt = rateLimitResetAt(headers);
+  return new GithubApiError("rate_limited", host, rateLimitMessage("GitHub", host, resetAt), resetAt);
+};
 
 /**
  * GitHub reports a failed GraphQL document with HTTP 200 and an `errors` list, so the body is read
@@ -307,7 +395,7 @@ export function classifyGraphqlResponse(
     (errors && (remainingZero || errors.some((e) => e.type === "RATE_LIMITED"))) ||
     messages.some((m) => /rate limit (already )?exceeded/i.test(m))
   ) {
-    throw new GithubApiError("rate_limited", host, `GitHub API rate limit exceeded on ${host}`);
+    throw rateLimited(host, headers);
   }
   const hasData = body?.data !== undefined && body.data !== null;
   if (partial && hasData && status >= 200 && status < 300) return { data: body!.data, errors: errors ?? [] };
@@ -344,7 +432,7 @@ export function classifyRestResponse(host: string, status: number, headers: Head
     (status === 403 &&
       (headers.get("x-ratelimit-remaining") === "0" || headers.has("retry-after") || /rate limit/i.test(text)))
   ) {
-    throw new GithubApiError("rate_limited", host, `GitHub API rate limit exceeded on ${host}`);
+    throw rateLimited(host, headers);
   }
   if (status === 404) {
     throw new GithubApiError(

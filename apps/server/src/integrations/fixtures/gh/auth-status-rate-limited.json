@@ -1,0 +1,15 @@
+{
+  "hosts": {
+    "github.com": [
+      {
+        "state": "error",
+        "error": "HTTP 403: API rate limit exceeded for user ID 1234567. If you reach out to GitHub Support for help, please include the request ID C0DE:1F2E:3D4C:5B6A:7980 and timestamp 2026-11-28 19:28:03 UTC. For more on scraping GitHub and how it may affect your rights, please review our Terms of Service (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) (https://api.github.com/)",
+        "active": true,
+        "host": "github.com",
+        "login": "octo",
+        "tokenSource": "keyring",
+        "gitProtocol": "ssh"
+      }
+    ]
+  }
+}

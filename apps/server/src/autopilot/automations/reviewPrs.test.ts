@@ -12,6 +12,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
+import { GithubApiError } from "../../integrations/githubApi.ts";
 import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
@@ -74,7 +75,7 @@ function setup() {
   let issues: PrReviewIssue[] = [];
   let answer: ((request: RunnerRequest) => unknown) | null = null;
   let hold: Promise<void> | null = null;
-  let postError: string | null = null;
+  let postError: string | Error | null = null;
   let runnerError: Error | null = null;
   /** The PR's head on GitHub right now: what the snapshot says, as in the real integration. */
   let live: () => string = () => SHA_A;
@@ -101,7 +102,7 @@ function setup() {
     },
     postReview: async (ref, input) => {
       posts.push({ ...ref, input });
-      if (postError) throw new Error(postError);
+      if (postError) throw typeof postError === "string" ? new Error(postError) : postError;
       // As the real one: refuse when the PR's head isn't the commit that was reviewed.
       const headOid = live();
       if (!headOid.startsWith(input.reviewedSha)) throw new StaleReviewError(headOid, input.reviewedSha);
@@ -168,7 +169,7 @@ function setup() {
     holdRunner: (promise: Promise<void> | null) => {
       hold = promise;
     },
-    failPost: (message: string | null) => (postError = message),
+    failPost: (message: string | Error | null) => (postError = message),
     failRunner: (error: Error | null) => (runnerError = error),
     setLive: (sha: string | null) => {
       liveOverride = sha;
@@ -831,6 +832,33 @@ describe("review PRs: the agent", () => {
     // Settled: nothing more at this head.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("defers the post to the rate limit's reset, using up no try, and reviews the same head after it", async () => {
+    const { setPr, pass, turnOn, failPost, runs, requests, notes, setClockOffset } = setup();
+    turnOn();
+    const resetAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    failPost(new GithubApiError("rate_limited", "github.com", "GitHub API rate limit reached on github.com", resetAt));
+    setPr();
+    await pass();
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({
+      status: "skipped",
+      deferred: "rate_limited",
+      needsAttention: false,
+      output: { rateLimitedHost: "github.com", retryAt: resetAt },
+    });
+    // Held until the reset, however often the engine looks.
+    await pass();
+    expect(requests).toHaveLength(1);
+
+    failPost(null);
+    setClockOffset(31 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).toContain("review round 1 of 3");
+    expect(runs().filter((r) => r.status === "succeeded")).toHaveLength(1);
+    expect(notes()).toHaveLength(1);
   });
 
   it("fails the run, flagged, once GitHub has failed in passing on every try", async () => {

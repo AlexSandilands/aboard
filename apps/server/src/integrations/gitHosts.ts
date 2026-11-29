@@ -11,6 +11,7 @@ import type {
 import { AppError } from "../errors.ts";
 import {
   GitHostError,
+  toAppError,
   type EpicMergeInput,
   type EpicPrInput,
   type GitHost,
@@ -26,7 +27,6 @@ import {
 } from "./gitHost.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { PrMerges } from "./prMerge.ts";
-import { messageOf } from "./util.ts";
 
 /** Every git host kind the board knows, and which one serves a host name. */
 export interface GitHosts {
@@ -183,7 +183,7 @@ export function gitHostIssues(hosts: GitHosts): {
         if (error instanceof GitHostError && error.reason === "missing-tool") {
           throw new AppError("VALIDATION", error.message);
         }
-        throw new AppError("VALIDATION", `Could not read ${ref.repo}#${ref.number}: ${messageOf(error)}`);
+        throw toAppError(error, `Could not read ${ref.repo}#${ref.number}: `);
       }
     },
     async listSubIssues(ref) {
@@ -192,10 +192,7 @@ export function gitHostIssues(hosts: GitHosts): {
       try {
         return await host.listSubIssues(ref);
       } catch (error) {
-        throw new AppError(
-          "VALIDATION",
-          `Could not read the sub-issues of ${ref.repo}#${ref.number}: ${messageOf(error)}`,
-        );
+        throw toAppError(error, `Could not read the sub-issues of ${ref.repo}#${ref.number}: `);
       }
     },
     async getMilestone(ref) {
@@ -209,7 +206,7 @@ export function gitHostIssues(hosts: GitHosts): {
         if (error instanceof GitHostError && error.reason === "missing-tool") {
           throw new AppError("VALIDATION", error.message);
         }
-        throw new AppError("VALIDATION", `Could not read ${ref.repo} milestone ${ref.number}: ${messageOf(error)}`);
+        throw toAppError(error, `Could not read ${ref.repo} milestone ${ref.number}: `);
       }
     },
     async listMilestoneIssues(ref) {
@@ -217,10 +214,7 @@ export function gitHostIssues(hosts: GitHosts): {
       try {
         return await host.listMilestoneIssues(ref);
       } catch (error) {
-        throw new AppError(
-          "VALIDATION",
-          `Could not read the issues of ${ref.repo} milestone ${ref.number}: ${messageOf(error)}`,
-        );
+        throw toAppError(error, `Could not read the issues of ${ref.repo} milestone ${ref.number}: `);
       }
     },
   };

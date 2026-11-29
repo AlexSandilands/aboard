@@ -26,7 +26,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import { StaleReviewError, isTransientHostError, type RepoPr } from "../../integrations/gitHost.ts";
+import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
@@ -243,7 +243,7 @@ async function pollProject(
   ctx: CheckContext<Record<string, unknown>>,
   project: Project,
   settings: OtherPrsSettings,
-): Promise<{ items: RepoPrData[]; error: string | null }> {
+): Promise<{ items: RepoPrData[]; error: string | null; rateLimited?: boolean }> {
   const gitHosts = ctx.gitHosts!;
   const where = await ctx.repoOf!(project);
   if (!where) return { items: [], error: `${project.title} has no git remote the board can read` };
@@ -260,6 +260,7 @@ async function pollProject(
   const linked = taskPrNumbers(services, project.id, host, repo);
   const items: RepoPrData[] = [];
   const errors: string[] = [];
+  let rateLimited = false;
   for (const listed of listing) {
     if (listed.draft || !listed.author || !settings.authors.has(listed.author) || linked.has(listed.number)) continue;
     const ref = { host, repo, number: listed.number };
@@ -338,10 +339,15 @@ async function pollProject(
         plan,
       });
     } catch (error) {
+      // The host's API limit ran out: the rest would be refused too. Not a failed read; the next one tries again.
+      if (rateLimitOf(error)) {
+        rateLimited = true;
+        break;
+      }
       errors.push(`${taskLabel(listed)}: ${messageOf(error)}`);
     }
   }
-  return { items, error: errors.length > 0 ? `Couldn't read ${repo} ${errors.join("; ")}` : null };
+  return { items, error: errors.length > 0 ? `Couldn't read ${repo} ${errors.join("; ")}` : null, rateLimited };
 }
 
 /** The reason a clean PR waits for the user when nothing in the gate stops it. */
@@ -378,9 +384,15 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
       polls.set(project.id, next);
       poll = next;
       next.done = pollProject(ctx, project, settings)
-        .catch((error: unknown) => ({ items: [] as RepoPrData[], error: messageOf(error) }))
+        .catch((error: unknown) =>
+          // A used-up API limit isn't a failed read (no failed run): the next read after it tries again.
+          rateLimitOf(error)
+            ? { items: [] as RepoPrData[], error: null, rateLimited: true }
+            : { items: [] as RepoPrData[], error: messageOf(error) },
+        )
         .then((result) => {
-          next.items = result.items;
+          // Cut short by a rate limit: what the last full read found stands, and its runs defer to the reset.
+          next.items = result.rateLimited && result.items.length === 0 ? next.items : result.items;
           next.error = result.error;
           next.running = false;
           return ctx.wake?.();
@@ -417,6 +429,7 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
           : `review ${item.repo}#${item.number} by ${item.author} at ${item.headOid.slice(0, 7)} (${item.plan.mode}, round ${item.plan.round} of ${item.plan.maxRounds})`,
         projectId: project.id,
         data: { ...item, attempt },
+        gitHost: item.host,
       });
     }
   }
@@ -800,7 +813,8 @@ async function settleThreads(
  * is thrown, failing the run.
  */
 function retryLater(error: unknown, item: RepoPrData): ActionResult {
-  if (!isTransientHostError(error)) throw error;
+  // A used-up rate limit is the engine's to defer until the reset, using up no try.
+  if (!isTransientHostError(error) || rateLimitOf(error)) throw error;
   const attempt = item.attempt ?? 1;
   if (attempt < REPO_REVIEW_ATTEMPTS) {
     return {

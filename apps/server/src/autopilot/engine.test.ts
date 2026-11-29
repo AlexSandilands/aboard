@@ -1,8 +1,9 @@
-import type { AutopilotRun, PlanInput } from "@repo/contracts";
+import { autopilotRunEventText, clockTime, rateLimitMessage, type AutopilotRun, type PlanInput } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { createAutopilotEngine, type AutopilotEngine } from "./engine.ts";
+import { createAutopilotEngine, RATE_LIMIT_FALLBACK_MS, type AutopilotEngine } from "./engine.ts";
 import {
   defineAutomation,
   type Candidate,
@@ -1069,5 +1070,130 @@ describe("waking", () => {
     at += 8 * 3_600_000;
     await settle(engine);
     expect(woke).toEqual([new Date(at)]);
+  });
+});
+
+describe("rate limits", () => {
+  /**
+   * An automation that works on a PR's host, as Review PRs does: a task titled "GHE …" is on ghe.example.com, any other
+   * on github.com. While a host is in `limited`, its action fails as `requireSignedIn` does on a used-up limit.
+   */
+  function setupLimited() {
+    let clock = new Date("2026-11-28T19:28:00Z");
+    const limited = new Map<string, string | null>();
+    const acted: string[] = [];
+    const hosted = defineAutomation({
+      key: "hosted",
+      title: "Hosted",
+      description: "Works on each Planned task's PR host.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: ({ services, projects }) =>
+        projects.flatMap(({ project }) =>
+          services.tasks
+            .summaries({ projectId: project.id, status: "planned" })
+            .filter((t) => t.kind !== "epic")
+            .map((t) => ({
+              dedupeKey: `hosted:${t.id}`,
+              summary: `review #${t.number}`,
+              taskId: t.id,
+              gitHost: t.title.startsWith("GHE") ? "ghe.example.com" : "github.com",
+            })),
+        ),
+      act: (candidate) => {
+        const host = candidate.gitHost!;
+        if (limited.has(host)) {
+          const resetAt = limited.get(host) ?? null;
+          // Rethrown around the host's error, as Review PRs does after its tries.
+          throw new Error("after 3 tries", {
+            cause: new AppError("CONFLICT", rateLimitMessage("GitHub", host, resetAt), {
+              rateLimit: { host, resetAt },
+            }),
+          });
+        }
+        acted.push(candidate.taskId!);
+        return {};
+      },
+    });
+    const h = createTestHarness({ integrations: { automations: [hosted] } });
+    const engine = createAutopilotEngine({
+      services: () => h.services,
+      bus: h.bus,
+      debounceMs: 5,
+      tickMs: 1_000_000,
+      now: () => clock,
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    const s = h.services;
+    const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    s.autopilot.setScope("board", null, "hosted", { mode: "on" });
+    const runs = () => s.autopilot.runsForProject(project.id).filter((r) => r.automation === "hosted");
+    return {
+      s,
+      engine,
+      project,
+      limited,
+      acted,
+      runs,
+      setClock: (iso: string) => {
+        clock = new Date(iso);
+      },
+    };
+  }
+
+  it("defers #223's run to the reset with no flag, holds the host's other work, and does it all after", async () => {
+    const { s, engine, project, limited, acted, runs, setClock } = setupLimited();
+    const first = s.tasks.create({ projectId: project.id, title: "One", plan });
+    limited.set("github.com", "2026-11-28T19:54:00.000Z");
+    await settle(engine);
+
+    const [deferred] = runs();
+    expect(deferred).toMatchObject({
+      status: "skipped",
+      deferred: "rate_limited",
+      needsAttention: false,
+      error: null,
+      output: { rateLimitedHost: "github.com", retryAt: "2026-11-28T19:54:00.000Z" },
+    });
+    expect(deferred!.summary).toBe(
+      `review #${first.number}: waiting for GitHub's API rate limit on github.com to reset at ${clockTime("2026-11-28T19:54:00.000Z")}`,
+    );
+    expect(s.autopilot.isAutoPaused("hosted", project.id)).toBe(false);
+
+    // Until the reset, new work on github.com waits unrecorded; work on another host goes ahead.
+    const second = s.tasks.create({ projectId: project.id, title: "Two", plan });
+    const ghe = s.tasks.create({ projectId: project.id, title: "GHE one", plan });
+    setClock("2026-11-28T19:40:00Z");
+    await settle(engine);
+    expect(runs().map((r) => r.taskId)).not.toContain(second.id);
+    expect(acted).toEqual([ghe.id]);
+
+    // After the reset the deferred run is history (its key retired) and both tasks are done.
+    limited.clear();
+    setClock("2026-11-28T19:54:10Z");
+    await settle(engine);
+    expect(s.autopilot.runsForTask(first.id)).toEqual([
+      expect.objectContaining({ status: "succeeded", dedupeKey: `hosted:${first.id}` }),
+      expect.objectContaining({ deferred: "rate_limited", dedupeKey: expect.stringMatching(/^retried:/) }),
+    ]);
+    expect(acted).toEqual([ghe.id, first.id, second.id]);
+    const retried = s.tasks
+      .detail(first.id)
+      .events.find((e) => e.type === "autopilot_run" && e.payload.status === "retried");
+    expect(retried?.payload).toMatchObject({ reason: "rate_limit" });
+    expect(autopilotRunEventText(retried!.payload)).toMatch(/will try again, now that the API rate limit has reset/);
+  });
+
+  it("waits RATE_LIMIT_FALLBACK_MS when the host didn't say when the limit resets", async () => {
+    const { s, engine, project, limited, runs } = setupLimited();
+    s.tasks.create({ projectId: project.id, title: "One", plan });
+    limited.set("github.com", null);
+    await settle(engine);
+    expect(runs()[0]?.output).toMatchObject({
+      retryAt: new Date(Date.parse("2026-11-28T19:28:00Z") + RATE_LIMIT_FALLBACK_MS).toISOString(),
+    });
   });
 });

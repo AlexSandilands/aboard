@@ -1,4 +1,4 @@
-import type { AutopilotAutomation, AutopilotRun, AutopilotStatus } from "@repo/contracts";
+import { clockTime, type AutopilotAutomation, type AutopilotRun, type AutopilotStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AUTOPILOT_MODES,
@@ -272,6 +272,18 @@ describe("runs", () => {
     expect(runStatusLabel({ status: "skipped", dryRun: true })).toBe("Preview");
     expect(runStatusLabel({ status: "skipped", dryRun: false })).toBe("Skipped");
     expect(runStatusLabel({ status: "skipped", dryRun: false, deferred: "head_moved" })).toBe("Deferred: head moved");
+    const retryAt = "2026-11-28T19:54:00.000Z";
+    expect(
+      runStatusLabel({
+        status: "skipped",
+        dryRun: false,
+        deferred: "rate_limited",
+        output: { rateLimitedHost: "github.com", retryAt },
+      }),
+    ).toBe(`Deferred: API rate limit until ${clockTime(retryAt)}`);
+    expect(runStatusLabel({ status: "skipped", dryRun: false, deferred: "rate_limited", output: null })).toBe(
+      "Deferred: API rate limit",
+    );
     expect(runStatusLabel({ status: "succeeded", dryRun: false })).toBe("Done");
     expect(runStatusLabel({ status: "failed", dryRun: false, dedupeKey: "retried:r1:review:pr:l1:abc" })).toBe(
       "Failed, retried",

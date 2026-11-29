@@ -427,6 +427,18 @@ export function createAutopilotRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /** This server's own real runs deferred for `deferral` whose work hasn't been taken up again (key not retired). */
+    deferredBy(deferral: AutopilotRunDeferral): AutopilotRun[] {
+      return sql
+        .all<RunRow>(
+          `SELECT * FROM autopilot_runs
+           WHERE status = 'skipped' AND dry_run = 0 AND deferred = ? AND dedupe_key NOT LIKE ? AND machine_id IS NULL
+           ORDER BY finished_at, id`,
+          deferral,
+          `${RETRIED_PREFIX}%`,
+        )
+        .map(toRun);
+    },
     /** Oldest first. */
     withStatus(statuses: readonly AutopilotRunStatus[]): AutopilotRun[] {
       return sql

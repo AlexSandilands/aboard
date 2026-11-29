@@ -1,10 +1,19 @@
-import { GITHUB_HOST, PrMergeState, prReviewHeader, type PrRef, type PrSnapshot } from "@repo/contracts";
+import {
+  GITHUB_HOST,
+  PrMergeState,
+  prReviewHeader,
+  rateLimitMessage,
+  type PrRef,
+  type PrSnapshot,
+} from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../errors.ts";
 import { defaultRunGh, GhError, type RunGh } from "./gh.ts";
 import {
   isTransientHostError,
   StaleReviewError,
+  toAppError,
+  type RateLimitHit,
   type GitHost,
   type MergeTarget,
   type PostedReview,
@@ -23,9 +32,10 @@ import {
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
+import { createGithubRateLimits } from "./githubRateLimits.ts";
 import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
 import type { FetchFn } from "./t3.ts";
-import { messageOf } from "./util.ts";
+import { messageOf, type Logger } from "./util.ts";
 
 // GitHub's GitHost: GraphQL and REST with the token gh holds for each host (ADR 0006). The board's own rules (which PRs
 // to poll, when, the merge guards) are host-neutral and live in prPoller.ts and prMerge.ts.
@@ -238,10 +248,11 @@ export function githubAgentHints(pr: { host: string; repo: string; number: numbe
 
 const GITHUB = "github.com";
 
-export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}): GitHost {
+export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger } = {}): GitHost {
   const runGh = deps.runGh ?? defaultRunGh;
   const tokens = createGhTokens({ runGh });
-  const api: GithubApi = createGithubApi({ tokens, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+  const rateLimits = createGithubRateLimits(deps.log ? { log: deps.log } : {});
+  const api: GithubApi = createGithubApi({ tokens, rateLimits, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const gh = createGhStatus(runGh);
   const repoPrs = createGithubRepoPrs(api);
   const timers: NodeJS.Timeout[] = [];
@@ -261,15 +272,22 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
         `GitHub CLI (gh) is not signed in to ${host}: run \`${GITHUB_HOST.cli.loginCommand(host)}\``,
       );
     }
+    // Signed in, but the API won't answer until the reset: say so, rather than send requests that are refused.
+    const limit = gh.rateLimit(host);
+    if (limit) {
+      const h = host.toLowerCase();
+      throw new AppError("CONFLICT", rateLimitMessage(GITHUB_HOST.label, h, limit.resetAt), {
+        rateLimit: { host: h, resetAt: limit.resetAt } satisfies RateLimitHit,
+      });
+    }
   };
 
-  /** Runs `fn`, turning anything but an AppError into one with the failure's message. */
+  /** Runs `fn`, turning anything but an AppError into one with the failure's message (and the rate limit, if one). */
   const asAppError = async <T>(fn: () => Promise<T>, prefix = ""): Promise<T> => {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw new AppError("VALIDATION", `${prefix}${messageOf(error)}`);
+      throw toAppError(error, prefix);
     }
   };
 
@@ -332,6 +350,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
     claims,
     reaches: (host) => gh.signedInTo(host.toLowerCase()),
     requireSignedIn,
+    // The poll reads over GraphQL, which has a limit of its own.
+    pollBudgetLow: (host) => rateLimits.low(host, "graphql"),
     holdsTasks: (host) => {
       const h = host.toLowerCase();
       return h === GITHUB || polls(h);
@@ -481,7 +501,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
         // Say whose failure it is: the card would otherwise read like one of ours. The reason stays, so a caller can
         // tell a failure that may pass from one that won't.
         const message = `GitHub couldn't post the review: ${messageOf(error)}`;
-        if (error instanceof GithubApiError) throw new GithubApiError(error.kind, error.host, message);
+        if (error instanceof GithubApiError) throw new GithubApiError(error.kind, error.host, message, error.resetAt);
         throw new AppError("VALIDATION", message);
       }
     },
@@ -530,7 +550,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn } = {}):
       try {
         await api.graphql(host, RESOLVE_THREAD_MUTATION, { threadId });
       } catch (error) {
-        throw new AppError("VALIDATION", `GitHub couldn't resolve the review thread: ${messageOf(error)}`);
+        throw toAppError(error, "GitHub couldn't resolve the review thread: ");
       }
     },
     async ensurePr(input) {

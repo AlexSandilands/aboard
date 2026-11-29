@@ -1,6 +1,6 @@
-import type { GitHostStatus, TerminalInfo } from "@repo/contracts";
+import { clockTime, type GitHostStatus, type TerminalInfo } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { gitHostDot, modelPricesDot, modelPricesLine, terminalDot } from "./integrations.logic";
+import { gitHostAccountRow, gitHostDot, modelPricesDot, modelPricesLine, terminalDot } from "./integrations.logic";
 
 const gh = (patch: Partial<GitHostStatus> = {}): GitHostStatus => ({
   kind: "github",
@@ -20,6 +20,35 @@ describe("integration dots", () => {
     expect(gitHostDot(gh({ accounts: [{ host: "ghe.example.com", authenticated: false, login: null }] })).tone).toBe(
       "warning",
     );
+  });
+
+  it("a git host whose API limit ran out: still signed in, saying when it resets, with no sign-in hint", () => {
+    const now = Date.parse("2026-11-28T19:30:00Z");
+    const resetAt = "2026-11-28T19:54:00.000Z";
+    const account = {
+      host: "github.com",
+      login: "octo",
+      authenticated: true,
+      rateLimit: { resource: "core", resetAt },
+    };
+    expect(gitHostDot(gh({ accounts: [account] }), now)).toEqual({ tone: "warning", label: "API rate limit reached" });
+    const row = gitHostAccountRow("github", account, now);
+    expect(row).toEqual({
+      description: `Signed in as octo. GitHub API rate limit reached, resets at ${clockTime(resetAt)}. Autopilot's work and the board's actions there wait until then.`,
+      badge: { variant: "warning", text: "Rate limited" },
+    });
+    expect(row.description).not.toMatch(/gh auth login/);
+    // Once the reset has passed, the last status read's limit no longer shows.
+    const after = Date.parse("2026-11-28T19:55:00Z");
+    expect(gitHostDot(gh({ accounts: [account] }), after).tone).toBe("success");
+    expect(gitHostAccountRow("github", account, after)).toEqual({
+      description: "Signed in as octo.",
+      badge: { variant: "success", text: "Signed in" },
+    });
+    expect(gitHostAccountRow("github", { host: "ghe.example.com", login: null, authenticated: false }, now)).toEqual({
+      description: "Sign-in expired. Run `gh auth login --hostname ghe.example.com`.",
+      badge: { variant: "warning", text: "Not signed in" },
+    });
   });
 
   it("Terminal", () => {
