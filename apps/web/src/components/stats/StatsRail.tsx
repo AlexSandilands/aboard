@@ -5,6 +5,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   type LucideIcon,
+  ScaleIcon,
   ServerIcon,
   TerminalIcon,
   TimerIcon,
@@ -36,6 +37,7 @@ import { StatsSearch } from "./StatsSearch";
 const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
   "stats.throughput": TrendingUpIcon,
   "stats.tokens": CoinsIcon,
+  "stats.models": ScaleIcon,
   "stats.cycle-time": TimerIcon,
   "stats.flow": WorkflowIcon,
   "stats.prs": GitPullRequestIcon,

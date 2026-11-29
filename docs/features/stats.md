@@ -1,6 +1,6 @@
 # Stats
 
-Board tasks: #64 (the API), #190 (the page), #191 (commits), #192 (flow and PR flow) and #197 (Back, spacing and the one-week view), epic #189; #263 (the model comparison), epic #261.
+Board tasks: #64 (the API), #190 (the page), #191 (commits), #192 (flow and PR flow) and #197 (Back, spacing and the one-week view), epic #189; #263 (the model comparison) and #264 (its Models section), epic #261.
 
 Weekly trends over the board's history: how much work is created and finished, how long it takes, how often
 reviews loop, how many PRs merge, what Autopilot and agent sessions do, and where agents got stuck. The server computes them from data
@@ -239,7 +239,7 @@ and refetches when the window regains focus and when the period or projects chan
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
 The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
-Tokens & cost, Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot,
+Tokens & cost, Models ([The Models section](#the-models-section)), Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot,
 Machines (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
 its id from that list (typed, so a card the list doesn't know fails the typecheck). A later metric adds a section, or a chart in one, by reading its series by
@@ -273,6 +273,31 @@ Enter jumps, Esc clears the box and then leaves it, and `/` or Ctrl/Cmd+F focuse
 Below `md` the rail is the sections' icons with a search button that expands the box and the full list over the page
 until a pick or its close button, as in Settings; the icon rail keeps its room meanwhile, so the page isn't laid out again underneath. The rail, the header and the page are
 `StatsBody`, a child of the window, so the scroll area exists when the spy's effect runs.
+
+### The Models section
+
+`ModelsTable` draws `models` as one card, "Models compared", built to glance at, with the rest a click away. A
+**Group by** switch picks `byBuild` (Build model, the default) or `byPlanAndBuild` (Plan → build; a pair whose task
+had no planning reads "No planning → …", and one whose planning usage named no model "Unknown model → …", told apart by
+the plan phase's cost, `planLabel`), and switching closes any open rows. The groups sit in a band per suggested
+tier in the API's order (Light, Standard, Deep, then "No tier suggested").
+
+Four columns, with fixed widths so the table narrows rather than scrolling at any width: the model (the header is
+indented to line up with the names after the chevron), Tasks, **Cost per task** and one metric. The cost cell is a
+bar in a fixed-width slot that splits the group's mean cost by phase (Planning, Build, Review, Fixes; `other` has no
+segment, so the track shows through for it), then the **median** cost per task right-aligned; a key above the table
+names the phase colours. The last column's header is a select of the five metrics (In progress → done, Review rounds,
+Blocking + major findings, Sent back from review, Fix attempts). Numbers and their headers are right-aligned. Below
+35rem of the card (a container query) the bar goes, the cost header reads "Cost" and the select shows a short name.
+
+A click anywhere on a row, or Enter or Space on its name (a button with `aria-expanded`), opens it: all five metrics
+and the mean cost, then each phase's mean cost and share with the models that spent it, and what other runs added.
+
+A group under 5 tasks (`FEW_TASKS`) is greyed, its bar faded, with a "few tasks" badge; when more than half a band's
+groups are, a line under the band suggests a longer period. A footnote gives the phase rules in short, says costs are
+API-equivalent estimates (the figure a median, the bar a mean), and counts the `skipped` tasks. The grouping and the
+picked metric are remembered in this browser under `storageKey("stats-models")`. The logic (bands, shares, metric
+formats, the stored choice) is in `models.logic.ts`, tested in `models.logic.test.ts`.
 
 ### Charts
 
@@ -358,6 +383,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/server/src/services/stats.test.ts`, `http/stats.routes.test.ts` | Week boundaries, scoping, totals; query validation |
 | `apps/web/src/components/stats/StatsPage.tsx` | The route component: pickers, `StatsBody` (rail, scroll area, jumps, the hash) and the sections |
 | `apps/web/src/components/stats/StatsRail.tsx` | The rail: sections with icons, their cards, the icon rail below `md` |
+| `apps/web/src/components/stats/ModelsTable.tsx`, `models.logic.ts` | The Models section's table, its grouping and metric picker; bands, phase shares and metric formats |
 | `apps/web/src/components/stats/StatsSearch.tsx` | The rail's search box and its results |
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
 | `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings, `afterScroll` (the logic is tested) |

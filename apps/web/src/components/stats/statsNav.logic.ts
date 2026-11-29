@@ -29,6 +29,11 @@ export const STATS_SECTIONS = [
     ],
   },
   {
+    id: "stats.models",
+    label: "Models",
+    cards: [{ id: "stats.models.compared", label: "Models compared" }],
+  },
+  {
     id: "stats.cycle-time",
     label: "Cycle time",
     cards: [{ id: "stats.cycle-time.median", label: "Median cycle time" }],

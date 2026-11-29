@@ -30,6 +30,7 @@ describe("STATS_SECTIONS", () => {
     expect(STATS_SECTIONS.map((section) => section.label)).toEqual([
       "Throughput",
       "Tokens & cost",
+      "Models",
       "Cycle time",
       "Flow",
       "PRs, commits and reviews",
