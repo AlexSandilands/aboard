@@ -125,7 +125,10 @@ for it. It shares the series' scope: `projectIds` limits every column.
 - **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
   task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task handed
   back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
-  out), so a held task is matched to a machine by name.
+  out), so a held task is matched to a machine by name. Two known limits follow: a machine renamed since gets
+  its earlier tasks in a row under its old name (and two machines with one name share a row), and a machine removed
+  while holding a task logs no `released` for it, so a later finish on this board still counts under the removed
+  machine.
 - **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
   machine that read it; null is this board.
 - **Autopilot runs** and **failed runs** are the runs `autopilot.runs` counts, by `autopilot_runs.machine_id`.
