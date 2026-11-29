@@ -11,13 +11,19 @@ import {
   YAxis,
   useChartCursor,
   useBucketTitle,
+  useSeriesToggle,
   yFor,
+  yForLog,
   type ChartSeries,
 } from "./chartParts";
-import { niceDurationScale, niceScale } from "./stats.logic";
+import { niceDurationScale, niceLogDurationScale, niceScale } from "./stats.logic";
 
 /** The path of one series: a line per run of buckets that have a value, so a quiet bucket is a gap and not a drop to zero. */
-function linePath(values: ReadonlyArray<number | null>, xs: ReadonlyArray<number>, max: number): string {
+function linePath(
+  values: ReadonlyArray<number | null>,
+  xs: ReadonlyArray<number>,
+  y: (value: number) => number,
+): string {
   let d = "";
   let drawing = false;
   values.forEach((value, i) => {
@@ -25,7 +31,7 @@ function linePath(values: ReadonlyArray<number | null>, xs: ReadonlyArray<number
       drawing = false;
       return;
     }
-    d += `${drawing ? "L" : "M"}${xs[i]!.toFixed(1)},${yFor(value, max).toFixed(1)} `;
+    d += `${drawing ? "L" : "M"}${xs[i]!.toFixed(1)},${y(value).toFixed(1)} `;
     drawing = true;
   });
   return d.trim();
@@ -36,7 +42,7 @@ const DOT = 3.5;
 /** A series as a line. Buckets with no value (`null`) break the line. */
 export function TrendLine({
   buckets,
-  series,
+  series: allSeries,
   format,
   label,
   durations = false,
@@ -45,14 +51,29 @@ export function TrendLine({
   series: ReadonlyArray<ChartSeries>;
   format: (value: number | null) => string;
   label: string;
-  /** Values are milliseconds, so the axis ticks fall on minutes, hours and days. */
+  /** Values are milliseconds, so the axis ticks fall on minutes, hours and days, and the card's Log switch applies. */
   durations?: boolean;
 }) {
   const cursor = useChartCursor(buckets.length);
   const bucketTitle = useBucketTitle();
+  const toggle = useSeriesToggle(allSeries);
+  // Only the series that are on are drawn, scaled for, listed in the tooltip and read out.
+  const series = toggle.visible;
   const n = buckets.length;
-  const highest = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
-  const { max, ticks } = durations ? niceDurationScale(highest) : niceScale(highest);
+  const present = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const highest = Math.max(0, ...present);
+  let ticks: number[];
+  let y: (value: number) => number;
+  if (durations && toggle.scale === "log") {
+    const positive = present.filter((v) => v > 0);
+    const log = niceLogDurationScale(Math.min(...positive), Math.max(...positive));
+    ticks = log.ticks;
+    y = (value) => yForLog(value, log.min, log.max);
+  } else {
+    const linear = durations ? niceDurationScale(highest) : niceScale(highest);
+    ticks = linear.ticks;
+    y = (value) => yFor(value, linear.max);
+  }
   const step = n > 0 ? PLOT_WIDTH / n : PLOT_WIDTH;
   const xs = buckets.map((_, i) => CHART.left + step * i + step / 2);
   // A year of weeks would be a bead string; dots then only mark buckets that stand alone (no neighbour to join) and the hovered one.
@@ -62,7 +83,7 @@ export function TrendLine({
   return (
     <ChartFrame
       label={label}
-      legend={<Legend series={series} />}
+      legend={<Legend series={toggle.drawn} hidden={toggle.hidden} onToggle={toggle.toggle} />}
       cursor={cursor}
       tooltip={
         cursor.active !== null && active ? (
@@ -80,7 +101,7 @@ export function TrendLine({
       }
       table={<ChartTable caption={label} buckets={buckets} series={series} format={format} />}
     >
-      <YAxis ticks={ticks} max={max} format={(v) => format(v)} />
+      <YAxis ticks={ticks} y={y} format={(v) => format(v)} />
       {cursor.active !== null ? (
         <line
           x1={xs[cursor.active]}
@@ -93,7 +114,7 @@ export function TrendLine({
       {series.map((s) => (
         <g key={s.key}>
           <path
-            d={linePath(s.values, xs, max)}
+            d={linePath(s.values, xs, y)}
             fill="none"
             stroke={s.color}
             strokeWidth={2}
@@ -109,7 +130,7 @@ export function TrendLine({
               <circle
                 key={buckets[i]!.start}
                 cx={xs[i]}
-                cy={yFor(value, max)}
+                cy={y(value)}
                 r={hovered ? DOT + 1.5 : DOT}
                 fill={s.color}
                 // A surface ring keeps dots legible where lines cross.

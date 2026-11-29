@@ -1,7 +1,17 @@
 import type { StatsBucket, StatsBucketKind } from "@repo/contracts";
-import { createContext, useCallback, useContext, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { cn } from "~/lib/utils";
-import { axisLabelIndices, bucketLabel, bucketTitle } from "./stats.logic";
+import { axisLabelIndices, bucketLabel, bucketTitle, resolveHidden, seriesInUse, toggleHidden } from "./stats.logic";
+import { useCardChartPrefs } from "./useChartPrefs";
 
 /** What the charts' buckets are, set once by the page: it words the axes, tooltips and screen reader text. */
 export const BucketKindContext = createContext<StatsBucketKind>("week");
@@ -45,6 +55,32 @@ export function yFor(value: number, max: number): number {
   return CHART.top + PLOT_HEIGHT - (value / max) * PLOT_HEIGHT;
 }
 
+/** Y position for a value on a log scale from `min` to `max`; values at or below `min` sit on the floor. */
+export function yForLog(value: number, min: number, max: number): number {
+  const lo = Math.log(min);
+  const span = Math.log(max) - lo || 1;
+  return CHART.top + PLOT_HEIGHT - ((Math.log(Math.max(value, min)) - lo) / span) * PLOT_HEIGHT;
+}
+
+/**
+ * The series a chart draws and lists (those with something in the period) and which of them are on, from the card's
+ * remembered choices. `toggle` returns false when it refused to hide the last series still on.
+ */
+export function useSeriesToggle(series: ReadonlyArray<ChartSeries>) {
+  const { prefs, setHidden } = useCardChartPrefs();
+  const drawn = seriesInUse(series);
+  const keys = drawn.map((s) => s.key);
+  const hidden = resolveHidden(prefs.hidden, keys);
+  const visible = drawn.filter((s) => !hidden.includes(s.key));
+  const toggle = (key: string): boolean => {
+    const next = toggleHidden(hidden, key, keys);
+    if (next === null) return false;
+    setHidden(next);
+    return true;
+  };
+  return { drawn, visible, hidden, toggle, scale: prefs.scale };
+}
+
 /** The bucket under the pointer or keyboard cursor, and the handlers that move it. */
 export function useChartCursor(count: number) {
   const [active, setActive] = useState<number | null>(null);
@@ -72,11 +108,20 @@ export function useChartCursor(count: number) {
 }
 
 /** Horizontal gridlines with their value labels. */
-export function YAxis({ ticks, max, format }: { ticks: number[]; max: number; format: (value: number) => string }) {
+export function YAxis({
+  ticks,
+  y: yOf,
+  format,
+}: {
+  ticks: number[];
+  /** Where a value sits, for the chart's scale. */
+  y: (value: number) => number;
+  format: (value: number) => string;
+}) {
   return (
     <g aria-hidden>
-      {ticks.map((tick) => {
-        const y = yFor(tick, max);
+      {ticks.map((tick, i) => {
+        const y = yOf(tick);
         return (
           <g key={tick}>
             <line
@@ -85,8 +130,8 @@ export function YAxis({ ticks, max, format }: { ticks: number[]; max: number; fo
               y1={y}
               y2={y}
               stroke="var(--color-border)"
-              strokeOpacity={tick === 0 ? 1 : 0.6}
-              strokeDasharray={tick === 0 ? undefined : "2 3"}
+              strokeOpacity={i === 0 ? 1 : 0.6}
+              strokeDasharray={i === 0 ? undefined : "2 3"}
             />
             <text
               x={CHART.left - 6}
@@ -124,17 +169,73 @@ export function XAxis({ buckets, centers }: { buckets: ReadonlyArray<StatsBucket
   );
 }
 
-export function Legend({ series }: { series: ReadonlyArray<ChartSeries> }) {
+const REFUSED_HINT_MS = 2200;
+
+/**
+ * The series a chart shows, each a button that turns it off and on. The last one on can't be turned off: the button
+ * shakes and a hint says why. A lone series needs no legend.
+ */
+export function Legend({
+  series,
+  hidden,
+  onToggle,
+}: {
+  series: ReadonlyArray<ChartSeries>;
+  hidden: ReadonlyArray<string>;
+  /** False when the toggle was refused. */
+  onToggle: (key: string) => boolean;
+}) {
+  const [refused, setRefused] = useState<{ key: string; n: number } | null>(null);
+  const [hint, setHint] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   if (series.length < 2) return null;
   return (
-    <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {series.map((s) => (
-        <li key={s.key} className="flex items-center gap-1.5">
-          <span aria-hidden className="size-2.5 rounded-[3px]" style={{ background: s.color }} />
-          {s.label}
-        </li>
-      ))}
-    </ul>
+    <div className="mb-2 -ms-2 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
+      <ul className="contents">
+        {series.map((s) => {
+          const on = !hidden.includes(s.key);
+          const shaking = refused?.key === s.key;
+          return (
+            <li key={s.key}>
+              <button
+                // A new key restarts the shake on a second refused click.
+                key={shaking ? refused.n : undefined}
+                type="button"
+                aria-pressed={on}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md border border-transparent px-2 py-0.5 outline-none hover:border-border hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+                  on ? "text-foreground" : "text-muted-foreground/70",
+                  shaking && "legend-refused",
+                )}
+                onClick={() => {
+                  if (onToggle(s.key)) {
+                    setRefused(null);
+                    setHint(false);
+                    return;
+                  }
+                  setRefused((r) => ({ key: s.key, n: (r?.n ?? 0) + 1 }));
+                  setHint(true);
+                  clearTimeout(timer.current);
+                  timer.current = setTimeout(() => setHint(false), REFUSED_HINT_MS);
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="size-2.5 rounded-[3px]"
+                  style={on ? { background: s.color } : { boxShadow: "inset 0 0 0 1.5px currentColor", opacity: 0.7 }}
+                />
+                <span className={cn(!on && "line-through")}>{s.label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {/* Beside the entries rather than under them, so the chart doesn't jump when it shows. */}
+      <span aria-live="polite" className="ms-1 text-muted-foreground">
+        {hint ? "One series always stays on." : null}
+      </span>
+    </div>
   );
 }
 

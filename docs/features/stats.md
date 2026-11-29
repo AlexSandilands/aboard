@@ -196,7 +196,20 @@ The charts are hand-rolled SVG with no dependency:
   each series and the tooltip repeats the names.
 - A bucket's values show in a tooltip on hover, or with the arrow keys once the chart has focus. Each chart also
   renders an `sr-only` table. Nothing animates in; the dim while loading is `motion-reduce:transition-none`.
+- Legend entries are buttons (`aria-pressed`): a click turns a series off or back on, and the y-axis rescales to what
+  is still on (stacked bars to the sum of the visible series, lines and grouped bars to their largest). Hidden series
+  leave the tooltip and the `sr-only` table too. The last series on can't be turned off: the entry shakes (not under
+  reduced motion) and "One series always stays on." shows beside the legend. Everything starts on.
+- A series that is zero or null for the whole period (`seriesInUse`) gets no legend entry and isn't drawn, so the
+  cost legend doesn't list harnesses that weren't used. A chart where every series is empty keeps them all, so it
+  still has an axis and a table.
 - Axis ticks come from `niceScale`, or `niceDurationScale` for durations (ticks on 30m, 2h, 1d, 1w and so on).
+  The duration line charts (median cycle time, median and average time in each status) have a Linear / Log switch
+  in the card header; on Log the ticks are `niceLogDurationScale`'s 1m, 5m, 30m, 2h, 12h, 2d, 1w, 4w within the
+  range, and values below a minute sit on the floor. Stacked bars have no log scale.
+- Each card remembers its hidden series and scale in this browser (`useChartPrefs`, keyed by the card id through
+  `storageKey`). Stored keys for series the chart doesn't draw now are ignored, and if they would hide everything,
+  everything shows.
   The logic is in `stats.logic.ts` and tested in `stats.logic.test.ts`.
 
 To try it with a history, run `pnpm sandbox --seed stats` (the showcase board plus twelve weeks of finished tasks and
@@ -250,8 +263,9 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/statsNav.logic.ts` | `STATS_SECTIONS` (section and card ids, rail labels), `visibleStatsCards`, `statsSectionOf`, `searchStatsNav` (tested) |
 | `apps/web/src/hooks/useScrollSpy.ts`, `scrollSpy.logic.ts` | The scroll-spy shared with Settings, `afterScroll` (the logic is tested) |
 | `apps/web/src/components/stats/{WeeklyBars,TrendLine,KpiTile,chartParts}.tsx` | The SVG charts and what they share |
+| `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |
 | `apps/web/src/components/stats/SortedBars.tsx` | The sorted horizontal bars for a breakdown |
-| `apps/web/src/components/stats/stats.logic.ts` | Scales, formatting, change against the previous period, run grouping |
+| `apps/web/src/components/stats/stats.logic.ts` | Scales (linear, duration, log duration), series in use and legend toggles, formatting, change against the previous period, run grouping |
 | `apps/web/src/state/queries.ts` (`useStats`) | The query |
 | `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history |
 

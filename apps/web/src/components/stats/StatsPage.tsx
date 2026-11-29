@@ -48,6 +48,7 @@ import {
 } from "./statsNav.logic";
 import { StatsRail } from "./StatsRail";
 import { TrendLine } from "./TrendLine";
+import { ChartPrefsContext, useChartPrefs } from "./useChartPrefs";
 import { WeeklyBars } from "./WeeklyBars";
 
 /** Frames (about 60 a second) to wait for a URL hash's target to render. */
@@ -593,7 +594,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
           {kpi("In progress to done", "cycle_time.in_progress_to_done", "down")}
           {kpi("Created to done", "cycle_time.created_to_done", "down")}
         </Tiles>
-        <ChartCard id="stats.cycle-time.median" title={`Median cycle time per ${per}`}>
+        <ChartCard id="stats.cycle-time.median" scaleSwitch title={`Median cycle time per ${per}`}>
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -625,7 +626,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             ),
           )}
         </Tiles>
-        <ChartCard id="stats.flow.median-time" title="Median time in each status">
+        <ChartCard id="stats.flow.median-time" scaleSwitch title="Median time in each status">
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -636,7 +637,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             )}
           />
         </ChartCard>
-        <ChartCard id="stats.flow.average-time" title="Average time in each status">
+        <ChartCard id="stats.flow.average-time" scaleSwitch title="Average time in each status">
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ms")}
@@ -915,11 +916,40 @@ function Tiles({ children }: { children: ReactNode }) {
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 }
 
-function ChartCard({ id, title, children }: { id: StatsCardId; title: string; children: ReactNode }) {
+/**
+ * A chart's card. It holds the chart's remembered choices (hidden series, scale), so the header's Linear / Log switch
+ * (`scaleSwitch`, for duration lines) and the chart's legend share them.
+ */
+function ChartCard({
+  id,
+  title,
+  scaleSwitch = false,
+  children,
+}: {
+  id: StatsCardId;
+  title: string;
+  scaleSwitch?: boolean;
+  children: ReactNode;
+}) {
+  const prefs = useChartPrefs(id);
   return (
     <div id={id} data-stats-nav={id} className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}>
-      <h3 className="mb-2 text-sm font-medium">{title}</h3>
-      {children}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {scaleSwitch ? (
+          <ToggleGroup
+            aria-label="Y-axis scale"
+            value={[prefs.prefs.scale]}
+            onValueChange={(next) => {
+              if (next[0] === "linear" || next[0] === "log") prefs.setScale(next[0]);
+            }}
+          >
+            <Toggle value="linear">Linear</Toggle>
+            <Toggle value="log">Log</Toggle>
+          </ToggleGroup>
+        ) : null}
+      </div>
+      <ChartPrefsContext value={prefs}>{children}</ChartPrefsContext>
     </div>
   );
 }
