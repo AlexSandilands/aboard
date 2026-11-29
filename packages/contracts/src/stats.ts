@@ -140,7 +140,8 @@ export type ModelComparisonGroup = z.infer<typeof ModelComparisonGroup>;
 /**
  * Finished tasks compared by the model that built them, within each suggested tier, two ways so the client can switch
  * without asking again. Groups are in tier order (light, standard, deep, none), most tasks first within a tier. Tasks
- * with no build phase (no Start planned run and no session linked while In Progress) are left out; `skipped` says how
+ * with no build phase (no succeeded Start planned run and no usage counted as building it: stats.md#phases) are left out;
+ * `skipped` says how
  * many.
  */
 export const StatsModelComparison = z.object({
