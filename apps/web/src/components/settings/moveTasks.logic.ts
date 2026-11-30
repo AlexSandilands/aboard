@@ -1,4 +1,4 @@
-import type { ImportProject, ImportTask, TransferMode } from "@repo/contracts";
+import type { ImportProject, ImportTask, TaskStatus, TransferMode } from "@repo/contracts";
 
 /** Why a task can't be picked for this mode, or null when it can. */
 export function blockedReason(task: ImportTask, mode: TransferMode): string | null {
@@ -59,4 +59,68 @@ export function matchNote(project: ImportProject): string {
     default:
       return "No project here matches: pick one";
   }
+}
+
+/** What the picker's list shows. "all" in `project` and `status` means no filter; "not_done" is every status but done. */
+export type MoveFilters = {
+  search: string;
+  project: string;
+  status: TaskStatus | "all" | "not_done";
+  hideUnavailable: boolean;
+  hideArchived: boolean;
+};
+
+/** Open work only: what's usually worth bringing over. One click shows the rest. */
+export const DEFAULT_MOVE_FILTERS: MoveFilters = {
+  search: "",
+  project: "all",
+  status: "not_done",
+  hideUnavailable: true,
+  hideArchived: true,
+};
+
+/** `#12` or `12` matches that number; anything else matches titles holding every word, in any case. */
+function matchesSearch(task: ImportTask, search: string): boolean {
+  const query = search.trim().toLowerCase();
+  if (!query) return true;
+  if (/^#?\d+$/.test(query) && Number(query.replace("#", "")) === task.number) return true;
+  const title = task.title.toLowerCase();
+  return query.split(/\s+/).every((word) => title.includes(word));
+}
+
+/** The tasks the filters let through for this mode, newest (highest number) first. */
+export function filterOfferedTasks(
+  tasks: readonly ImportTask[],
+  filters: MoveFilters,
+  mode: TransferMode,
+): ImportTask[] {
+  return tasks
+    .filter(
+      (task) =>
+        matchesSearch(task, filters.search) &&
+        (filters.project === "all" || task.projectId === filters.project) &&
+        (filters.status === "all" ||
+          (filters.status === "not_done" ? task.status !== "done" : task.status === filters.status)) &&
+        !(filters.hideArchived && task.archived) &&
+        !(filters.hideUnavailable && blockedReason(task, mode) !== null),
+    )
+    .toSorted((a, b) => b.number - a.number);
+}
+
+/** The "Select all shown" checkbox: over the shown tasks that can be picked for this mode. */
+export function selectAllState(
+  shown: readonly ImportTask[],
+  chosen: ReadonlySet<string>,
+  mode: TransferMode,
+): "all" | "some" | "none" {
+  const selectable = shown.filter((t) => !blockedReason(t, mode));
+  const picked = selectable.filter((t) => chosen.has(t.taskId)).length;
+  if (picked === 0) return "none";
+  return picked === selectable.length ? "all" : "some";
+}
+
+/** How many picked tasks the filters hide: they stay picked, so the list says so. */
+export function hiddenPickCount(shown: readonly ImportTask[], chosen: ReadonlySet<string>): number {
+  const visible = new Set(shown.map((t) => t.taskId));
+  return [...chosen].filter((id) => !visible.has(id)).length;
 }

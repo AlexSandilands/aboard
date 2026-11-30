@@ -1,6 +1,16 @@
 import type { ImportProject, ImportTask } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { blockedReason, matchNote, projectMap, projectTargets, taskNote } from "./moveTasks.logic";
+import {
+  DEFAULT_MOVE_FILTERS,
+  blockedReason,
+  filterOfferedTasks,
+  hiddenPickCount,
+  matchNote,
+  projectMap,
+  projectTargets,
+  selectAllState,
+  taskNote,
+} from "./moveTasks.logic";
 
 const task = (overrides: Partial<ImportTask> = {}): ImportTask => ({
   taskId: "t1",
@@ -65,5 +75,60 @@ describe("moving tasks from another machine", () => {
   it("says how a project matched", () => {
     expect(matchNote(project({ matchedBy: "remote", remote: "github.com/me/a" }))).toBe("Same repo (github.com/me/a)");
     expect(matchNote(project())).toMatch(/pick one/);
+  });
+
+  describe("filtering the offered tasks", () => {
+    const offered = [
+      task({ taskId: "a", number: 3, title: "Fix login bug" }),
+      task({ taskId: "b", number: 12, title: "Add dark theme", projectId: "p2", status: "backlog" }),
+      task({ taskId: "c", number: 7, title: "Old work", status: "done" }),
+      task({ taskId: "d", number: 9, title: "Archived thing", archived: true }),
+      task({ taskId: "e", number: 5, title: "Busy one", busy: true }),
+      task({ taskId: "f", number: 120, title: "Login page" }),
+    ];
+    const ids = (filters: Partial<typeof DEFAULT_MOVE_FILTERS>, mode: "move" | "copy" = "move") =>
+      filterOfferedTasks(offered, { ...DEFAULT_MOVE_FILTERS, ...filters }, mode).map((t) => t.taskId);
+    const everything = { status: "all", hideArchived: false, hideUnavailable: false } as const;
+
+    it("shows open, available work by default, newest first", () => {
+      expect(ids({})).toEqual(["f", "b", "a"]);
+      expect(ids({}, "copy")).toEqual(["f", "b", "e", "a"]);
+      expect(ids(everything)).toEqual(["f", "b", "d", "c", "e", "a"]);
+    });
+
+    it("searches by number with or without # and by title words in any case", () => {
+      expect(ids({ ...everything, search: "#12" })).toEqual(["b"]);
+      expect(ids({ ...everything, search: " 12 " })).toEqual(["b"]);
+      expect(ids({ ...everything, search: "LOGIN" })).toEqual(["f", "a"]);
+      expect(ids({ ...everything, search: "login bug" })).toEqual(["a"]);
+      expect(ids({ ...everything, search: "nothing" })).toEqual([]);
+    });
+
+    it("filters by project and status", () => {
+      expect(ids({ ...everything, project: "p2" })).toEqual(["b"]);
+      expect(ids({ ...everything, status: "done" })).toEqual(["c"]);
+      expect(ids({ ...everything, status: "not_done" })).toEqual(["f", "b", "d", "e", "a"]);
+    });
+
+    it("hides archived and unavailable tasks only when asked", () => {
+      expect(ids({ ...everything, hideArchived: true })).not.toContain("d");
+      expect(ids({ ...everything, hideUnavailable: true })).not.toContain("e");
+      expect(ids({ ...everything, hideUnavailable: true }, "copy")).toContain("e");
+    });
+
+    it("says whether all, some or none of the selectable shown tasks are picked", () => {
+      const shown = offered.filter((t) => ["a", "e", "f"].includes(t.taskId));
+      expect(selectAllState(shown, new Set(), "move")).toBe("none");
+      expect(selectAllState(shown, new Set(["a"]), "move")).toBe("some");
+      // The busy task can't be moved, so it doesn't count against "all".
+      expect(selectAllState(shown, new Set(["a", "f"]), "move")).toBe("all");
+      expect(selectAllState(shown, new Set(["a", "f"]), "copy")).toBe("some");
+      expect(selectAllState([], new Set(["a"]), "move")).toBe("none");
+    });
+
+    it("counts picked tasks the filters hide", () => {
+      expect(hiddenPickCount(offered.slice(0, 1), new Set(["a", "b", "c"]))).toBe(2);
+      expect(hiddenPickCount(offered, new Set(["a"]))).toBe(0);
+    });
   });
 });
