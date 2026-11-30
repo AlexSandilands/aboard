@@ -223,8 +223,8 @@ Above the sections, under the title, the panel shows the callouts (an agent's re
 the task's attention flags with their Dismiss ([dismissing flags](task-lifecycle.md#dismissing-flags)). They aren't
 sections: they can't be collapsed, moved or hidden, so a flag stays reachable whatever the sections' layout.
 
-The panel's sections are Labels, Sessions, Usage, Links, Relations, Automation, Local review, Autopilot, Plan, Details (description and plan context
-together) and Activity. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
+The panel's sections, in default order, are Labels, Sessions, Links, Local review, Autopilot, Plan, Details (description and plan context
+together), Usage, Relations and Activity. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
 section shows a one-line summary in its header (`summarizeSection`): the label names, the number of threads and sessions (folded ones included) and any thread that needs you, the cost, tokens and cache share, the link count and
 any link problem, the blockers and what the task blocks, the automation settings that aren't at their default, open findings, the Autopilot run that needs attention, plan progress and the current step, the first line of the description (or of the
 plan context), or the event count and how long ago the last one was.
@@ -279,6 +279,7 @@ re-validated on read (`normalizeSectionLayout`): unknown ids are dropped and sec
 appended, except Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
 had them, since it used to be part of Links). There was once a separate Automation section; it is part of Autopilot now,
 so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Autopilot keeps its own.
+The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Autopilot, Local review, Plan, Details, Activity): the task-panel store is at version 2, and its migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so only a first-time install gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
 
 The Autopilot section (`AutopilotSection`) is where a task's Autopilot settings and runs are. Its first part is
 `AutopilotFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Autopilot

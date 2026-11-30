@@ -1,3 +1,4 @@
+import { LEGACY_SECTION_ORDER, normalizeSectionLayout, SECTION_IDS } from "./sections.logic";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PINS,
@@ -64,19 +65,56 @@ describe("pinnedButtons", () => {
 
 describe("migrateTaskPanelPrefs", () => {
   it("pins jump on top of the pins saved before it existed, in menu order", () => {
-    expect(migrateTaskPanelPrefs({ pinnedActions: ["copy-link", "plan"], sections: { hidden: ["plan"] } }, 0)).toEqual({
+    expect(migrateTaskPanelPrefs({ pinnedActions: ["copy-link", "plan"], sections: { order: ["plan"] } }, 0)).toEqual({
       pinnedActions: ["jump", "plan", "copy-link"],
-      sections: { hidden: ["plan"] },
+      sections: { order: ["plan"] },
     });
-    expect(migrateTaskPanelPrefs({ pinnedActions: [] }, 0)).toEqual({ pinnedActions: ["jump"] });
+    expect(migrateTaskPanelPrefs({ pinnedActions: [] }, 0)).toEqual({
+      pinnedActions: ["jump"],
+      sections: { order: LEGACY_SECTION_ORDER },
+    });
   });
   it("copes with a save that has no pins or isn't an object", () => {
-    expect(migrateTaskPanelPrefs({ sections: {} }, 0)).toEqual({ sections: {}, pinnedActions: ["jump"] });
-    expect(migrateTaskPanelPrefs(null, 0)).toEqual({ pinnedActions: ["jump"] });
+    expect(migrateTaskPanelPrefs({ sections: {} }, 0)).toEqual({
+      sections: { order: LEGACY_SECTION_ORDER },
+      pinnedActions: ["jump"],
+    });
+    expect(migrateTaskPanelPrefs(null, 0)).toEqual({
+      pinnedActions: ["jump"],
+      sections: { order: LEGACY_SECTION_ORDER },
+    });
   });
   it("leaves a current save alone, so an unpinned jump stays unpinned", () => {
     const saved = { pinnedActions: ["plan"], sections: {} };
-    expect(migrateTaskPanelPrefs(saved, 1)).toBe(saved);
+    expect(migrateTaskPanelPrefs(saved, 2)).toBe(saved);
+  });
+  it("keeps the old section order for a layout saved without one, and any order the user saved", () => {
+    expect(migrateTaskPanelPrefs({ pinnedActions: ["plan"] }, 1)).toEqual({
+      pinnedActions: ["plan"],
+      sections: { order: LEGACY_SECTION_ORDER },
+    });
+    expect(migrateTaskPanelPrefs({ sections: { order: [] } }, 1)).toEqual({
+      sections: { order: LEGACY_SECTION_ORDER },
+    });
+    expect(
+      migrateTaskPanelPrefs(
+        { sections: { hidden: ["plan"], collapsed: { links: true }, columns: { plan: "rail" } } },
+        1,
+      ),
+    ).toEqual({
+      sections: {
+        hidden: ["plan"],
+        collapsed: { links: true },
+        columns: { plan: "rail" },
+        order: LEGACY_SECTION_ORDER,
+      },
+    });
+    const saved = { sections: { order: ["plan", "labels"] } };
+    expect(migrateTaskPanelPrefs(saved, 1)).toEqual(saved);
+  });
+  it("gives a layout with no stored prefs the new default order", () => {
+    expect(normalizeSectionLayout({}).order).toEqual([...SECTION_IDS]);
+    expect(SECTION_IDS.slice(0, 5)).toEqual(["labels", "sessions", "links", "review", "autopilot"]);
   });
   it("starts new browsers with jump pinned", () => {
     expect(DEFAULT_PINS).toEqual(["jump"]);
