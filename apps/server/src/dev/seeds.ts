@@ -19,7 +19,7 @@ import { createContext } from "../context.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
-import type { Db } from "../db/database.ts";
+import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 
 /**
@@ -1930,7 +1930,9 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
   try {
     // Every scenario's tasks link tickets, which need a system to belong to.
     ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
-    SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts });
+    // One transaction for the whole board: each service write joins it rather than committing on its own, which on a
+    // Windows runner cost a sync to disk per write (the `huge` board makes over a thousand).
+    transaction(ctx.db, () => SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }));
     // Usage is priced from a seeded LiteLLM list, so the sandbox never needs to fetch one.
     seedModelPrices(dirname(dbPath));
     if (scenario === "stats") {
