@@ -4,6 +4,7 @@
  * what is on screen from their old boxes to their new ones. The router starts the panel's transition (router.tsx),
  * `startSidebarTransition` the sidebar's, and index.css styles them.
  */
+import { wrapUrlWrites, type UrlHold } from "./urlHold.logic";
 
 /**
  * Whether the browser has what snapshot motion uses: transition types (the router ignores `types` without them and
@@ -95,6 +96,40 @@ function unname(elements: HTMLElement[]) {
   }
 }
 
+/** The browser's URL writes, once installUrlHold has wrapped them. */
+let urlHold: UrlHold | null = null;
+/** The longest a URL write waits, should no transition start or come ready. */
+const HOLD_MS = 1000;
+
+/**
+ * Chromium on the GPU compositor drops a View Transition's old snapshots when the page commits a same-document
+ * navigation (pushState or replaceState) from a frame or two before the transition starts until it is ready: every old
+ * snapshot then draws nothing, and the window's white shows through where the board, the sidebar and the panel should
+ * be, for the whole slide. Software compositing doesn't, and nor does a URL written two frames earlier or once the
+ * transition is ready. The router writes the URL just before it starts the panel's transition (in a microtask, after
+ * onBeforeNavigate), so for a navigation that will run one, holdUrlWrites holds the browser's URL back until it is
+ * ready. The router's own location changes at once; only the address bar and `window.location` wait.
+ *
+ * Wraps `history.pushState` and `replaceState`, so it must run before the router creates its history: the history
+ * keeps the methods it finds as the browser's own, and calls them for every URL it writes.
+ */
+export function installUrlHold() {
+  const hold = wrapUrlWrites(window.history, setTimeout);
+  urlHold = hold;
+  // Back or forward while a write is held moves from the entry before it, which the router follows: the held write is
+  // stale by then.
+  window.addEventListener("popstate", () => hold.drop(), { capture: true });
+}
+
+/** Holds URL writes until the next board transition is ready (see installUrlHold), or HOLD_MS at most. */
+export function holdUrlWrites() {
+  urlHold?.hold(HOLD_MS);
+}
+
+function releaseUrlWrites() {
+  urlHold?.release();
+}
+
 /**
  * Called right before a board View Transition starts, so before the old state is captured. Names only what is on
  * screen: every name is a snapshot to capture and animate, and Chromium's setup grows with the square of them (on a full
@@ -130,7 +165,12 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
   // Both callers start the transition right after this, synchronously.
   queueMicrotask(() => {
     const transition = document.activeViewTransition;
-    if (!transition) return release();
+    if (!transition) {
+      releaseUrlWrites();
+      return release();
+    }
+    // Before the animations start, ready or not.
+    transition.ready.then(releaseUrlWrites, releaseUrlWrites);
     // A skipped transition rejects `ready`; there is nothing to animate then.
     transition.ready.then(
       () => animate(transition),

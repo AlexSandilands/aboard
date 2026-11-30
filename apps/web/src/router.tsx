@@ -5,12 +5,19 @@ import {
   lazyRouteComponent,
   Outlet,
   redirect,
+  type ParsedLocation,
 } from "@tanstack/react-router";
 import { AUTOPILOT_ALL_RUNS, BoardFilterParams } from "@repo/contracts";
 import { z } from "zod";
 import { RunHistorySearch } from "./components/autopilot/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
-import { boardSnapshotMotion, prepareBoardTransition, snapshotMotionSupported } from "./lib/boardMotion.ts";
+import {
+  boardSnapshotMotion,
+  holdUrlWrites,
+  installUrlHold,
+  prepareBoardTransition,
+  snapshotMotionSupported,
+} from "./lib/boardMotion.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import { AutopilotLimitsPage } from "./components/autopilot/AutopilotPage.tsx";
 import {
@@ -214,6 +221,19 @@ const devRoutes = import.meta.env.DEV
     ]
   : [];
 
+/** The panel transition a board navigation runs with smooth board motion, or null for none (lib/boardMotion.ts). */
+function boardPanelTransition(fromLocation: ParsedLocation | undefined, toLocation: ParsedLocation) {
+  if (!boardSnapshotMotion() || fromLocation?.pathname !== "/" || toLocation.pathname !== "/") return null;
+  return panelTransitionType(
+    (fromLocation.search as { task?: unknown }).task,
+    (toLocation.search as { task?: unknown }).task,
+    (toLocation.search as { expanded?: unknown }).expanded,
+  );
+}
+
+// Before the router creates its history, which must find the held methods as the browser's own (installUrlHold).
+if (snapshotMotionSupported()) installUrlHold();
+
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
@@ -237,17 +257,18 @@ export const router = createRouter({
   // Transition. Any other navigation returns false, which skips the transition.
   defaultViewTransition: snapshotMotionSupported() && {
     types: ({ fromLocation, toLocation }) => {
-      if (!boardSnapshotMotion() || fromLocation?.pathname !== "/" || toLocation.pathname !== "/") return false;
-      const type = panelTransitionType(
-        (fromLocation.search as { task?: unknown }).task,
-        (toLocation.search as { task?: unknown }).task,
-        (toLocation.search as { expanded?: unknown }).expanded,
-      );
+      const type = boardPanelTransition(fromLocation, toLocation);
       if (!type) return false;
       prepareBoardTransition("panel");
       return [type];
     },
   },
+});
+
+// The router writes the browser's URL in a microtask after this, and starts the transition just after: a URL written in
+// that window costs the transition its old snapshots, so it waits until the transition is ready (holdUrlWrites).
+router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
+  if (boardPanelTransition(fromLocation, toLocation)) holdUrlWrites();
 });
 
 declare module "@tanstack/react-router" {

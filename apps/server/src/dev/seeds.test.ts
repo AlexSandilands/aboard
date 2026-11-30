@@ -99,6 +99,17 @@ describe("seed scenarios", () => {
     expect(new Set(epicChildren.map((t) => t.status)).size).toBe(5);
   });
 
+  it("huge has six projects of a hundred cards across every column, each with an epic", () => {
+    const { tasks } = seeded("huge");
+    const cards = tasks.filter((t) => t.kind !== "epic");
+    expect(cards).toHaveLength(600);
+    expect(new Set(cards.map((t) => t.projectId)).size).toBe(6);
+    for (const status of ["backlog", "planned", "in_progress", "review", "done"]) {
+      expect(cards.filter((t) => t.status === status)).toHaveLength(120);
+    }
+    expect(tasks.filter((t) => t.kind === "epic")).toHaveLength(6);
+  });
+
   it("basic has a dependency chain across projects, with a finished blocker", () => {
     const { tasks } = seeded("basic");
     const blocked = tasks.filter((t) => t.blocked);

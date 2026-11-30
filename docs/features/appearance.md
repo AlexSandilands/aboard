@@ -295,6 +295,29 @@ Once the animations exist:
   panel's and sidebar's groups sit above the board's, since a closing panel is only in the old state, which the
   browser stacks underneath.
 
+**The URL waits for the snapshots.** On the GPU compositor, Chromium drops a transition's old snapshots when the page
+changes its URL (`pushState` or `replaceState`) any time from a frame or two before `startViewTransition` until the
+transition is `ready`. Every old snapshot then draws nothing, and the window's white base shows through: opening, the
+whole board under the sliding panel (the old `root`) and the cross-fading sidebar; closing, the panel vanishes instead
+of sliding out and leaves a white strip. No CSS background covers it, since the white is under everything the page
+draws. Software compositing is immune, and so is a URL written two frames earlier or after `ready`. The router writes the
+URL in a microtask one frame before it starts the panel's transition, so whether the white showed was a race: lost on
+every open on an integrated GPU, and on a fast machine only while cold after a reboot. (It was first taken for texture
+pressure from hundreds of snapshots; the board's size makes no difference.)
+
+So on a navigation that will run a panel transition, the router's `onBeforeNavigate` (which fires before the history's
+microtask) calls `holdUrlWrites`, and `prepareBoardTransition` releases the held writes, in order, when the transition's
+`ready` settles; a fallback releases them after a second should no transition start. `installUrlHold` wraps
+`history.pushState` and `replaceState` for this (`wrapUrlWrites` in `lib/urlHold.logic.ts`) before the router creates
+its history, which keeps the methods it finds as the browser's own. The router's location changes at once; only the
+address bar and `window.location` lag, by about 70 ms. Back or forward while a write is held drops it, since the router
+follows the entry the browser moved to.
+
+`pnpm flash:check <sandbox url> --headed` (`scripts/flash-check.ts`) measures it: it opens and closes the panel (or with `--sidebar`, the
+sidebar) and counts composited frames in which the board, sidebar or panel area is light in a dark theme, and each
+slide's slowest frame. Headless Chromium composites in software, so it needs `--headed` on a real GPU. On the `huge`
+seed on an Intel Arc laptop it counted 698 light frames over ten opens and closes before the fix, and none after.
+
 ### Window zoom
 
 **Zoom windows from their source** (`windowZoom`, on by default; board task #158) makes the
@@ -363,8 +386,8 @@ with the screen's size and with what is on it. A new scrolling page over the mai
 
 `pnpm sandbox --prod --seed dense` has a project with twenty cards in every column, one with an epic across every
 column, fifteen cards spread across the columns beside the same fifteen in backlog, and a single card, for checking
-how the board renders when full. Judge performance on that production build: React's development build renders several
-times slower.
+how the board renders when full. `--seed huge` has six projects of a hundred cards each, for the most a transition has
+to capture. Judge performance on that production build: React's development build renders several times slower.
 
 ## Decisions
 
@@ -413,6 +436,9 @@ times slower.
 | `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
 | `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation and font prefs and applying them          |
 | `apps/web/src/lib/slide.ts`, `slide.logic.ts`               | The sidebar and task panel slide: `startSlide`, its curve and maths  |
+| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold    |
+| `apps/web/src/lib/urlHold.logic.ts`                         | Holding the browser's URL writes and making them later, in order     |
+| `scripts/flash-check.ts`                                    | Counts light frames while the panel or sidebar slides, in dark       |
 | `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`     | The task window's zoom: its source, the FLIP and its maths           |
 | `apps/web/src/theme/fonts.ts`                               | Whether a font family is installed / monospaced                      |
 | `apps/web/src/theme/themePreview.ts`                        | How a card's orbs are drawn                                          |
