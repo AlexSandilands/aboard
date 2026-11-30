@@ -37,10 +37,7 @@ export function projectTargets(
   const used = new Set(tasks.filter((t) => picked.has(t.taskId)).map((t) => t.projectId));
   return projects
     .filter((p) => used.has(p.id))
-    .map((project) => ({
-      project,
-      target: choices[project.id] ?? project.matchId,
-    }));
+    .map((project) => ({ project, target: choices[project.id] ?? project.matchId }));
 }
 
 /** The project here for each backup project the picked tasks come from, as sent with the import. */

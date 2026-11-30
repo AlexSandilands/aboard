@@ -50,10 +50,7 @@ describe("moving tasks from another machine", () => {
     expect(blockedReason(task({ busy: true }), "copy")).toBeNull();
     expect(blockedReason(task({ busy: true }), "move")).toMatch(/copy it/);
     expect(blockedReason(task({ onBoard: "archived" }), "move")).toBeNull();
-    const gone = task({
-      archived: true,
-      movedTo: { machine: "desktop", number: 9 },
-    });
+    const gone = task({ archived: true, movedTo: { machine: "desktop", number: 9 } });
     expect(blockedReason(gone, "move")).toBe("Moved to desktop #9: move it from there");
     expect(blockedReason(gone, "copy")).toBeNull();
   });
@@ -66,20 +63,10 @@ describe("moving tasks from another machine", () => {
   });
 
   it("maps only the projects of picked tasks, sending a choice only where one was made", () => {
-    const projects = [
-      project(),
-      project({
-        id: "p2",
-        title: "Beta",
-        matchId: "here-2",
-        matchedBy: "name",
-      }),
-    ];
+    const projects = [project(), project({ id: "p2", title: "Beta", matchId: "here-2", matchedBy: "name" })];
     const tasks = [task(), task({ taskId: "t2", projectId: "p2" })];
     expect(projectTargets(projects, tasks, new Set(["t2"]), {})).toEqual([{ project: projects[1], target: "here-2" }]);
-    const both = projectTargets(projects, tasks, new Set(["t1", "t2"]), {
-      p1: "here-1",
-    });
+    const both = projectTargets(projects, tasks, new Set(["t1", "t2"]), { p1: "here-1" });
     expect(both.map((t) => t.target)).toEqual(["here-1", "here-2"]);
     expect(projectMap(both)).toEqual({ p1: "here-1", p2: "here-2" });
     expect(projectMap(projectTargets(projects, tasks, new Set(["t1"]), {}))).toEqual({});
@@ -93,13 +80,7 @@ describe("moving tasks from another machine", () => {
   describe("filtering the offered tasks", () => {
     const offered = [
       task({ taskId: "a", number: 3, title: "Fix login bug" }),
-      task({
-        taskId: "b",
-        number: 12,
-        title: "Add dark theme",
-        projectId: "p2",
-        status: "backlog",
-      }),
+      task({ taskId: "b", number: 12, title: "Add dark theme", projectId: "p2", status: "backlog" }),
       task({ taskId: "c", number: 7, title: "Old work", status: "done" }),
       task({ taskId: "d", number: 9, title: "Archived thing", archived: true }),
       task({ taskId: "e", number: 5, title: "Busy one", busy: true }),
@@ -107,11 +88,7 @@ describe("moving tasks from another machine", () => {
     ];
     const ids = (filters: Partial<typeof DEFAULT_MOVE_FILTERS>, mode: "move" | "copy" = "move") =>
       filterOfferedTasks(offered, { ...DEFAULT_MOVE_FILTERS, ...filters }, mode).map((t) => t.taskId);
-    const everything = {
-      status: "all",
-      hideArchived: false,
-      hideUnavailable: false,
-    } as const;
+    const everything = { status: "all", hideArchived: false, hideUnavailable: false } as const;
 
     it("shows open, available work by default, newest first", () => {
       expect(ids({})).toEqual(["f", "b", "a"]);

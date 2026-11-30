@@ -72,10 +72,7 @@ export function MoveTasksDialog({ open, onClose }: { open: boolean; onClose: () 
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
               Machine
               <Select
-                items={others.map((m) => ({
-                  value: m.folder,
-                  label: machineLabel(m),
-                }))}
+                items={others.map((m) => ({ value: m.folder, label: machineLabel(m) }))}
                 value={folder}
                 onValueChange={(next) => next && setMachine(next)}
               >
@@ -137,10 +134,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
   const projectsHere = (board.data?.projects ?? []).filter((p) => p.archivedAt === null);
   const run = useMutation({
     mutationFn: (input: ImportTasksInput) =>
-      api<ImportTasksResult>("/api/backup/import-tasks", {
-        method: "POST",
-        body: input,
-      }),
+      api<ImportTasksResult>("/api/backup/import-tasks", { method: "POST", body: input }),
   });
   if (run.data) return <Results result={run.data} machine={offer.folder} onDone={onDone} />;
 
@@ -338,10 +332,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                 <span className="text-muted-foreground">{matchNote(project)}</span>
               </span>
               <Select
-                items={projectsHere.map((p) => ({
-                  value: p.id,
-                  label: p.title,
-                }))}
+                items={projectsHere.map((p) => ({ value: p.id, label: p.title }))}
                 value={target ?? ""}
                 onValueChange={(next) => next && setChoices((prev) => ({ ...prev, [project.id]: next }))}
               >
@@ -365,12 +356,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
           size="sm"
           disabled={chosen.size === 0 || unresolved || run.isPending}
           onClick={() =>
-            run.mutate({
-              machine: offer.folder,
-              taskIds: [...chosen],
-              mode,
-              projectMap: projectMap(targets),
-            })
+            run.mutate({ machine: offer.folder, taskIds: [...chosen], mode, projectMap: projectMap(targets) })
           }
         >
           {run.isPending ? <Spinner /> : null}
