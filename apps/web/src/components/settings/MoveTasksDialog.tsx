@@ -1,7 +1,8 @@
-import { taskLabel } from "@repo/contracts";
+import { TASK_STATUSES, taskLabel } from "@repo/contracts";
 import type { BackupMachine, ImportTasksInput, ImportTasksResult, MachineTasks, TransferMode } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { SearchIcon } from "lucide-react";
+import { useId, useState } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
 import {
@@ -13,13 +14,26 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { api } from "~/lib/api";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useBoard } from "~/state/queries";
-import { blockedReason, matchNote, projectMap, projectTargets, taskNote } from "./moveTasks.logic";
+import {
+  DEFAULT_MOVE_FILTERS,
+  type MoveFilters,
+  blockedReason,
+  filterOfferedTasks,
+  hiddenPickCount,
+  matchNote,
+  projectMap,
+  projectTargets,
+  selectAllState,
+  taskNote,
+} from "./moveTasks.logic";
 
 /** Brings tasks from another machine's latest backup onto this board: moved (the default) or copied. */
 export function MoveTasksDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -58,7 +72,10 @@ export function MoveTasksDialog({ open, onClose }: { open: boolean; onClose: () 
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
               Machine
               <Select
-                items={others.map((m) => ({ value: m.folder, label: machineLabel(m) }))}
+                items={others.map((m) => ({
+                  value: m.folder,
+                  label: machineLabel(m),
+                }))}
                 value={folder}
                 onValueChange={(next) => next && setMachine(next)}
               >
@@ -95,15 +112,35 @@ export function MoveTasksDialog({ open, onClose }: { open: boolean; onClose: () 
 const machineLabel = (m: BackupMachine) =>
   `${m.folder} · ${m.lastCommitAt ? `backed up ${formatRelativeTimeLabel(m.lastCommitAt)}` : "no backup yet"}`;
 
+const STATUS_FILTERS: Array<{ value: MoveFilters["status"]; label: string }> = [
+  { value: "not_done", label: "Not done" },
+  { value: "all", label: "All statuses" },
+  ...TASK_STATUSES,
+];
+
+/** What Clear filters shows: everything the backup offers. */
+const NO_FILTERS: MoveFilters = {
+  search: "",
+  project: "all",
+  status: "all",
+  hideUnavailable: false,
+  hideArchived: false,
+};
+
 function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) {
   const [mode, setMode] = useState<TransferMode>("move");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<MoveFilters>(DEFAULT_MOVE_FILTERS);
+  const switchId = useId();
   const board = useBoard();
   const projectsHere = (board.data?.projects ?? []).filter((p) => p.archivedAt === null);
   const run = useMutation({
     mutationFn: (input: ImportTasksInput) =>
-      api<ImportTasksResult>("/api/backup/import-tasks", { method: "POST", body: input }),
+      api<ImportTasksResult>("/api/backup/import-tasks", {
+        method: "POST",
+        body: input,
+      }),
   });
   if (run.data) return <Results result={run.data} machine={offer.folder} onDone={onDone} />;
 
@@ -113,13 +150,24 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
   const chosen = new Set([...picked].filter((id) => selectable.has(id)));
   const targets = projectTargets(offer.projects, offer.tasks, chosen, choices);
   const unresolved = targets.some((t) => t.target === null);
-  const toggle = (id: string, on: boolean) =>
+  const shown = filterOfferedTasks(offer.tasks, filters, mode);
+  const allState = selectAllState(shown, chosen, mode);
+  const hiddenPicks = hiddenPickCount(shown, chosen);
+  const setFilter = <K extends keyof MoveFilters>(key: K, value: MoveFilters[K]) =>
+    setFilters((prev) => ({ ...prev, [key]: value }));
+  const toggle = (ids: readonly string[], on: boolean) =>
     setPicked((prev) => {
       const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
+  const projectFilters = [
+    { value: "all", label: "All projects" },
+    ...offer.projects.map((p) => ({ value: p.id, label: p.title })),
+  ];
 
   return (
     <div className="flex flex-col gap-3">
@@ -146,31 +194,139 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
       {offer.tasks.length === 0 ? (
         <p className="text-muted-foreground">{offer.folder}'s backup has no tasks.</p>
       ) : (
-        <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
-          {offer.tasks.map((task) => {
-            const blocked = blockedReason(task, mode);
-            return (
-              <li key={task.taskId} className="flex items-start gap-2.5 px-3 py-2 text-xs">
-                <input
-                  type="checkbox"
-                  aria-label={`Pick ${taskLabel(task)}`}
-                  className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
-                  checked={chosen.has(task.taskId)}
-                  disabled={blocked !== null || run.isPending}
-                  onChange={(event) => toggle(task.taskId, event.currentTarget.checked)}
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">
-                    {taskLabel(task)} {task.title}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {blocked ?? taskNote(task, titles.get(task.projectId) ?? null)}
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <InputGroup className="min-w-48 flex-1">
+              <InputGroupAddon>
+                <SearchIcon aria-hidden />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="Search tasks"
+                placeholder="Search by #number or title"
+                size="sm"
+                type="search"
+                value={filters.search}
+                onChange={(event) => setFilter("search", event.currentTarget.value)}
+              />
+            </InputGroup>
+            <Select
+              items={projectFilters}
+              value={filters.project}
+              onValueChange={(next) => next && setFilter("project", next)}
+            >
+              <SelectTrigger size="sm" aria-label="Project" className="w-auto min-w-36 flex-1 sm:flex-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {projectFilters.map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Select
+              items={STATUS_FILTERS}
+              value={filters.status}
+              onValueChange={(next) => next && setFilter("status", next)}
+            >
+              <SelectTrigger size="sm" aria-label="Status" className="w-auto min-w-32 flex-1 sm:flex-none">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {STATUS_FILTERS.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <span className="flex items-center gap-2">
+              <Switch
+                id={`${switchId}-hideUnavailable`}
+                size="sm"
+                checked={filters.hideUnavailable}
+                onCheckedChange={(on) => setFilter("hideUnavailable", on)}
+              />
+              <label className="cursor-pointer" htmlFor={`${switchId}-hideUnavailable`}>
+                Hide unavailable
+              </label>
+            </span>
+            <span className="flex items-center gap-2">
+              <Switch
+                id={`${switchId}-hideArchived`}
+                size="sm"
+                checked={filters.hideArchived}
+                onCheckedChange={(on) => setFilter("hideArchived", on)}
+              />
+              <label className="cursor-pointer" htmlFor={`${switchId}-hideArchived`}>
+                Hide archived there
+              </label>
+            </span>
+            <span className="text-muted-foreground sm:ml-auto">
+              Showing {shown.length} of {offer.tasks.length}
+              {hiddenPicks > 0 ? ` · ${hiddenPicks} picked ${hiddenPicks === 1 ? "isn't" : "aren't"} shown` : ""}
+            </span>
+          </div>
+          <div className="overflow-hidden rounded-md border">
+            {shown.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-3 py-6 text-xs text-muted-foreground">
+                No tasks match
+                <Button size="xs" variant="outline" onClick={() => setFilters(NO_FILTERS)}>
+                  Clear filters
+                </Button>
+              </div>
+            ) : (
+              <>
+                <label className="flex cursor-pointer items-center gap-2.5 border-b bg-muted/40 px-3 py-2 text-xs">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 shrink-0 cursor-pointer accent-primary"
+                    ref={(el) => {
+                      if (el) el.indeterminate = allState === "some";
+                    }}
+                    checked={allState === "all"}
+                    disabled={run.isPending || shown.every((t) => blockedReason(t, mode))}
+                    onChange={() =>
+                      toggle(
+                        shown.filter((t) => !blockedReason(t, mode)).map((t) => t.taskId),
+                        allState !== "all",
+                      )
+                    }
+                  />
+                  Select all shown
+                </label>
+                <ul className="max-h-72 divide-y overflow-y-auto">
+                  {shown.map((task) => {
+                    const blocked = blockedReason(task, mode);
+                    return (
+                      <li key={task.taskId} className="flex items-start gap-2.5 px-3 py-2 text-xs">
+                        <input
+                          type="checkbox"
+                          aria-label={`Pick ${taskLabel(task)}`}
+                          className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
+                          checked={chosen.has(task.taskId)}
+                          disabled={blocked !== null || run.isPending}
+                          onChange={(event) => toggle([task.taskId], event.currentTarget.checked)}
+                        />
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">
+                            {taskLabel(task)} {task.title}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {blocked ?? taskNote(task, titles.get(task.projectId) ?? null)}
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
       )}
       {targets.length > 0 ? (
         <div className="flex flex-col gap-2">
@@ -182,7 +338,10 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                 <span className="text-muted-foreground">{matchNote(project)}</span>
               </span>
               <Select
-                items={projectsHere.map((p) => ({ value: p.id, label: p.title }))}
+                items={projectsHere.map((p) => ({
+                  value: p.id,
+                  label: p.title,
+                }))}
                 value={target ?? ""}
                 onValueChange={(next) => next && setChoices((prev) => ({ ...prev, [project.id]: next }))}
               >
@@ -206,7 +365,12 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
           size="sm"
           disabled={chosen.size === 0 || unresolved || run.isPending}
           onClick={() =>
-            run.mutate({ machine: offer.folder, taskIds: [...chosen], mode, projectMap: projectMap(targets) })
+            run.mutate({
+              machine: offer.folder,
+              taskIds: [...chosen],
+              mode,
+              projectMap: projectMap(targets),
+            })
           }
         >
           {run.isPending ? <Spinner /> : null}

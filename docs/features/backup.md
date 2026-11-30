@@ -297,6 +297,13 @@ from; running tasks on another machine is #12.
   that board: its `moved_to_json` is set, or the latest transfer of it in any folder's `transfers.json` took it off
   that folder before it has acted on it (`movedAwayIn`). It is open elsewhere, so it is moved from there; copying it
   warns.
+- **Picking.** The offer is filtered in the browser (`filterOfferedTasks` in `moveTasks.logic.ts`): a search
+  (`#12` or `12` matches that number, other text matches titles holding every word), a project, a status ("Not
+  done" and "All statuses" besides the columns), and switches that hide unavailable tasks (those `blockedReason`
+  rejects for the current mode, so switching Move/Copy changes them) and tasks archived there. The defaults show
+  open work only: not done, available, not archived. The list runs newest first. "Select all shown" picks the
+  selectable tasks the filters show; picks stay picked when a filter hides them, count toward the button and the
+  project mapping, and the list says how many aren't shown. Filters reset with the machine and aren't saved.
 - **Transfers.** A move also records a `task_transfers` row (`TaskTransfer` in contracts: transfer id, task, source
   folder and instance id, its number and `updated_at` there, this machine's name, instance id and number for it,
   time). The table is dumped as this machine's `transfers.json`, and the import starts a backup run so it is pushed.

@@ -69,8 +69,11 @@ machine's folder (this machine's by default) and a commit, then either:
 
 To carry on with tasks on another machine (the desktop at home, the laptop on the road), back both machines up to
 the same repo, then on the machine you're switching to open **Settings → Board → Data → Move tasks…**. Pick the
-other machine (the list says how old its last backup is: anything done there since isn't in it), tick the tasks
-and choose:
+other machine (the list says how old its last backup is: anything done there since isn't in it). The task list
+starts on open work, newest first: done tasks, tasks archived there and ones that can't come over are hidden until
+you change the filters above it. Search by number (`#57`) or title, narrow it to a project or status, and use
+**Select all shown** to tick everything the filters show; tasks you ticked stay ticked when a filter hides them.
+Tick the tasks and choose:
 
 - **Move** (the default): the tasks come onto this board, and the other machine archives its copies at its next
   backup run. Their cards there say where they went ("Moved to laptop #57"). If one changed there after the backup
