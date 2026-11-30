@@ -14,6 +14,25 @@ export type TaskPanelLayout = "panel" | "window";
 export const SECTION_IDS = [
   "labels",
   "sessions",
+  "links",
+  "review",
+  "autopilot",
+  "plan",
+  "details",
+  "usage",
+  "relations",
+  "activity",
+] as const;
+
+export type SectionId = (typeof SECTION_IDS)[number];
+
+/**
+ * The default order before #3 changed it. Layouts saved by then without an order of their own are pinned to this one
+ * (see migrateTaskPanelPrefs), so only a first-time install gets the new default.
+ */
+export const LEGACY_SECTION_ORDER: SectionId[] = [
+  "labels",
+  "sessions",
   "usage",
   "links",
   "relations",
@@ -22,9 +41,7 @@ export const SECTION_IDS = [
   "plan",
   "details",
   "activity",
-] as const;
-
-export type SectionId = (typeof SECTION_IDS)[number];
+];
 
 export const SECTION_TITLES: Record<SectionId, string> = {
   labels: "Labels",
@@ -108,8 +125,10 @@ export function normalizeSectionLayout(stored: {
   const hidden = known(stored.hidden);
   const beforeSessions = order.length > 0 && !order.includes("sessions");
   if (beforeSessions && hidden.includes("links")) hidden.push("sessions");
+  const hadOrder = order.length > 0;
   for (const id of SECTION_IDS.filter((section) => !order.includes(section))) {
-    const anchor = SECTION_ANCHORS[id];
+    // Anchors only place a section into an order the user saved; with none, the default order stands.
+    const anchor = hadOrder ? SECTION_ANCHORS[id] : undefined;
     const at = anchor ? order.indexOf(anchor) : -1;
     if (at >= 0) order.splice(at, 0, id);
     else order.push(id);

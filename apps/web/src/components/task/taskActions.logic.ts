@@ -1,4 +1,5 @@
 import type { TaskDetail } from "@repo/contracts";
+import { LEGACY_SECTION_ORDER } from "./sections.logic";
 
 /**
  * More-menu actions that can be pinned beside the title, in menu order. Submenus (move, close as)
@@ -25,13 +26,25 @@ export const DEFAULT_PINS: PinnableAction[] = ["jump"];
 
 /**
  * Upgrades the stored task panel prefs. Version 0 predates the jump action, so it gets it pinned like a new browser
- * does (it can be unpinned again); everything else is kept as saved.
+ * does (it can be unpinned again). Versions before 2 had no say in the default section order, which then changed (#3):
+ * a layout without a saved order keeps the old one, so only a first-time install gets the new default.
  */
 export function migrateTaskPanelPrefs(persisted: unknown, version: number): Record<string, unknown> {
   const old = (typeof persisted === "object" && persisted !== null ? persisted : {}) as Record<string, unknown>;
-  if (version >= 1) return old;
-  const pins = Array.isArray(old.pinnedActions) ? old.pinnedActions : [];
-  return { ...old, pinnedActions: normalizePins([...pins, "jump"]) };
+  let next = old;
+  if (version < 1) {
+    const pins = Array.isArray(old.pinnedActions) ? old.pinnedActions : [];
+    next = { ...next, pinnedActions: normalizePins([...pins, "jump"]) };
+  }
+  if (version < 2) {
+    const sections = (typeof old.sections === "object" && old.sections !== null ? old.sections : {}) as Record<
+      string,
+      unknown
+    >;
+    const hasOrder = Array.isArray(sections.order) && sections.order.length > 0;
+    if (!hasOrder) next = { ...next, sections: { ...sections, order: [...LEGACY_SECTION_ORDER] } };
+  }
+  return next;
 }
 
 /** Pinnable actions the More menu lists for this task. */

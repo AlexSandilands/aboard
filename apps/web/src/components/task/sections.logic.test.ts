@@ -85,11 +85,21 @@ describe("normalizeSectionLayout", () => {
       "sessions",
       "usage",
       "links",
-      "relations",
-      "autopilot",
       "review",
+      "autopilot",
       "details",
+      "relations",
     ]);
+  });
+
+  it("places Sessions and Usage before Links in a saved order that lacks them, but not in the default", () => {
+    expect(normalizeSectionLayout({ order: ["labels", "links", "plan"] }).order.slice(0, 4)).toEqual([
+      "labels",
+      "sessions",
+      "usage",
+      "links",
+    ]);
+    expect(normalizeSectionLayout({}).order.slice(0, 3)).toEqual(["labels", "sessions", "links"]);
   });
 
   it("keeps known hidden ids in default order and only boolean collapsed choices", () => {
@@ -205,11 +215,11 @@ describe("collapsedByDefault", () => {
     const empty = task();
     expect(SECTION_IDS.filter((id) => collapsedByDefault(id, empty))).toEqual([
       "sessions",
-      "usage",
       "links",
-      "relations",
       "review",
       "details",
+      "usage",
+      "relations",
       "activity",
     ]);
   });
@@ -488,11 +498,11 @@ describe("section columns", () => {
     expect(sectionsInColumn(SECTION_IDS, "rail")).toEqual([
       "labels",
       "sessions",
-      "usage",
       "links",
-      "relations",
-      "autopilot",
       "review",
+      "autopilot",
+      "usage",
+      "relations",
     ]);
   });
 
@@ -532,15 +542,15 @@ describe("section columns", () => {
     const columns = { plan: "rail", usage: "main" } as const;
     expect(sectionColumn(columns, "plan")).toBe("rail");
     expect(sectionColumn(columns, "details")).toBe("main");
-    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["usage", "details", "activity"]);
+    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["details", "usage", "activity"]);
     expect(sectionsInColumn(SECTION_IDS, "rail", columns)).toEqual([
       "labels",
       "sessions",
       "links",
-      "relations",
-      "autopilot",
       "review",
+      "autopilot",
       "plan",
+      "relations",
     ]);
   });
 
@@ -551,12 +561,12 @@ describe("section columns", () => {
     expect(sectionsInColumn(moved.order, "rail", moved.columns)).toEqual([
       "labels",
       "sessions",
-      "usage",
       "details",
       "links",
-      "relations",
-      "autopilot",
       "review",
+      "autopilot",
+      "usage",
+      "relations",
     ]);
     expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "activity"]);
   });

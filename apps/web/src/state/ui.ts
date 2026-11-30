@@ -272,7 +272,7 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
     },
     {
       name: storageKey("task-panel"),
-      version: 1,
+      version: 2,
       migrate: migrateTaskPanelPrefs,
       partialize: ({ pinnedActions, sections }) => ({ pinnedActions, sections }),
     },
