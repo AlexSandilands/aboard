@@ -11,7 +11,7 @@ code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|autopilot|crowded|branches|machine|handback|none]`. This checkout's server on
+- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|autopilot|crowded|branches|machine|handback|none]`. This checkout's server on
   a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
   web, server or contracts changes, and anything that writes.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
@@ -56,6 +56,8 @@ Seeds (`apps/server/src/dev/seeds.ts`):
 - `dense`: for checking rendering cost. A project with twenty cards in every column, one with an epic whose children
   span every column, fifteen cards spread across the columns beside the same fifteen in backlog, and a single card.
   Pair it with `--prod`.
+- `huge`: six projects of a hundred cards each across every column, each with an epic: the most a snapshot
+  transition has to capture, for checking that opening the panel stays smooth and flash-free. Pair it with `--prod`.
 - `machine`: for work on a connected machine, with `--runner --pollers`. One project whose repository the sandbox's
   runner already has a clone of (a bare `origin` in the data dir, no network), three planned tasks, and two custom
   automations in Preview: an agent on In progress and a script on Review. Pair the runner

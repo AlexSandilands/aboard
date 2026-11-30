@@ -19,7 +19,7 @@ import { createContext } from "../context.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
-import type { Db } from "../db/database.ts";
+import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 
 /**
@@ -1423,6 +1423,48 @@ const dense: Scenario = (s, opts) => {
 };
 
 /**
+ * A very large board, where snapshot motion has the most to capture: six projects of a hundred cards each, spread
+ * over every column, every project with an epic whose children span the columns. For checking that opening the
+ * panel stays smooth (and flash-free) when the transition snapshots hundreds of cards.
+ */
+const huge: Scenario = (s, opts) => {
+  const statuses: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
+  const labelSets = [["frontend"], ["backend", "perf"], ["bug"], ["docs", "frontend", "ux"], []];
+  const icons = [
+    { name: "shopping-cart", color: "blue" },
+    { name: "credit-card", color: "green" },
+    { name: "server", color: "violet" },
+    { name: "smartphone", color: "amber" },
+    { name: "book-open", color: "sky" },
+    { name: "chart-line", color: "teal" },
+  ] as const;
+  for (const [p, icon] of icons.entries()) {
+    const project = s.projects.create({
+      title: `Project ${p + 1}`,
+      workspaceRoot: p === 0 ? opts.workspaceRoot : undefined,
+      icon: { kind: "lucide", ...icon },
+    });
+    const epic = s.tasks.create({
+      projectId: project.id,
+      title: `Epic ${p + 1}`,
+      description: "An epic with children in every column.",
+      kind: "epic",
+      actor: AGENT,
+    }).id;
+    for (let i = 0; i < 100; i++) {
+      const n = p * 100 + i + 1;
+      addTask(s, project.id, {
+        title: `Card ${n}: ${i % 3 === 0 ? "a longer title that wraps onto a second line of the card" : "short title"}`,
+        status: statuses[i % statuses.length]!,
+        labels: labelSets[n % labelSets.length],
+        links: n % 4 === 0 ? [`SHOP-${100 + n}`] : undefined,
+        epicId: i < 10 ? epic : undefined,
+      });
+    }
+  }
+};
+
+/**
  * The showcase board with Autopilot set up, for Settings → Autopilot: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
  * draft to review, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
@@ -1844,6 +1886,7 @@ export const SCENARIOS = {
   social,
   stats,
   dense,
+  huge,
   autopilot,
   crowded,
 } satisfies Record<string, Scenario>;
@@ -1887,7 +1930,9 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
   try {
     // Every scenario's tasks link tickets, which need a system to belong to.
     ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
-    SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts });
+    // One transaction for the whole board: each service write joins it rather than committing on its own, which on a
+    // Windows runner cost a sync to disk per write (the `huge` board makes over a thousand).
+    transaction(ctx.db, () => SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }));
     // Usage is priced from a seeded LiteLLM list, so the sandbox never needs to fetch one.
     seedModelPrices(dirname(dbPath));
     if (scenario === "stats") {
