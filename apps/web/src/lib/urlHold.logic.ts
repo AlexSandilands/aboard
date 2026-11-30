@@ -10,6 +10,25 @@ export interface UrlHold {
   drop(): void;
 }
 
+/** What `whenReady` needs of a View Transition. */
+interface Readies {
+  ready: Promise<unknown>;
+}
+
+/**
+ * Calls `done` once `transition` is ready or skipped, unless another transition has taken over by then: a transition
+ * started over a running one skips it, and the new one is still capturing its snapshots. Then it waits for that one
+ * instead, and so on. `active` is the transition running now (`document.activeViewTransition`).
+ */
+export function whenReady(transition: Readies, active: () => Readies | null | undefined, done: () => void) {
+  const settled = () => {
+    const next = active();
+    if (next && next !== transition) whenReady(next, active, done);
+    else done();
+  };
+  transition.ready.then(settled, settled);
+}
+
 /**
  * Wraps `history`'s pushState and replaceState so their writes can be held back and made later, in order (see
  * installUrlHold in boardMotion.ts for why). Outside a hold they write straight through.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wrapUrlWrites } from "./urlHold.logic";
+import { whenReady, wrapUrlWrites } from "./urlHold.logic";
 
 /** A fake History that records the URLs written, and a timer whose callbacks run when the test says. */
 function setup() {
@@ -62,5 +62,54 @@ describe("wrapUrlWrites", () => {
     expect(written).toEqual([]);
     history.pushState(null, "", "/");
     expect(written).toEqual(["push /"]);
+  });
+});
+
+/** A transition whose `ready` the test settles. */
+function transition() {
+  let settle!: (ok: boolean) => void;
+  const ready = new Promise<void>(
+    (resolve, reject) => (settle = (ok) => (ok ? resolve() : reject(new Error("skipped")))),
+  );
+  return { ready, settle };
+}
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("whenReady", () => {
+  it("calls back once the transition is ready, or skipped with none running after it", async () => {
+    for (const ok of [true, false]) {
+      const t = transition();
+      let done = 0;
+      whenReady(
+        t,
+        () => null,
+        () => done++,
+      );
+      await flush();
+      expect(done).toBe(0);
+      t.settle(ok);
+      await flush();
+      expect(done).toBe(1);
+    }
+  });
+
+  it("waits for the transition that skipped it to be ready", async () => {
+    const first = transition();
+    const second = transition();
+    let active: ReturnType<typeof transition> | null = first;
+    let done = 0;
+    whenReady(
+      first,
+      () => active,
+      () => done++,
+    );
+    // The second starts over the first, which is skipped while the second still captures its snapshots.
+    active = second;
+    first.settle(false);
+    await flush();
+    expect(done).toBe(0);
+    second.settle(true);
+    await flush();
+    expect(done).toBe(1);
   });
 });

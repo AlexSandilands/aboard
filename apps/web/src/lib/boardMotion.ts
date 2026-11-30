@@ -4,7 +4,7 @@
  * what is on screen from their old boxes to their new ones. The router starts the panel's transition (router.tsx),
  * `startSidebarTransition` the sidebar's, and index.css styles them.
  */
-import { wrapUrlWrites, type UrlHold } from "./urlHold.logic";
+import { whenReady, wrapUrlWrites, type UrlHold } from "./urlHold.logic";
 
 /**
  * Whether the browser has what snapshot motion uses: transition types (the router ignores `types` without them and
@@ -169,8 +169,8 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
       releaseUrlWrites();
       return release();
     }
-    // Before the animations start, ready or not.
-    transition.ready.then(releaseUrlWrites, releaseUrlWrites);
+    // Before the animations start, ready or not, and never while a transition that took over is still capturing.
+    whenReady(transition, () => document.activeViewTransition, releaseUrlWrites);
     // A skipped transition rejects `ready`; there is nothing to animate then.
     transition.ready.then(
       () => animate(transition),

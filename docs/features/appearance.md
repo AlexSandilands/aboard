@@ -307,7 +307,7 @@ pressure from hundreds of snapshots; the board's size makes no difference.)
 
 So on a navigation that will run a panel transition, the router's `onBeforeNavigate` (which fires before the history's
 microtask) calls `holdUrlWrites`, and `prepareBoardTransition` releases the held writes, in order, when the transition's
-`ready` settles; a fallback releases them after a second should no transition start. `installUrlHold` wraps
+`ready` settles (or, when another transition skipped it, once that one is ready: `whenReady`); a fallback releases them after a second should no transition start. `installUrlHold` wraps
 `history.pushState` and `replaceState` for this (`wrapUrlWrites` in `lib/urlHold.logic.ts`) before the router creates
 its history, which keeps the methods it finds as the browser's own. The router's location changes at once; only the
 address bar and `window.location` lag, by about 70 ms. Back or forward while a write is held drops it, since the router
