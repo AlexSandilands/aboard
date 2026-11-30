@@ -73,7 +73,8 @@ export function ReleaseNotesDialog({
 
   return (
     <Dialog open={dialog !== null} onOpenChange={onOpenChange}>
-      <DialogPopup className="h-[min(40rem,100%)] max-w-3xl" bottomStickOnMobile>
+      {/* Sized against the viewport: a % height in the popup's auto grid row resolves as auto and defeats the centring. */}
+      <DialogPopup className="h-[min(40rem,calc(100dvh-3rem))] max-w-3xl" bottomStickOnMobile>
         {dialog ? (
           <ReleaseNotesContent
             key={attempt}
