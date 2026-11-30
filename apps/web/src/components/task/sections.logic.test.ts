@@ -92,6 +92,16 @@ describe("normalizeSectionLayout", () => {
     ]);
   });
 
+  it("places Sessions and Usage before Links in a saved order that lacks them, but not in the default", () => {
+    expect(normalizeSectionLayout({ order: ["labels", "links", "plan"] }).order.slice(0, 4)).toEqual([
+      "labels",
+      "sessions",
+      "usage",
+      "links",
+    ]);
+    expect(normalizeSectionLayout({}).order.slice(0, 3)).toEqual(["labels", "sessions", "links"]);
+  });
+
   it("keeps known hidden ids in default order and only boolean collapsed choices", () => {
     const layout = normalizeSectionLayout({
       hidden: ["review", "bogus", "labels", "review"],

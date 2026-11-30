@@ -114,7 +114,6 @@ describe("migrateTaskPanelPrefs", () => {
   });
   it("gives a layout with no stored prefs the new default order", () => {
     expect(normalizeSectionLayout({}).order).toEqual([...SECTION_IDS]);
-    expect(SECTION_IDS.slice(0, 5)).toEqual(["labels", "sessions", "links", "review", "autopilot"]);
   });
   it("starts new browsers with jump pinned", () => {
     expect(DEFAULT_PINS).toEqual(["jump"]);

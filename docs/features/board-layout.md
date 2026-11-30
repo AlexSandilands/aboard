@@ -279,7 +279,7 @@ re-validated on read (`normalizeSectionLayout`): unknown ids are dropped and sec
 appended, except Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
 had them, since it used to be part of Links). There was once a separate Automation section; it is part of Autopilot now,
 so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Autopilot keeps its own.
-The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Autopilot, Local review, Plan, Details, Activity): the task-panel store is at version 2, and its migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so only a first-time install gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
+The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Autopilot, Local review, Plan, Details, Activity): the task-panel store is at version 2, and its migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
 
 The Autopilot section (`AutopilotSection`) is where a task's Autopilot settings and runs are. Its first part is
 `AutopilotFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Autopilot
