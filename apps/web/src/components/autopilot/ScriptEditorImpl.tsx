@@ -52,13 +52,24 @@ const theme = EditorView.theme({
     maxHeight: "28rem",
   },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6", overflow: "auto" },
   ".cm-content": { padding: "8px 0", caretColor: "var(--foreground)" },
   ".cm-line": { padding: "0 10px" },
-  ".cm-gutters": {
-    backgroundColor: "transparent",
+  // The gutter is sticky, so code scrolled sideways slides behind it: it must be opaque (the frame's own surface, set
+  // in ScriptEditor) and end in a divider. CodeMirror's light base theme sets its own border, so that is overridden too.
+  ".cm-scroller": {
+    fontFamily: "var(--font-mono)",
+    lineHeight: "1.6",
+    overflow: "auto",
+    minHeight: "inherit",
+  },
+  "&.cm-editor .cm-gutters, &.cm-editor .cm-gutters.cm-gutters-before": {
+    backgroundColor: "var(--script-editor-bg, var(--background))",
     color: "var(--muted-foreground)",
     border: "none",
+    borderRight: "1px solid color-mix(in srgb, var(--input) 70%, transparent)",
+    // CodeMirror sizes the gutter to the text with an inline min-height, and pins the scroller's items to the top,
+    // so only !important lets it fill the editor's minimum height (inherited from the scroller) on short scripts.
+    minHeight: "inherit !important",
     paddingLeft: "4px",
   },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 4px", minWidth: "2.5ch", opacity: "0.6" },

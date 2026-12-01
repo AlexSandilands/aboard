@@ -44,7 +44,10 @@ export function ScriptEditor({
   );
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-input bg-background shadow-xs/5 ring-ring/24 transition-shadow has-[.cm-focused,textarea:focus-visible]:border-ring has-[.cm-focused,textarea:focus-visible]:ring-[3px] dark:bg-input/32">
+    // --script-editor-bg is opaque on purpose: the editor's sticky line-number gutter paints it, so code scrolled
+    // sideways passes behind the numbers instead of showing through. Dark mode tints the background rather than
+    // using a translucent input colour for the same reason.
+    <div className="relative overflow-hidden rounded-lg border border-input bg-(--script-editor-bg) shadow-xs/5 ring-ring/24 transition-shadow [--script-editor-bg:var(--background)] has-[.cm-focused,textarea:focus-visible]:border-ring has-[.cm-focused,textarea:focus-visible]:ring-[3px] dark:[--script-editor-bg:color-mix(in_srgb,var(--color-input)_32%,var(--background))]">
       {header ? <div className="border-b border-input/70 px-2 py-1.5">{header}</div> : null}
       <Suspense
         fallback={
