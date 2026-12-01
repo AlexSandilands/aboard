@@ -114,7 +114,7 @@ do or archived) comes back to the board by itself once nothing works on it there
    And it can be allowed **auto-merge** (`autoMerge: "on"` on `create_task` / `add_to_backlog` / `update_task`;
    `"off"` or `"default"` takes it back): then `merge_task_pr(task)` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
-   Review, its local review and Autopilot's review are finished and clean, nobody requested changes, its checks pass
+   Review, its local review and Autopilot's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly. Fix what it names or wait; never merge with `gh` or `git` instead. When several flagged
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Autopilot's
    **Merge ready PRs** with **Into main**, Autopilot merges flagged tasks by itself once they pass that same check,
