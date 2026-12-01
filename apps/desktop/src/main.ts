@@ -421,6 +421,7 @@ function buildTrayMenu(): Menu {
   const dark = menuIsDark();
   const update = updater.state;
   const updateItem = updateMenuItem(update);
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Electron's factory returns a real Menu; the rule only trusts `new Menu()`
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
     {

@@ -171,7 +171,7 @@ function applyCurrent(suppressTransitions: boolean) {
   reportToDesktop(selection, custom, background);
   if (suppressTransitions) {
     // Force a reflow so no-transitions applies before it is removed.
-    void root.offsetHeight;
+    root.getBoundingClientRect();
     requestAnimationFrame(() => root.classList.remove("no-transitions"));
   }
 }

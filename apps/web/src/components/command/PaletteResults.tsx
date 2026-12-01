@@ -34,6 +34,12 @@ export function enabledItemValues(groups: ReadonlyArray<PaletteGroup>): string[]
   return groups.flatMap((group) => group.items.filter((item) => !item.disabled).map((item) => item.value));
 }
 
+/** Each enabled item's index among `enabledItemValues`, per group and item; disabled items get none. */
+function itemIndices(groups: ReadonlyArray<PaletteGroup>): ReadonlyArray<ReadonlyArray<number | null>> {
+  let next = 0;
+  return groups.map((group) => group.items.map((item) => (item.disabled ? null : next++)));
+}
+
 export function PaletteEmptyState({ children }: { children: ReactNode }) {
   return <div className="py-10 text-center text-sm text-muted-foreground">{children}</div>;
 }
@@ -44,20 +50,21 @@ export function PaletteResults(props: { groups: ReadonlyArray<PaletteGroup>; emp
       <PaletteEmptyState>{props.emptyStateMessage}</PaletteEmptyState>
     );
   }
-  let index = 0;
+  const indices = itemIndices(props.groups);
   return (
     <CommandList>
       {props.groups.map((group, groupIndex) =>
         group.items.length === 0 ? null : (
           <div key={group.value} role="group" className={groupIndex > 0 ? "pt-1.5" : undefined}>
             {group.label ? <CommandListHeading>{group.label}</CommandListHeading> : null}
-            {group.items.map((item) =>
-              item.disabled ? (
+            {group.items.map((item, itemIndex) => {
+              const index = indices[groupIndex]![itemIndex];
+              return index == null ? (
                 <DisabledRow item={item} key={item.value} />
               ) : (
-                <ItemRow item={item} key={item.value} index={index++} />
-              ),
-            )}
+                <ItemRow item={item} key={item.value} index={index} />
+              );
+            })}
           </div>
         ),
       )}

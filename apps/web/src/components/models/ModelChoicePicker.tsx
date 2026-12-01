@@ -24,11 +24,17 @@ import {
 } from "./choicePicker.logic";
 import { EffortColumn } from "./EffortColumn";
 import { ModelPicker } from "./ModelPicker";
-import type { PickerIcon, PickerModel } from "./modelPicker.logic";
+import type { PickerIcon } from "./modelPicker.logic";
 
 /** Asks the CLIs for their models only once one is added: the scan starts the CLI. */
 const hasHarness = (settings: OperationSettings | undefined) =>
   !!settings?.providers.some((p) => p.id !== "t3-code" && p.enabled);
+
+/** `build` run on the first call only, then its result. */
+function lazy<T>(build: () => T): () => T {
+  let built: { value: T } | null = null;
+  return () => (built ??= { value: build() }).value;
+}
 
 /**
  * The shared picker for a ModelChoice: inherit, a tier, a custom model, or one provider's model with its effort.
@@ -75,8 +81,7 @@ export function ModelChoicePicker({
     lockedProvider,
   };
   // Built only while the popup is open (ModelPicker calls it then), and once per render.
-  let built: PickerModel | null = null;
-  const model = () => (built ??= choicePickerModel(input));
+  const model = lazy(() => choicePickerModel(input));
   const explicit = value && value !== INHERIT && "provider" in value ? value : null;
   const trigger = choiceTrigger(
     value,
@@ -172,9 +177,8 @@ export function CliModelPicker({
   if (!settings) return null;
   const saved = model?.trim() || null;
   const value: ModelChoice | null = saved ? { provider: harness, model: saved } : null;
-  let built: PickerModel | null = null;
-  const picker = () =>
-    (built ??= choicePickerModel({
+  const picker = lazy(() =>
+    choicePickerModel({
       settings,
       scanned: scanned.data,
       value,
@@ -183,7 +187,8 @@ export function CliModelPicker({
       inherit: null,
       lockedProvider: harness,
       defaultLabel: defaultLabel ?? null,
-    }));
+    }),
+  );
   const pick: PickedChoice = { kind: "model", provider: harness, model: saved };
   const name = saved ? (findScanned(scanned.data, harness, saved)?.label ?? saved) : null;
   return (

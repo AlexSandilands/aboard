@@ -300,7 +300,7 @@ function withThemeTokenProbeSession<Result>(run: () => Result): Result {
   } finally {
     // Flush every restored token while transitions are still suppressed. The
     // browser never gets a paint opportunity between the probe and restore.
-    void window.getComputedStyle(root).color;
+    window.getComputedStyle(root).getPropertyValue("color");
     if (!wasAlreadyProbing) root.removeAttribute(THEME_TOKEN_PROBE_ATTRIBUTE);
   }
 }

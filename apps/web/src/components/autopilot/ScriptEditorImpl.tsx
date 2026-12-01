@@ -15,7 +15,7 @@ import { Compartment, EditorSelection, EditorState, type Extension } from "@code
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import type { CustomScriptLanguage } from "@repo/contracts";
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Inserter } from "./InsertChips";
 
 // The editor behind ScriptEditor. It is a separate file so CodeMirror stays out of the main bundle: the board only
@@ -96,7 +96,9 @@ export default function ScriptEditorImpl({
   const languageSlot = useRef(new Compartment());
   // The newest callback, so the view made once never calls a stale one.
   const changed = useRef(onChange);
-  changed.current = onChange;
+  useLayoutEffect(() => {
+    changed.current = onChange;
+  });
 
   useEffect(() => {
     // Tab indents; Escape lets the next Tab leave the editor, so a keyboard user is never stuck in it.

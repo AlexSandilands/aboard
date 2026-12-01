@@ -184,7 +184,7 @@ describe("replaying a machine's log", () => {
   });
 
   it("gives back the tasks of a machine whose database was replaced", async () => {
-    const { board, runner, machine, task, sync, onBoard } = await setup();
+    const { board, runner, machine, sync, onBoard } = await setup();
     // A reinstall with the data dir wiped: another log, and nothing held.
     runner.db.exec(
       "DELETE FROM working_copies; DELETE FROM change_log; UPDATE runner_state SET value = 'another-log' WHERE key = 'epoch'",
@@ -196,7 +196,6 @@ describe("replaying a machine's log", () => {
       lost: true,
     });
     expect(board.services.holds.position(machine.id)).toMatchObject({ epoch: "another-log", appliedLogId: 0 });
-    void task;
   });
 });
 
