@@ -211,7 +211,7 @@ describe("a run for a task a machine holds", () => {
   it(
     "says on the run which of the task's branches has commits the machine can't see",
     async () => {
-      const { board, repo, task, patches, start } = await setup();
+      const { board, repo, task, patches } = await setup();
       git(repo.checkout, "checkout", "--quiet", "feature");
       git(repo.checkout, "commit", "--quiet", "--allow-empty", "-m", "not pushed");
       git(repo.checkout, "checkout", "--quiet", "main");
@@ -246,7 +246,6 @@ describe("a run for a task a machine holds", () => {
       expect(details.slice(1).every((d) => d.includes("Ran headless on engine: T3 Code isn't running there."))).toBe(
         true,
       );
-      void start;
     },
     PROCESS_TEST_TIMEOUT,
   );

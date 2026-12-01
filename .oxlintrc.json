@@ -16,6 +16,8 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
+    // Repeats exhaustive-deps (above), so every effect we leave out deps on deliberately would need a second suppression.
+    "react/exhaustive-effect-dependencies": "off",
     "react/react-in-jsx-scope": "off",
     "import/no-cycle": "error",
     "typescript/no-explicit-any": "error",

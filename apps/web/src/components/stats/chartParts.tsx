@@ -220,7 +220,7 @@ export function Legend({
                   // Restarted on the element itself: remounting the button to replay it would drop keyboard focus.
                   const button = event.currentTarget;
                   button.classList.remove("legend-refused");
-                  void button.offsetWidth;
+                  button.getBoundingClientRect();
                   button.classList.add("legend-refused");
                   setHint(true);
                   clearTimeout(timer.current);

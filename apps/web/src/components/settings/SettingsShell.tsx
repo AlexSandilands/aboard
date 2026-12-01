@@ -306,7 +306,7 @@ function flashElement(element: HTMLElement) {
   window.clearTimeout(flashTimers.get(element));
   element.classList.remove("settings-flash");
   // Reading a layout property restarts the animation when the same element is picked again.
-  void element.offsetWidth;
+  element.getBoundingClientRect();
   element.classList.add("settings-flash");
   flashTimers.set(
     element,

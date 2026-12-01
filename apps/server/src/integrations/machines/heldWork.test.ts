@@ -250,7 +250,7 @@ describe("what the board shows of work on a machine", () => {
       message: { role: "user", content: "Fix the parser" },
     };
     writeFileSync(join(folder, `${SESSION}.jsonl`), `${JSON.stringify(entry)}\n`);
-    const { board, runner, task, machine, sync, link } = await setup({
+    const { board, runner, task, sync, link } = await setup({
       runnerSessionDirs: {
         claudeDir,
         copilotDir: join(claudeDir, "copilot"),
@@ -286,7 +286,6 @@ describe("what the board shows of work on a machine", () => {
     await expect(board.integrations.sessionTranscript(task.id, {})).rejects.toThrow(
       "ran on engine, which can't be reached",
     );
-    void machine;
   });
 
   it("has the task's pasted images on the machine, under the paths its prompts name", async () => {

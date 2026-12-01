@@ -93,7 +93,7 @@ describe("usage service", () => {
   });
 
   it("stores a session shared by two tasks once, and shows it in full on both, marked shared", () => {
-    const { s, task, transcript, usage, linkSession, stored } = setup();
+    const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
     const b = task("B");
     transcript(S1, message(S1, "m1", 5));
@@ -106,7 +106,6 @@ describe("usage service", () => {
     expect(forA.tokens).toEqual({ ...EMPTY_TOKEN_USAGE, input: 10, output: 5, cacheRead: 100 });
     expect(usage.taskUsage(b.id)!.rows[0]!.sharedWith).toEqual([a.number]);
     usage.stop();
-    void s;
   });
 
   it("adds nothing on a reread, only what was appended after", () => {
