@@ -10,7 +10,9 @@ import {
   reviewsTaskPrs,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
+  MAX_PR_REVIEWERS,
   PR_REVIEW_OUTPUT_SCHEMA,
+  PrReviewerSlot,
   PrReviewVerdict,
   ReviewSkillRef,
   actionableCount,
@@ -494,6 +496,12 @@ const ConfigSchema = z.object({
   rounds: z.number().int().min(1).max(10),
   /** Review task PRs here. Off where only other people's PRs are wanted; a project switched off has neither. */
   ownPrs: z.boolean(),
+  /** The reviewers, in order (configuredReviewers): empty is one on `modelChoice`. Task PRs only. */
+  reviewers: z.array(PrReviewerSlot).max(MAX_PR_REVIEWERS),
+  /** How many of them review each task PR, from the top; a task can ask for its own (`prReviewers`). */
+  reviewerCount: z.number().int().min(1).max(MAX_PR_REVIEWERS),
+  /** Message the task's implementing T3 thread once every reviewer has finished at a head and there are points. */
+  tellTaskThread: z.boolean(),
   ...OTHER_PRS_SHAPE,
 });
 type ReviewPrsConfig = z.infer<typeof ConfigSchema>;
@@ -555,6 +563,29 @@ export const reviewPrs = defineAutomation({
       info: "The last round asks for no fixes below the fix threshold. Fix PRs' attempts on checks and reviews should be at least this.",
     },
     {
+      key: "reviewers",
+      label: "Reviewers",
+      tier: "essential",
+      kind: "reviewers",
+      operation: "prReview",
+      modelKey: "modelChoice",
+      roundsKey: "rounds",
+      max: MAX_PR_REVIEWERS,
+      help: "Independent reviewers, each on its own model, each posting its own review.",
+      info: "Each reviewer reviews the PR on its own and posts its own review, named after its provider and model. Fix PRs waits for all of them, then gets every review at once; the PR merges only once every reviewer still in the loop is happy. A reviewer with its own rounds drops out once it has used them (1: the first review only). With no reviewers listed, one reviews on the Model below. Other people's PRs only get the first reviewer.",
+    },
+    {
+      key: "reviewerCount",
+      label: "Reviewers per PR",
+      tier: "essential",
+      kind: "number",
+      min: 1,
+      max: MAX_PR_REVIEWERS,
+      unit: "reviewers",
+      help: "How many of the reviewers above review each task PR, from the top.",
+      info: "A task can ask for more or fewer, or for its own models, in its panel or with update_task.",
+    },
+    {
       key: "ownPrs",
       label: "Your PRs",
       kind: "boolean",
@@ -563,6 +594,13 @@ export const reviewPrs = defineAutomation({
       help: "Review pull requests linked to tasks.",
     },
     ...OTHER_PRS_TABLE_FIELDS,
+    {
+      key: "tellTaskThread",
+      label: "Tell the task's thread",
+      kind: "boolean",
+      help: "Message the task's T3 thread once every reviewer has finished and there are points.",
+      info: "When Fix PRs takes the fixes, the message says so and asks the thread to leave them to it; otherwise it asks the thread's agent to read the reviews and deal with them. A task with only an agent session gets the task note, which get_task shows it.",
+    },
     {
       key: "reviewDrafts",
       label: "Review drafts",
@@ -617,6 +655,9 @@ export const reviewPrs = defineAutomation({
     reviewDrafts: false,
     rounds: 3,
     ownPrs: true,
+    reviewers: [],
+    reviewerCount: 1,
+    tellTaskThread: true,
     ...OTHER_PRS_DEFAULTS,
   },
   check: (ctx) => [...taskPrCandidates(ctx), ...otherPrCandidates(ctx)],

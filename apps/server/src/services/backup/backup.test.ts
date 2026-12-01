@@ -560,6 +560,7 @@ describe("restore", () => {
           due_date: _dd,
           auto_merge: _am,
           review_model_json: _rm,
+          pr_reviewers_json: _prv,
           template_id: _m,
           delivery: _d,
           integration_branch: _b,

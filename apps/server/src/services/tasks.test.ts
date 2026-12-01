@@ -224,6 +224,21 @@ describe("tasks", () => {
     expect(s.board.snapshot().tasks).toHaveLength(0);
     expect(s.tasks.summaries({ includeArchived: true })).toHaveLength(1);
   });
+
+  it("keeps a task's own PR reviewers until it goes back to following Review PRs", () => {
+    const { s, project } = setup();
+    const task = s.tasks.create({ projectId: project.id, title: "T" });
+    expect(s.tasks.summary(task.id).prReviewers).toBeNull();
+    s.tasks.update(task.id, { prReviewers: { count: 3 } }, "user");
+    expect(s.tasks.summary(task.id).prReviewers).toEqual({ count: 3 });
+    const models = { models: [{ tier: "deep" as const }, { provider: "codex" as const, model: "gpt-5.5" }] };
+    s.tasks.update(task.id, { prReviewers: models }, "user");
+    expect(s.tasks.summary(task.id).prReviewers).toEqual(models);
+    s.tasks.update(task.id, { prReviewers: null }, "user");
+    expect(s.tasks.summary(task.id).prReviewers).toBeNull();
+    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
+    expectCode(() => s.tasks.update(epic.id, { prReviewers: { count: 2 } }, "user"), "VALIDATION");
+  });
 });
 
 describe("events", () => {
