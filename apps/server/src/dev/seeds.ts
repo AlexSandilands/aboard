@@ -567,6 +567,18 @@ const threads: Scenario = (s, opts) => {
   session("Autopilot session finished", "claude-code", { status: "finished", inApp: false, endedAt: ended }, 7);
   session("Autopilot session failed", "claude-code", { status: "failed", inApp: false, endedAt: ended }, 8);
   session("Copilot session running", "copilot-cli", { status: "running", inApp: false }, 4);
+  // agy waiting on the user: working first, as a poll would see it, so the move into waiting notifies.
+  const asked = new Date(Date.now() - 4 * 60_000).toISOString();
+  for (const [title, status, n] of [
+    ["Antigravity session asking a question", "input", 20],
+    ["Antigravity session waiting for approval", "approval", 21],
+  ] as const) {
+    const taskId = addTask(s, project.id, { title, status: "in_progress" });
+    const sessionId = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const link = s.links.add(taskId, { agentSession: { harness: "antigravity", sessionId, cwd: sessionCwd } }, AGENT);
+    s.links.setSnapshot(link.id, { status: "busy", inApp: false });
+    s.links.setSnapshot(link.id, { status, inApp: false, lastActivityAt: asked });
+  }
   session("Session status unknown", "claude-code", null, 5);
   // A thread hides the session on the card; the panel shows both.
   const inT3 = addTask(s, project.id, {

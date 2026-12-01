@@ -351,7 +351,12 @@ export function createActivityService(
 
       // Threads that waited on input are announced to the inbox, as are tasks that went quiet since the reminders
       // moved there; the runs above are the history of the Unstick automation they replace.
-      const stallKinds = { thread_waiting: "waiting", thread_waited: "waiting", task_quiet: "stale" } as const;
+      const stallKinds = {
+        thread_waiting: "waiting",
+        session_waiting: "waiting",
+        thread_waited: "waiting",
+        task_quiet: "stale",
+      } as const;
       for (const n of repos.notifications.between(
         Object.keys(stallKinds) as Array<keyof typeof stallKinds>,
         start,
@@ -364,7 +369,7 @@ export function createActivityService(
             taskId: n.taskId!,
             kind: stallKinds[n.kind as keyof typeof stallKinds],
             at: n.createdAt,
-            text: n.kind === "thread_waiting" ? n.title : n.body,
+            text: n.kind === "thread_waiting" || n.kind === "session_waiting" ? n.title : n.body,
           });
       }
 

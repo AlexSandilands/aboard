@@ -29,6 +29,7 @@ import type { EventBus } from "../bus.ts";
 import { AppError } from "../errors.ts";
 import type { AutopilotService } from "../services/autopilot.ts";
 import type { LinksService, SettingsService } from "../services/types.ts";
+import { readAntigravityState } from "./antigravityState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
 import { spawnSsh, type SpawnSsh } from "./machines/ssh.ts";
 import {
@@ -187,6 +188,8 @@ export function createSessionStatusReader(deps: {
   dirs: SessionDirs;
   probe: ProcessProbe;
   now?: () => number;
+  /** What an open agy conversation is doing; injected by tests that have no agy files. */
+  readAntigravity?: typeof readAntigravityState;
 }): SessionStatusReader {
   const now = deps.now ?? Date.now;
   // `${pid}:${procStart}` → whether that pid's process is the one that wrote the file, and when we checked.
@@ -293,13 +296,18 @@ export function createSessionStatusReader(deps: {
 
   /**
    * `<antigravityDir>/presence/<id>.lock`: agy holds a lock on it while the conversation is open and leaves the file
-   * when it exits (agy 1.5.19), so only a lock agy holds says it runs.
+   * when it exits (agy 1.5.19), so only a lock agy holds says it runs. While it does, agy's own SQLite files say
+   * whether it is working, idle or waiting on the user (antigravityState.ts); they aren't read otherwise, since a
+   * killed agy leaves them saying it works. Files that don't read as expected leave it at running.
    */
-  const antigravity = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot =>
+  const antigravity = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot => {
     // The desktop app holds no lock on an open, idle conversation (2.36.0), so its presence files can't say it runs.
-    antigravityConversationOwner(deps.dirs, ref.sessionId) === "app"
-      ? SNAPSHOT_UNKNOWN
-      : heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
+    if (antigravityConversationOwner(deps.dirs, ref.sessionId) === "app") return SNAPSHOT_UNKNOWN;
+    const held = heldLock(join(deps.dirs.antigravityDir, "presence"), `${ref.sessionId}.lock`, locked);
+    if (held.status !== "running") return held;
+    const state = (deps.readAntigravity ?? readAntigravityState)(deps.dirs.antigravityDir, ref.sessionId);
+    return state ? { ...held, ...state } : held;
+  };
 
   /**
    * `<codexHome>/thread-writer-locks/<threadId>.lock`: whichever Codex process has the thread loaded holds a lock on

@@ -2,7 +2,8 @@
 
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
 (Antigravity sessions), #259 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
-Windows (October 2026), codex-cli 0.166.0 and 0.172.0 on Linux (November 2026) and agy 1.5.19 on Linux (November 2026).
+Windows (October 2026), codex-cli 0.166.0 and 0.172.0 on Linux (November 2026) and agy 1.5.19 and 1.5.20 on Linux
+(November and December 2026; #272 for agy's working, idle and waiting states).
 
 An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session to the task it works on, or the board
 starts a session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex or
@@ -20,12 +21,12 @@ terminal, and gives a session inside T3 Code a way out to one.
 The agent calls `link(task, agentSession: {harness, sessionId, cwd}, label)`. Each harness puts the id in an env
 var the agent reads with its shell:
 
-| Harness | `harness` | Id from | Resume | Fork |
-| --- | --- | --- | --- | --- |
-| Claude Code | `claude-code` | `$CLAUDE_CODE_SESSION_ID` | `claude --resume <id>` | `claude --resume <id> --fork-session` |
-| Codex | `codex` | `$CODEX_THREAD_ID` (checked on codex-cli 0.166.0: the same id as `thread.started`) | `codex resume <id>` | none |
-| Copilot CLI | `copilot-cli` | `$COPILOT_AGENT_SESSION_ID` | `copilot --resume=<id>` | none |
-| Antigravity | `antigravity` | `$ANTIGRAVITY_CONVERSATION_ID` (checked on agy 1.5.19: the conversation's id, as stream-json's `conversation_id`) | `agy --conversation <id>` | none |
+| Harness     | `harness`     | Id from                                                                                                           | Resume                    | Fork                                  |
+| ----------- | ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
+| Claude Code | `claude-code` | `$CLAUDE_CODE_SESSION_ID`                                                                                         | `claude --resume <id>`    | `claude --resume <id> --fork-session` |
+| Codex       | `codex`       | `$CODEX_THREAD_ID` (checked on codex-cli 0.166.0: the same id as `thread.started`)                                | `codex resume <id>`       | none                                  |
+| Copilot CLI | `copilot-cli` | `$COPILOT_AGENT_SESSION_ID`                                                                                       | `copilot --resume=<id>`   | none                                  |
+| Antigravity | `antigravity` | `$ANTIGRAVITY_CONVERSATION_ID` (checked on agy 1.5.19: the conversation's id, as stream-json's `conversation_id`) | `agy --conversation <id>` | none                                  |
 
 Antigravity's CLI is `agy`, never `antigravity` (the Antigravity app). Like Codex it picks its own id
 (`presetSessionId` false), so a session the board starts links itself. Autopilot's headless runs use it too
@@ -80,11 +81,11 @@ Code plus one entry per `AGENT_HARNESSES` harness. Prompts, hints and tool descr
 Another kind of host is one more entry in `SELF_LINK_HOSTS`, which the reminder picks up; the prompt lines and the
 Missing links hint name T3 Code and the CLIs, so they need it too.
 
-| Host | Tried in order | Call |
-| --- | --- | --- |
-| T3 Code | the `t3_thread_configure` tool with no arguments, then a T3 reference on the conversation's messages that identifies this thread | `link(value: "<thread id>")`; if the board refuses it, `t3_environment_read` and `link(t3Thread: {environmentId, threadId})` |
-| Claude Code, Codex, Copilot CLI, Antigravity | the harness's one variable, in the table above (Antigravity inside T3 Code links as T3 Code instead) | `link(agentSession: {…}, label)` |
-| Anything else | a URL for the session or thread, if the host has one | `link(value: "<url>", label)` |
+| Host                                         | Tried in order                                                                                                                   | Call                                                                                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| T3 Code                                      | the `t3_thread_configure` tool with no arguments, then a T3 reference on the conversation's messages that identifies this thread | `link(value: "<thread id>")`; if the board refuses it, `t3_environment_read` and `link(t3Thread: {environmentId, threadId})` |
+| Claude Code, Codex, Copilot CLI, Antigravity | the harness's one variable, in the table above (Antigravity inside T3 Code links as T3 Code instead)                             | `link(agentSession: {…}, label)`                                                                                             |
+| Anything else                                | a URL for the session or thread, if the host has one                                                                             | `link(value: "<url>", label)`                                                                                                |
 
 - **When.** An agent links when it creates a task it will work on or starts planning or implementing one, not when it only reads,
   notes, triages or moves one. `set_plan` and `move_task` to `in_progress` carry the reminder even when another thread
@@ -116,15 +117,17 @@ stops the next one. Don't reset the in-flight guard from inside the async functi
 with nothing to await, it runs before the guard is assigned and leaves it set for good, which once stopped
 polling until the server restarted.
 
-| Status | Shown as | Claude Code | Copilot CLI | Antigravity | Codex |
-| --- | --- | --- | --- | --- | --- |
-| `busy` | Working | a live `sessions/<pid>.json` says `busy` | | | |
-| `idle` | Idle | it says `idle` | | | |
-| `running` | Running | it says something else | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock` | a lock is held on `thread-writer-locks/<id>.lock` |
-| `not_running` | Not running | no live file for the session | no live lock, or no session folder | no lock held on it, or no such file | no lock held on it, or no such file |
-| `unknown` | Status unknown | no `sessions` folder, or a live process's file can't be read | no `session-state` folder | no `presence` folder, not Linux, or a conversation the Antigravity app keeps | no `thread-writer-locks` folder, or not Linux |
-| `finished` | Finished 5m ago | an Autopilot run's session whose run ended well | | | |
-| `failed` | Failed 5m ago | an Autopilot run's session whose run failed | | | |
+| Status        | Shown as             | Claude Code                                                  | Copilot CLI                                                | Antigravity                                                                           | Codex                                             |
+| ------------- | -------------------- | ------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `busy`        | Working              | a live `sessions/<pid>.json` says `busy`                     |                                                            | locked, and the summary says `RUNNING`, `BUSY` or `CANCELING`                         |                                                   |
+| `idle`        | Idle                 | it says `idle`                                               |                                                            | locked, and the summary says `IDLE`                                                   |                                                   |
+| `input`       | Waiting for input    |                                                              |                                                            | locked, and an `ask_question` step waits on the user                                  |                                                   |
+| `approval`    | Waiting for approval |                                                              |                                                            | locked, and another tool's step waits for permission                                  |                                                   |
+| `running`     | Running              | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | a lock is held on `thread-writer-locks/<id>.lock` |
+| `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
+| `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, not Linux, or a conversation the Antigravity app keeps          | no `thread-writer-locks` folder, or not Linux     |
+| `finished`    | Finished 5m ago      | an Autopilot run's session whose run ended well              |                                                            |                                                                                       |                                                   |
+| `failed`      | Failed 5m ago        | an Autopilot run's session whose run failed                  |                                                            |                                                                                       |                                                   |
 
 - Claude Code's folder is `$CLAUDE_CONFIG_DIR`, else `~/.claude`; Copilot's is `$COPILOT_HOME`, else
   `~/.copilot`; Antigravity's CLI's is `~/.gemini/antigravity-cli` (agy ignores `GEMINI_HOME`; `~/.gemini/antigravity`
@@ -136,6 +139,21 @@ polling until the server restarted.
   filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
   lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
   `unknown` there.
+- While agy holds the lock, `readAntigravityState` (`integrations/antigravityState.ts`) says what the conversation is
+  doing from agy's SQLite files, opened read-only with a busy timeout and never written. It reads them only then: a
+  killed agy (SIGKILL) leaves `RUNNING` and a waiting step behind, with `killed` still 0. Checked on agy 1.5.20:
+  - `conversation_summaries.db`, table `conversation_summaries`, column `status` for the row with the conversation's
+    id: `CASCADE_RUN_STATUS_RUNNING` from about half a second after a prompt until the turn ends, then
+    `CASCADE_RUN_STATUS_IDLE`. `BUSY` and `CANCELING` are in agy's enum but weren't seen.
+  - `conversations/<id>.db`, table `steps(idx, step_type, status, step_payload, …)`. A tool step that waits on the
+    user has `status` 9 (`CORTEX_STEP_STATUS_WAITING`), both for a question (`ask_question`) and for a tool permission
+    prompt, while the summary says `RUNNING`. The newest such step counts unless a user-input step (`step_type` 14)
+    comes after it.
+  - `step_payload` is protobuf: field 5 is the step's metadata, in which field 1 is when the step began (a Timestamp)
+    and field 4 the tool call, whose field 2 is the tool's name. `ask_question` → `input`, any other tool →
+    `approval`; the step's start is the snapshot's `lastActivityAt`, which tells one wait from the next.
+  - Anything else (a missing file, table or row, a status not listed, a payload that doesn't parse) leaves it at
+    `running`.
 - Codex keeps `thread-writer-locks/<thread id>.lock`, and whichever Codex process has the thread loaded holds a lock
   on it; another writer is refused with "thread … already has an active writer". The interactive CLI holds it (a
   FLOCK under its own pid) for as long as it is open, through turns and idle alike, and deletes the file when it exits
@@ -166,7 +184,9 @@ polling until the server restarted.
   set by the runner's run or by `link` on a runner. Its files are there, so the board never reads it: the runner
   polls it (every 20 seconds, with no browser needed) and the snapshot arrives with the task's changes
   ([remote machines](remote-machines.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
-  ssh ([On a machine](#on-a-machine)).
+  ssh ([On a machine](#on-a-machine)). Once the machine's hold on the task ends, nothing reports the session any
+  more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in `services/holds.ts`); it would
+  otherwise say Running for good.
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
   label as an Autopilot run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
   the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
@@ -196,14 +216,14 @@ quoted for the shell the terminal setting opens.
 
 **Settings → Integrations → Terminal** picks where sessions open (`terminal` setting, machine-only, not in backups):
 
-| Setting | Runs |
-| --- | --- |
-| Automatic, Windows | Windows Terminal's default profile, else a Command Prompt window |
-| Automatic, macOS | Terminal, through `osascript` |
-| Automatic, Linux | the first of `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `xterm`, running `bash -c 'cd <folder> && <command>; exec bash'` |
-| A Windows Terminal profile | `wt -w 0 new-tab -p <guid> -d <folder> <shell> …` (`-w new` with **Open in: New window**) |
-| Command Prompt, Windows PowerShell | a console window through `cmd /c start` |
-| Custom command | the template, with `{cwd}` (quoted) and `{command}`, run by cmd on Windows and sh elsewhere. On Windows a folder containing `%` is refused, as cmd would expand it |
+| Setting                            | Runs                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Automatic, Windows                 | Windows Terminal's default profile, else a Command Prompt window                                                                                                   |
+| Automatic, macOS                   | Terminal, through `osascript`                                                                                                                                      |
+| Automatic, Linux                   | the first of `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `xterm`, running `bash -c 'cd <folder> && <command>; exec bash'`                |
+| A Windows Terminal profile         | `wt -w 0 new-tab -p <guid> -d <folder> <shell> …` (`-w new` with **Open in: New window**)                                                                          |
+| Command Prompt, Windows PowerShell | a console window through `cmd /c start`                                                                                                                            |
+| Custom command                     | the template, with `{cwd}` (quoted) and `{command}`, run by cmd on Windows and sh elsewhere. On Windows a folder containing `%` is refused, as cmd would expand it |
 
 **Open in** (`terminalOpenIn`, machine-only; shown on Windows for Automatic and Windows Terminal profiles) is
 a new tab in the last window (default) or a new window. `-w 0` is Windows Terminal's most recently used
@@ -316,7 +336,7 @@ model for the task's model, which model that is and what picked it (a label's cu
 - the hand-off prompt, editable, with **Plan with me** swapping the work and planning prompts. It is the prompt
   with `linkedSession` and `sessionHarness`: the agent is told the board linked the session (`startedSessionLine`), or,
   for Codex and Antigravity, to link it itself (`selfLinkLine`: `link(agentSession: {harness: "codex", sessionId:
-  $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATION_ID`, with the label the board would
+$CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATION_ID`, with the label the board would
   have given it), and has no suggested-model line. An epic's
   is the orchestrating prompt (mode `orchestrate`, session label "Orchestrating #N") with no **Plan with me**, and
   the server refuses a mode that doesn't fit the task (`handoffModeError`);
@@ -449,7 +469,7 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
 - **The command** is `ssh -t [-p <port>] -- <target> sh -lc '<script>'`. The script puts those folders on `PATH`, checks
   tmux, falls back to `TERM=xterm-256color` when the machine has no terminfo for the terminal here (kitty, Ghostty),
   `cd`s to the folder, ends the tmux session if its CLI has exited, and runs `exec tmux new-session -A -s <name> -c
-  <folder> sh -c '<cli …>; tmux set-option -q @ended 1; exec $SHELL -l'`: `-A` attaches when the tmux session exists,
+<folder> sh -c '<cli …>; tmux set-option -q @ended 1; exec $SHELL -l'`: `-A` attaches when the tmux session exists,
   and a shell takes over when the CLI exits, so its last words stay readable; `@ended` marks that, so opening it again
   runs the CLI rather than showing that shell. The
   script is quoted so that the login shell there reads it the same whether it is a POSIX shell or fish
@@ -473,7 +493,7 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
 - **Resume** attaches when the CLI still runs in the tmux session, without the 409; a session running outside tmux (a headless run,
   or one started on the machine) gets the 409 as here. **Fork** gets a tmux session of its own: where the CLI can fork
   into an id it is given (`forkIntoArgs` in `AGENT_HARNESSES`: Claude Code's `--resume <id> --fork-session --session-id
-  <new>`), the board picks the id and names the tmux session from it, which is the name opening the fork's own link
+<new>`), the board picks the id and names the tmux session from it, which is the name opening the fork's own link
   falls back to, so nothing is recorded; another CLI's fork gets a random name. **Copy resume command**
   gives the ssh command. Headless runs' sessions work the same: their folder is the run's worktree on the machine.
 - **A new session** (`startOnMachine` in `sessionLaunch.ts`): after the check, `POST /machine/sessions` has the
@@ -557,6 +577,10 @@ session does, and the copied command carries it too. A task with a T3 thread sho
 underneath and would show twice. The task panel lists every session by name, with its folder (secondary) and status, in the panel's
 Sessions section ([board-layout](board-layout.md#the-sessions-section)); a chip's tooltip shows the name.
 
+An agy session waiting for input or approval flags its card and is listed under Needs attention, like a T3 thread
+that waits (`sessionHealth` maps the two to `waiting`), and the inbox gets a `session_waiting` notification
+([notifications](notifications.md)).
+
 Copilot CLI support is unit-tested only.
 
 The tokens a linked session used are read from its transcript into the panel's Usage section and the stats page:
@@ -575,12 +599,12 @@ see [token-usage.md](token-usage.md).
 
 ## Alternatives considered
 
-| Option | Why not chosen |
-| --- | --- |
-| A `claude://` style URL handler | Neither CLI registers one, and it would need installing per machine |
-| Reading the transcript files for status (it is read for the title and for `get_session_transcript` only) | Larger and slower than the running-session files, with no pid to check |
-| Focusing a window that already shows any session | No reliable way across terminals; only a Windows Terminal window the board named can be found again |
-| Writing the prompt to a file for the session to read | Neither CLI takes a first prompt from a file, and a pointer prompt reads worse than the prompt itself |
+| Option                                                                                                   | Why not chosen                                                                                        |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| A `claude://` style URL handler                                                                          | Neither CLI registers one, and it would need installing per machine                                   |
+| Reading the transcript files for status (it is read for the title and for `get_session_transcript` only) | Larger and slower than the running-session files, with no pid to check                                |
+| Focusing a window that already shows any session                                                         | No reliable way across terminals; only a Windows Terminal window the board named can be found again   |
+| Writing the prompt to a file for the session to read                                                     | Neither CLI takes a first prompt from a file, and a pointer prompt reads worse than the prompt itself |
 
 ## Choosing a CLI's model
 
@@ -635,31 +659,31 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 
 ## Code map
 
-| File | What it does |
-| --- | --- |
-| `packages/contracts/src/agentSessions.ts` | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
-| `apps/server/src/integrations/agentSessions.ts` | The status reader, process probe, poller (and the run-based state of Autopilot sessions), resume and terminal info |
-| `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: the ssh route, the tmux script and its quoting, the preflight, the runner's MCP on the command line (tested) |
-| `apps/server/src/integrations/terminal.ts` | Quoting (and `textArgument` for free text), Windows Terminal detection, the launch for each terminal and shell, named windows, spawning |
-| `packages/contracts/src/sessionLaunch.ts` | `CliModel`, launch options and input, `newSessionArgv`, `taskWindowName`, `sessionLabel` |
-| `packages/contracts/src/agentModels.ts`, `modelTiers.ts` | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier |
-| `apps/server/src/integrations/agentModels.ts` | The model scans, their parsers and the cache (tested on recorded output) |
-| `apps/server/src/integrations/codexAppServer.ts` | Codex's `model/list` over `codex app-server` (tested against a stand-in server) |
-| `apps/server/src/integrations/sessionLaunch.ts` | The launch options, starting and linking a session (`start`, and `startPlanning` for several tasks) |
-| `packages/contracts/src/providers.ts` | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive` |
-| `apps/server/src/integrations/providers.ts` | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested) |
-| `apps/server/src/integrations/t3AntigravityLinks.ts` | Stray files at T3 Code's Antigravity skill links, and their repair (tested) |
-| `apps/server/src/db/codeMigrations.ts` | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`) |
-| `apps/web/src/components/settings/agents/ProvidersSection.tsx`, `ProviderEditors.tsx` | Settings → Agents → Providers: the list, the Add provider dialog and each provider's editor (`providers.logic.ts` is tested) |
-| `apps/web/src/components/models/` | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested) |
-| `apps/server/src/db/migrations/015_agent_session_links.sql` | Adds the `agent_session` link kind |
-| `apps/server/src/http/routes/system.ts` | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models` |
-| `apps/server/src/http/routes/tasks.ts` | `/api/tasks/:id/session-launch-options`, `/api/tasks/:id/sessions` |
-| `apps/server/src/http/routes/projects.ts` | `/api/projects/:id/plan-session` and `/api/projects/:id/plan-thread` |
-| `apps/server/src/mcp/tools/links.ts` | `link` with `agentSession` |
-| `apps/server/src/integrations/claudeTranscript.ts` | Condensing a Claude Code transcript, redaction, paging (tested) |
-| `apps/server/src/integrations/sessionTranscript.ts` | Choosing the linked session and finding its transcript (tested) |
-| `apps/server/src/mcp/tools/transcripts.ts` | `get_session_transcript` |
-| `apps/web/src/components/sessions/` | Status and warning copy, the warning dialog, shared menu items, `useSessionActions` |
-| `apps/web/src/components/handoff/SessionLaunchDialog.tsx` | The new-session dialog (`sessionLaunch.logic.ts`) |
-| `apps/web/src/components/settings/TerminalSection.tsx` | Settings → Integrations → Terminal |
+| File                                                                                  | What it does                                                                                                                              |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
+| `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Autopilot sessions), resume and terminal info                        |
+| `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: the ssh route, the tmux script and its quoting, the preflight, the runner's MCP on the command line (tested)      |
+| `apps/server/src/integrations/terminal.ts`                                            | Quoting (and `textArgument` for free text), Windows Terminal detection, the launch for each terminal and shell, named windows, spawning   |
+| `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options and input, `newSessionArgv`, `taskWindowName`, `sessionLabel`                                                  |
+| `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
+| `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
+| `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
+| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting and linking a session (`start`, and `startPlanning` for several tasks)                                       |
+| `packages/contracts/src/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
+| `apps/server/src/integrations/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
+| `apps/server/src/integrations/t3AntigravityLinks.ts`                                  | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
+| `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |
+| `apps/web/src/components/settings/agents/ProvidersSection.tsx`, `ProviderEditors.tsx` | Settings → Agents → Providers: the list, the Add provider dialog and each provider's editor (`providers.logic.ts` is tested)              |
+| `apps/web/src/components/models/`                                                     | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested)      |
+| `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
+| `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |
+| `apps/server/src/http/routes/tasks.ts`                                                | `/api/tasks/:id/session-launch-options`, `/api/tasks/:id/sessions`                                                                        |
+| `apps/server/src/http/routes/projects.ts`                                             | `/api/projects/:id/plan-session` and `/api/projects/:id/plan-thread`                                                                      |
+| `apps/server/src/mcp/tools/links.ts`                                                  | `link` with `agentSession`                                                                                                                |
+| `apps/server/src/integrations/claudeTranscript.ts`                                    | Condensing a Claude Code transcript, redaction, paging (tested)                                                                           |
+| `apps/server/src/integrations/sessionTranscript.ts`                                   | Choosing the linked session and finding its transcript (tested)                                                                           |
+| `apps/server/src/mcp/tools/transcripts.ts`                                            | `get_session_transcript`                                                                                                                  |
+| `apps/web/src/components/sessions/`                                                   | Status and warning copy, the warning dialog, shared menu items, `useSessionActions`                                                       |
+| `apps/web/src/components/handoff/SessionLaunchDialog.tsx`                             | The new-session dialog (`sessionLaunch.logic.ts`)                                                                                         |
+| `apps/web/src/components/settings/TerminalSection.tsx`                                | Settings → Integrations → Terminal                                                                                                        |

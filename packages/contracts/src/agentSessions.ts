@@ -56,11 +56,22 @@ export const AgentSessionRef = z.object({
 export type AgentSessionRef = z.infer<typeof AgentSessionRef>;
 
 /**
- * Whether the session's process is alive, read from the harness's own files. busy and idle are Claude Code's;
- * Copilot CLI, Antigravity and Codex only say whether it is running. unknown: the files weren't where or what we expected.
- * finished and failed are only for sessions Autopilot ran: they come from the run, not the files.
+ * Whether the session's process is alive, read from the harness's own files. busy and idle are Claude Code's and
+ * Antigravity's; input (a question to answer) and approval (a tool to allow) are Antigravity's alone; Copilot CLI and
+ * Codex only say whether it is running. unknown: the files weren't where or what we expected. finished and failed are
+ * only for sessions Autopilot ran: they come from the run, not the files.
  */
-export const AgentSessionStatus = z.enum(["busy", "idle", "running", "not_running", "unknown", "finished", "failed"]);
+export const AgentSessionStatus = z.enum([
+  "busy",
+  "idle",
+  "input",
+  "approval",
+  "running",
+  "not_running",
+  "unknown",
+  "finished",
+  "failed",
+]);
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatus>;
 
 export const AgentSessionSnapshot = z.object({
@@ -74,12 +85,18 @@ export const AgentSessionSnapshot = z.object({
   title: z.string().nullish(),
   /** When an Autopilot run's session ended (finished or failed). */
   endedAt: z.string().optional(),
+  /** When a waiting session (input or approval) began to wait, so each wait notifies once. */
+  lastActivityAt: z.string().optional(),
 });
 export type AgentSessionSnapshot = z.infer<typeof AgentSessionSnapshot>;
 
 /** A session whose process is alive, so opening it again would run it twice. */
 export const isRunningSession = (status: AgentSessionStatus | undefined): boolean =>
-  status === "busy" || status === "idle" || status === "running";
+  status === "busy" || status === "idle" || status === "input" || status === "approval" || status === "running";
+
+/** A running session that waits on the user: a question to answer or a tool to allow. */
+export const isWaitingSession = (status: AgentSessionStatus | undefined): status is "input" | "approval" =>
+  status === "input" || status === "approval";
 
 export const ResumeMode = z.enum(["resume", "fork"]);
 export type ResumeMode = z.infer<typeof ResumeMode>;

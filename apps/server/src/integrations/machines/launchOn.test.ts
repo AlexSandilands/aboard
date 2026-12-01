@@ -77,6 +77,17 @@ describe("a session on a Backlog task set to run on a machine", () => {
     expect(board.services.tasks.summary(backlog.id).status).toBe("backlog");
   });
 
+  it("stops saying the machine's session runs once the task is taken back, since nothing reports it any more", async () => {
+    const { board, backlog, sync } = await setup();
+    await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
+    await sync();
+    const link = board.services.tasks.detail(backlog.id).links.find((l) => l.kind === "agent_session")!;
+    board.services.links.setSnapshot(link.id, { status: "input", inApp: false, lastActivityAt: "2026-01-01" });
+    board.services.holds.forceRelease(backlog.id, "user");
+    const after = board.services.tasks.detail(backlog.id).links.find((l) => l.id === link.id);
+    expect(after?.kind === "agent_session" && after.snapshot).toEqual({ status: "unknown", inApp: false });
+  });
+
   it("takes the task back when the session can't start once it is there, and says so", async () => {
     const { board, backlog } = await setup("tmux=no\nchecked\n");
     const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });

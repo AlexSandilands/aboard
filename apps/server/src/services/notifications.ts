@@ -6,6 +6,7 @@ import {
   type NotificationKind,
   type NotificationList,
   type NotifyInput,
+  type AgentSessionRef,
   type T3ThreadRef,
 } from "@repo/contracts";
 import { parseJson } from "../db/database.ts";
@@ -156,10 +157,13 @@ export function createNotificationsService(
       return core.write((fx) => {
         const at = core.now().toISOString();
         let changed = repos.notifications.markTaskRead(taskId, at);
-        // A thread several tasks share notifies once, under the first of them: opening any of them has seen it.
+        // A thread or session several tasks share notifies once, under the first of them: opening any of them has seen it.
         for (const link of repos.links.forTasks([taskId])) {
           const ref = link.kind === "t3_thread" ? parseJson<T3ThreadRef>(link.ref_json) : null;
           if (ref) changed += repos.notifications.markKeyPrefixSeen(`thread:${ref.environmentId}:${ref.threadId}:`, at);
+          const session = link.kind === "agent_session" ? parseJson<AgentSessionRef>(link.ref_json) : null;
+          if (session)
+            changed += repos.notifications.markKeyPrefixSeen(`session:${session.harness}:${session.sessionId}:`, at);
         }
         if (changed > 0) fx.notificationsChanged();
         return changed;

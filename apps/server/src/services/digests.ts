@@ -23,7 +23,12 @@ import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
 
 /** The notifications that mean a task started needing the user; failed runs have their own section. */
-const ATTENTION_KINDS: readonly NotificationKind[] = ["thread_waiting", "pr_checks_failing", "pr_changes_requested"];
+const ATTENTION_KINDS: readonly NotificationKind[] = [
+  "thread_waiting",
+  "session_waiting",
+  "pr_checks_failing",
+  "pr_changes_requested",
+];
 
 export interface CreateDigestInput {
   from: Date;

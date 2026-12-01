@@ -56,15 +56,18 @@ const READERS: { [K in SessionLink["kind"]]: (link: Extract<TaskLink, { kind: K 
     const state: SessionHealthState =
       status === "failed"
         ? "failed"
-        : status === "busy" || status === "running"
-          ? "working"
-          : status === "unknown"
-            ? "unknown"
-            : "ok";
+        : status === "input" || status === "approval"
+          ? "waiting"
+          : status === "busy" || status === "running"
+            ? "working"
+            : status === "unknown"
+              ? "unknown"
+              : "ok";
     return {
       state,
       noun: "Session",
-      activityAt: snapshot.endedAt ?? null,
+      ...(status === "input" || status === "approval" ? { waitingFor: status } : {}),
+      activityAt: snapshot.endedAt ?? snapshot.lastActivityAt ?? null,
       // finished and failed only ever come from an Autopilot run (see AgentSessionStatus).
       autopilotRun: status === "finished" || status === "failed",
       status,

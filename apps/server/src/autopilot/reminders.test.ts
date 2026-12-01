@@ -183,6 +183,20 @@ describe("reminders", () => {
       expect(sent("thread_waited")).toHaveLength(1);
     });
 
+    it("tells you of an agent session that has waited 30 min, unless you dismissed its flag", async () => {
+      const { s, working, pass, sent } = setup();
+      const [task, dismissed] = [working("Asks"), working("Asks too")];
+      for (const t of [task, dismissed]) {
+        const agentSession = { harness: "antigravity", sessionId: crypto.randomUUID(), cwd: "/work/alpha" } as const;
+        s.links.add(t.id, { agentSession }, "agent");
+        const link = s.tasks.detail(t.id).links.at(-1)!;
+        s.links.setSnapshot(link.id, { status: "approval", inApp: false, lastActivityAt: new Date().toISOString() });
+      }
+      s.attention.dismissAll(dismissed.id, "user");
+      await pass(45 * MINUTE_MS);
+      expect(sent("thread_waited")).toEqual([`#${task.number} is waiting for you`]);
+    });
+
     it("says nothing about a thread whose flag you dismissed", async () => {
       const { s, working, withThread, pass, sent } = setup();
       const task = working();

@@ -2,6 +2,7 @@ import {
   AUTOPILOT_ACTIVE_STATUSES,
   ChangeLogFormatError,
   isRetried,
+  isRunningSession,
   unretiredKey,
   readChangeLogEntry,
   taskLabel,
@@ -9,6 +10,7 @@ import {
   type ChangeLogEntry,
   type ChangesResponse,
   type CopiedEvent,
+  type AgentSessionSnapshot,
   type AutopilotRun,
   type CopiedUsage,
   type HandOverRequest,
@@ -165,6 +167,25 @@ export function createHoldsService(
     repos.autopilotRuns.update({ ...run, dedupeKey, needsAttention, updatedAt: core.now().toISOString() });
   };
 
+  /**
+   * The machine's sessions on the task are read there and reach the board only with its changes to the task, which end
+   * with the hold. One that still says it runs would say so for good, so it becomes unknown: the board can't tell.
+   */
+  const forgetMachineSessions = (taskId: string, instanceId: string): void => {
+    for (const row of repos.links.forTasks([taskId])) {
+      if (row.kind !== "agent_session" || !row.ref_json || !row.snapshot_json) continue;
+      try {
+        const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown } };
+        const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
+        if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
+        const { lastActivityAt: _waitedSince, ...rest } = snapshot;
+        repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
+      } catch {
+        // A link we can't read is left as it is.
+      }
+    }
+  };
+
   /** Ends a hold inside a write, saying why in the task's activity. Its waiting edits become the task's own state. */
   const dropHold = (
     taskId: string,
@@ -175,6 +196,7 @@ export function createHoldsService(
   ): void => {
     for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
     if (!holds.delete(taskId)) return;
+    forgetMachineSessions(taskId, machine.instanceId);
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
     deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
   };

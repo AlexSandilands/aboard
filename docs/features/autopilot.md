@@ -1397,7 +1397,7 @@ Needs no agent unless the mode asks for one, and is off until switched on.
 - **Plain** (`autopilot/digestBuilder.ts`, pure; the data comes from `digests.collect`), grouped by project, with
   sections only for what happened: **Moved** (a task that moved several times shows where it started and ended, and
   not at all when it came back), **Merged pull requests** (a `status_changed` entry carrying `mergedPr`; those are
-  listed here instead of under Moved), **Needs attention** (`thread_waiting`, `pr_checks_failing` and
+  listed here instead of under Moved), **Needs attention** (`thread_waiting`, `session_waiting`, `pr_checks_failing` and
   `pr_changes_requested` notifications of the period, so a kind switched off in Settings isn't reported), and
   **Autopilot** (real runs that finished in the period: counts, and each failed or needs-you run with its message cut to one line).
   The total Autopilot cost closes it. Titles are escaped, and task numbers are written `#N` for the UI to link.
