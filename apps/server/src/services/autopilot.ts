@@ -1335,12 +1335,13 @@ export function createAutopilotService(
     },
     finish(runId, result) {
       const run = runOf(runId);
-      const { status = "succeeded", summary, error, needsAttention, ...patch } = result;
+      const { status = "succeeded", summary, error, needsAttention, release, ...patch } = result;
       const at = nowIso();
       const finished = save(
         {
           ...run,
           ...patch,
+          ...(release ? { dedupeKey: retiredKey(run) } : {}),
           status,
           summary: summary ?? run.summary,
           error: error ?? null,
@@ -1409,7 +1410,7 @@ export function createAutopilotService(
     correctOutcome(runId, result, machineName) {
       const run = runOf(runId);
       if (run.status !== "failed") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not failed`);
-      const { status = "succeeded", summary, error, needsAttention, ...patch } = result;
+      const { status = "succeeded", summary, error, needsAttention, release: _release, ...patch } = result;
       const corrected: AutopilotRun = {
         ...run,
         ...patch,

@@ -562,11 +562,21 @@ approves, asks for changes or hands them to the user.
 
 - **Trigger.** A `pr` link whose snapshot (from the `gh` poller) is open, or draft when **Review drafts** is on
   (off by default), and has a `headOid` and `headRef`. Merged and closed PRs, PRs from forks (`isCrossRepository`:
-  the branch isn't on `origin`), Done and archived tasks, epics and links with no snapshot yet are skipped. The
-  dedupe key is `review:pr:<linkId>:<headOid>`: one review per PR and head commit, and a push gives a new one.
+  the branch isn't on `origin`), tasks that haven't started (Backlog, Planned), Done and archived tasks, epics and
+  links with no snapshot yet are skipped. The dedupe key is `review:pr:<linkId>:<headOid>`: one review per PR and
+  head commit, and a push gives a new one.
+- **Only started tasks.** Review PRs and Fix PRs act only on PRs of tasks In Progress or Review
+  (`prAutomationsApply` in `prFix.ts`, shared so they can't disagree). A PR linked to a Backlog or Planned task (one
+  the task is about, like a Dependabot PR to fix up before it merges) isn't anyone's work yet, so it is left alone
+  until the task starts; then whatever still applies at its head fires as usual. Each run checks the status again
+  when it starts, and in Fix PRs while it waits for T3 Code: a task moved back meanwhile skips the run as
+  "#N isn't started (Backlog)" with its key retired (`ActionResult.release`), so the work comes back once the task
+  starts again. **Fix in →** isn't held back, since the user asked for it; a **Retry** of such a run only frees its
+  key, so its work waits for the task to start like the rest. The `link` result tells an agent that links a PR to a
+  task that hasn't started.
 - **After the local review.** With auto-review on for the task, its PR isn't reviewed until the task is in Review and its
-  [local review](local-review.md) has ended. Before that it waits: a task still in Backlog, Planned or In Progress
-  hasn't started its loop (the move to Review opens round 1), and in Review a loop that is still going
+  [local review](local-review.md) has ended. Before that it waits: a task In Progress hasn't started its loop (the
+  move to Review opens round 1; Backlog and Planned wait anyway, above), and in Review a loop that is still going
   (`reviewIsInProgress`: a round pending, running or stalled, or blocking or major findings open with rounds left)
   holds it. An agent that opens its PR early would otherwise get it reviewed on GitHub while the loop is still
   changing the code. A task sent back to In Progress after feedback waits for its next loop the same way. Once the
@@ -860,8 +870,9 @@ out the mode and the approval gate from the PR's history, and posts. The gate is
 to fix a pull request linked to a task.
 
 - **Triggers**, each with its own switch (all on by default), read from the `gh` poller's snapshot of an open or
-  draft PR with a `headOid` and `headRef` (merged and closed PRs, forks, Done and archived tasks and epics are
-  skipped). Each has a key that fires once:
+  draft PR with a `headOid` and `headRef` (merged and closed PRs, forks, tasks that haven't started (Backlog,
+  Planned: see [Review PRs](#automations)' **Only started tasks**), Done and archived tasks and epics are skipped).
+  Each has a key that fires once:
   - failing checks: `checks@<headOid>`;
   - merge conflicts: `conflict@<headOid>`;
   - changes requested: while `reviewDecision` is `changes_requested`, the newest `changes_requested` review from a

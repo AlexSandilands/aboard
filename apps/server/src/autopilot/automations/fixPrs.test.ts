@@ -3,6 +3,7 @@ import {
   AUTOPILOT_REVIEW_PRS,
   BRAND,
   isAutopilotMarked,
+  isRetried,
   parseAutopilotReply,
   prCommentReply,
   prDeclinedReply,
@@ -138,10 +139,12 @@ function setup() {
   const requests: RunnerRequest[] = [];
   let runnerError: Error | null = null;
   let hold: Promise<void> | null = null;
+  let onStart: (() => void) | null = null;
   let live = SHA_A;
   const runner: Runner = {
     start: async (request, update = () => {}): Promise<RunnerResult> => {
       requests.push(request);
+      onStart?.();
       if (runnerError) throw runnerError;
       if (hold) await hold;
       if (request.kind === "nudge") {
@@ -194,6 +197,8 @@ function setup() {
     plan,
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
+  // Started: Autopilot leaves a Backlog or Planned task's PRs alone.
+  s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   const pass = async () => {
@@ -267,6 +272,8 @@ function setup() {
     holdRunner: (promise: Promise<void> | null) => {
       hold = promise;
     },
+    /** Something the board does while the runner waits (for T3 Code, say). */
+    whileStarting: (fn: (() => void) | null) => (onStart = fn),
     setLive: (sha: string) => (live = sha),
     resolved,
     setThreadState: (patch: Partial<PrThreadState>) => (threadState = { ...threadState, ...patch }),
@@ -456,6 +463,47 @@ describe("fix PRs: triggers", () => {
     s.tasks.move(task.id, { status: "done" }, "agent");
     await pass();
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("fix PRs: tasks that haven't started", () => {
+  it("leaves a Backlog or Planned task's PR alone until the task starts", async () => {
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    turnOn();
+    setPr({ checks: "failing", mergeable: "conflicting" });
+    for (const status of ["backlog", "planned"] as const) {
+      s.tasks.move(task.id, { status }, "user");
+      await pass();
+      expect(requests).toHaveLength(0);
+    }
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.prompt).toContain("**Failing checks.**");
+    expect(requests[0]!.prompt).toContain("**Merge conflicts**");
+  });
+
+  it("skips a run whose task went back to Backlog while it waited, and fixes the PR once the task starts again", async () => {
+    const { requests, setPr, pass, turnOn, s, task, runs, failRunner, whileStarting } = setup();
+    turnOn();
+    setPr({ checks: "failing" });
+    whileStarting(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
+    failRunner(new RunAbandonedError("it changed while waiting for T3 Code"));
+    await pass();
+    expect(runs()[0]).toMatchObject({
+      status: "skipped",
+      needsAttention: false,
+      summary: `#${task.number} isn't started (Backlog)`,
+    });
+    expect(isRetried(runs()[0]!.dedupeKey)).toBe(true);
+    whileStarting(null);
+    failRunner(null);
+    await pass();
+    expect(requests).toHaveLength(1);
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(runs()[0]).toMatchObject({ status: "succeeded" });
   });
 });
 

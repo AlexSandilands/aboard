@@ -22,6 +22,8 @@ import {
   isRetried,
   isReviewOfLink,
   latestPrReview,
+  notStartedSummary,
+  prAutomationsApply,
   prReviewDedupeKey,
   prReviewHeader,
   prReviewMarker,
@@ -636,7 +638,9 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
       ) {
         return [];
       }
-      if (task.kind === "epic" || task.manual || task.archivedAt !== null || task.status === "done") return [];
+      if (task.kind === "epic" || task.manual || task.archivedAt !== null) return [];
+      // A PR linked from Backlog or Planned waits for the task to start, as Fix PRs does.
+      if (!prAutomationsApply(task.status)) return [];
       const reviewable = task.links.filter(isPrLink).flatMap((link) => {
         if (!link.snapshot) return [];
         const { state, headOid, headRef, isCrossRepository } = link.snapshot;
@@ -801,6 +805,10 @@ function stillWanted(services: Services, candidate: Candidate, data: ReviewData)
   const task = services.tasks.summary(candidate.taskId!);
   const link = task.links.find((l) => l.id === data.linkId);
   if (link?.kind !== "pr" || !link.snapshot) return { status: "skipped", summary: "The PR link was removed" };
+  // Moved back to Backlog or Planned since the pass chose it: reviewed once the task starts again.
+  if (!prAutomationsApply(task.status)) {
+    return { status: "skipped", release: true, summary: notStartedSummary(task.number, task.status) };
+  }
   const { state, headOid } = link.snapshot;
   if (state === "merged" || state === "closed") {
     return { status: "skipped", summary: `PR #${data.number} is ${state}` };

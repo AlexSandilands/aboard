@@ -150,6 +150,11 @@ export interface ActionResult extends RunPatch {
   error?: string;
   /** With `skipped`: the work was put off, not dropped (the PR's head moved), and is shown as Deferred. */
   deferred?: AutopilotRunDeferral;
+  /**
+   * With `skipped`: the run did nothing and its work may still be wanted later (its task went back to Backlog). Its key
+   * is retired as by `retry`, so a later pass can take the work up again.
+   */
+  release?: boolean;
   /** Show the run's error (or summary) on the task under Needs attention. */
   needsAttention?: boolean;
   /** Kept on the run for later automations to read, e.g. the verdict of a review. */

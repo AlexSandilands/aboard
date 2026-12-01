@@ -170,7 +170,16 @@ describe("local review loop over MCP", () => {
     await call(agent, "unlink", { task: taskRef, value: pr });
 
     h.services.settings.update({ autoReview: true });
+    // Planned: Autopilot leaves the PR alone until the task starts, so the loop isn't what it waits for yet.
+    await call(agent, "move_task", { task: taskRef, status: "planned" });
+    const planned = await call(agent, "link", { task: taskRef, value: pr });
+    expect(planned.text).toContain("is in Planned, so Autopilot won't review or fix this PR until the task starts");
+    expect(planned.text).not.toContain("before the review loop ended");
+    await call(agent, "unlink", { task: taskRef, value: pr });
+
+    await call(agent, "move_task", { task: taskRef, status: "in_progress" });
     const early = await call(agent, "link", { task: taskRef, value: pr });
+    expect(early.text).not.toContain("Autopilot won't review or fix");
     expect(early.text).toContain("Linked to");
     expect(early.text).toContain("this PR was opened before the review loop ended");
     expect(early.text).toContain("Finish the loop first");

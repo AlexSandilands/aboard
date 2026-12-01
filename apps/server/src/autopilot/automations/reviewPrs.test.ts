@@ -134,6 +134,8 @@ function setup() {
     plan,
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
+  // Started: Autopilot leaves a Backlog or Planned task's PRs alone.
+  s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   live = () => {
@@ -274,6 +276,21 @@ describe("review PRs: triggers", () => {
     s.tasks.move(task.id, { status: "done" }, "agent");
     await pass();
     expect(requests).toHaveLength(0);
+  });
+
+  it("leaves a Backlog or Planned task's PR alone until the task starts, with auto-review off", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    turnOn();
+    expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+    setPr();
+    for (const status of ["backlog", "planned"] as const) {
+      s.tasks.move(task.id, { status }, "user");
+      await pass();
+      expect(requests).toHaveLength(0);
+    }
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("waits for the task's local review to finish, then reviews the head", async () => {
