@@ -17,7 +17,7 @@ const HOUR_MS = 3_600_000;
 
 /** How long an In Progress task is quiet before the user hears of it (the label of the `task_quiet` setting). */
 export const QUIET_AFTER_MS = 24 * HOUR_MS;
-/** How long a thread waits on the user before they hear of it (the label of the `thread_waited` setting). */
+/** How long a thread or session waits on the user before they hear of it (the label of the `thread_waited` setting). */
 export const WAITING_AFTER_MS = 30 * MINUTE_MS;
 /** How long after its last blocker finished a dependent still counts as just unblocked. */
 const UNBLOCKED_RECENT_MS = 24 * HOUR_MS;
@@ -29,7 +29,7 @@ const duration = (ms: number): string => {
 
 /**
  * The reminders the engine's tick sends to the inbox (docs/features/notifications.md): an In Progress task gone quiet,
- * a T3 thread that has waited on the user, a task whose last blocker finished. They need no agent and start nothing,
+ * a T3 thread or agent session that has waited on the user, a task whose last blocker finished. They need no agent and start nothing,
  * so they are notification settings, not automations; Pause all doesn't hold them back either (they only tell the
  * user), and quiet hours only keep their popups quiet. They come from the Unstick and Unblock dependents automations,
  * which lived in the catalogue until then, with the same detection and dedupe keys, so a state they had already
@@ -93,18 +93,41 @@ export function sendReminders(
             );
           }
         }
+        // The thread working on the task, and any agent session linked to it, that waits on the user.
         const thread = implementingThread(t);
-        const snapshot = thread?.snapshot;
-        if (
-          waited &&
-          thread &&
-          snapshot &&
-          ["input", "approval"].includes(snapshot.status) &&
-          snapshot.lastActivityAt &&
-          // The user dismissed the thread's flag on this task: a reminder of it would undo that.
-          !t.dismissedAttention.some((r) => r.key === sessionReasonKey(thread.id))
-        ) {
-          const ms = now.getTime() - Date.parse(snapshot.lastActivityAt);
+        const waiters = [
+          ...(thread?.snapshot
+            ? [
+                {
+                  id: thread.id,
+                  status: thread.snapshot.status,
+                  since: thread.snapshot.lastActivityAt,
+                },
+              ]
+            : []),
+          ...t.links.flatMap((l) =>
+            l.kind === "agent_session" && l.snapshot
+              ? [
+                  {
+                    id: l.id,
+                    status: l.snapshot.status,
+                    since: l.snapshot.lastActivityAt,
+                  },
+                ]
+              : [],
+          ),
+        ];
+        for (const waiter of waiters) {
+          if (
+            !waited ||
+            !["input", "approval"].includes(waiter.status) ||
+            !waiter.since ||
+            // The user dismissed the session's flag on this task: a reminder of it would undo that.
+            t.dismissedAttention.some((r) => r.key === sessionReasonKey(waiter.id))
+          ) {
+            continue;
+          }
+          const ms = now.getTime() - Date.parse(waiter.since);
           if (ms >= WAITING_AFTER_MS) {
             const message = `${UNSTICK_WAITING_PREFIX} ${duration(ms)}`;
             remind(
@@ -114,7 +137,7 @@ export function sendReminders(
                 kind: "thread_waited",
                 title: `${taskLabel(t)} is waiting for you`,
                 body: `${message}: “${t.title}”.`,
-                dedupeKey: `waiting:${thread.id}:${snapshot.lastActivityAt}`,
+                dedupeKey: `waiting:${waiter.id}:${waiter.since}`,
               },
               message,
             );

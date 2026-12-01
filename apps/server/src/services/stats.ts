@@ -507,7 +507,12 @@ export function createStatsService(
         const kind = stallKind(run);
         if (kind) stall(run.taskId!, kind, at);
       }
-      const stallKinds = { thread_waiting: "waiting", thread_waited: "waiting", task_quiet: "stale" } as const;
+      const stallKinds = {
+        thread_waiting: "waiting",
+        session_waiting: "waiting",
+        thread_waited: "waiting",
+        task_quiet: "stale",
+      } as const;
       for (const n of repos.notifications.between(
         Object.keys(stallKinds) as Array<keyof typeof stallKinds>,
         start,

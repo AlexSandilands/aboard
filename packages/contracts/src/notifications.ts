@@ -5,6 +5,7 @@ import { z } from "zod";
 /** What a notification is about; each has its own switch in settings. */
 export const NotificationKind = z.enum([
   "thread_waiting",
+  "session_waiting",
   "thread_waited",
   "task_quiet",
   "task_unblocked",
@@ -24,9 +25,14 @@ export type NotificationKind = z.infer<typeof NotificationKind>;
 export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: string; description: string }> = [
   { kind: "thread_waiting", label: "Thread waiting", description: "A linked T3 Code thread needs input or approval" },
   {
+    kind: "session_waiting",
+    label: "Session waiting",
+    description: "A linked Antigravity session asked you a question or needs a tool approved",
+  },
+  {
     kind: "thread_waited",
-    label: "A thread has waited on me for 30 min",
-    description: "A linked T3 Code thread has been waiting on you for half an hour",
+    label: "A thread or session has waited on me for 30 min",
+    description: "A linked T3 Code thread or agent session has been waiting on you for half an hour",
   },
   {
     kind: "task_quiet",
@@ -83,6 +89,7 @@ export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroup, string> = {
 /** Exhaustive on purpose: a new kind has to pick its group. */
 export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup> = {
   thread_waiting: "agents",
+  session_waiting: "agents",
   thread_waited: "agents",
   agent_request: "agents",
   task_quiet: "tasks",
@@ -137,6 +144,7 @@ export type NotificationSettings = z.infer<typeof NotificationSettings>;
 /** What the user is told about unless they switch it off: only what needs them. Digests and unblocks are news. */
 export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
   thread_waiting: true,
+  session_waiting: true,
   thread_waited: true,
   task_quiet: true,
   // News rather than something that needs you.

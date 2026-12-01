@@ -231,7 +231,7 @@ people's PRs, `orchestratePrompt`) are the places that tell agents about them. S
 read-only text over a window `[since, until)`, for the improvement automation, an orchestrator, or anyone asking
 "how did this week go?". `since` and `until` are ISO dates or times (UTC without an offset) or a time ago
 (`24h`, `7d`); `until` defaults to now. Nothing new is stored: `services/activity.ts` reads `task_events`,
-`task_reviews` and `review_findings`, `autopilot_runs` and `thread_waiting` notifications, and
+`task_reviews` and `review_findings`, `autopilot_runs` and `thread_waiting` and `session_waiting` notifications, and
 `mcp/activityFormat.ts` renders it. Sections, each cut to a cap in `ACTIVITY_CAPS` with "(N more)":
 
 - **Tasks finished:** tasks moved to Done or closed in the window (epics follow their tasks and are left out),
@@ -243,7 +243,7 @@ read-only text over a window `[since, until)`, for the improvement automation, a
 - **Autopilot runs:** real runs that finished in the window, per automation: outcomes, retries (a run right after a
   failed run of the same automation on the same task; review and fix rounds are not), "gave up", and failures with
   their reason. A run the board's restart failed is marked `(board restarted)`.
-- **Stalls:** the `task_quiet`, `thread_waited` and `thread_waiting` notifications (and the runs of the retired Unstick automation), once per task and kind.
+- **Stalls:** the `task_quiet`, `thread_waited`, `thread_waiting` and `session_waiting` notifications (and the runs of the retired Unstick automation), once per task and kind.
 - **Latest note per task:** the last note anyone but Autopilot wrote on each task, newest first (usually its
   handover). Notes have no "needs the user" flag; what needs the user shows as a run's `needsAttention` or an
   attention reason on the task.

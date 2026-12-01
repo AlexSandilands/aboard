@@ -1,10 +1,14 @@
 import {
+  AGENT_HARNESSES,
   agentSessionUrl,
+  isWaitingSession,
   classifyLink,
   rejectedValueText,
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
+  type AgentSessionRef,
+  type AgentSessionSnapshot,
   type ClassifiedLink,
   type LinkInput,
   type PrSnapshot,
@@ -168,8 +172,8 @@ export function createLinksService(
    * seen for the first time (no snapshot before) was already in whatever state it is in when it was linked.
    */
   const notifyOnChange = (row: LinkRow, before: string | null, after: string | null): void => {
-    const was = parseJson<PrSnapshot | T3ThreadSnapshot>(before);
-    const now = parseJson<PrSnapshot | T3ThreadSnapshot>(after);
+    const was = parseJson<PrSnapshot | T3ThreadSnapshot | AgentSessionSnapshot>(before);
+    const now = parseJson<PrSnapshot | T3ThreadSnapshot | AgentSessionSnapshot>(after);
     if (!was || !now) return;
     const task = deps.task(row.task_id);
     const named = `${taskLabel(task)} ${task.title}`;
@@ -230,18 +234,54 @@ export function createLinksService(
           .map((l) => deps.task(l.task_id))
           .filter((t) => t.status !== "done");
         const tasks = open.length > 0 ? open : [task];
-        const labels = tasks.slice(0, MAX_LISTED_TASKS).map((t) => `${taskLabel(t)} ${t.title}`);
-        if (tasks.length > MAX_LISTED_TASKS) labels.push(`+${tasks.length - MAX_LISTED_TASKS} more`);
         deps.notifications.notify({
           kind: "thread_waiting",
           taskId: tasks[0]!.id,
           title: next.status === "input" ? "Thread waiting for input" : "Thread waiting for approval",
           // The thread's title first: the inbox row clips a long body to two lines.
-          body: `${next.title}\n${labels.join("\n")}`,
+          body: `${next.title}\n${listed(tasks)}`,
           dedupeKey: `${threadKey}${next.status}:${next.lastActivityAt ?? ""}`,
         });
       }
+    } else if (row.kind === "agent_session") {
+      // As for a T3 thread: an agent session that asks a question or wants a tool allowed (only agy says so).
+      const prev = was as AgentSessionSnapshot;
+      const next = now as AgentSessionSnapshot;
+      const ref = parseJson<AgentSessionRef>(row.ref_json);
+      if (!ref) return;
+      const sessionKey = `session:${ref.harness}:${ref.sessionId}:`;
+      if (!isWaitingSession(next.status)) {
+        deps.notifications.resolve({ keyPrefix: sessionKey });
+        deps.notifications.resolve({ keyPrefix: `waiting:${row.id}:` });
+        return;
+      }
+      const askedAgain = prev.status === next.status && (next.lastActivityAt ?? "") > (prev.lastActivityAt ?? "");
+      if (isWaitingSession(prev.status) && prev.status === next.status && !askedAgain) return;
+      const shared = repos.links
+        .byKindActive("agent_session")
+        .filter((l) => {
+          const other = parseJson<AgentSessionRef>(l.ref_json);
+          return other?.harness === ref.harness && other.sessionId === ref.sessionId;
+        })
+        .map((l) => deps.task(l.task_id))
+        .filter((t) => t.status !== "done");
+      const tasks = shared.length > 0 ? shared : [task];
+      const name = row.label?.trim() || next.title?.trim() || `${AGENT_HARNESSES[ref.harness].label} session`;
+      deps.notifications.notify({
+        kind: "session_waiting",
+        taskId: tasks[0]!.id,
+        title: next.status === "input" ? "Session waiting for input" : "Session waiting for approval",
+        body: `${name}\n${listed(tasks)}`,
+        dedupeKey: `${sessionKey}${next.status}:${next.lastActivityAt ?? ""}`,
+      });
     }
+  };
+
+  /** The tasks a notification is about, one a line, the rest counted. */
+  const listed = (tasks: readonly TaskRecord[]): string => {
+    const labels = tasks.slice(0, MAX_LISTED_TASKS).map((t) => `${taskLabel(t)} ${t.title}`);
+    if (tasks.length > MAX_LISTED_TASKS) labels.push(`+${tasks.length - MAX_LISTED_TASKS} more`);
+    return labels.join("\n");
   };
 
   const rowOrThrow = (id: string): LinkRow => {

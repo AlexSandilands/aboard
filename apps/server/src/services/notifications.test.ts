@@ -188,6 +188,35 @@ describe("producers", () => {
     expect(inbox().map((n) => n.title)).toEqual(["Thread waiting for approval", "Thread waiting for input"]);
   });
 
+  it("notifies when an agent session starts waiting, once per wait, and clears it when it moves on", () => {
+    const { s, task, inbox } = setup();
+    const other = s.tasks.create({ projectId: task.projectId, title: "Ship that too" });
+    const sessionId = "4bd74c55-d099-440a-a447-065d0c610cba";
+    const agentSession = { harness: "antigravity" as const, sessionId, cwd: "/work/alpha" };
+    s.links.add(task.id, { agentSession, label: "Planning" }, "agent");
+    s.links.add(other.id, { agentSession }, "agent");
+    const links = s.links.listByKind("agent_session");
+    const [mine, theirs] = [links.find((l) => l.taskId === task.id)!, links.find((l) => l.taskId === other.id)!];
+    s.links.setSnapshot(mine.id, { status: "busy", inApp: false });
+    s.links.setSnapshot(theirs.id, { status: "busy", inApp: false });
+    const asked = { status: "input", inApp: false, lastActivityAt: "2026-10-01T10:06:00Z" } as const;
+    s.links.setSnapshot(mine.id, asked);
+    // The same wait, polled again or read from the other task's link, says nothing more.
+    s.links.setSnapshot(mine.id, asked);
+    s.links.setSnapshot(theirs.id, asked);
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]).toMatchObject({
+      kind: "session_waiting",
+      title: "Session waiting for input",
+      body: `Planning\n#${task.number} Ship it\n#${other.number} Ship that too`,
+      readAt: null,
+    });
+    s.links.setSnapshot(mine.id, { status: "busy", inApp: false });
+    expect(inbox()[0]!.readAt).not.toBeNull();
+    s.links.setSnapshot(mine.id, { status: "approval", inApp: false, lastActivityAt: "2026-10-01T10:09:00Z" });
+    expect(inbox().map((n) => n.title)).toEqual(["Session waiting for approval", "Session waiting for input"]);
+  });
+
   it("notifies again when a thread asks twice between two polls", () => {
     const { s, threadLink, inbox } = setup();
     s.links.setSnapshot(threadLink.id, thread({ status: "working" }));

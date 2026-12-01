@@ -36,14 +36,24 @@ export interface AttentionService {
 
 export function createAttentionService(
   core: Core,
-  deps: { task: (id: string) => TaskRecord; summary: (id: string) => TaskSummary; notifications: NotificationsService },
+  deps: {
+    task: (id: string) => TaskRecord;
+    summary: (id: string) => TaskSummary;
+    notifications: NotificationsService;
+  },
 ): AttentionService {
   const { repos } = core;
 
   const clearRequest = (fx: Effects, task: TaskRecord, actor: string): boolean => {
     if (!task.attentionRequest) return false;
-    repos.tasks.update({ ...task, attentionRequest: null, updatedAt: core.now().toISOString() });
-    fx.log(task.id, actor, "attention_cleared", { requestedBy: task.attentionRequest.actor });
+    repos.tasks.update({
+      ...task,
+      attentionRequest: null,
+      updatedAt: core.now().toISOString(),
+    });
+    fx.log(task.id, actor, "attention_cleared", {
+      requestedBy: task.attentionRequest.actor,
+    });
     fx.task(task.id);
     deps.notifications.resolve({ taskId: task.id, kind: "agent_request" });
     return true;
@@ -58,13 +68,26 @@ export function createAttentionService(
     } else if (scope === "link" && linkId) {
       const link = summary.links.find((l) => l.id === linkId);
       if (link?.kind === "t3_thread") {
-        deps.notifications.resolve({ keyPrefix: `thread:${link.ref.environmentId}:${link.ref.threadId}:` });
+        deps.notifications.resolve({
+          keyPrefix: `thread:${link.ref.environmentId}:${link.ref.threadId}:`,
+        });
+        deps.notifications.resolve({ keyPrefix: `waiting:${linkId}:` });
+      } else if (link?.kind === "agent_session") {
+        deps.notifications.resolve({
+          keyPrefix: `session:${link.ref.harness}:${link.ref.sessionId}:`,
+        });
         deps.notifications.resolve({ keyPrefix: `waiting:${linkId}:` });
       }
     } else if (reason.key === "review") {
-      deps.notifications.resolve({ taskId: summary.id, kind: "review_finished" });
+      deps.notifications.resolve({
+        taskId: summary.id,
+        kind: "review_finished",
+      });
     } else if (reason.key === ATTENTION_AUTOPILOT_KEY) {
-      deps.notifications.resolve({ taskId: summary.id, kind: "autopilot_failed" });
+      deps.notifications.resolve({
+        taskId: summary.id,
+        kind: "autopilot_failed",
+      });
     }
   };
 
@@ -121,7 +144,9 @@ export function createAttentionService(
     if (dismissed.length === 0) return summary;
     core.write((fx) => {
       for (const reason of dismissed) repos.attentionDismissals.remove(taskId, reason.key);
-      fx.log(taskId, actor, "attention_restored", { flags: dismissed.map((r) => r.message) });
+      fx.log(taskId, actor, "attention_restored", {
+        flags: dismissed.map((r) => r.message),
+      });
       fx.task(taskId);
     });
     return deps.summary(taskId);

@@ -11,6 +11,7 @@ import {
   unmergedEpicBranch,
   deriveAttention,
   sessionHealth,
+  isRunningSession,
   type AgentSessionStatus,
   type AttentionDismissal,
   type AttentionInput,
@@ -168,6 +169,16 @@ describe("deriveAttention", () => {
       { kind: "session_needs_input", message: "Thread awaiting approval" },
     ]);
     expect(kinds({ phases: [], links: [thread("working"), thread("done"), session("idle")] })).toEqual([]);
+  });
+
+  it("flags an agent session waiting on the user, and tells one wait from the next by when it began", () => {
+    expect(deriveAttention({ phases: [], links: [session("input")] }).attention).toMatchObject([
+      { kind: "session_needs_input", message: "Session awaiting input" },
+    ]);
+    expect(sessionHealth(session("approval"))).toMatchObject({ state: "waiting", waitingFor: "approval" });
+    const asked = { ...session("input"), snapshot: { status: "input", inApp: false, lastActivityAt: "2026-01-03" } };
+    expect(sessionHealth(asked as TaskLink)?.activityAt).toBe("2026-01-03");
+    expect(isRunningSession("input")).toBe(true);
   });
 
   it("leaves an Autopilot run's failed session to the autopilot flag", () => {

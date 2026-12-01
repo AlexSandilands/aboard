@@ -392,6 +392,20 @@ describe("activity.between", () => {
     ]);
   });
 
+  it("reads an agent session that waited on the user as a stall, by its title", () => {
+    const { s, alpha, task, clock, week } = setup();
+    const t = task(alpha.id, "Asks");
+    clock(at(13));
+    s.notifications.notify({
+      kind: "session_waiting",
+      taskId: t.id,
+      title: "Session waiting for input",
+      body: "Planning",
+      dedupeKey: "s1",
+    });
+    expect(week().stalls.map((x) => [x.kind, x.text])).toEqual([["waiting", "Session waiting for input"]]);
+  });
+
   it("cuts each section to its cap and says how many more", () => {
     const { s, alpha, task, clock, run } = setup();
     clock(at(13));

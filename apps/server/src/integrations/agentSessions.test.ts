@@ -247,6 +247,35 @@ describe("Antigravity session status", () => {
     expect((await running.read([antigravity(C)])).get(sessionKey(antigravity(C)))?.status).toBe("not_running");
   });
 
+  it("says what an open conversation is doing from agy's files, and reads them only while the lock is held", async () => {
+    const home = tempHome();
+    const inode = home.antigravityConversation(A);
+    home.antigravityConversation(B);
+    const asked: string[] = [];
+    const reader = createSessionStatusReader({
+      dirs: home.dirs,
+      probe: fakeProbe([], null, [inode]).probe,
+      readAntigravity: (_dir, id) => {
+        asked.push(id);
+        return { status: "input", lastActivityAt: "2026-12-01T09:00:00.000Z" };
+      },
+    });
+    const out = await reader.read([antigravity(A), antigravity(B)]);
+    expect(out.get(sessionKey(antigravity(A)))).toEqual({
+      status: "input",
+      inApp: false,
+      lastActivityAt: "2026-12-01T09:00:00.000Z",
+    });
+    expect(out.get(sessionKey(antigravity(B)))?.status).toBe("not_running");
+    expect(asked).toEqual([A]);
+    const unreadable = createSessionStatusReader({
+      dirs: home.dirs,
+      probe: fakeProbe([], null, [inode]).probe,
+      readAntigravity: () => null,
+    });
+    expect((await unreadable.read([antigravity(A)])).get(sessionKey(antigravity(A)))?.status).toBe("running");
+  });
+
   it("is unknown where locks can't be read, or agy keeps nothing where the board looks", async () => {
     const home = tempHome();
     const inode = home.antigravityConversation(A);
