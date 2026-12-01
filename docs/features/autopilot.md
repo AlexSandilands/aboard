@@ -564,7 +564,8 @@ approves, asks for changes or hands them to the user.
   (off by default), and has a `headOid` and `headRef`. Merged and closed PRs, PRs from forks (`isCrossRepository`:
   the branch isn't on `origin`), tasks that haven't started (Backlog, Planned), Done and archived tasks, epics and
   links with no snapshot yet are skipped. The dedupe key is `review:pr:<linkId>:<headOid>`: one review per PR and
-  head commit, and a push gives a new one.
+  head commit, and a push gives a new one. With [several reviewers](#several-reviewers) each has a key of its own
+  (`…@<slotId>`), and everything below holds for each reviewer on its own.
 - **Only started tasks.** Review PRs and Fix PRs act only on PRs of tasks In Progress or Review
   (`prAutomationsApply` in `prFix.ts`, shared so they can't disagree). A PR linked to a Backlog or Planned task (one
   the task is about, like a Dependabot PR to fix up before it merges) isn't anyone's work yet, so it is left alone
@@ -692,7 +693,11 @@ approves, asks for changes or hands them to the user.
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Autopilot review`
   (`prReviewHeader`, from `BRAND`), points with no place in the diff and the FYI ones in the body, and the rest as
-  inline comments starting with `📋 <displayName> Autopilot · <severity>`. `ctx.gitHosts.postReview` (GitHub's `GitHost`, `githubHost.ts`) sends it
+  inline comments starting with `📋 <displayName> Autopilot · <severity>`. Both name who wrote the review, from the
+  provider and model the run recorded (`reviewerLabel`): `📋 <displayName> Autopilot review · Claude Code · opus` and
+  `📋 <displayName> Autopilot · Claude Code · opus · <severity>`, so a PR with several reviewers shows whose each
+  point is; a run that recorded no provider posts them plain. The reply parsers match by prefix, so the label changes
+  nothing they read. `ctx.gitHosts.postReview` (GitHub's `GitHost`, `githubHost.ts`) sends it
   with the `gh` token as a GraphQL `addPullRequestReview` with `event: COMMENT`: it can never approve or request
   changes, and it comes from the user's own `gh` login. It first reads the PR's live head and refuses with
   `StaleReviewError` when that isn't the commit that was reviewed (a push while the agent worked): nothing is posted,
@@ -700,8 +705,9 @@ approves, asks for changes or hands them to the user.
   comment on a line outside the diff, so it then posts again with the inline comments in the body; a body is cut to
   what GitHub takes. GitHub can also create the review and answer with an error ("An internal error occurred, please
   try again"): after such a transient error `postReview` first reads the account's own reviews on the PR
-  (`findPostedReview`) and, when one at that head starts with `prReviewHeader`, counts it as posted instead of failing
-  or posting twice. The inline fallback runs only for a refusal that isn't transient. Its errors are prefixed "GitHub
+  (`findPostedReview`) and, when one at that head has this reviewer's own first line (`PostReviewInput.header`; a
+  caller that passes none matches any body starting with `prReviewHeader`), counts it as posted instead of failing
+  or posting twice. The whole line is compared, so one reviewer's retry can't take another's review for its own. The inline fallback runs only for a refusal that isn't transient. Its errors are prefixed "GitHub
   couldn't post the review: …", so a card doesn't read like an Aboard or Claude failure. The agent doesn't post
   itself because Claude Code's permission rules can't scope `gh api` writes to a review (and can't see an `event`
   inside a heredoc), it refuses a JSON payload in a heredoc, and `gh api -f` can't build the inline comments reliably.
@@ -714,7 +720,8 @@ approves, asks for changes or hands them to the user.
   needed)" section). On the last allowed round the bar is raised to at least major (`effectiveFixThreshold`: minor
   and nit become major; blocking stays) and the prompt says no round follows.
 - **What the board keeps.** The task gets a note "Autopilot reviewed PR #N at `<sha>` (round R of M): review on
-  GitHub", linking the review, and the run gets its verdict in `output` (`PrReviewRunOutput`: review URL and id, the
+  GitHub", linking the review (with several reviewers, one note from the hand-off run instead: see
+  [several reviewers](#several-reviewers)), and the run gets its verdict in `output` (`PrReviewRunOutput`: review URL and id, the
   head commit in full, round, counts, FYI count, threshold, actionable count and `handoff`). An answer that isn't a
   review fails the run, flagged, and nothing is posted; a review GitHub refuses fails it too, and so does an agent
   that failed (its text is the run's error: for an API error, such as a 403, `claudeFailure` says that text
@@ -729,13 +736,89 @@ approves, asks for changes or hands them to the user.
   only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
   A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. Across a base
   merge they carry over: a carried verdict keeps them and stays flagged, and a resolution review adds the earlier
-  review's open ones to its own. The fix automation
-  reads `currentPrReview(runs, linkId, snapshot.headOid)`: the newest finished review of the link (highest round; on a
+  review's open ones to its own. With several reviewers no review run flags; the hand-off run flags once for what they
+  add up to ([several reviewers](#several-reviewers)). Each reviewer's verdict is
+  `currentPrReview(runs, linkId, snapshot.headOid, slotId)`: its newest finished review of the link (highest round; on a
   tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
-  current head, so a superseded or stale verdict is never acted on. The review ids on the
-  runs are how it tells Autopilot's own reviews from other people's.
+  current head, so a superseded or stale verdict is never acted on. Fix PRs and the merge gate act on what the
+  reviewers' verdicts add up to (`prReviewsAtHead`); with one reviewer that is its verdict as it was given. The review
+  ids on the runs are how Fix PRs tells Autopilot's own reviews from other people's.
 - **Limits.** Switching the automation on reviews every open PR already linked in the project, once per head
   commit; dry run shows which first.
+
+#### Several reviewers
+
+Review PRs can run several independent reviewers on each task PR head, each on its own model. One model reviewing its
+own kind of code misses what another catches, and two that agree are worth more than one; so each reviewer works
+alone, posts its own review and keeps its own rounds, and what they add up to is read once all have finished. The
+reviewers are slots (`PrReviewerSlot`, `packages/contracts/src/prReview.ts`); the rest of Review PRs is unchanged and
+applies to each.
+
+- **Settings.** **Reviewers** (`reviewers`, field kind `reviewers`): an ordered list of up to `MAX_PR_REVIEWERS` (5)
+  slots, each `{id, model, rounds}`. `model` is a `ModelChoice` for the `prReview` operation ([models](#models));
+  `rounds` overrides **Rounds per PR** for that reviewer, null takes it, and 1 reviews each PR once and then leaves
+  the loop. An empty list (the default) is one reviewer, slot id `default`, on the automation's **Model** field, so a
+  board set up before reviewers existed runs as it did, and its old runs (no slot on their output) are that
+  reviewer's. **Reviewers per PR** (`reviewerCount`, default 1): how many of the list review each task PR, from the
+  top. **Tell the task's thread** (`tellTaskThread`, default on): message the task's T3 thread once every reviewer has
+  finished (below). All three are read where the task is (its epic's, else its project's, else the board's;
+  `autopilot/prReviewers.ts`), and `configuredReviewers` drops invalid slots and repeated ids.
+- **Per task.** `prReviewers` (`tasks.pr_reviewers_json`, migration `066_task_pr_reviewers`, `TaskPrReviewers`):
+  null follows the automation; `{count}` takes the first N configured reviewers, never more than are configured;
+  `{models}` runs exactly those models with the automation's rounds. A model the same as a configured reviewer's
+  (`sameModelChoice`) takes that reviewer's id, so its earlier reviews of the PR still count; the others get `t1`,
+  `t2`…. `resolvePrReviewers` reads it. Agents set it with
+  `update_task(prReviewers: 3 | ["deep", "codex:gpt-5.5"] | null)` and `get_task` shows a "PR reviewers:" line ([mcp.md](mcp.md)); the REST task update takes it too. An epic
+  refuses it: it has no PR of its own. It is one of a held task's copied fields ([remote
+  machines](remote-machines.md#held-tasks)).
+- **Each reviewer is its own run.** Its dedupe key is `review:pr:<linkId>:<headOid>` for the `default` slot, as
+  before, and `review:pr:<linkId>:<headOid>@<slotId>` for the others (a try after a failure in passing appends
+  `:<n>`). One review at a time per reviewer, and reviewers don't wait for each other. Rounds, carried verdicts,
+  conflict resolution reviews and their caps are counted per reviewer (`reviewerRounds`), and so is a retry that
+  grants one more. A reviewer's **Earlier reviews** and `last` verdict are only its own, and it resolves only threads
+  its own reviews started. Its prompt says it is one of N independent reviewers, that comments whose mark names
+  another reviewer are theirs, not to echo or answer them, and never to list their ids in `fixed`. The run's label
+  and summary add "reviewer `<id>`".
+- **Its own model.** The run resolves the slot's model for `prReview` (`options.modelChoice = slot.model`, in place of
+  the Model field). A provider that can't run a PR review fails that reviewer's run with the reason, with no
+  fallback, and the others go on.
+- **Who is expected at a head** (`prReviewsAtHead`). A reviewer is expected while it has rounds left, or when it
+  already reviewed or stopped at this head. When none has rounds left, the first one is, plus any whose last verdict
+  left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
+  nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
+  run, running, or tried again after a failure in passing) or **stopped** (its run at this head failed, or stopped for
+  rounds or conflict reviews used up). A stopped one stays expected until its run is retried.
+- **The combined verdict**, once none is pending: with one review and none stopped, that review's own handoff;
+  otherwise `fix` when some review has points to fix (beyond "Needs a person" ones) and some reviewer can review again
+  (a finished one below its last round, or a stopped one with rounds left), `gave_up` when none can, `needs_person`
+  when only "Needs a person" points are left, else `clean`. Its key is `review@<the reviews' ids, sorted>`
+  (`review@<id>` with one review, as Fix PRs keyed it before).
+- **The hand-off run.** Once there is a combined verdict, Review PRs makes one more run with no agent
+  (`review:handoff:<linkId>:<headOid>:<key>`, output `ReviewHandoffOutput`). With several reviewers it writes the
+  task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was carried
+  or a conflict resolution review, its counts and a link to its review; a stopped one says it stopped and the PR
+  can't merge until it reviews). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
+  review runs then write no note and flag nothing, and one of several on its last round with points open isn't a
+  give-up. With one reviewer everything is as before (the review run writes its note and flags), and a hand-off run
+  is only made when there is a thread message to send. It skips when the PR moved on, or the reviews changed, before
+  it ran.
+- **Telling the task's thread.** With **Tell the task's thread** on and an implementing T3 thread on the task, the
+  hand-off sends `reviewThreadMessage` through the runner's nudge (the same send as `message_task_thread`). It lists
+  each review and says what comes next: Fix PRs is fixing the points in a run of its own, so leave them to it; or
+  read each review and fix or decline every point (with several, that they may disagree or repeat each other); or
+  only the user can settle the "Needs a person" points; or no reviewer will review again. Nothing is sent for a clean
+  verdict, nor when Fix PRs will nudge that same live thread with the reviews itself, since two messages would have
+  two agents pushing fixes. A thread that can't be reached is noted in the run's summary, not flagged. A task with
+  only an agent session reads the note through `get_task`.
+- **Stats and activity.** `reviewRunGaveUp` counts a give-up from a lone reviewer's review or from several
+  reviewers' hand-off, never from one of several on its last round. A PR's review rounds are the most any one
+  reviewer took ([stats](stats.md)).
+- **Other people's PRs** keep one reviewer: the first listed one's model.
+
+Not built yet: the settings page has no control for the **Reviewers** list (the field kind exists in contracts, with
+the `operation`, `modelKey`, `roundsKey` and `max` the editor will need) and the task panel none for `prReviewers`.
+They wait on a mockup. Until then the list is set through the automation's config ([API](#api)), and a task's
+reviewers with `update_task` or the REST task update.
 
 #### Other people's PRs
 
@@ -902,7 +985,12 @@ to fix a pull request linked to a task.
     first line carries the mark every post of the board's agents starts with (`isAutopilotMarked`): Autopilot's
     (`prReviewMarker`, "📋 … Autopilot …") or a **Fix in →** session's (`prFixSessionMarker`, "📋 … · fix session").
     Another agent posting as the user without a mark looks like the user; the agent's judgement (below) covers it;
-  - Autopilot's review: `currentPrReview(...)` with `handoff: "fix"`: `review@<reviewId>`.
+  - Autopilot's review: the reviewers' combined verdict at the head (`prReviewsAtHead`, read through
+    `taskPrReviewsAtHead`) with `handoff: "fix"`: `review@<reviewId>`, or `review@<id>,<id>…` with several reviewers
+    ([several reviewers](#several-reviewers)). There is none while any expected reviewer is pending, so with several
+    Fix PRs makes one attempt once all have finished, with every review that has points. A reviewer that failed or
+    stopped at the head doesn't hold it back: it acts on the finished reviews, and the merge gate stays shut for the
+    stopped one.
 
   Autopilot's own reviews are told apart by the `reviewId`s on Review PRs' runs.
 
@@ -932,7 +1020,10 @@ to fix a pull request linked to a task.
   headRef }` and `expectHead`: a branch that moved on skips the run, and one at an unrelated commit fails unless
   `prHead` says the PR moved (a force-push). The prompt has a section per trigger with the `gh` commands to read
   it. For Autopilot's review it gives the counts and the review's `threshold` and says to fix only points at or
-  above it and leave the FYI section alone. Comments are named by id (`gh api repos/<repo>/pulls/comments/<id>`),
+  above it and leave the FYI section alone. With several reviewers it lists each review with points under its
+  reviewer's label, says they reviewed the commit independently and may disagree or raise the same point twice, and
+  asks the agent to fix a point once and to decline one it judges wrong with its reason rather than change code to
+  please one reviewer. Comments are named by id (`gh api repos/<repo>/pulls/comments/<id>`),
   and the agent is told to read only the reviews and comments listed, which come from people with access, reviewer
   bots the user trusts or the user. With PR comments it is also given, by id, the earlier conversation comments it
   may read for context (a requester's, or Autopilot's own marked answers and questions), never the whole
@@ -1086,7 +1177,9 @@ Autopilot explains integration branches and gives each target a sentence, its ga
   is in Review; the PR is open (not a draft), from origin, with the epic's branch as its base (`PrSnapshot.baseRef`,
   `baseRefName` in the poll) and a head commit; the local review isn't going (`reviewIsInProgress`) and left no
   blocking or major finding open; no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
-  on for the task, its review of the current head (`currentPrReview`) has nothing actionable (a verdict Review PRs
+  on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
+  reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
+  keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs
   carried across a base merge counts, so a PR that only merged the epic's branch in after its last round still
   merges; one whose own code changed after it waits, and Review PRs' run says why under Needs attention); no reviewer
   requested
@@ -1133,7 +1226,8 @@ Autopilot explains integration branches and gives each target a sentence, its ga
   would turn into a link to the repo's issue #N; the body names the epic. With no conventional task PR the title
   stays `Epic #N: <title>`. That PR merging is what finishes the epic: the board sees it through the link and the epic goes from Review to
   Done once its tasks are Done too ([epics](epics.md#delivery)). Then it keeps the PR's description, `epicPrBody` (each task with
-  its state, its PRs into the branch, its latest Autopilot review counts and its local review), current: the key
+  its state, its PRs into the branch, its latest Autopilot review counts, each reviewer's newest under its label when
+  there were several, and its local review), current: the key
   `epic-pr-body:<linkId>:<hash of the body>` changes exactly when the body does, so nothing in it is a time. A closed
   epic PR is left alone. Nothing in Autopilot merges it.
 
@@ -2375,7 +2469,8 @@ each with what it needs from the provider and a default that is a tier or inheri
 
 1. The task's reviewer override, then the project's (`reviewModel`; the two reviewer operations only).
 2. The automation's **Model** field (kind `model`, config key `modelChoice`, default inherit) at its scope, then a
-   custom agent action's own `model` (`RunnerRequest.modelChoice`).
+   custom agent action's own `model` (`RunnerRequest.modelChoice`). A Review PRs reviewer's model stands here in
+   place of the Model field ([several reviewers](#several-reviewers)).
 3. The board's setting for the operation (`AppSettings.operationModels[op]`). Set to inherit on an operation on a
    task, it skips the default and takes the task's own model (step 5), so PR review or the board reviewer can follow
    the task.
@@ -2385,6 +2480,11 @@ each with what it needs from the provider and a default that is a tier or inheri
    label), else its suggested tier, else the light tier. Anything else takes the light tier.
 
 A choice naming a custom model that was since deleted is passed over with a note, and the next level decides.
+
+**Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
+returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with a
+[warning](#capability-warnings); Copilot CLI and Antigravity have no run tools, so the Model field's picker greys
+them out for `prReview`, and a reviewer typed for one fails its run with the reason while the other reviewers go on.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only providers the user added
 and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
@@ -2692,7 +2792,8 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/services/taskSessions.ts`, `db/repos/taskSessionRequests.ts` | `start_task_session`'s requests and `sessionRefusal` |
 | `apps/server/src/mcp/tools/autopilot.ts` | `retry_autopilot_run`, `draft_automation` |
 | `apps/server/src/autopilot/reminders.ts` | The quiet-task, waiting-thread and unblocked reminders (`sendReminders`) |
-| `apps/server/src/autopilot/automations/reviewPrs.ts` | Review PRs: the trigger, the prompt, the verdict and the hand-off, carried verdicts and resolution reviews |
+| `apps/server/src/autopilot/automations/reviewPrs.ts` | Review PRs: the trigger, the prompt, the verdict and the hand-off, carried verdicts and resolution reviews, a run per reviewer, the hand-off run and the thread message |
+| `apps/server/src/autopilot/prReviewers.ts` | A task's Review PRs reviewers and their verdicts at a head, read where the task is, for Review PRs, Fix PRs and the merge gate |
 | `apps/server/src/autopilot/headMove.ts` | `classifyHeadMove`: whether a PR's head moved only by merging its base in, and whether git made those merges on its own |
 | `apps/server/src/autopilot/automations/repoPrs.ts`, `repoPrAssess.ts` | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs |
 | `apps/server/src/integrations/githubRepoPrs.ts` | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments |
@@ -2703,7 +2804,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/epicBranch.ts` | `ensureEpicBranch`: making an epic's integration branch on origin |
 | `packages/contracts/src/runThreads.ts` | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row |
 | `apps/server/src/autopilot/threads.ts` | `threadSeen`: whether the live poll has seen a thread lately |
-| `packages/contracts/src/prReview.ts` | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header |
+| `packages/contracts/src/prReview.ts` | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header; reviewer slots, `resolvePrReviewers`, `prReviewsAtHead` and the combined verdict |
 | `apps/server/src/integrations/githubHost.ts` | GitHub's `postReview` (the comment review, with its head check and inline fallback), `ensurePr`, `setPrBody`, review threads and `agentHints` (the fix prompt's `gh` commands) |
 | `apps/server/src/integrations/prMerge.ts` | `mergeIntoEpicBranch`, `checkAutopilotMergeTarget`, `epicMergeMethods` |
 | `apps/server/src/autopilot/automations/recurring.ts`, `services/recurring.ts` | Recurring tasks: the automation, and the rules' service |

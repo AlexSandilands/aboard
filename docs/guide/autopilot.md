@@ -136,10 +136,32 @@ automation alone.
   fix would address. When the last
   round still has some, the card says "Autopilot gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
-  and the model, budget and timeout. It always runs headless, since it must be held to read-only. It
+  and the model, budget and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
   needs `gh` signed in to the PR's host and the PR's branch on `origin`, so a PR from a fork isn't reviewed.
 - Switching it on reviews every open PR already linked in the project, once per head commit. **Preview** shows
   which first.
+
+### Several reviewers
+
+Review PRs can have more than one agent review each pull request, each on its own model, since different models catch
+different things. Each reviewer reviews on its own and posts its own review, named after its provider and model
+("… Autopilot review · Claude Code · opus"), and keeps its own rounds.
+
+- **Reviewers** lists them in order, each with its model and, if you like, its own rounds (1 reviews each PR once and
+  then leaves the loop). With none listed, one reviewer reviews on the **Model** setting, as before. A model whose
+  provider can't run a PR review (Copilot CLI, Antigravity) can't review: that reviewer's run fails and says why,
+  and the others go on.
+- **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
+- A task can ask for its own: more or fewer of the list, or exactly the models it names. Ask the agent working on it
+  to set the task's PR reviewers.
+- Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
+  or need your decision. Fix PRs then fixes everything they found in one go, and the PR can't merge until every
+  reviewer still in the loop is happy. A reviewer whose run failed keeps it from merging until you retry that run.
+- **Tell the task's thread** (on by default) sends the reviews to the task's T3 thread too: it is told to leave the
+  points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
+- Other people's PRs are reviewed by the first reviewer only.
+
+The settings page doesn't show the **Reviewers** list or a task's own reviewers yet.
 
 ### Other people's PRs
 
