@@ -11,6 +11,7 @@ import {
   resolvePrReviewers,
   reviewerLabel,
   reviewerRounds,
+  reviewRunGaveUp,
   type PrReviewRunOutput,
   type ResolvedReviewer,
 } from "./prReview.ts";
@@ -241,5 +242,21 @@ describe("prReviewsAtHead", () => {
     const runs = [notice, review("b", H1, { round: 1, maxRounds: 1 })];
     expect(reviewerRounds(runs, LINK, { id: "b", rounds: 1 }, H2).maxRounds).toBe(2);
     expect(reviewerRounds(runs, LINK, { id: "b", rounds: 1 }, H1).maxRounds).toBe(1);
+  });
+});
+
+describe("reviewRunGaveUp", () => {
+  it("counts a lone reviewer giving up, or several reviewers' hand-off, never one of several on its last round", () => {
+    const gaveUp = { handoff: "gave_up" as const, actionable: 1, round: 3, maxRounds: 3 };
+    expect(reviewRunGaveUp(review(DEFAULT_REVIEWER_SLOT, H1, gaveUp))).toBe(true);
+    expect(reviewRunGaveUp(review("b", H1, { ...gaveUp, reviewers: 2 }))).toBe(false);
+    const handoff = (handoffValue: "gave_up" | "fix") => ({
+      automation: AUTOPILOT_REVIEW_PRS,
+      status: "succeeded" as const,
+      dryRun: false,
+      output: { kind: "review_handoff", linkId: LINK, headOid: H1, handoff: handoffValue, reviewers: 2 },
+    });
+    expect(reviewRunGaveUp(handoff("gave_up"))).toBe(true);
+    expect(reviewRunGaveUp(handoff("fix"))).toBe(false);
   });
 });

@@ -20,9 +20,11 @@ import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
+import { notMergeable, isPrLink } from "../mergeGate.ts";
 import {
   CONFLICT_REVIEWS_PER_PR,
   REVIEW_ATTEMPTS,
+  reviewThreadMessage,
   earlierReviews,
   renderReview,
   reviewHandoff,
@@ -1754,6 +1756,94 @@ describe("review PRs: several reviewers", () => {
     // The failed reviewer isn't tried again at this head until its run is retried.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("starts Fix PRs once, after both reviewers finish, with both reviews labelled", async () => {
+    const { requests, setPr, pass, turnOn, answerWith, engineSettings, s, project, task } = setup();
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on", config: { runner: "headless" } });
+    answerWith((request) =>
+      request.operation === "prReview"
+        ? { summary: "ok", issues: [issue("major", { title: isCodex(request) ? "Codex point" : "Claude point" })] }
+        : { summary: "fixed" },
+    );
+    setPr();
+    await pass();
+    await pass();
+    await pass();
+    // One attempt, given both reviews: its key names them both.
+    const fixes = s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS);
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0]!.dedupeKey).toMatch(/:review@101,102$/);
+    expect(requests.filter((r) => r.operation === "prReview")).toHaveLength(2);
+  });
+
+  it("holds the merge until every reviewer has reviewed the head and found nothing", async () => {
+    const { setPr, pass, turnOn, answerWith, engineSettings, s, task, runs } = setup();
+    engineSettings({ maxConcurrent: 1 });
+    turnOn(twoReviewers());
+    answerWith(() => ({ summary: "ok", issues: [] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    const gate = () => {
+      const summary = s.tasks.summary(task.id);
+      const link = summary.links.find(isPrLink)!;
+      return notMergeable(s, summary, link, "main", s.autopilot.runsForTask(task.id), {
+        now: Date.now() + 3_600_000,
+        headSince: 0,
+      });
+    };
+    // One reviewer done, the other still to come.
+    await pass();
+    expect(runs().filter((r) => r.status === "succeeded")).toHaveLength(1);
+    expect(gate()).toMatch(/hasn't reviewed PR #7 at its head yet \(waiting on /);
+    await pass();
+    expect(gate()).toBeNull();
+  });
+
+  it("tells the task's thread what the reviews add up to, and whether Fix PRs is on them", () => {
+    const review = (label: string, over = {}) => ({
+      kind: "pr_review" as const,
+      linkId: "l",
+      prUrl: "u",
+      headOid: SHA_A,
+      round: 1,
+      maxRounds: 3,
+      reviewUrl: `https://github.com/acme/app/pull/7#${label}`,
+      reviewId: 1,
+      counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+      fyi: 0,
+      threshold: "major" as const,
+      actionable: 1,
+      handoff: "fix" as const,
+      reviewer: { slotId: label, provider: "codex", model: label },
+      ...over,
+    });
+    const combined = {
+      handoff: "fix" as const,
+      actionable: 2,
+      needsPerson: [],
+      reviews: [review("a"), review("b")],
+      toFix: [review("a"), review("b")],
+      key: "review@1,2",
+    };
+    const input = { number: 7, headOid: SHA_A, reviewers: 2, combined };
+    expect(reviewThreadMessage({ ...input, fixPrs: "own" })).toContain("leave those points to it");
+    expect(reviewThreadMessage({ ...input, fixPrs: null })).toContain("may disagree");
+    expect(reviewThreadMessage({ ...input, fixPrs: null })).toContain(
+      "Codex · a: https://github.com/acme/app/pull/7#a",
+    );
+    // Fix PRs nudges that thread itself: one message is enough.
+    expect(reviewThreadMessage({ ...input, fixPrs: "thread" })).toBeNull();
+    expect(reviewThreadMessage({ ...input, fixPrs: null, combined: { ...combined, handoff: "clean" } })).toBeNull();
+    expect(
+      reviewThreadMessage({
+        ...input,
+        fixPrs: null,
+        combined: { ...combined, handoff: "needs_person", needsPerson: ["Needs a person: sign-off"] },
+      }),
+    ).toContain("isn't yours to settle");
   });
 
   it("keeps one reviewer exactly as before: today's key, header and note", async () => {

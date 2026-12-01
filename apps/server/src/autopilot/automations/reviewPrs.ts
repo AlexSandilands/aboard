@@ -39,6 +39,10 @@ import {
   type PrReviewRunOutput,
   type PrReviewer,
   type PrReviewsAtHead,
+  type CombinedPrReview,
+  type ReviewHandoffOutput,
+  type TaskSummary,
+  implementingThread,
   type ReviewerAtHead,
   type PrRef,
   type ResolvedReviewer,
@@ -62,6 +66,7 @@ import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
 import { classifyHeadMove, fetchForHeadMove, type HeadMove } from "../headMove.ts";
 import { headSeenSince, isPrLink } from "../mergeGate.ts";
 import { taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
+import { threadSeen } from "../threads.ts";
 import {
   WorktreeHeadError,
   defineAutomation,
@@ -739,7 +744,9 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
         // has any left (prReviewsAtHead).
         const atHead = prReviewsAtHead(runs, link.id, headOid, slots);
         const { reviewers } = atHead;
-        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead);
+        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead, (combined) =>
+          wantsThreadMessage(services, task, config, combined),
+        );
         return [
           ...handoff,
           ...reviewers.flatMap(({ slot, rounds }): Candidate[] => {
@@ -824,9 +831,10 @@ function handoffCandidate(
   number: number,
   headOid: string,
   at: PrReviewsAtHead,
+  messages: (combined: CombinedPrReview) => boolean,
 ): Candidate[] {
   const { combined } = at;
-  if (!combined || at.reviewers.length < 2) return [];
+  if (!combined || (at.reviewers.length < 2 && !messages(combined))) return [];
   const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key };
   return [
     {
@@ -837,6 +845,82 @@ function handoffCandidate(
       data,
     },
   ];
+}
+
+/**
+ * What Fix PRs does with the reviews: fixes them by nudging the task's live T3 thread (`thread`), in a run of its own
+ * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, or nothing to fix).
+ */
+function fixPrsTakes(
+  services: Services,
+  task: TaskSummary,
+  combined: CombinedPrReview,
+  at = Date.now(),
+): "thread" | "own" | null {
+  if (combined.handoff !== "fix") return null;
+  const fix = services.autopilot.automations().find((a) => a.key === AUTOPILOT_FIX_PRS);
+  if (!fix) return null;
+  const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
+  if (!resolved.enabled || resolved.preview || resolved.config?.onAutopilotReview === false) return null;
+  // Fix PRs nudges the task's thread itself when it can reach it, unless it is set to run headless.
+  const thread = resolved.config?.runner === "headless" ? null : implementingThread(task);
+  return thread?.snapshot && !thread.snapshot.settled && threadSeen(thread, at) ? "thread" : "own";
+}
+
+/**
+ * The message for the task's implementing T3 thread once every reviewer has finished at a head, or null when there is
+ * nothing to tell it: a clean verdict, or Fix PRs nudging that thread with the reviews itself (two messages would have
+ * two agents pushing fixes). Its wording says whether Fix PRs is taking the fixes, so the thread leaves them alone.
+ */
+export function reviewThreadMessage(input: {
+  number: number;
+  headOid: string;
+  reviewers: number;
+  combined: CombinedPrReview;
+  fixPrs: "thread" | "own" | null;
+}): string | null {
+  const { combined, fixPrs } = input;
+  if (combined.handoff === "clean" || fixPrs === "thread") return null;
+  const who = input.reviewers > 1 ? `${input.reviewers} independent reviewers` : `Autopilot's reviewer`;
+  const reviews = combined.reviews.map(
+    (r) =>
+      `- ${reviewerLabel(r.reviewer) ?? "Autopilot's review"}: ${r.reviewUrl} (${describeCounts(r.counts)}; ${r.actionable} at or above ${r.threshold})`,
+  );
+  const what: Record<Exclude<PrReviewHandoff, "clean">, string> = {
+    fix:
+      fixPrs === "own"
+        ? "Autopilot's Fix PRs is fixing their points in a run of its own and will push to the PR's branch: leave those points to it, and don't push fixes for them yourself."
+        : `Read each review and its inline comments, and deal with every point at or above its threshold: fix it, or reply on its thread declining it with your reason.${input.reviewers > 1 ? " The reviewers worked independently and may disagree or repeat each other: judge each point on its merits." : ""}`,
+    needs_person: `Their only open points ask the user to decide something (${combined.needsPerson.join("; ")}). That isn't yours to settle: leave them for the user.`,
+    gave_up:
+      "No reviewer will review again and points are still open, so the PR waits for the user. If you are still working on the task, fix the points you agree with and say what you did on the task.",
+  };
+  return [
+    `From ${BRAND.name} Autopilot (sent through the board): ${who} finished reviewing PR #${input.number} at ${shortSha(input.headOid)}.`,
+    "",
+    ...reviews,
+    "",
+    what[combined.handoff],
+  ].join("\n");
+}
+
+/** Whether the hand-off has a message for the task's thread: Tell the task's thread is on and it has one to tell. */
+function wantsThreadMessage(
+  services: Services,
+  task: TaskSummary,
+  config: Pick<ReviewPrsConfig, "tellTaskThread">,
+  combined: CombinedPrReview,
+): boolean {
+  if (!config.tellTaskThread || !implementingThread(task)) return false;
+  return (
+    reviewThreadMessage({
+      number: 0,
+      headOid: "",
+      reviewers: 1,
+      combined,
+      fixPrs: fixPrsTakes(services, task, combined),
+    }) !== null
+  );
 }
 
 /** One reviewer's line in the combined note: who, its verdict, and its review. */
@@ -867,7 +951,10 @@ const HANDOFF_TEXT: Record<PrReviewHandoff, string> = {
 };
 
 /** Writes the combined note and raises what the reviews add up to, once. Nothing is posted: each reviewer posted. */
-async function actHandoff(candidate: Candidate, { services, gitHosts, actor }: ActionContext<ReviewPrsConfig>) {
+async function actHandoff(
+  candidate: Candidate,
+  { services, gitHosts, actor, runner, run, config }: ActionContext<ReviewPrsConfig>,
+): Promise<ActionResult> {
   const data = candidate.data as HandoffData;
   const task = services.tasks.summary(candidate.taskId!);
   const link = task.links.find((l) => l.id === data.linkId);
@@ -879,6 +966,41 @@ async function actHandoff(candidate: Candidate, { services, gitHosts, actor }: A
   const combined = at.combined;
   if (!combined || combined.key !== data.key) {
     return { status: "skipped" as const, summary: `PR #${data.number}'s reviews changed before they were handed over` };
+  }
+  const several = at.reviewers.length > 1;
+  // The task's thread hears what the reviews add up to, unless Fix PRs is about to nudge it with them itself.
+  const text = config.tellTaskThread
+    ? reviewThreadMessage({
+        number: data.number,
+        headOid: data.headOid,
+        reviewers: at.reviewers.length,
+        combined,
+        fixPrs: fixPrsTakes(services, task, combined),
+      })
+    : null;
+  let told = "";
+  if (text && implementingThread(task)) {
+    try {
+      await runner.start({ run, kind: "nudge", prompt: text, operation: "prReview", options: config });
+      told = "; told the task's T3 thread";
+    } catch (error) {
+      // The note (and get_task) still carry it: a thread that can't be reached isn't worth a flag of its own.
+      told = `; couldn't tell the task's T3 thread (${messageOf(error)})`;
+    }
+  }
+  const output: ReviewHandoffOutput = {
+    kind: "review_handoff",
+    linkId: data.linkId,
+    headOid: data.headOid,
+    handoff: combined.handoff,
+    reviewers: at.reviewers.length,
+  };
+  // One reviewer's run wrote its own note and raised its own flags, as it always has.
+  if (!several) {
+    return {
+      summary: `Handed over the review of PR #${data.number} at ${shortSha(data.headOid)}${told || ": nothing to tell"}`,
+      output,
+    };
   }
   const host = gitHosts.definitionFor(link.ref.host).label;
   const points = combined.toFix.reduce((sum, r) => sum + r.actionable - (r.needsPerson?.length ?? 0), 0);
@@ -899,17 +1021,19 @@ async function actHandoff(candidate: Candidate, { services, gitHosts, actor }: A
   const head = `Handed over ${at.reviewers.length} reviews of PR #${data.number} at ${shortSha(data.headOid)}`;
   switch (combined.handoff) {
     case "clean":
-      return { summary: `${head}: nothing to fix` };
+      return { summary: `${head}: nothing to fix${told}`, output };
     case "fix":
       return {
-        summary: `${head}: ${points} to fix${forUser}`,
+        summary: `${head}: ${points} to fix${told}${forUser}`,
+        output,
         ...(waiting.length > 0 ? { needsAttention: true } : {}),
       };
     case "needs_person":
-      return { summary: `${head}${forUser}`, needsAttention: true };
+      return { summary: `${head}${told}${forUser}`, output, needsAttention: true };
     case "gave_up":
       return {
-        summary: `Autopilot gave up on PR #${data.number}: no reviewer has a round left and ${points} point${points === 1 ? " is" : "s are"} still open${forUser}`,
+        summary: `Autopilot gave up on PR #${data.number}: no reviewer has a round left and ${points} point${points === 1 ? " is" : "s are"} still open${told}${forUser}`,
+        output,
         needsAttention: true,
       };
   }
@@ -1023,6 +1147,8 @@ function carryVerdict(
     carriedFrom: last.headOid,
   };
   delete output.resolvedThreads;
+  if (data.reviewers > 1) output.reviewers = data.reviewers;
+  else delete output.reviewers;
   const what = `the only change since is merging ${data.baseRef} in, which git did on its own`;
   // With several reviewers, the hand-off's one note says which verdicts were carried.
   if (data.reviewers === 1) {
@@ -1251,6 +1377,7 @@ async function postReview(
       ? { openFrom: stillOpen.openFrom ?? { reviewId: stillOpen.reviewId, reviewUrl: stillOpen.reviewUrl } }
       : {}),
     reviewer,
+    ...(data.reviewers > 1 ? { reviewers: data.reviewers } : {}),
   };
   const what = resolution
     ? `reviewed how the conflicts merging ${resolution.baseRef} in were resolved (not counted, after round ${round} of ${maxRounds})`

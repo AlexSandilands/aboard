@@ -361,8 +361,35 @@ export const PrReviewRunOutput = z.object({
   openFrom: z.object({ reviewId: z.number().int().nullable(), reviewUrl: z.string() }).optional(),
   /** Which reviewer wrote it, and on what. Left out by reviews made before reviewers existed: those are the default's. */
   reviewer: PrReviewer.optional(),
+  /**
+   * How many reviewers the PR had at this head, when more than one: their hand-off run then says what the reviews add
+   * up to (`ReviewHandoffOutput`), and readers count a gave-up there, not on each review.
+   */
+  reviewers: z.number().int().min(2).optional(),
 });
 export type PrReviewRunOutput = z.infer<typeof PrReviewRunOutput>;
+
+/** What Review PRs' hand-off run leaves once every reviewer has finished at a head: the combined verdict. */
+export const ReviewHandoffOutput = z.object({
+  kind: z.literal("review_handoff"),
+  linkId: z.string(),
+  headOid: z.string(),
+  handoff: PrReviewHandoff,
+  reviewers: z.number().int().positive(),
+});
+export type ReviewHandoffOutput = z.infer<typeof ReviewHandoffOutput>;
+
+/**
+ * Whether a Review PRs run records Autopilot giving up on a PR: a lone reviewer's review that did, or the hand-off of
+ * several whose combined verdict did. One of several reviewers using its last round isn't giving up.
+ */
+export function reviewRunGaveUp(run: ReviewRun): boolean {
+  if (run.automation !== AUTOPILOT_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return false;
+  const review = prReviewOutput(run);
+  if (review) return review.handoff === "gave_up" && review.reviewers === undefined;
+  const handoff = ReviewHandoffOutput.safeParse(run.output);
+  return handoff.success && handoff.data.handoff === "gave_up" && handoff.data.reviewers > 1;
+}
 
 /** The reviewer slot a review belongs to: a review made before reviewers existed is the default one's. */
 export const reviewSlotOf = (output: Pick<PrReviewRunOutput, "reviewer">): string =>
