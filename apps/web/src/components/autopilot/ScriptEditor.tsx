@@ -45,9 +45,10 @@ export function ScriptEditor({
 
   return (
     // --script-editor-bg is opaque on purpose: the editor's sticky line-number gutter paints it, so code scrolled
-    // sideways passes behind the numbers instead of showing through. Dark mode tints the background rather than
-    // using a translucent input colour for the same reason.
-    <div className="relative overflow-hidden rounded-lg border border-input bg-(--script-editor-bg) shadow-xs/5 ring-ring/24 transition-shadow [--script-editor-bg:var(--background)] has-[.cm-focused,textarea:focus-visible]:border-ring has-[.cm-focused,textarea:focus-visible]:ring-[3px] dark:[--script-editor-bg:color-mix(in_srgb,var(--color-input)_32%,var(--background))]">
+    // sideways passes behind the numbers instead of showing through. Dark mode lays the input tint over the opaque
+    // background as a gradient layer, because mixing the two colours would keep the tint's own transparency (the
+    // default dark theme's input colour and the Contrast setting are both translucent).
+    <div className="relative overflow-hidden rounded-lg border border-input shadow-xs/5 ring-ring/24 transition-shadow [--script-editor-bg:var(--background)] [background:var(--script-editor-bg)] has-[.cm-focused,textarea:focus-visible]:border-ring has-[.cm-focused,textarea:focus-visible]:ring-[3px] dark:[--script-editor-bg:linear-gradient(var(--script-editor-tint),var(--script-editor-tint)),var(--background)] dark:[--script-editor-tint:color-mix(in_srgb,var(--color-input)_32%,transparent)]">
       {header ? <div className="border-b border-input/70 px-2 py-1.5">{header}</div> : null}
       <Suspense
         fallback={

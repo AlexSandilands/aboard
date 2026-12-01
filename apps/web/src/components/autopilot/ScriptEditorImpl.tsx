@@ -63,14 +63,16 @@ const theme = EditorView.theme({
     minHeight: "inherit",
   },
   "&.cm-editor .cm-gutters, &.cm-editor .cm-gutters.cm-gutters-before": {
-    backgroundColor: "var(--script-editor-bg, var(--background))",
+    background: "var(--script-editor-bg, var(--background))",
     color: "var(--muted-foreground)",
     border: "none",
-    borderRight: "1px solid color-mix(in srgb, var(--input) 70%, transparent)",
+    borderRight: "1px solid color-mix(in srgb, var(--color-input) 70%, transparent)",
     // CodeMirror sizes the gutter to the text with an inline min-height, and pins the scroller's items to the top,
     // so only !important lets it fill the editor's minimum height (inherited from the scroller) on short scripts.
     minHeight: "inherit !important",
     paddingLeft: "4px",
+    // The inline min-height CodeMirror would set includes the content's 8px bottom padding, which this override drops.
+    paddingBottom: "8px",
   },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 4px", minWidth: "2.5ch", opacity: "0.6" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--foreground) 4%, transparent)" },
