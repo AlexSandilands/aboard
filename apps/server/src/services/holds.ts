@@ -3,6 +3,7 @@ import {
   ChangeLogFormatError,
   isRetried,
   isRunningSession,
+  isWaitingSession,
   unretiredKey,
   readChangeLogEntry,
   taskLabel,
@@ -175,11 +176,16 @@ export function createHoldsService(
     for (const row of repos.links.forTasks([taskId])) {
       if (row.kind !== "agent_session" || !row.ref_json || !row.snapshot_json) continue;
       try {
-        const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown } };
+        const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown }; harness?: unknown; sessionId?: unknown };
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
         repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
+        // Nor can the board tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
+        if (isWaitingSession(snapshot.status)) {
+          deps.resolve?.({ keyPrefix: `session:${String(ref.harness)}:${String(ref.sessionId)}:` });
+          deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
+        }
       } catch {
         // A link we can't read is left as it is.
       }

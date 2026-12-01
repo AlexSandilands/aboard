@@ -52,14 +52,16 @@ export function readAntigravityState(dir: string, sessionId: string): Antigravit
       return { found: true, call: step.step_payload ? toolCallOf(step.step_payload) : null } as const;
     });
     if (waiting === null) return null;
-    if (waiting.found) {
+    const status = typeof summary.status === "string" ? SUMMARY_STATUS[summary.status] : undefined;
+    // agy waits on the user inside a turn, so the summary says busy then (agy 1.5.20). A waiting step under an idle
+    // summary was left behind, by a killed agy whose conversation has since been opened again.
+    if (waiting.found && status === "busy") {
       if (!waiting.call) return null;
       return {
         status: waiting.call.tool === ASK_TOOL ? "input" : "approval",
         ...(waiting.call.createdAt ? { lastActivityAt: waiting.call.createdAt } : {}),
       };
     }
-    const status = typeof summary.status === "string" ? SUMMARY_STATUS[summary.status] : undefined;
     return status ? { status } : null;
   } catch {
     return null;

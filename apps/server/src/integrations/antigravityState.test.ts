@@ -89,6 +89,13 @@ describe("readAntigravityState", () => {
     });
   });
 
+  it("ignores a waiting step left by a killed agy once the conversation is idle again", () => {
+    const left: Step = [2, 132, 9, payload(132, 9, "ask_question")];
+    expect(readAntigravityState(agyDir("CASCADE_RUN_STATUS_IDLE", [prompt, reply, left]), ID)).toEqual({
+      status: "idle",
+    });
+  });
+
   it("says nothing when the files aren't as expected", () => {
     // No summary database, no row, an unknown status, no conversation database or table, a payload we can't parse.
     expect(readAntigravityState(agyDir(null, [prompt]), ID)).toBeNull();

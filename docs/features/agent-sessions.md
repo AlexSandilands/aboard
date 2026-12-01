@@ -147,8 +147,8 @@ polling until the server restarted.
     `CASCADE_RUN_STATUS_IDLE`. `BUSY` and `CANCELING` are in agy's enum but weren't seen.
   - `conversations/<id>.db`, table `steps(idx, step_type, status, step_payload, …)`. A tool step that waits on the
     user has `status` 9 (`CORTEX_STEP_STATUS_WAITING`), both for a question (`ask_question`) and for a tool permission
-    prompt, while the summary says `RUNNING`. The newest such step counts unless a user-input step (`step_type` 14)
-    comes after it.
+    prompt, while the summary says `RUNNING`. The newest such step counts while the summary says a turn runs, unless a
+    user-input step (`step_type` 14) comes after it: under an idle summary it was left by a killed agy.
   - `step_payload` is protobuf: field 5 is the step's metadata, in which field 1 is when the step began (a Timestamp)
     and field 4 the tool call, whose field 2 is the tool's name. `ask_question` → `input`, any other tool →
     `approval`; the step's start is the snapshot's `lastActivityAt`, which tells one wait from the next.
