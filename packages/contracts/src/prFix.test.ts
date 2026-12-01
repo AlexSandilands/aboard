@@ -136,5 +136,6 @@ describe("prAutomationsApply", () => {
 
   it("names the status in the skip summary", () => {
     expect(notStartedSummary(8, "backlog")).toBe("#8 isn't started (Backlog)");
+    expect(notStartedSummary(8, "done")).toBe("#8 is Done");
   });
 });
