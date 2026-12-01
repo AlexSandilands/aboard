@@ -3,6 +3,7 @@ import {
   AUTOPILOT_REVIEW_PRS,
   BRAND,
   currentPrReview,
+  isRetried,
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
@@ -114,12 +115,16 @@ function setup() {
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs, fixPrs] } });
   const headGit = fakeHeadMoveGit();
+  let onGit: (() => void) | null = null;
   const engine = createAutopilotEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
     gitHosts,
-    runGit: headGit.runGit,
+    runGit: (...args) => {
+      onGit?.();
+      return headGit.runGit(...args);
+    },
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -196,6 +201,8 @@ function setup() {
     /** Declares how the PR's head got from `from` to `to` (see fakeHeadMoveGit). */
     moveHead: headGit.move,
     gitCalls: headGit.calls,
+    /** Something the board does while the action reads how the head moved. */
+    whileReadingGit: (fn: (() => void) | null) => (onGit = fn),
     setThreads: (next: ReviewThreadDetail[]) => (threads = next),
   };
 }
@@ -1627,5 +1634,23 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(requests).toHaveLength(2);
     expect(reviewOf(runs()[0]!)).toMatchObject({ round: 2 });
     expect(reviewOf(runs()[0]!)?.basis).toBeUndefined();
+  });
+
+  it("skips a run whose task went back to Backlog while git was read, and reviews once the task starts again", async () => {
+    const { requests, setPr, pass, turnOn, runs, s, task, whileReadingGit } = setup();
+    turnOn();
+    setPr({ baseRef: "main" });
+    await pass();
+    expect(requests).toHaveLength(1);
+    whileReadingGit(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
+    setPr({ headOid: SHA_B, baseRef: "main" });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ status: "skipped", summary: `#${task.number} isn't started (Backlog)` });
+    expect(isRetried(runs()[0]!.dedupeKey)).toBe(true);
+    whileReadingGit(null);
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(2);
   });
 });
