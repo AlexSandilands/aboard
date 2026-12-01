@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STATUS_LABELS } from "./derive.ts";
 import { prMergeAction, type PrMergeAction } from "./merge.ts";
 import type { PrSnapshot, TaskStatus } from "./schemas.ts";
 
@@ -21,6 +22,17 @@ export function prProblems(snapshot: PrSnapshot | null | undefined): PrProblem[]
     ...(snapshot.reviewDecision === "changes_requested" ? ["changes" as const] : []),
   ];
 }
+
+/**
+ * Whether Autopilot's PR automations (Fix PRs, Review PRs) act on a task's PRs by themselves: only once the task has
+ * started, In Progress or Review. A Backlog or Planned task may link a PR it is about (one to fix before it merges,
+ * say) without anyone having picked the work up. Fix in → (by hand) doesn't ask this.
+ */
+export const prAutomationsApply = (status: TaskStatus): boolean => status === "in_progress" || status === "review";
+
+/** Said when a run is skipped because its task isn't started (`prAutomationsApply`), or has finished meanwhile. */
+export const notStartedSummary = (number: number, status: TaskStatus): string =>
+  status === "done" ? `#${number} is Done` : `#${number} isn't started (${STATUS_LABELS[status]})`;
 
 /** What Autopilot's Fix PRs is doing about the PR, as far as the board can tell. */
 export type PrAutopilotState = "fixing" | "gave_up";

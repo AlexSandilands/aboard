@@ -121,6 +121,8 @@ comments, from your own `gh` account. The review starts with a line naming this 
 comment carries a short mark. It only ever comments: it never approves or requests changes, and it never merges. The
 agent itself only reads the pull request and reports its findings; Autopilot posts them.
 
+- It waits until the task has started (In Progress or Review). A pull request you link to a task still in Backlog or
+  Planned, say one the task is about fixing before it merges, is left alone until then. Fix PRs waits the same way.
 - It reviews the PR again each time its head commit changes, up to **Rounds per PR** (3 by default) per PR. Drafts are skipped unless you turn on **Review drafts**; merged and closed PRs
   are never reviewed.
 - With local review on for the task, the PR waits: it is reviewed once the task is in Review and its local review has
@@ -175,8 +177,9 @@ reads what it posted (its hidden `autopilot-review` markers), so rounds, approva
 
 ## Fix PRs
 
-**Fix PRs** sends an agent to a pull request linked to a task when something needs fixing. Each reason has its own
-switch, all on by default:
+**Fix PRs** sends an agent to a pull request linked to a task when something needs fixing, once the task has started
+(In Progress or Review): a pull request linked to a task in Backlog or Planned is left alone until the task starts.
+**Fix in →** on the PR works whatever the task's status. Each reason has its own switch, all on by default:
 
 - **Failing checks**: the agent reads the failed run's log and fixes the cause.
 - **Merge conflicts**: it merges the base branch in. It never rebases, since it can't force-push.

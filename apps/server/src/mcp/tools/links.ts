@@ -6,7 +6,9 @@ import {
   EARLY_PR_NEXT,
   isT3ThreadId,
   orList,
+  prAutomationsApply,
   prWaitsForLocalReview,
+  STATUS_LABELS,
   SELF_LINK_ENV_RULE,
   SELF_LINK_FAILED,
   SELF_LINK_OTHER_HOST,
@@ -134,13 +136,20 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         if (link.kind === "agent_session") void ctx.integrations.refreshLink(link.id).catch(() => {});
         if (link.kind === "pr") ctx.integrations.prLinked(link.id);
         const summary = services.tasks.summary(id);
+        // Autopilot leaves a PR alone until its task starts; say so, since the agent may expect it to be fixed.
+        const waiting = link.kind === "pr" && summary.kind !== "epic" && !prAutomationsApply(summary.status);
+        const notStarted =
+          waiting && summary.status !== "done"
+            ? `\nNote: ${taskLabel(summary)} is in ${STATUS_LABELS[summary.status]}, so Autopilot won't review or fix this PR until the task starts (In Progress).`
+            : "";
         // A PR linked before the loop ended is reviewed on GitHub too once the task reaches Review; say so, but link anyway.
         const early =
           link.kind === "pr" &&
-          summary.status !== "done" &&
+          !waiting &&
           prWaitsForLocalReview(summary.status, summary.review, services.reviews.effectiveAutoReview(id));
         return textResult(
           `Linked to ${taskLabel(summary)}: ${linkText(link, services.settings.get().ticketSystems)}${warning ? `\nWarning: ${warning}` : ""}` +
+            notStarted +
             (early
               ? `\nNote: local review is on for this task, so this PR was opened before the review loop ended. ${EARLY_PR_NEXT}`
               : ""),

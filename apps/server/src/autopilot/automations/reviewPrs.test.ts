@@ -3,6 +3,7 @@ import {
   AUTOPILOT_REVIEW_PRS,
   BRAND,
   currentPrReview,
+  isRetried,
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
@@ -114,12 +115,16 @@ function setup() {
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs, fixPrs] } });
   const headGit = fakeHeadMoveGit();
+  let onGit: (() => void) | null = null;
   const engine = createAutopilotEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
     gitHosts,
-    runGit: headGit.runGit,
+    runGit: (...args) => {
+      onGit?.();
+      return headGit.runGit(...args);
+    },
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -134,6 +139,8 @@ function setup() {
     plan,
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
+  // Started: Autopilot leaves a Backlog or Planned task's PRs alone.
+  s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   live = () => {
@@ -194,6 +201,8 @@ function setup() {
     /** Declares how the PR's head got from `from` to `to` (see fakeHeadMoveGit). */
     moveHead: headGit.move,
     gitCalls: headGit.calls,
+    /** Something the board does while the action reads how the head moved. */
+    whileReadingGit: (fn: (() => void) | null) => (onGit = fn),
     setThreads: (next: ReviewThreadDetail[]) => (threads = next),
   };
 }
@@ -274,6 +283,21 @@ describe("review PRs: triggers", () => {
     s.tasks.move(task.id, { status: "done" }, "agent");
     await pass();
     expect(requests).toHaveLength(0);
+  });
+
+  it("leaves a Backlog or Planned task's PR alone until the task starts, with auto-review off", async () => {
+    const { s, task, setPr, pass, turnOn, requests } = setup();
+    turnOn();
+    expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+    setPr();
+    for (const status of ["backlog", "planned"] as const) {
+      s.tasks.move(task.id, { status }, "user");
+      await pass();
+      expect(requests).toHaveLength(0);
+    }
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("waits for the task's local review to finish, then reviews the head", async () => {
@@ -1610,5 +1634,23 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(requests).toHaveLength(2);
     expect(reviewOf(runs()[0]!)).toMatchObject({ round: 2 });
     expect(reviewOf(runs()[0]!)?.basis).toBeUndefined();
+  });
+
+  it("skips a run whose task went back to Backlog while git was read, and reviews once the task starts again", async () => {
+    const { requests, setPr, pass, turnOn, runs, s, task, whileReadingGit } = setup();
+    turnOn();
+    setPr({ baseRef: "main" });
+    await pass();
+    expect(requests).toHaveLength(1);
+    whileReadingGit(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
+    setPr({ headOid: SHA_B, baseRef: "main" });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ status: "skipped", summary: `#${task.number} isn't started (Backlog)` });
+    expect(isRetried(runs()[0]!.dedupeKey)).toBe(true);
+    whileReadingGit(null);
+    s.tasks.move(task.id, { status: "in_progress" }, "agent");
+    await pass();
+    expect(requests).toHaveLength(2);
   });
 });

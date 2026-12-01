@@ -27,6 +27,8 @@ import {
   prFixedReply,
   prFixSessionMarker,
   prQuestionReply,
+  notStartedSummary,
+  prAutomationsApply,
   prProblems,
   prReviewOutput,
   isListedBot,
@@ -960,7 +962,8 @@ export const fixPrs = defineAutomation({
         // (Done included, once its tasks are) until the user merges it.
         const epicBranch = task.kind === "epic" ? task.integrationBranch : null;
         if (task.archivedAt !== null || task.manual) return [];
-        if (task.kind === "epic" ? !epicBranch : task.status === "done") return [];
+        // A task's own PRs wait for the task to start: one linked from Backlog or Planned isn't anyone's work yet.
+        if (task.kind === "epic" ? !epicBranch : !prAutomationsApply(task.status)) return [];
         const links = task.links.flatMap((link) => {
           if (link.kind !== "pr" || !link.ref || !link.snapshot) return [];
           if (epicBranch && link.snapshot.headRef !== epicBranch) return [];
@@ -1233,6 +1236,10 @@ export const fixPrs = defineAutomation({
     const task = services.tasks.summary(candidate.taskId!);
     const link = task.links.find((l) => l.id === data.linkId);
     if (link?.kind !== "pr" || !link.snapshot) return { status: "skipped", summary: "The PR link was removed" };
+    // Moved back to Backlog or Planned since the pass chose it.
+    if (task.kind !== "epic" && !prAutomationsApply(task.status)) {
+      return { status: "skipped", release: true, summary: notStartedSummary(task.number, task.status) };
+    }
     const { state, headOid } = link.snapshot;
     if (state === "merged" || state === "closed") {
       return { status: "skipped", summary: `PR #${data.number} is ${state}` };
@@ -1262,9 +1269,19 @@ export const fixPrs = defineAutomation({
     const what = describeTriggers(data.triggers.map((t) => t.kind));
     // An epic's thread (if any) orchestrates its tasks; the epic's PR gets a session of its own.
     const thread = task.kind === "epic" ? null : liveThread(task, config.runner, Date.now());
-    // A wait for T3 can take minutes: the fix is for this head commit of an open (or draft: an epic's) PR.
+    // A wait for T3 can take minutes: the fix is for this head commit of an open (or draft: an epic's) PR, on a task
+    // that is still started.
+    const notStarted = () => {
+      try {
+        const now = services.tasks.summary(task.id);
+        return now.kind !== "epic" && !prAutomationsApply(now.status) ? now : null;
+      } catch {
+        return null;
+      }
+    };
     const stillWanted = () => {
       try {
+        if (notStarted()) return false;
         const now = services.tasks.summary(task.id).links.find((l) => l.id === data.linkId);
         return (
           now?.kind === "pr" &&
@@ -1292,6 +1309,8 @@ export const fixPrs = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
+        const moved = notStarted();
+        if (moved) return { status: "skipped", release: true, summary: notStartedSummary(moved.number, moved.status) };
         return { status: "skipped", summary: `PR #${data.number} changed while waiting for T3 Code` };
       }
       // The branch moved on before the agent started: what it was sent for may be gone, and the new head is looked
