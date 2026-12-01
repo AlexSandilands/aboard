@@ -3,7 +3,7 @@ import {
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
   reviewsTaskPrs,
-  currentPrReview,
+  reviewerLabel,
   reviewIsInProgress,
   type AutopilotRun,
   type PrChanges,
@@ -13,6 +13,7 @@ import {
 } from "@repo/contracts";
 import { describeUnresolved } from "../integrations/prMerge.ts";
 import type { Services } from "../services/types.ts";
+import { taskPrReviewsAtHead } from "./prReviewers.ts";
 
 // The gate every board-made merge passes: Autopilot's into an epic's branch (automations/mergeEpicPrs.ts) and
 // merge_task_pr's into the default branch (mcp/tools/merge.ts).
@@ -123,10 +124,25 @@ export function notMergeable(
   );
   if (active.length > 0) return "a review or fix of its PR is running";
   if (reviewPrsOn(services, task)) {
-    const verdict = currentPrReview(runs, link.id, snapshot.headOid);
-    if (!verdict) return `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet`;
-    if (verdict.actionable > 0)
-      return `Review PRs found ${verdict.actionable} point(s) at or above ${verdict.threshold}`;
+    // Every reviewer still in the loop must have reviewed this head and found nothing: one that failed or stopped
+    // keeps it shut, so code never goes through unreviewed.
+    const at = taskPrReviewsAtHead(services, task, runs, link.id, snapshot.headOid);
+    const several = at.reviewers.length > 1;
+    const names = (list: typeof at.reviewers) =>
+      list.map((r) => reviewerLabel(r.review?.reviewer) ?? `reviewer ${r.slot.id}`).join(", ");
+    if (several && at.stopped.length > 0) {
+      return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run, or merge it yourself`;
+    }
+    if (!at.combined || at.stopped.length > 0) {
+      return several && at.pending.length > 0
+        ? `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet (waiting on ${names(at.pending)})`
+        : `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet`;
+    }
+    const open = at.combined.reviews.filter((r) => r.actionable > 0);
+    if (open.length > 0) {
+      const threshold = open[0]!.threshold;
+      return `Review PRs found ${at.combined.actionable} point(s) at or above ${threshold}`;
+    }
   }
   if (snapshot.reviewDecision === "changes_requested") return `a reviewer requested changes on PR #${link.ref.number}`;
   if (snapshot.checks !== "passing" && snapshot.checks !== "none") return `its checks are ${snapshot.checks}`;

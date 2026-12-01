@@ -558,8 +558,17 @@ export function prReviewsAtHead(
   const toFix = reviews.filter((r) => r.actionable - (r.needsPerson?.length ?? 0) > 0);
   // Who can review again after this head: a finished reviewer below its last round, or a stopped one with rounds left.
   const again = reviews.some((r) => r.round < r.maxRounds) || stopped.some((r) => r.rounds.used < r.rounds.maxRounds);
+  // One reviewer's verdict stands as it was given: the review run decided it with what it knew.
   const handoff: PrReviewHandoff =
-    toFix.length > 0 ? (again ? "fix" : "gave_up") : needsPerson.length > 0 ? "needs_person" : "clean";
+    reviews.length === 1 && stopped.length === 0
+      ? reviews[0]!.handoff
+      : toFix.length > 0
+        ? again
+          ? "fix"
+          : "gave_up"
+        : needsPerson.length > 0
+          ? "needs_person"
+          : "clean";
   return {
     reviewers,
     pending,

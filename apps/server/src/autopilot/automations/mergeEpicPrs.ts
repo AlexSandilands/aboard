@@ -5,6 +5,9 @@ import {
   BRAND,
   describeCounts,
   prReviewOutput,
+  reviewSlotOf,
+  reviewerLabel,
+  type PrReviewRunOutput,
   TASK_STATUSES,
   type AutopilotRun,
   type TaskSummary,
@@ -105,12 +108,22 @@ function taskLine(task: TaskSummary, branch: string, runs: readonly AutopilotRun
   const state = task.resolution ? RESOLUTION[task.resolution] : STATUS_LABEL[task.status];
   const parts = [`${taskLabel(task)} ${task.title.replace(/\s+/g, " ")}`, state];
   for (const link of prsInto(task, branch)) {
-    const reviews = runs.flatMap((r) => {
-      const out = prReviewOutput(r);
-      return out && out.linkId === link.id ? [out] : [];
-    });
-    const latest = reviews.reduce<(typeof reviews)[number] | null>((a, b) => (a && a.round > b.round ? a : b), null);
-    const review = latest ? `, Autopilot review round ${latest.round}: ${describeCounts(latest.counts)}` : "";
+    // Each reviewer's newest review, in the order they first reviewed.
+    const latest = new Map<string, PrReviewRunOutput>();
+    for (const run of [...runs].reverse()) {
+      const out = prReviewOutput(run);
+      if (!out || out.linkId !== link.id) continue;
+      const slot = reviewSlotOf(out);
+      const was = latest.get(slot);
+      if (!was || out.round >= was.round) latest.set(slot, out);
+    }
+    const several = latest.size > 1;
+    const review = [...latest.values()]
+      .map(
+        (r) =>
+          `, Autopilot review${several ? ` (${reviewerLabel(r.reviewer) ?? reviewSlotOf(r)})` : ""} round ${r.round}: ${describeCounts(r.counts)}`,
+      )
+      .join("");
     parts.push(`[PR #${link.ref.number}](${link.url}) ${link.snapshot?.state ?? "not polled"}${review}`);
   }
   if (task.review) {
