@@ -52,13 +52,26 @@ const theme = EditorView.theme({
     maxHeight: "28rem",
   },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6", overflow: "auto" },
   ".cm-content": { padding: "8px 0", caretColor: "var(--foreground)" },
   ".cm-line": { padding: "0 10px" },
-  ".cm-gutters": {
-    backgroundColor: "transparent",
+  // The gutter is sticky, so code scrolled sideways slides behind it: it must be opaque (the frame's own surface, set
+  // in ScriptEditor) and end in a divider. CodeMirror's light base theme sets its own border, so that is overridden too.
+  ".cm-scroller": {
+    fontFamily: "var(--font-mono)",
+    lineHeight: "1.6",
+    overflow: "auto",
+    minHeight: "inherit",
+  },
+  // CodeMirror pins the scroller's items to the top (!important), so the gutter only fills the scroller's visible
+  // height on a short script, scrollbar excluded, when that is overridden. Its inline min-height still covers tall ones.
+  "&.cm-editor .cm-scroller": { alignItems: "stretch !important" },
+  "&.cm-editor .cm-gutters, &.cm-editor .cm-gutters.cm-gutters-before": {
+    background: "var(--script-editor-bg, var(--background))",
     color: "var(--muted-foreground)",
     border: "none",
+    borderRight: "1px solid color-mix(in srgb, var(--color-input) 70%, transparent)",
+    // CodeMirror gives the gutter height: 100%, which isn't auto and so stops the stretch above from applying.
+    height: "auto",
     paddingLeft: "4px",
   },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 4px", minWidth: "2.5ch", opacity: "0.6" },
