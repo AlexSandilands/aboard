@@ -87,7 +87,15 @@ function setup() {
   const runner: Runner = {
     start: async (request, update = () => {}): Promise<RunnerResult> => {
       requests.push(request);
-      update({ runner: "headless", costUsd: 0.5 });
+      // A reviewer on a typed model records it, as the real runner does once it has resolved one.
+      const choice = request.options.modelChoice as { provider?: string; model?: string } | undefined;
+      update({
+        runner: "headless",
+        costUsd: 0.5,
+        ...(choice?.provider
+          ? { model: { provider: choice.provider, model: choice.model ?? null, effort: null, source: "automation" } }
+          : {}),
+      });
       if (runnerError) throw runnerError;
       if (hold) await hold;
       const output = answer ? answer(request) : { summary: "Looks reasonable.", issues };
@@ -1652,5 +1660,111 @@ describe("review PRs: a head that moved by merging the base in", () => {
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
     await pass();
     expect(requests).toHaveLength(2);
+  });
+});
+
+describe("review PRs: several reviewers", () => {
+  const CLAUDE = { provider: "claude-code" as const, model: "opus" };
+  const CODEX = { provider: "codex" as const, model: "gpt-5.5" };
+  const twoReviewers = (codexRounds: number | null = null) => ({
+    reviewers: [
+      { id: "claude", model: CLAUDE, rounds: null },
+      { id: "codex", model: CODEX, rounds: codexRounds },
+    ],
+    reviewerCount: 2,
+  });
+  const reviewOf = (run: Parameters<typeof prReviewOutput>[0]) => prReviewOutput(run);
+  const isCodex = (request: RunnerRequest) =>
+    (request.options.modelChoice as { provider?: string } | undefined)?.provider === "codex";
+
+  it("runs each reviewer on its own model, posts a review named after it, and hands over once both are done", async () => {
+    const { requests, posts, setPr, pass, turnOn, runs, notes, answerWith, engineSettings } = setup();
+    // Room for both reviewers at once; with less, the second waits for the next pass.
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [issue("major")] : [] }));
+    setPr();
+    await pass();
+    expect(requests.map((r) => r.options.modelChoice)).toEqual(expect.arrayContaining([CLAUDE, CODEX]));
+    expect(requests.every((r) => r.label?.includes("reviewer "))).toBe(true);
+    // Each tells its reviewer it isn't the only one.
+    expect(requests[0]!.prompt).toContain("You are one of 2 independent reviewers");
+    const headers = posts.map((p) => p.input.body.split("\n")[0]);
+    expect(headers).toEqual(
+      expect.arrayContaining([`${prReviewHeader()} · Claude Code · opus`, `${prReviewHeader()} · Codex · gpt-5.5`]),
+    );
+    // A post GitHub fails on is looked for by its own header.
+    expect(posts.every((p) => p.input.header === p.input.body.split("\n")[0])).toBe(true);
+    const codexPost = posts.find((p) => p.input.body.includes("Codex"))!;
+    expect(codexPost.input.comments[0]!.body.startsWith(`${prReviewMarker()} · Codex · gpt-5.5 · major`)).toBe(true);
+    // Neither review run writes a note or flags on its own; the hand-off does, once.
+    const reviews = runs().filter((r) => r.dedupeKey.startsWith("review:pr:"));
+    expect(reviews).toHaveLength(2);
+    expect(reviews.every((r) => !r.needsAttention)).toBe(true);
+    expect(reviews.map((r) => reviewOf(r)?.reviewer?.slotId).sort((a, b) => (a ?? "").localeCompare(b ?? ""))).toEqual([
+      "claude",
+      "codex",
+    ]);
+    await pass();
+    const handoff = runs().filter((r) => r.dedupeKey.startsWith("review:handoff:"));
+    expect(handoff).toHaveLength(1);
+    expect(handoff[0]!.summary).toContain("1 to fix");
+    const note = notes().at(-1)!;
+    expect(note).toContain("Autopilot's 2 reviewers reviewed PR #7");
+    expect(note).toContain("Claude Code · opus");
+    expect(note).toContain("Codex · gpt-5.5");
+    expect(notes().filter((n) => n.includes("reviewed PR #7"))).toHaveLength(1);
+    // Nothing more at this head.
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("drops a reviewer with its own one round after its first review, while the other carries on", async () => {
+    const { requests, setPr, pass, turnOn, runs, answerWith, engineSettings } = setup();
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers(1));
+    answerWith(() => ({ summary: "ok", issues: [issue("major")] }));
+    setPr();
+    await pass();
+    expect(requests).toHaveLength(2);
+    setPr({ headOid: SHA_B });
+    await pass();
+    expect(requests).toHaveLength(3);
+    expect(requests[2]!.options.modelChoice).toEqual(CLAUDE);
+    const latest = runs().find((r) => r.dedupeKey.startsWith("review:pr:") && reviewOf(r)?.headOid === SHA_B);
+    expect(reviewOf(latest!)).toMatchObject({ round: 2, maxRounds: 3, reviewer: { slotId: "claude" } });
+  });
+
+  it("goes on with the other reviewer when one fails, and says so in the hand-off", async () => {
+    const { requests, posts, setPr, pass, turnOn, runs, notes, answerWith, engineSettings } = setup();
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    answerWith((request) => {
+      if (isCodex(request)) throw new Error("No provider can run a PR review on Codex here");
+      return { summary: "ok", issues: [] };
+    });
+    setPr();
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(posts).toHaveLength(1);
+    const failed = runs().find((r) => r.status === "failed")!;
+    expect(failed.error).toContain("No provider can run a PR review");
+    await pass();
+    expect(notes().at(-1)).toContain("stopped at this commit");
+    // The failed reviewer isn't tried again at this head until its run is retried.
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("keeps one reviewer exactly as before: today's key, header and note", async () => {
+    const { posts, setPr, pass, turnOn, runs, notes, linkId } = setup();
+    turnOn();
+    setPr();
+    await pass();
+    expect(runs()[0]!.dedupeKey).toBe(`review:pr:${linkId()}:${SHA_A}`);
+    expect(posts[0]!.input.body.split("\n")[0]).toBe(prReviewHeader());
+    expect(notes().at(-1)).toContain("Autopilot reviewed PR #7");
+    await pass();
+    expect(runs().some((r) => r.dedupeKey.startsWith("review:handoff:"))).toBe(false);
   });
 });
