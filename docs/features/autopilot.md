@@ -766,8 +766,8 @@ applies to each.
 - **Per task.** `prReviewers` (`tasks.pr_reviewers_json`, migration `066_task_pr_reviewers`, `TaskPrReviewers`):
   null follows the automation; `{count}` takes the first N configured reviewers, never more than are configured;
   `{models}` runs exactly those models with the automation's rounds. A model the same as a configured reviewer's
-  (`sameModelChoice`) takes that reviewer's id, so its earlier reviews of the PR still count; the others get `t1`,
-  `t2`…. `resolvePrReviewers` reads it. Agents set it with
+  (`sameModelChoice`) takes that reviewer's id, so its earlier reviews of the PR still count; the others get `t` and a
+  hash of the model (`-2`, `-3`… for the same model again), so removing one never hands its rounds to the next. `resolvePrReviewers` reads it. Agents set it with
   `update_task(prReviewers: 3 | ["deep", "codex:gpt-5.5"] | null)` and `get_task` shows a "PR reviewers:" line ([mcp.md](mcp.md)); the REST task update takes it too. An epic
   refuses it: it has no PR of its own. It is one of a held task's copied fields ([remote
   machines](remote-machines.md#held-tasks)).
@@ -782,8 +782,10 @@ applies to each.
 - **Its own model.** The run resolves the slot's model for `prReview` (`options.modelChoice = slot.model`, in place of
   the Model field). A provider that can't run a PR review fails that reviewer's run with the reason, with no
   fallback, and the others go on.
-- **Who is expected at a head** (`prReviewsAtHead`). A reviewer is expected while it has rounds left, or when it
-  already reviewed or stopped at this head. When none has rounds left, the first one is, plus any whose last verdict
+- **Who is expected at a head** (`prReviewsAtHead`). A reviewer is expected while it has rounds left, when it
+  already reviewed, is reviewing (a queued or running run counts its round already) or stopped at this head, and while
+  its last verdict holds "Needs a person" points, so another reviewer with rounds left can't let the PR through with
+  the user's decision unmade. When none has rounds left, the first one is, plus any whose last verdict
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
   nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
   run, running, or tried again after a failure in passing) or **stopped** (its run at this head failed, or stopped for
@@ -819,13 +821,15 @@ applies to each.
   `reviewers.logic.ts`): per row a drag grip (dnd-kit), the model (`ModelChoicePicker` for the field's `operation`,
   so providers that can't review are greyed out), its rounds (Review PRs' own or 1–10), **Runs on** (**Every PR** for
   the first `countKey` of them, else **On request**) and remove (never the last). An unset list shows the `default`
-  slot on `modelKey`; any change saves the whole list. A new reviewer's id is `r` plus five random base-36 characters,
+  slot on `modelKey`; any change saves the whole list, and a note under the table then says the Model setting is no
+  longer used. A new reviewer's id is `r` plus five random base-36 characters,
   so it never takes a removed one's id (and with it that reviewer's rounds on an open PR). The task panel's Autopilot
   section has a **PR reviewers** row (`PrReviewersControl.tsx`, logic in `task/prReviewers.logic.ts`): Follow Review
   PRs (null), A number of them (`{count}`, a stepper up to the reviewers listed) or Pick models (`{models}`), reading
-  Review PRs' config at the task's project. Switching starts from who reviews now. Review PRs' run rows (This week,
+  Review PRs' config where the server does: the task's epic, else its project. Switching starts from who reviews now. Review PRs' run rows (This week,
   the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
-  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
+  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The hand-off never
+  tells the thread Fix PRs is fixing a PR from a fork, which Fix PRs doesn't push to. The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
 
 #### Other people's PRs

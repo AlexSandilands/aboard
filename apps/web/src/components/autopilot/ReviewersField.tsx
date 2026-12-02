@@ -52,6 +52,8 @@ export function ReviewersField({
   };
   const inherit = settings ? { label: "Inherit", detail: inheritDetail(field.operation, {}, settings) } : null;
   const full = rows.length >= field.max;
+  // Once a list is saved here, each reviewer runs on its own model and the automation's Model setting is unused.
+  const listed = Array.isArray(value) && value.length > 0;
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto rounded-lg border border-border/60 bg-background/40">
@@ -100,6 +102,12 @@ export function ReviewersField({
         </Button>
         <span className="text-xs text-muted-foreground">{reviewersSummary(config[field.countKey], rows.length)}</span>
       </div>
+      {listed ? (
+        <p className="text-xs text-muted-foreground/80">
+          Each reviewer runs on the model in its row, so the Model setting under Advanced isn&apos;t used. Reset this
+          list to go back to one reviewer on it.
+        </p>
+      ) : null}
     </div>
   );
 }

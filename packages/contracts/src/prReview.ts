@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AutopilotRun } from "./autopilot.ts";
 import { isRetried, unretiredKey } from "./runKeys.ts";
 import { BRAND } from "./brand.ts";
-import { ModelChoice, sameModelChoice } from "./modelProfiles.ts";
+import { ModelChoice, modelChoiceKey, sameModelChoice } from "./modelProfiles.ts";
 import { PROVIDERS, type ProviderId } from "./providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
 
@@ -170,10 +170,24 @@ export function configuredReviewers(config: ReviewersConfig): ResolvedReviewer[]
 }
 
 /**
+ * A task's own model as a reviewer id: `t` and a hash of the model, so it keeps its id (and with it its rounds and
+ * earlier reviews on the PR) wherever it sits in the list, and a removed model's id never passes to the next one. The
+ * same model picked again gets `-2`, `-3`….
+ */
+function pickedReviewerId(model: ModelChoice, taken: ReadonlySet<string>): string {
+  let hash = 0x811c9dc5;
+  for (const ch of modelChoiceKey(model)) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  const base = `t${hash.toString(36)}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/**
  * The reviewers a task's PRs get: the first `reviewerCount` configured ones, or what the task asks for. A task's
  * `count` can't go past the reviewers configured. Its `models` all take the automation's rounds, and reuse a
- * configured reviewer's id where one has the same model (so its earlier reviews still count); the rest are numbered
- * `t1`, `t2`….
+ * configured reviewer's id where one has the same model (so its earlier reviews still count); the rest get an id from
+ * their model (`pickedReviewerId`).
  */
 export function resolvePrReviewers(
   task: { prReviewers?: TaskPrReviewers | null } | null,
@@ -184,13 +198,12 @@ export function resolvePrReviewers(
   if (own && "models" in own) {
     const rounds = baseRounds(config);
     const free = [...all];
-    return own.models.slice(0, MAX_PR_REVIEWERS).map((model, i) => {
+    const taken = new Set(all.map((s) => s.id));
+    return own.models.slice(0, MAX_PR_REVIEWERS).map((model) => {
       const match = free.findIndex((slot) => sameModelChoice(slot.model, model));
-      if (match >= 0) return { id: free.splice(match, 1)[0]!.id, model, rounds };
-      const taken = new Set(all.map((s) => s.id));
-      let n = i + 1;
-      while (taken.has(`t${n}`)) n += 1;
-      return { id: `t${n}`, model, rounds };
+      const id = match >= 0 ? free.splice(match, 1)[0]!.id : pickedReviewerId(model, taken);
+      taken.add(id);
+      return { id, model, rounds };
     });
   }
   const count = own
@@ -537,8 +550,8 @@ const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
 
 /**
  * The reviewers' verdicts on a PR at its head, and what they add up to: what Fix PRs, the merge gate and Merge into
- * epic act on. A reviewer is expected at the head while it has rounds left, or when it already reviewed (or stopped
- * at) this head. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
+ * epic act on. A reviewer is expected at the head while it has rounds left, when it already reviewed, is reviewing or
+ * stopped at this head, or while its last verdict holds "Needs a person" points. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
  * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
  */
 export function prReviewsAtHead(
@@ -557,6 +570,9 @@ export function prReviewsAtHead(
     const review =
       atHead.map((r) => prReviewOutput(r)).find((o): o is PrReviewRunOutput => o?.headOid === headOid) ?? null;
     const newest = atHead[0];
+    // A review still queued or running here has counted its round already, so it must keep the reviewer expected.
+    const inFlight = !review && newest !== undefined && (newest.status === "queued" || newest.status === "running");
+    const latest = latestPrReview(ofLink, linkId, slot.id);
     const stopped =
       !review &&
       newest !== undefined &&
@@ -568,14 +584,17 @@ export function prReviewsAtHead(
       state: review ? "done" : stopped ? "stopped" : "pending",
       review,
       rounds,
-      atHead: review !== null || stopped,
+      atHead: review !== null || stopped || inFlight,
       roundsLeft: rounds.used < rounds.maxRounds,
-      openBefore: (latestPrReview(ofLink, linkId, slot.id)?.actionable ?? 0) > 0,
+      openBefore: (latest?.actionable ?? 0) > 0,
+      // Points only the user can settle hold the PR whoever else still has rounds: the reviewer that raised them stays
+      // expected, so a base merge carries them and a change asks the user, as with one reviewer.
+      forPerson: (latest?.needsPerson?.length ?? 0) > 0,
     } as const;
   });
   const anyLeft = states.some((s) => s.roundsLeft);
   const reviewers: ReviewerAtHead[] = states
-    .filter((s, i) => s.atHead || s.roundsLeft || (!anyLeft && (i === 0 || s.openBefore)))
+    .filter((s, i) => s.atHead || s.roundsLeft || s.forPerson || (!anyLeft && (i === 0 || s.openBefore)))
     .map(({ slot, state, review, rounds }) => ({ slot, state, review, rounds }));
   const pending = reviewers.filter((r) => r.state === "pending");
   const stopped = reviewers.filter((r) => r.state === "stopped");

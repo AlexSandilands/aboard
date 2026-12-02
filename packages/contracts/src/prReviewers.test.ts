@@ -113,10 +113,20 @@ describe("reviewer slots", () => {
       { prReviewers: { models: [{ provider: "codex", model: "gpt-5.5" }, { tier: "standard" }] } },
       config,
     );
-    expect(chosen.map((s) => [s.id, s.rounds])).toEqual([
-      ["b", 3],
-      ["t2", 3],
-    ]);
+    expect(chosen.map((s) => s.rounds)).toEqual([3, 3]);
+    expect(chosen[0]!.id).toBe("b");
+    expect(chosen[1]!.id).toMatch(/^t[0-9a-z]+$/);
+  });
+
+  it("keeps a picked model's id wherever it sits, and numbers the same model picked twice", () => {
+    const light = { tier: "light" } as const;
+    const standard = { tier: "standard" } as const;
+    const both = resolvePrReviewers({ prReviewers: { models: [light, standard] } }, {});
+    const after = resolvePrReviewers({ prReviewers: { models: [standard] } }, {});
+    expect(after[0]!.id).toBe(both[1]!.id);
+    expect(after[0]!.id).toMatch(/^[a-z0-9][a-z0-9-]{0,23}$/);
+    const twice = resolvePrReviewers({ prReviewers: { models: [light, light] } }, {});
+    expect(twice[1]!.id).toBe(`${twice[0]!.id}-2`);
   });
 
   it("names a reviewer by its provider and model", () => {
@@ -175,6 +185,26 @@ describe("prReviewsAtHead", () => {
       "a",
       "b",
     ]);
+  });
+
+  it("waits for a reviewer whose last round is still running at this head", () => {
+    const running = { ...failed("b", H1), status: "running" as const };
+    const runs = [running, review("a", H1, fix())];
+    const at = prReviewsAtHead(runs, LINK, H1, slots(["a", 3], ["b", 1]));
+    expect(at.pending.map((r) => r.slot.id)).toEqual(["b"]);
+    expect(at.combined).toBeNull();
+  });
+
+  it("keeps a reviewer out of rounds expected while its points for a person are unanswered", () => {
+    const person = { actionable: 1, handoff: "needs_person" as const, needsPerson: ["Needs a person: sign-off"] };
+    const runs = [review("a", H2), review("b", H1, { ...person, round: 1, maxRounds: 1 }), review("a", H1)];
+    const at = prReviewsAtHead(runs, LINK, H2, slots(["a", 3], ["b", 1]));
+    expect(at.reviewers.map((r) => r.slot.id)).toEqual(["a", "b"]);
+    // b has no review here yet: Review PRs carries its verdict over a base merge, or asks the user, before a verdict.
+    expect(at.combined).toBeNull();
+    const carried = review("b", H2, { ...person, round: 1, maxRounds: 1, basis: "carried", carriedFrom: H1 });
+    const after = prReviewsAtHead([carried, ...runs], LINK, H2, slots(["a", 3], ["b", 1]));
+    expect(after.combined?.handoff).toBe("needs_person");
   });
 
   it("fixes a last-round reviewer's points while another reviewer will look again", () => {

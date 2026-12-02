@@ -19,7 +19,7 @@ import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { useAutopilotOverview, useAutopilotScope, useOperationSettings } from "~/state/queries";
+import { useAutopilotEpicScope, useAutopilotOverview, useAutopilotScope, useOperationSettings } from "~/state/queries";
 import {
   changePrReviewerModels,
   prReviewersLabel,
@@ -41,7 +41,7 @@ function reviewerOn(model: ModelChoice, settings: OperationSettings) {
 
 /**
  * The task's PR reviewers, in its Autopilot section: Review PRs' own (the field is null), a number of Review PRs'
- * reviewers, or models of its own. Reads Review PRs' config where the task's project sets it.
+ * reviewers, or models of its own. Reads Review PRs' config at the task's epic, else its project, as the server does.
  */
 export function PrReviewersControl({
   task,
@@ -52,7 +52,12 @@ export function PrReviewersControl({
 }) {
   const settings = useOperationSettings("prReview");
   const automation = useAutopilotOverview().data?.automations.find((a) => a.key === AUTOPILOT_REVIEW_PRS);
-  const scope = useAutopilotScope(task.projectId).data;
+  // Read where the server resolves a task's reviewers: its epic's scope (which layers the project's and the board's),
+  // else its project's.
+  const epicId = task.parent?.id ?? null;
+  const projectScope = useAutopilotScope(task.projectId, epicId === null).data;
+  const epicScope = useAutopilotEpicScope(task.projectId, epicId ?? "", epicId !== null).data;
+  const scope = epicId === null ? projectScope : epicScope;
   if (!settings || !automation) return null;
   const config = { ...automation.defaults, ...entryFor(scope, automation).effectiveConfig };
   const listed = configuredReviewers(config);

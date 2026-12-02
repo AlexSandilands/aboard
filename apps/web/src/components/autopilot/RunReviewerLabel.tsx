@@ -18,7 +18,7 @@ export function RunReviewerLabel({ run, className }: { run: AutopilotRun; classN
         title="Handed every reviewer's review on, once all of them had finished"
       >
         <UsersIcon aria-hidden className="size-3.5" />
-        {who.reviewers} reviewers
+        {who.reviewers} {who.reviewers === 1 ? "reviewer" : "reviewers"}
       </span>
     );
   }

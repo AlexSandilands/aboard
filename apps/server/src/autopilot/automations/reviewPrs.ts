@@ -745,8 +745,9 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
         // has any left (prReviewsAtHead).
         const atHead = prReviewsAtHead(runs, link.id, headOid, slots);
         const { reviewers } = atHead;
-        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead, (combined) =>
-          wantsThreadMessage(services, task, config, combined),
+        const crossRepository = snapshot.isCrossRepository === true;
+        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, crossRepository, atHead, (combined) =>
+          wantsThreadMessage(services, task, config, combined, crossRepository),
         );
         return [
           ...handoff,
@@ -818,6 +819,8 @@ interface HandoffData {
   headOid: string;
   /** The combined verdict's key: the reviews it was made of. */
   key: string;
+  /** The PR is from a fork: Fix PRs has nowhere to push, so the thread is never told it is fixing. */
+  crossRepository?: boolean;
 }
 
 const isHandoffData = (data: unknown): data is HandoffData =>
@@ -831,12 +834,13 @@ function handoffCandidate(
   linkId: string,
   number: number,
   headOid: string,
+  crossRepository: boolean,
   at: PrReviewsAtHead,
   messages: (combined: CombinedPrReview) => boolean,
 ): Candidate[] {
   const { combined } = at;
   if (!combined || (at.reviewers.length < 2 && !messages(combined))) return [];
-  const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key };
+  const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key, crossRepository };
   return [
     {
       dedupeKey: reviewHandoffKey(linkId, headOid, combined.key),
@@ -850,15 +854,17 @@ function handoffCandidate(
 
 /**
  * What Fix PRs does with the reviews: fixes them by nudging the task's live T3 thread (`thread`), in a run of its own
- * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, or nothing to fix).
+ * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, nothing to fix, or a
+ * PR from a fork, which it never pushes to). It can still give up later (a spent budget); its notice tells the user.
  */
 function fixPrsTakes(
   services: Services,
   task: TaskSummary,
   combined: CombinedPrReview,
+  crossRepository: boolean,
   at = Date.now(),
 ): "thread" | "own" | null {
-  if (combined.handoff !== "fix") return null;
+  if (combined.handoff !== "fix" || crossRepository) return null;
   const fix = services.autopilot.automations().find((a) => a.key === AUTOPILOT_FIX_PRS);
   if (!fix) return null;
   const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
@@ -890,7 +896,7 @@ export function reviewThreadMessage(input: {
   const what: Record<Exclude<PrReviewHandoff, "clean">, string> = {
     fix:
       fixPrs === "own"
-        ? "Autopilot's Fix PRs is fixing their points in a run of its own and will push to the PR's branch: leave those points to it, and don't push fixes for them yourself."
+        ? "Autopilot's Fix PRs takes their points in a run of its own and pushes to the PR's branch: leave those points to it, and don't push fixes for them yourself. If it gives up on them, the user is told."
         : `Read each review and its inline comments, and deal with every point at or above its threshold: fix it, or reply on its thread declining it with your reason.${input.reviewers > 1 ? " The reviewers worked independently and may disagree or repeat each other: judge each point on its merits." : ""}`,
     needs_person: `Their only open points ask the user to decide something (${combined.needsPerson.join("; ")}). That isn't yours to settle: leave them for the user.`,
     gave_up:
@@ -911,6 +917,7 @@ function wantsThreadMessage(
   task: TaskSummary,
   config: Pick<ReviewPrsConfig, "tellTaskThread">,
   combined: CombinedPrReview,
+  crossRepository: boolean,
 ): boolean {
   if (!config.tellTaskThread || !implementingThread(task)) return false;
   return (
@@ -919,7 +926,7 @@ function wantsThreadMessage(
       headOid: "",
       reviewers: 1,
       combined,
-      fixPrs: fixPrsTakes(services, task, combined),
+      fixPrs: fixPrsTakes(services, task, combined, crossRepository),
     }) !== null
   );
 }
@@ -976,7 +983,7 @@ async function actHandoff(
         headOid: data.headOid,
         reviewers: at.reviewers.length,
         combined,
-        fixPrs: fixPrsTakes(services, task, combined),
+        fixPrs: fixPrsTakes(services, task, combined, data.crossRepository === true),
       })
     : null;
   let told = "";
