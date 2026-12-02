@@ -9,19 +9,24 @@ machine.
 ### Cutting a release
 
 The quick way is the repo's **release skill** (`.claude/skills/release/SKILL.md`): ask an agent in this repo to draft
-the next release. It finds the last release, suggests the version by the rules below, writes the notes in the format
-[below](#release-notes) and creates a **draft** release; you read it on GitHub and publish it. It never publishes.
+the next release. It finds the last release, checks that CI passed on the commit `main` is at (and stops to ask
+if it failed, was cancelled or hasn't finished), suggests the version by the rules below, writes the notes in the
+format [below](#release-notes) and creates a **draft** release; you read it on GitHub and publish it. It never
+publishes.
 
 By hand:
 
-1. On GitHub, **Releases → Draft a new release**.
-2. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. Target `main`. Which number to
+1. Check that the latest **CI** run on `main` is green (**Actions → CI**, branch `main`). The release builds whatever
+   `main` is when you publish, so if `main` moved after you drafted, check the newer commit again before **Publish
+   release**.
+2. On GitHub, **Releases → Draft a new release**.
+3. **Choose a tag** and type the next version, `vMAJOR.MINOR.PATCH`: `v1.4.2`. Target `main`. Which number to
    raise, from the last release:
    - **patch** (`v1.4.2` → `v1.4.3`) for fixes only;
    - **minor** (`v1.5.0`) when it adds something;
    - **major** (`v2.0.0`) when it breaks something people or agents rely on: an MCP tool or argument removed, a
      setting that has to be redone.
-3. **Generate release notes**, put a `## Highlights` section above them and rename the generator's
+4. **Generate release notes**, put a `## Highlights` section above them and rename the generator's
    `## What's Changed` to `## Details` ([release notes](#release-notes)), then **Publish release**. If the generator
    offers the `pacman` release as the previous tag, pick the last version instead.
 
