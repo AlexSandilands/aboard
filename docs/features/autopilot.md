@@ -803,15 +803,19 @@ applies to each.
   can't merge until it reviews). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
   review runs then write no note and flag nothing, and one of several on its last round with points open isn't a
   give-up. With one reviewer everything is as before (the review run writes its note and flags), and a hand-off run
-  is only made when there is a thread message to send. It skips when the PR moved on, or the reviews changed, before
-  it ran.
+  is only made when it might message the task's thread (Tell the task's thread on, a thread on the task, a verdict
+  that isn't clean); whether it does is decided once, when it runs, not on every check. It skips when the PR moved on,
+  or the reviews changed, before it ran.
 - **Telling the task's thread.** With **Tell the task's thread** on and an implementing T3 thread on the task, the
   hand-off sends `reviewThreadMessage` through the runner's nudge (the same send as `message_task_thread`). It lists
   each review and says what comes next: Fix PRs is fixing the points in a run of its own, so leave them to it; or
   read each review and fix or decline every point (with several, that they may disagree or repeat each other); or
   only the user can settle the "Needs a person" points; or no reviewer will review again. Nothing is sent for a clean
   verdict, nor when Fix PRs will nudge that same live thread with the reviews itself, since two messages would have
-  two agents pushing fixes. A thread that can't be reached is noted in the run's summary, not flagged. A task with
+  two agents pushing fixes. Which Fix PRs does comes from its attempt on the reviews' trigger key when it has made
+  one (a nudge, or a run of its own), and otherwise from the thread as Fix PRs judges it; the output records it
+  (`fixPrs`). Fix PRs keeps to an `own` the thread was told about: it then runs on its own even if the message woke
+  the thread (`handoffLeftToFixPrs`). A thread that can't be reached is noted in the run's summary, not flagged. A task with
   only an agent session reads the note through `get_task`.
 - **Stats and activity.** `reviewRunGaveUp` counts a give-up from a lone reviewer's review or from several
   reviewers' hand-off, never from one of several on its last round. A PR's review rounds are the most any one

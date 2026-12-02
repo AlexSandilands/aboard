@@ -61,7 +61,7 @@ import {
   type Candidate,
   type RunnerResult,
 } from "../types.ts";
-import { prUrl } from "./reviewPrs.ts";
+import { handoffLeftToFixPrs, prUrl } from "./reviewPrs.ts";
 
 export { AUTOPILOT_FIX_PRS };
 
@@ -1294,8 +1294,13 @@ export const fixPrs = defineAutomation({
       hints: gitHosts.agentHints(data),
     });
     const what = describeTriggers(data.triggers.map((t) => t.kind));
-    // An epic's thread (if any) orchestrates its tasks; the epic's PR gets a session of its own.
-    const thread = task.kind === "epic" ? null : liveThread(task, config.runner, Date.now());
+    // An epic's thread (if any) orchestrates its tasks; the epic's PR gets a session of its own. Nor is a thread nudged
+    // with Autopilot's review once Review PRs' hand-off told it this fix runs on its own and to leave the points alone.
+    const review = data.triggers.find((t) => t.kind === "review");
+    const toldOwn =
+      review !== undefined &&
+      handoffLeftToFixPrs(services.autopilot.runsForTask(task.id, 500), data.linkId, review.key);
+    const thread = task.kind === "epic" || toldOwn ? null : liveThread(task, config.runner, Date.now());
     // A wait for T3 can take minutes: the fix is for this head commit of an open (or draft: an epic's) PR, on a task
     // that is still started.
     const notStarted = () => {

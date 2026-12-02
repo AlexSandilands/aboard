@@ -389,6 +389,11 @@ export const ReviewHandoffOutput = z.object({
   headOid: z.string(),
   handoff: PrReviewHandoff,
   reviewers: z.number().int().positive(),
+  /**
+   * What the hand-off took Fix PRs to do with the points when it told the task's thread: nudge that thread itself
+   * (`thread`), or fix them in a run of its own (`own`), which Fix PRs then keeps to. Left out when nothing was decided.
+   */
+  fixPrs: z.enum(["thread", "own"]).optional(),
 });
 export type ReviewHandoffOutput = z.infer<typeof ReviewHandoffOutput>;
 

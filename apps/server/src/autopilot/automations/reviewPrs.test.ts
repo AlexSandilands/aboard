@@ -14,6 +14,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
 import { GithubApiError } from "../../integrations/githubApi.ts";
+import { githubAgentHints } from "../../integrations/githubHost.ts";
 import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
@@ -86,9 +87,18 @@ function setup() {
   let liveOverride: string | null = null;
   // The engine's clock runs ahead of the board's, past the settle window after a head move, unless a test sets it.
   let clockOffset = 3 * 60_000;
+  /** The task's T3 thread, once a test links one; a nudge reaches it, as the real runner's does. */
+  let threadUrl: string | null = null;
+  let nudgeError: Error | null = null;
+  let onNudge: ((request: RunnerRequest) => void) | null = null;
   const runner: Runner = {
     start: async (request, update = () => {}): Promise<RunnerResult> => {
       requests.push(request);
+      if (request.kind === "nudge") {
+        if (nudgeError) throw nudgeError;
+        onNudge?.(request);
+        return { runner: "t3", threadUrl: threadUrl ?? undefined, result: null };
+      }
       // A reviewer on a typed model records it, as the real runner does once it has resolved one.
       const choice = request.options.modelChoice as { provider?: string; model?: string } | undefined;
       update({
@@ -108,6 +118,8 @@ function setup() {
   let threads: ReviewThreadDetail[] = [];
   const gitHosts: GitHostActions = {
     ...NO_GIT_HOSTS,
+    // What Fix PRs tells its agent, for the tests that run it too.
+    agentHints: githubAgentHints,
     reviewThreads: async () => ({ headOid: live(), commits: [], threads }),
     resolveReviewThread: async (_host, id) => {
       resolved.push(id);
@@ -168,6 +180,15 @@ function setup() {
       ...(config ? { config } : {}),
     });
   const runs = () => s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_REVIEW_PRS);
+  const threadLink = () => s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")!;
+  /** What T3's live poll reports for the task's thread now: settled once its agent has finished its turn. */
+  const threadIs = (settled: boolean) => s.links.setSnapshot(threadLink().id, { title: "T", status: "idle", settled });
+  /** Links the task's implementing T3 thread. */
+  const withThread = (settled = false) => {
+    s.links.add(task.id, { value: "t3code://threads/env/thread-1" }, "agent");
+    threadUrl = threadLink().url;
+    threadIs(settled);
+  };
   const notes = () =>
     s.tasks
       .detail(task.id)
@@ -214,6 +235,11 @@ function setup() {
     /** Something the board does while the action reads how the head moved. */
     whileReadingGit: (fn: (() => void) | null) => (onGit = fn),
     setThreads: (next: ReviewThreadDetail[]) => (threads = next),
+    withThread,
+    threadIs,
+    failNudge: (error: Error | null) => (nudgeError = error),
+    /** Something that happens when a nudge reaches the task's thread (its agent waking up, say). */
+    whenNudged: (fn: ((request: RunnerRequest) => void) | null) => (onNudge = fn),
   };
 }
 
@@ -1856,5 +1882,117 @@ describe("review PRs: several reviewers", () => {
     expect(notes().at(-1)).toContain("Autopilot reviewed PR #7");
     await pass();
     expect(runs().some((r) => r.dedupeKey.startsWith("review:handoff:"))).toBe(false);
+  });
+});
+
+describe("review PRs: telling the task's thread", () => {
+  const nudges = (requests: RunnerRequest[], operation: RunnerRequest["operation"]) =>
+    requests.filter((r) => r.kind === "nudge" && r.operation === operation);
+  const handoffs = (runs: ReturnType<ReturnType<typeof setup>["runs"]>) =>
+    runs.filter((r) => r.dedupeKey.startsWith("review:handoff:"));
+  const fixOn = (s: ReturnType<typeof setup>["s"], projectId: string) =>
+    s.autopilot.setScope("project", projectId, AUTOPILOT_FIX_PRS, { mode: "on" });
+
+  it("tells a lone reviewer's task thread to fix or decline its points, once", async () => {
+    const { requests, setPr, pass, turnOn, runs, setIssues, withThread } = setup();
+    withThread(true);
+    setIssues([issue("major")]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    const sent = nudges(requests, "prReview");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.prompt).toContain("Autopilot's reviewer finished reviewing PR #7");
+    expect(sent[0]!.prompt).toContain("deal with every point at or above its threshold");
+    expect(sent[0]!.prompt).toContain("pullrequestreview-101");
+    expect(handoffs(runs())).toHaveLength(1);
+    expect(handoffs(runs())[0]).toMatchObject({ status: "succeeded" });
+    expect(handoffs(runs())[0]!.summary).toContain("told the task's T3 thread");
+    await pass();
+    expect(nudges(requests, "prReview")).toHaveLength(1);
+  });
+
+  it("tells the thread nothing when Tell the task's thread is off, the task has no thread, or the review is clean", async () => {
+    const off = setup();
+    off.withThread(true);
+    off.setIssues([issue("major")]);
+    off.turnOn({ tellTaskThread: false });
+    off.setPr();
+    await off.pass();
+    await off.pass();
+    expect(nudges(off.requests, "prReview")).toHaveLength(0);
+    expect(handoffs(off.runs())).toHaveLength(0);
+
+    const clean = setup();
+    clean.withThread(true);
+    clean.turnOn();
+    clean.setPr();
+    await clean.pass();
+    await clean.pass();
+    expect(nudges(clean.requests, "prReview")).toHaveLength(0);
+    expect(handoffs(clean.runs())).toHaveLength(0);
+  });
+
+  it("says Fix PRs takes the points when it fixes them in a run of its own, and Fix PRs keeps to that", async () => {
+    const { requests, setPr, pass, turnOn, runs, setIssues, withThread, threadIs, whenNudged, s, project } = setup();
+    fixOn(s, project.id);
+    withThread(true);
+    // The hand-off's message wakes the thread: Fix PRs mustn't then nudge it with the points it was told to leave.
+    whenNudged((request) => {
+      if (request.operation === "prReview") threadIs(false);
+    });
+    setIssues([issue("major")]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    const sent = nudges(requests, "prReview");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.prompt).toContain("Fix PRs takes their points in a run of its own");
+    expect(handoffs(runs())[0]!.output).toMatchObject({ fixPrs: "own" });
+    await pass();
+    const fixes = requests.filter((r) => r.operation === "prFix");
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0]!.kind).not.toBe("nudge");
+  });
+
+  it("sends no second message once Fix PRs has nudged the live thread and it settles at the same head", async () => {
+    const { requests, setPr, pass, turnOn, runs, setIssues, withThread, threadIs, s, project } = setup();
+    fixOn(s, project.id);
+    withThread(false);
+    setIssues([issue("major")]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    await pass();
+    // Fix PRs handed the review to the live thread; the hand-off left it to that.
+    expect(nudges(requests, "prFix")).toHaveLength(1);
+    expect(nudges(requests, "prReview")).toHaveLength(0);
+    expect(handoffs(runs())).toHaveLength(1);
+    expect(handoffs(runs())[0]!.summary).toContain("Fix PRs tells the task's T3 thread itself");
+    // The agent declined every point and its turn ended; the head didn't move.
+    threadIs(true);
+    await pass();
+    await pass();
+    expect(nudges(requests, "prReview")).toHaveLength(0);
+    expect(handoffs(runs())).toHaveLength(1);
+  });
+
+  it("still hands over when the thread can't be reached, and says why", async () => {
+    const { requests, setPr, pass, turnOn, runs, setIssues, withThread, failNudge } = setup();
+    withThread(true);
+    failNudge(new Error("T3 Code isn't running"));
+    setIssues([issue("major")]);
+    turnOn();
+    setPr();
+    await pass();
+    await pass();
+    expect(nudges(requests, "prReview")).toHaveLength(1);
+    const [handoff] = handoffs(runs());
+    expect(handoff).toMatchObject({ status: "succeeded" });
+    expect(handoff!.summary).toContain("couldn't tell the task's T3 thread (T3 Code isn't running)");
+    expect(handoff!.needsAttention).toBeFalsy();
   });
 });

@@ -40,7 +40,9 @@ import {
   type PrReviewer,
   type PrReviewsAtHead,
   type CombinedPrReview,
-  type ReviewHandoffOutput,
+  ReviewHandoffOutput,
+  fixRunKeyPrefix,
+  type AutopilotRun,
   type TaskSummary,
   implementingThread,
   type ReviewerAtHead,
@@ -745,9 +747,10 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
         // has any left (prReviewsAtHead).
         const atHead = prReviewsAtHead(runs, link.id, headOid, slots);
         const { reviewers } = atHead;
-        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead, (combined) =>
-          wantsThreadMessage(services, task, config, combined),
-        );
+        // With one reviewer the hand-off only tells the task's thread, and decides once, at act, whether there is
+        // anything to tell: deciding here would be redone on every check, against Fix PRs' state by then.
+        const tells = config.tellTaskThread && implementingThread(task) !== null;
+        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead, tells);
         return [
           ...handoff,
           ...reviewers.flatMap(({ slot, rounds }): Candidate[] => {
@@ -832,10 +835,10 @@ function handoffCandidate(
   number: number,
   headOid: string,
   at: PrReviewsAtHead,
-  messages: (combined: CombinedPrReview) => boolean,
+  tellsThread: boolean,
 ): Candidate[] {
   const { combined } = at;
-  if (!combined || (at.reviewers.length < 2 && !messages(combined))) return [];
+  if (!combined || (at.reviewers.length < 2 && !(tellsThread && combined.handoff !== "clean"))) return [];
   const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key };
   return [
     {
@@ -850,16 +853,21 @@ function handoffCandidate(
 
 /**
  * What Fix PRs does with the reviews: fixes them by nudging the task's live T3 thread (`thread`), in a run of its own
- * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, or nothing to fix). It
- * can still give up later (a spent budget); its notice tells the user. (PRs from forks are never reviewed.)
+ * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, or nothing to fix). An
+ * attempt it has already made on them says which; otherwise it is judged as Fix PRs will judge it. It can still give up
+ * later (a spent budget); its notice tells the user. (PRs from forks are never reviewed.)
  */
 function fixPrsTakes(
   services: Services,
   task: TaskSummary,
   combined: CombinedPrReview,
+  runs: readonly AutopilotRun[],
+  linkId: string,
   at = Date.now(),
 ): "thread" | "own" | null {
   if (combined.handoff !== "fix") return null;
+  const made = fixPrsAttemptOn(runs, linkId, combined.key);
+  if (made) return made;
   const fix = services.autopilot.automations().find((a) => a.key === AUTOPILOT_FIX_PRS);
   if (!fix) return null;
   const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
@@ -906,23 +914,36 @@ export function reviewThreadMessage(input: {
   ].join("\n");
 }
 
-/** Whether the hand-off has a message for the task's thread: Tell the task's thread is on and it has one to tell. */
-function wantsThreadMessage(
-  services: Services,
-  task: TaskSummary,
-  config: Pick<ReviewPrsConfig, "tellTaskThread">,
-  combined: CombinedPrReview,
-): boolean {
-  if (!config.tellTaskThread || !implementingThread(task)) return false;
-  return (
-    reviewThreadMessage({
-      number: 0,
-      headOid: "",
-      reviewers: 1,
-      combined,
-      fixPrs: fixPrsTakes(services, task, combined),
-    }) !== null
-  );
+/**
+ * How Fix PRs' attempt on the reviews whose trigger key is `key` went: through the task's thread or a run of its own.
+ * Undefined when it has made none, or one still starting (a nudge ends its run at once).
+ */
+function fixPrsAttemptOn(runs: readonly AutopilotRun[], linkId: string, key: string): "thread" | "own" | undefined {
+  const prefix = fixRunKeyPrefix(linkId);
+  for (const run of runs) {
+    if (run.automation !== AUTOPILOT_FIX_PRS || run.dryRun || !run.dedupeKey.startsWith(prefix)) continue;
+    // fix:pr:<link>:<head>:<trigger>+<trigger>
+    const triggers = run.dedupeKey.slice(prefix.length).split(":")[1] ?? "";
+    if (!triggers.split("+").includes(key)) continue;
+    const via = run.output?.via;
+    if (via === "nudge") return "thread";
+    if (via === "t3" || via === "headless") return "own";
+  }
+  return undefined;
+}
+
+/**
+ * Whether the hand-off of the reviews whose trigger key is `key` told the task's thread that Fix PRs fixes them in a
+ * run of its own: Fix PRs then keeps to that rather than nudging the thread it told to leave them alone.
+ */
+export function handoffLeftToFixPrs(runs: readonly AutopilotRun[], linkId: string, key: string): boolean {
+  const prefix = `review:handoff:${linkId}:`;
+  return runs.some((run) => {
+    if (run.automation !== AUTOPILOT_REVIEW_PRS || run.dryRun || run.status !== "succeeded") return false;
+    if (!run.dedupeKey.startsWith(prefix) || !run.dedupeKey.endsWith(`:${key}`)) return false;
+    const output = ReviewHandoffOutput.safeParse(run.output);
+    return output.success && output.data.fixPrs === "own";
+  });
 }
 
 /** One reviewer's line in the combined note: who, its verdict, and its review. */
@@ -970,18 +991,21 @@ async function actHandoff(
     return { status: "skipped" as const, summary: `PR #${data.number}'s reviews changed before they were handed over` };
   }
   const several = at.reviewers.length > 1;
-  // The task's thread hears what the reviews add up to, unless Fix PRs is about to nudge it with them itself.
-  const text = config.tellTaskThread
+  // The task's thread hears what the reviews add up to, unless Fix PRs nudges it with them itself. Decided here, once:
+  // the output records it, and Fix PRs keeps to an `own` it was told about.
+  const tells = config.tellTaskThread && implementingThread(task) !== null;
+  const fixPrs = tells ? fixPrsTakes(services, task, combined, runs, data.linkId) : null;
+  const text = tells
     ? reviewThreadMessage({
         number: data.number,
         headOid: data.headOid,
         reviewers: at.reviewers.length,
         combined,
-        fixPrs: fixPrsTakes(services, task, combined),
+        fixPrs,
       })
     : null;
   let told = "";
-  if (text && implementingThread(task)) {
+  if (text) {
     try {
       await runner.start({ run, kind: "nudge", prompt: text, operation: "prReview", options: config });
       told = "; told the task's T3 thread";
@@ -996,11 +1020,12 @@ async function actHandoff(
     headOid: data.headOid,
     handoff: combined.handoff,
     reviewers: at.reviewers.length,
+    ...(fixPrs ? { fixPrs } : {}),
   };
   // One reviewer's run wrote its own note and raised its own flags, as it always has.
   if (!several) {
     return {
-      summary: `Handed over the review of PR #${data.number} at ${shortSha(data.headOid)}${told || ": nothing to tell"}`,
+      summary: `Handed over the review of PR #${data.number} at ${shortSha(data.headOid)}${told || (fixPrs === "thread" ? ": Fix PRs tells the task's T3 thread itself" : ": nothing to tell")}`,
       output,
     };
   }
