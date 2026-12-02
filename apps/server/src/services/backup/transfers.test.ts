@@ -93,6 +93,15 @@ describe("importing tasks from another machine", () => {
     expect(copied).toMatchObject({ ok: true, warning: expect.stringMatching(/carries on there/) });
   });
 
+  it("offers each task's epic, and the epic as an epic", () => {
+    const { from, to, fromProject, task } = boards();
+    const epic = from.services.tasks.create({ projectId: fromProject.id, title: "Epic", kind: "epic" });
+    from.services.tasks.update(task.id, { epicId: epic.id }, "user");
+    const offered = to.services.backup.offer(from.services.backup.dump(), NO_INFO);
+    expect(offered.find((t) => t.taskId === task.id)).toMatchObject({ kind: "task", epicId: epic.id });
+    expect(offered.find((t) => t.taskId === epic.id)).toMatchObject({ kind: "epic", epicId: null });
+  });
+
   it("leaves T3 thread and agent session links behind, keeps the rest, and the epic only if it is here", () => {
     const { from, to, fromProject, toProject, task } = boards();
     const epic = from.services.tasks.create({ projectId: fromProject.id, title: "Epic", kind: "epic" });

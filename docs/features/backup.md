@@ -304,6 +304,16 @@ from; running tasks on another machine is #12.
   open work only: not done, available, not archived. The list runs newest first. "Select all shown" picks the
   selectable tasks the filters show; picks stay picked when a filter hides them, count toward the button and the
   project mapping, and the list says how many aren't shown. Filters reset with the machine and aren't saved.
+- **Epics.** Each offered task carries `epicId` (its `parent_id` there, or null). `groupOffer` puts each shown epic's
+  shown tasks under it, indented, with a chevron that folds the group (open by default; a folded epic says how many
+  of its tasks it hides and how many of those are picked). A task whose epic isn't shown, or isn't in the backup,
+  stays in the flat list. Ticking an epic (`toggleEpic`) ticks it and every task of it that `blockedReason` lets
+  through for the mode and isn't archived there, done ones included, hidden by a filter or not; unticking it unticks
+  all of them. Its box shows a dash (`epicTickState`) while only some of those are picked. An epic already here still
+  ticks its tasks, so they go back into it. An epic's box ticks its tasks even while the filters hide them all.
+  `pickWarnings` shows under the list, in Move, an epic picked without some of its tasks (done ones too, all but
+  those archived there or already here), which that machine takes out of the epic when it applies the move; and, in either mode, tasks picked without their epic when that epic isn't on this board, so
+  they land outside any epic. Tasks whose epic isn't in the backup get no warning: the offer can't say where it is.
 - **Transfers.** A move also records a `task_transfers` row (`TaskTransfer` in contracts: transfer id, task, source
   folder and instance id, its number and `updated_at` there, this machine's name, instance id and number for it,
   time). The table is dumped as this machine's `transfers.json`, and the import starts a backup run so it is pushed.
@@ -314,7 +324,7 @@ from; running tasks on another machine is #12.
   to now: a board that took over another machine's folder carries on that board's tasks, moves recorded against the
   old owner included, and records every other
   id in `applied_transfers` before acting. It archives the task, sets `movedTo` (the card's "Moved to desktop #57"),
-  logs `moved_away`, and takes an epic's open tasks out of it. A task gone since, or moved back here after the
+  logs `moved_away`, and takes an epic's tasks that aren't archived (done ones too) out of it. A task gone since, or moved back here after the
   transfer (this board's own later `task_transfers` row for it), is recorded as `skipped`. A task whose `updated_at`
   is later than the transfer's `sourceUpdatedAt` (it changed after the backup it was taken from), that is busy, or
   that another transfer already moved away (two boards took it from backups made before either move was applied, so

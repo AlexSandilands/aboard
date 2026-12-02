@@ -124,3 +124,106 @@ export function hiddenPickCount(shown: readonly ImportTask[], chosen: ReadonlySe
   const visible = new Set(shown.map((t) => t.taskId));
   return [...chosen].filter((id) => !visible.has(id)).length;
 }
+
+/** A row of the picker's list: an epic's tasks follow it as `child` rows. */
+export type OfferRow = { task: ImportTask; child: boolean };
+
+/**
+ * The shown tasks as list rows, each epic followed by its tasks. A task goes under its epic only while that epic is
+ * shown too; otherwise it stays in the flat list. Epics and loose tasks keep their order, and so do an epic's tasks.
+ */
+export function groupOffer(shown: readonly ImportTask[]): OfferRow[] {
+  const epics = new Set(shown.filter((t) => t.kind === "epic").map((t) => t.taskId));
+  const underEpic = (t: ImportTask) => t.epicId !== null && epics.has(t.epicId);
+  return shown
+    .filter((t) => !underEpic(t))
+    .flatMap((task) => [
+      { task, child: false },
+      ...(epics.has(task.taskId)
+        ? shown.filter((t) => t.epicId === task.taskId).map((t) => ({ task: t, child: true }))
+        : []),
+    ]);
+}
+
+/**
+ * What ticking an epic picks: the epic and its tasks that aren't archived on that machine, done ones included, of
+ * those that can be picked for this mode.
+ */
+function epicMembers(epic: ImportTask, tasks: readonly ImportTask[], mode: TransferMode): ImportTask[] {
+  return [epic, ...tasks.filter((t) => t.epicId === epic.taskId && !t.archived)].filter((t) => !blockedReason(t, mode));
+}
+
+/** Whether an epic can be ticked at all: it or one of its tasks can be picked. */
+export function epicPickable(epic: ImportTask, tasks: readonly ImportTask[], mode: TransferMode): boolean {
+  return epicMembers(epic, tasks, mode).length > 0;
+}
+
+/** An epic's checkbox: "some" (a dash) when only some of it and its pickable tasks are picked. */
+export function epicTickState(
+  epic: ImportTask,
+  tasks: readonly ImportTask[],
+  chosen: ReadonlySet<string>,
+  mode: TransferMode,
+): "off" | "some" | "all" {
+  const members = epicMembers(epic, tasks, mode);
+  const picked = members.filter((t) => chosen.has(t.taskId)).length;
+  if (picked === 0) return "off";
+  return picked === members.length ? "all" : "some";
+}
+
+/** Ticks an epic with its pickable tasks, or unticks it with all of its tasks. */
+export function toggleEpic(
+  picked: ReadonlySet<string>,
+  epic: ImportTask,
+  tasks: readonly ImportTask[],
+  mode: TransferMode,
+  on: boolean,
+): Set<string> {
+  const next = new Set(picked);
+  if (on) {
+    for (const t of epicMembers(epic, tasks, mode)) next.add(t.taskId);
+  } else {
+    next.delete(epic.taskId);
+    for (const t of tasks) if (t.epicId === epic.taskId) next.delete(t.taskId);
+  }
+  return next;
+}
+
+/** `#3`, `#3 and #4`, `#3, #4 and #5`. */
+function labelList(tasks: readonly ImportTask[]): string {
+  const labels = tasks.map((t) => `#${t.number}`);
+  return labels.length < 2 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+/**
+ * What the picked tasks do to their epics, for warnings under the list. A move takes an epic's tasks left behind
+ * (done ones too, all but archived ones) out of it on that machine; a task picked without its epic lands outside
+ * any epic unless the epic is here.
+ */
+export function pickWarnings(
+  tasks: readonly ImportTask[],
+  chosen: ReadonlySet<string>,
+  mode: TransferMode,
+  machine: string,
+): string[] {
+  const warnings: string[] = [];
+  for (const epic of tasks) {
+    if (epic.kind !== "epic") continue;
+    const children = tasks.filter((t) => t.epicId === epic.taskId);
+    if (mode === "move" && chosen.has(epic.taskId)) {
+      const left = children.filter((t) => !chosen.has(t.taskId) && !t.archived && t.onBoard !== "here");
+      if (left.length > 0)
+        warnings.push(
+          `Epic #${epic.number} moves without ${labelList(left)}: ${machine} takes ${left.length === 1 ? "it" : "them"} out of the epic when it applies the move.`,
+        );
+    }
+    if (!chosen.has(epic.taskId) && epic.onBoard !== "here") {
+      const alone = children.filter((t) => chosen.has(t.taskId));
+      if (alone.length > 0)
+        warnings.push(
+          `${labelList(alone)} ${alone.length === 1 ? "lands" : "land"} outside any epic: ${alone.length === 1 ? "its" : "their"} epic #${epic.number} isn't picked or on this board.`,
+        );
+    }
+  }
+  return warnings;
+}

@@ -73,6 +73,9 @@ other machine (the list says how old its last backup is: anything done there sin
 starts on open work, newest first: done tasks, tasks archived there and ones that can't come over are hidden until
 you change the filters above it. Search by number (`#57`) or title, narrow it to a project or status, and use
 **Select all shown** to tick everything the filters show; tasks you ticked stay ticked when a filter hides them.
+An epic's tasks are listed under it: tick the epic to bring it with all of its tasks that can come over (done ones
+too), or tick tasks one by one. The list warns when a move would leave some of an epic's tasks behind (that
+machine takes them out of the epic), and when tasks come without their epic, so they'd land outside any epic.
 Tick the tasks and choose:
 
 - **Move** (the default): the tasks come onto this board, and the other machine archives its copies at its next
