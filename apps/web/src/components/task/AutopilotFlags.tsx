@@ -9,6 +9,7 @@ import { useUpdateTask } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
+import { PrReviewersControl } from "./PrReviewersControl";
 
 /**
  * What Autopilot may do with this task, and the task's other automation settings, as the first part of its Autopilot
@@ -46,6 +47,12 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
                 </button>
               ))}
             </div>
+          </Row>
+          <Row
+            label="PR reviewers"
+            hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
+          >
+            <PrReviewersControl task={task} onChange={(prReviewers) => updateTask({ id: task.id, prReviewers })} />
           </Row>
           {may.review ? (
             <Row

@@ -265,6 +265,8 @@ export const AutopilotField = z.discriminatedUnion("kind", [
     modelKey: z.string(),
     /** The field holding the automation's rounds, which a reviewer without its own takes. */
     roundsKey: z.string(),
+    /** The field holding how many reviewers review every task PR, from the top. */
+    countKey: z.string(),
     /** The most reviewers the list holds. */
     max: z.number().int().positive(),
   }),

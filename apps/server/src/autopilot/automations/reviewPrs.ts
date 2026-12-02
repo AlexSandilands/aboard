@@ -596,6 +596,7 @@ export const reviewPrs = defineAutomation({
       operation: "prReview",
       modelKey: "modelChoice",
       roundsKey: "rounds",
+      countKey: "reviewerCount",
       max: MAX_PR_REVIEWERS,
       help: "Independent reviewers, each on its own model, each posting its own review.",
       info: "Each reviewer reviews the PR on its own and posts its own review, named after its provider and model. Fix PRs waits for all of them, then gets every review at once; the PR merges only once every reviewer still in the loop is happy. A reviewer with its own rounds drops out once it has used them (1: the first review only). With no reviewers listed, one reviews on the Model below. Other people's PRs only get the first reviewer.",

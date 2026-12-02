@@ -24,6 +24,19 @@ describe("automationSentence", () => {
     );
     expect(say("review_prs")).toContain("up to 3 rounds per PR");
     expect(say("review_prs", { rounds: 1 })).toContain("up to 1 round per PR");
+  });
+
+  it("says how many reviewers review each task PR, when more than one", () => {
+    const opus = { provider: "claude-code", model: "opus" };
+    const reviewers = [
+      { id: "default", model: opus, rounds: null },
+      { id: "codex", model: { provider: "codex", model: "gpt-6.1-sol" }, rounds: 1 },
+    ];
+    expect(say("review_prs", { reviewers, reviewerCount: 2 })).toContain(
+      "have 2 independent reviewers review it with the built-in",
+    );
+    expect(say("review_prs", { reviewers, reviewerCount: 1 })).toContain("review it with the built-in review skill");
+    expect(say("review_prs", { reviewers: [], reviewerCount: 3 })).not.toContain("independent reviewers");
     expect(say("start_planned", { skill: { source: "builtin" } })).toContain("following the default workflow");
   });
 

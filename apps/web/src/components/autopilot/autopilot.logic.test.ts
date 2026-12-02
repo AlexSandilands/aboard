@@ -33,6 +33,7 @@ import {
   summaryRun,
   taskActiveRun,
   withConfigValue,
+  runReviewer,
 } from "./autopilot.logic";
 
 const run = (
@@ -481,5 +482,48 @@ describe("scheduled agent runs", () => {
     expect(scheduledAnswerOf({ output })).toEqual(output);
     expect(scheduledAnswerOf({ output: null })).toBeNull();
     expect(scheduledAnswerOf({ output: { kind: "pr_review", summary: "x" } })).toBeNull();
+  });
+});
+
+describe("runReviewer", () => {
+  const review = {
+    kind: "pr_review",
+    linkId: "l1",
+    prUrl: "https://github.com/o/r/pull/1",
+    headOid: "abc",
+    round: 1,
+    maxRounds: 3,
+    reviewUrl: "https://github.com/o/r/pull/1#r",
+    reviewId: 9,
+    counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+    fyi: 0,
+    threshold: "minor",
+    actionable: 1,
+    handoff: "fix",
+  };
+  const model = { provider: "claude-code", model: "opus", effort: null, source: "automation" };
+
+  it("names the reviewer its review records, else the model the run ran on", () => {
+    const reviewer = { slotId: "codex", provider: "codex", model: "gpt-6.1-sol" };
+    expect(runReviewer({ automation: "review_prs", output: { ...review, reviewer }, model })).toEqual({
+      kind: "reviewer",
+      provider: "codex",
+      label: "Codex · gpt-6.1-sol",
+    });
+    expect(runReviewer({ automation: "review_prs", output: null, model })).toEqual({
+      kind: "reviewer",
+      provider: "claude-code",
+      label: "Claude Code · opus",
+    });
+  });
+
+  it("counts a hand-off's reviewers, and says nothing for other automations or a run with no model", () => {
+    const handoff = { kind: "review_handoff", linkId: "l1", headOid: "abc", handoff: "fix", reviewers: 2 };
+    expect(runReviewer({ automation: "review_prs", output: handoff, model: null })).toEqual({
+      kind: "handoff",
+      reviewers: 2,
+    });
+    expect(runReviewer({ automation: "fix_prs", output: null, model })).toBeNull();
+    expect(runReviewer({ automation: "review_prs", output: null, model: null })).toBeNull();
   });
 });

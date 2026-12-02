@@ -815,10 +815,18 @@ applies to each.
   reviewer took ([stats](stats.md)).
 - **Other people's PRs** keep one reviewer: the first listed one's model.
 
-Not built yet: the settings page has no control for the **Reviewers** list (the field kind exists in contracts, with
-the `operation`, `modelKey`, `roundsKey` and `max` the editor will need) and the task panel none for `prReviewers`.
-They wait on a mockup. Until then the list is set through the automation's config ([API](#api)), and a task's
-reviewers with `update_task` or the REST task update.
+- **In the UI.** The **Reviewers** row draws the list as a table under its title (`ReviewersField.tsx`, logic in
+  `reviewers.logic.ts`): per row a drag grip (dnd-kit), the model (`ModelChoicePicker` for the field's `operation`,
+  so providers that can't review are greyed out), its rounds (Review PRs' own or 1–10), **Runs on** (**Every PR** for
+  the first `countKey` of them, else **On request**) and remove (never the last). An unset list shows the `default`
+  slot on `modelKey`; any change saves the whole list. A new reviewer's id is `r` plus five random base-36 characters,
+  so it never takes a removed one's id (and with it that reviewer's rounds on an open PR). The task panel's Autopilot
+  section has a **PR reviewers** row (`PrReviewersControl.tsx`, logic in `task/prReviewers.logic.ts`): Follow Review
+  PRs (null), A number of them (`{count}`, a stepper up to the reviewers listed) or Pick models (`{models}`), reading
+  Review PRs' config at the task's project. Switching starts from who reviews now. Review PRs' run rows (This week,
+  the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
+  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
+  "have N independent reviewers review it" when more than one reviews each task PR.
 
 #### Other people's PRs
 

@@ -10,6 +10,10 @@ import {
   DEFERRAL_TEXT,
   RateLimitDeferralOutput,
   isRetried,
+  PrReviewRunOutput,
+  ProviderId,
+  reviewerLabel,
+  ReviewHandoffOutput,
   ScheduledAgentRunOutput,
   type AutopilotActiveRun,
   type AutopilotAutoPause,
@@ -375,4 +379,25 @@ export function runsSummary(runs: ReadonlyArray<Pick<AutopilotRun, "status" | "n
   if (active) parts.push(`${active} running`);
   if (flagged) parts.push(`${flagged} need${flagged === 1 ? "s" : ""} attention`);
   return parts.join(" · ");
+}
+
+/** Who a Review PRs run is: one reviewer (its provider and "Claude Code · opus"), or the hand-off of several. */
+export type RunReviewer =
+  | { kind: "reviewer"; provider: ProviderId | null; label: string }
+  | { kind: "handoff"; reviewers: number };
+
+/**
+ * The reviewer a Review PRs run names on its row: the one its review records, else the model the run recorded (a run
+ * still going, or one that failed before reviewing). Null for other automations and runs that recorded neither.
+ */
+export function runReviewer(run: Pick<AutopilotRun, "automation" | "output" | "model">): RunReviewer | null {
+  if (run.automation !== AUTOPILOT_REVIEW_PRS) return null;
+  const handoff = ReviewHandoffOutput.safeParse(run.output);
+  if (handoff.success) return { kind: "handoff", reviewers: handoff.data.reviewers };
+  const review = PrReviewRunOutput.safeParse(run.output);
+  const who = review.success && review.data.reviewer ? review.data.reviewer : run.model;
+  const label = reviewerLabel(who);
+  if (!who || !label) return null;
+  const provider = ProviderId.safeParse(who.provider);
+  return { kind: "reviewer", provider: provider.success ? provider.data : null, label };
 }

@@ -28,6 +28,7 @@ import { useAutopilotOverview, useAutopilotScope, useSettings, useSkills } from 
 import { toastManager } from "~/components/ui/toast";
 import { entryFor, fieldText, isClockTime, parseNumberField, withConfigValue } from "./autopilot.logic";
 import { fieldValueText } from "./automationList.logic";
+import { ReviewersField } from "./ReviewersField";
 import { TimeInput } from "./TimeInput";
 
 /** Sets or clears one key of a scope's config, built from the latest saved config (see useSetAutopilotScope). */
@@ -135,9 +136,25 @@ export function AutomationField({
     }
     onReset?.();
   };
-  const own = (
-    <FieldControl key={rejected} field={field} value={value} projectId={projectId} onSave={save} label={field.label} />
-  );
+  const own =
+    field.kind === "reviewers" ? (
+      <ReviewersField
+        key={rejected}
+        field={field}
+        value={value}
+        config={{ ...automation.defaults, ...entry.effectiveConfig }}
+        onSave={save}
+      />
+    ) : (
+      <FieldControl
+        key={rejected}
+        field={field}
+        value={value}
+        projectId={projectId}
+        onSave={save}
+        label={field.label}
+      />
+    );
   const control =
     companions.length === 0 ? (
       own
@@ -165,7 +182,8 @@ export function AutomationField({
         {own}
       </div>
     );
-  const multiline = field.kind === "text" && field.multiline;
+  // A multiline field and the reviewers table sit under the title, full width.
+  const multiline = (field.kind === "text" && field.multiline) || field.kind === "reviewers";
   return (
     <SettingsRow
       title={field.label}
@@ -278,6 +296,9 @@ function FieldControl({
       );
     case "model":
       return <ModelField field={field} value={value} label={label} onSave={onSave} />;
+    case "reviewers":
+      // Drawn by AutomationField, which has the rest of the config the table reads.
+      return null;
     case "skill":
       return (
         <SkillField

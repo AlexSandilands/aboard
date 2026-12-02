@@ -237,6 +237,10 @@ export function fieldValueText(field: AutopilotField, value: unknown): string {
       return typeof value === "number" ? `${value}${field.unit ? ` ${field.unit}` : ""}` : "empty";
     case "text":
       return typeof value === "string" && value !== "" ? value : "empty";
+    case "reviewers":
+      return Array.isArray(value) && value.length > 0
+        ? `${value.length} reviewer${value.length === 1 ? "" : "s"}`
+        : "one reviewer on the Model";
     default:
       return "the default";
   }

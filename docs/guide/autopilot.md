@@ -147,21 +147,24 @@ Review PRs can have more than one agent review each pull request, each on its ow
 different things. Each reviewer reviews on its own and posts its own review, named after its provider and model
 ("… Autopilot review · Claude Code · opus"), and keeps its own rounds.
 
-- **Reviewers** lists them in order, each with its model and, if you like, its own rounds (1 reviews each PR once and
-  then leaves the loop). With none listed, one reviewer reviews on the **Model** setting, as before. A model whose
+- **Reviewers** is a table of them, in order: each row's model, its rounds (Review PRs' own, or 1 to review each PR
+  once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
+  reorder, **Add reviewer** for another (5 at most). Until you change it, the table shows the one reviewer on the
+  **Model** setting, as before. A model whose
   provider can't run a PR review (Copilot CLI, Antigravity) can't review: that reviewer's run fails and says why,
   and the others go on.
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
-- A task can ask for its own: more or fewer of the list, or exactly the models it names. Ask the agent working on it
-  to set the task's PR reviewers.
+- A task can ask for its own, under **PR reviewers** in its panel's Autopilot section: **Follow Review PRs**, **A
+  number of them** (more or fewer of the list, top first), or **Pick models** (exactly the models it names, on Review
+  PRs' rounds). An agent can set the same with `update_task`.
 - Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
   or need your decision. Fix PRs then fixes everything they found in one go, and the PR can't merge until every
   reviewer still in the loop is happy. A reviewer whose run failed keeps it from merging until you retry that run.
 - **Tell the task's thread** (on by default) sends the reviews to the task's T3 thread too: it is told to leave the
   points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
 - Other people's PRs are reviewed by the first reviewer only.
-
-The settings page doesn't show the **Reviewers** list or a task's own reviewers yet.
+- Review PRs' run rows (in its This week list, the Runs page and the task's Autopilot section) show which provider and
+  model each review ran on, and the hand-off run how many reviewers it gathered.
 
 ### Other people's PRs
 
