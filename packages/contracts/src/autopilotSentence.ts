@@ -8,7 +8,7 @@ import {
 import { AUTOPILOT_DIGEST } from "./digest.ts";
 import { describeCustomTrigger, type CustomDefinition } from "./customAutomations.ts";
 import { AUTOPILOT_MERGE_EPIC_PRS } from "./delivery.ts";
-import { AUTOPILOT_FIX_PRS, AUTOPILOT_REVIEW_PRS } from "./prReview.ts";
+import { AUTOPILOT_FIX_PRS, AUTOPILOT_REVIEW_PRS, resolvePrReviewers } from "./prReview.ts";
 import { AUTOPILOT_RECURRING, WEEKDAY_NAMES } from "./recurring.ts";
 
 // One sentence per automation, read from its effective config, for the top of its detail in Settings → Autopilot:
@@ -81,7 +81,9 @@ export function automationSentence(
     case AUTOPILOT_REVIEW_PRS: {
       const rounds = `, up to ${plural(num(config, "rounds", 3), "round")} per PR`;
       const drafts = config.reviewDrafts === true ? " (drafts too)" : "";
-      return `When a task's PR${drafts} gets new commits, review it with ${skillPhrase(config.skill, "the built-in review skill")} and post the findings on it as comments${rounds}. Also review open PRs by the people you choose that no task links to: ask for changes or hand them to you. A clean one is approved where you allow it, and otherwise waits for you.`;
+      const reviewers = resolvePrReviewers(null, config).length;
+      const review = reviewers > 1 ? `have ${reviewers} independent reviewers review it` : "review it";
+      return `When a task's PR${drafts} gets new commits, ${review} with ${skillPhrase(config.skill, "the built-in review skill")} and post the findings on it as comments${rounds}. Also review open PRs by the people you choose that no task links to: ask for changes or hand them to you. A clean one is approved where you allow it, and otherwise waits for you.`;
     }
     case AUTOPILOT_FIX_PRS: {
       const triggers = [

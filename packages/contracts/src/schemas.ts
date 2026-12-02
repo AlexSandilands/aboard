@@ -21,6 +21,7 @@ import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./modelTiers.ts
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
 import { ProjectChecklist } from "./projectChecks.ts";
 import { ProviderSettings } from "./providers.ts";
+import { TaskPrReviewers } from "./prReview.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
@@ -746,6 +747,11 @@ export const TaskSummary = z.object({
   autoReview: z.boolean().nullable(),
   /** Per-task reviewer model override; null inherits the project's, then the board's. */
   reviewModel: ModelChoice.nullable(),
+  /**
+   * How many of Review PRs' reviewers this task's PRs get, or exactly which models (resolvePrReviewers); null follows
+   * the automation. Optional: a copy from before it existed has none.
+   */
+  prReviewers: TaskPrReviewers.nullable().optional(),
   /** Per-task Autopilot flag: null is Default, true is On, false is Off. Start planned tasks only starts tasks flagged On. */
   autopilot: z.boolean().nullable(),
   /**
@@ -985,6 +991,8 @@ export const UpdateTaskInput = z.object({
   autoReview: z.boolean().nullable().optional(),
   /** null (or inherit) inherits the project's reviewer model, then the board's. */
   reviewModel: ModelChoice.nullable().optional(),
+  /** null follows Review PRs' own reviewers. */
+  prReviewers: TaskPrReviewers.nullable().optional(),
   /** null is Default: Start planned tasks never starts the task. */
   autopilot: z.boolean().nullable().optional(),
   /** null is Default: merge_task_pr refuses to merge the task's PR, as for false. */

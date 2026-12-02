@@ -12,6 +12,7 @@ import { useRetryAutopilotRun } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from "./autopilot.logic";
 import { runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
+import { RunReviewerLabel } from "./RunReviewerLabel";
 
 /** Where a run a connected machine's Autopilot made ran, beside its automation. */
 export function RunMachineBadge({ name, folder }: { name: string; folder?: string | null | undefined }) {
@@ -108,6 +109,7 @@ export function RunHistoryRow({
                 {runStatusLabel(run)}
               </Badge>
               <span className="min-w-0 truncate font-medium text-foreground">{automation}</span>
+              <RunReviewerLabel run={run} />
               {where ? <span className="min-w-0 truncate text-muted-foreground">· {where}</span> : null}
               {run.machine ? <RunMachineBadge name={run.machine.name} folder={run.checkoutPath} /> : null}
             </span>

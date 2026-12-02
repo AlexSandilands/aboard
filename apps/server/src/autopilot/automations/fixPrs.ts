@@ -12,7 +12,6 @@ import {
   ReviewSkillRef,
   selfLinkLine,
   implementingThread,
-  currentPrReview,
   describeCounts,
   isReviewOfLink,
   FIX_GAVE_UP_KEY_PREFIX,
@@ -38,6 +37,8 @@ import {
   type AutopilotRun,
   type PrFixInfo,
   type PrReviewRunOutput,
+  type CombinedPrReview,
+  reviewerLabel,
   type PrSnapshot,
   t3RunWorking,
   type TaskSummary,
@@ -48,6 +49,7 @@ import { shQuote } from "../../integrations/terminal.ts";
 import { rateLimitOf, type PrAgentHints } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
+import { taskPrReviewsAtHead } from "../prReviewers.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { threadSeen } from "../threads.ts";
@@ -59,7 +61,7 @@ import {
   type Candidate,
   type RunnerResult,
 } from "../types.ts";
-import { prUrl } from "./reviewPrs.ts";
+import { handoffLeftToFixPrs, prUrl } from "./reviewPrs.ts";
 
 export { AUTOPILOT_FIX_PRS };
 
@@ -281,7 +283,11 @@ export type FixTrigger =
    * earlier answer or question). Never the rest: anyone can comment on a public repository.
    */
   | { kind: "conversation"; key: string; ids: number[]; authors: string[]; own: number[]; earlier?: number[] }
-  | { kind: "review"; key: string; review: PrReviewRunOutput };
+  /**
+   * Autopilot's reviews at the head, once every reviewer has finished: `review` the first with points to fix, `reviews`
+   * every one with points (left out with one), `reviewers` how many reviewed (one when left out).
+   */
+  | { kind: "review"; key: string; review: PrReviewRunOutput; reviews?: PrReviewRunOutput[]; reviewers?: number };
 
 interface FixData {
   linkId: string;
@@ -409,7 +415,8 @@ const requestAuthor = (
 
 /** What `activeTriggers` needs besides the snapshot: what earlier attempts handled, and who is Autopilot. */
 export interface TriggerContext {
-  review: PrReviewRunOutput | null;
+  /** What Autopilot's reviewers at the head add up to; null until every one has finished (prReviewsAtHead). */
+  review: CombinedPrReview | null;
   ownReviewIds: ReadonlySet<number>;
   /** The newest inline comment, review summary and conversation comment ids earlier attempts were given. */
   sinceComment: number;
@@ -527,9 +534,14 @@ export function activeTriggers(
       });
     }
   }
-  if (switches.onAutopilotReview && context.review?.handoff === "fix") {
-    const { review } = context;
-    out.push({ kind: "review", key: `review@${review.reviewId ?? `r${review.round}`}`, review });
+  if (switches.onAutopilotReview && context.review?.handoff === "fix" && context.review.toFix.length > 0) {
+    const { key, toFix, reviews } = context.review;
+    out.push({
+      kind: "review",
+      key,
+      review: toFix[0]!,
+      ...(reviews.length > 1 ? { reviews: toFix, reviewers: reviews.length } : {}),
+    });
   }
   return out;
 }
@@ -670,20 +682,35 @@ export function fixPrompt({
         break;
       }
       case "review": {
-        const { review } = trigger;
-        // Points only the user can settle are left out: the prompt tells the agent to leave them alone.
-        const toFix = review.actionable - (review.needsPerson?.length ?? 0);
-        const read =
-          review.reviewId !== null
-            ? `\`${hints.review(review.reviewId)}\` (its summary) and \`${hints.reviewComments(review.reviewId)}\` (its inline comments)`
-            : review.reviewUrl;
-        lines.push(
-          `- **${BRAND.name} Autopilot's review** (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${toFix} point${toFix === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
-        );
-        if (review.openFrom) {
-          const from = review.openFrom;
+        const several = (trigger.reviewers ?? 1) > 1;
+        if (several) {
           lines.push(
-            `  That review only checked how merge conflicts were resolved. Most of the points to fix were raised in the earlier review ${from.reviewUrl} and are still open: read it with ${from.reviewId !== null ? `\`${hints.review(from.reviewId)}\` and \`${hints.reviewComments(from.reviewId)}\`` : "that link"}.`,
+            `- **${BRAND.name} Autopilot's reviews**: ${trigger.reviewers} reviewers, each on its own model, reviewed this commit independently. They may disagree, or raise the same point twice. Their reviews with points to fix:`,
+          );
+        }
+        for (const review of trigger.reviews ?? [trigger.review]) {
+          // Points only the user can settle are left out: the prompt tells the agent to leave them alone.
+          const toFix = review.actionable - (review.needsPerson?.length ?? 0);
+          const read =
+            review.reviewId !== null
+              ? `\`${hints.review(review.reviewId)}\` (its summary) and \`${hints.reviewComments(review.reviewId)}\` (its inline comments)`
+              : review.reviewUrl;
+          const who = several
+            ? `  - **${reviewerLabel(review.reviewer) ?? "A reviewer"}**`
+            : `- **${BRAND.name} Autopilot's review**`;
+          lines.push(
+            `${who} (round ${review.round} of ${review.maxRounds}, ${review.reviewUrl}): ${toFix} point${toFix === 1 ? "" : "s"} at or above **${review.threshold}** to fix (${describeCounts(review.counts)}${review.fyi > 0 ? `, ${review.fyi} FYI` : ""}). Read it with ${read}. Fix only the points rated ${review.threshold} or above. Leave the ones below it and everything under "FYI (no action needed)" alone.`,
+          );
+          if (review.openFrom) {
+            const from = review.openFrom;
+            lines.push(
+              `${several ? "    " : "  "}That review only checked how merge conflicts were resolved. Most of the points to fix were raised in the earlier review ${from.reviewUrl} and are still open: read it with ${from.reviewId !== null ? `\`${hints.review(from.reviewId)}\` and \`${hints.reviewComments(from.reviewId)}\`` : "that link"}.`,
+            );
+          }
+        }
+        if (several) {
+          lines.push(
+            `  Weigh each point on its merits, whichever reviewer raised it: fix a point once even if several raised it, and where they disagree, or you judge a point wrong, decline it with your reason (the declined reply below) rather than changing code to please one reviewer.`,
           );
         }
         break;
@@ -1040,7 +1067,7 @@ export const fixPrs = defineAutomation({
             }
           }
           const active = activeTriggers(snapshot, config, {
-            review: currentPrReview(reviews, link.id, snapshot.headOid),
+            review: taskPrReviewsAtHead(services, task, reviews, link.id, snapshot.headOid).combined,
             ownReviewIds,
             sinceComment: newestHandled(handled, "comments"),
             sinceSummary: newestHandled(handled, "summary"),
@@ -1267,8 +1294,13 @@ export const fixPrs = defineAutomation({
       hints: gitHosts.agentHints(data),
     });
     const what = describeTriggers(data.triggers.map((t) => t.kind));
-    // An epic's thread (if any) orchestrates its tasks; the epic's PR gets a session of its own.
-    const thread = task.kind === "epic" ? null : liveThread(task, config.runner, Date.now());
+    // An epic's thread (if any) orchestrates its tasks; the epic's PR gets a session of its own. Nor is a thread nudged
+    // with Autopilot's review once Review PRs' hand-off told it this fix runs on its own and to leave the points alone.
+    const review = data.triggers.find((t) => t.kind === "review");
+    const toldOwn =
+      review !== undefined &&
+      handoffLeftToFixPrs(services.autopilot.runsForTask(task.id, 500), data.linkId, review.key);
+    const thread = task.kind === "epic" || toldOwn ? null : liveThread(task, config.runner, Date.now());
     // A wait for T3 can take minutes: the fix is for this head commit of an open (or draft: an epic's) PR, on a task
     // that is still started.
     const notStarted = () => {

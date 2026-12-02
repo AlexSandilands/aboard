@@ -1,6 +1,14 @@
 // Adapted from T3 Code (apps/web/src/components/settings/SettingsGroup.tsx, settingsLayout.tsx,
 // FoldedSettingsSection.tsx), MIT — see NOTICE.
-import { CheckIcon, ChevronRightIcon, CopyIcon, InfoIcon, Undo2Icon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  InfoIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { type ComponentPropsWithoutRef, type ReactNode, useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -250,17 +258,62 @@ export const SETTINGS_TEXT_WIDTH = "@min-[32rem]/settings-row:w-56";
 /** Model pickers are wider than text fields: a catalog name plus its effort doesn't fit in w-56. */
 export const SETTINGS_PICKER_WIDTH = "@min-[32rem]/settings-row:w-72";
 
-/** A number field with its unit inside the field as a trailing addon (`[ 30 | minutes ]`), at the number width. */
-export function UnitInput({ unit, className, ...props }: InputProps & { unit?: string }) {
+/** Up and down buttons beside a number, for UnitInput's `stepper`. */
+export interface NumberStepper {
+  /** What the number is, for the buttons' labels ("Rounds per PR"). */
+  label: string;
+  canUp: boolean;
+  canDown: boolean;
+  onStep: (direction: 1 | -1) => void;
+}
+
+/**
+ * A number field with its unit inside the field as a trailing addon (`[ 30 | minutes ]`), at the number width. With a
+ * `stepper`, small up and down arrows follow the unit.
+ */
+export function UnitInput({
+  unit,
+  stepper,
+  className,
+  ...props
+}: InputProps & { unit?: string; stepper?: NumberStepper }) {
   return (
     <InputGroup className={cn(SETTINGS_NUMBER_WIDTH, className)}>
       <InputGroupInput size="sm" font="mono" inputMode="decimal" {...props} />
-      {unit ? (
-        <InputGroupAddon align="inline-end">
-          <span className="text-xs text-muted-foreground">{unit}</span>
+      {unit || stepper ? (
+        <InputGroupAddon align="inline-end" className={stepper ? "gap-1.5 pe-0.5" : undefined}>
+          {unit ? <span className="text-xs text-muted-foreground">{unit}</span> : null}
+          {stepper ? <StepperButtons stepper={stepper} /> : null}
         </InputGroupAddon>
       ) : null}
     </InputGroup>
+  );
+}
+
+function StepperButtons({ stepper }: { stepper: NumberStepper }) {
+  const button = (direction: 1 | -1) => {
+    const Icon = direction === 1 ? ChevronUpIcon : ChevronDownIcon;
+    const enabled = direction === 1 ? stepper.canUp : stepper.canDown;
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`${direction === 1 ? "Increase" : "Decrease"} ${stepper.label}`}
+        disabled={!enabled}
+        className="flex h-3 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        // Keeps focus where it is, so a click doesn't blur (and save) the input mid-edit.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => stepper.onStep(direction)}
+      >
+        <Icon aria-hidden className="size-3" />
+      </button>
+    );
+  };
+  return (
+    <span className="flex flex-col">
+      {button(1)}
+      {button(-1)}
+    </span>
   );
 }
 

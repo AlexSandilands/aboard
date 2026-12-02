@@ -23,6 +23,8 @@ import {
   autopilotValue,
   reviewModelField,
   reviewModelValue,
+  prReviewersField,
+  prReviewersValue,
   manualField,
   priorityField,
   dueDateField,
@@ -509,6 +511,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
               "id, or provider:model; null follows the project's, then the board's setting. Ask the user first; " +
               "never set it on your own.",
           ),
+        prReviewers: prReviewersField.nullable().optional(),
         labels: labelsField.optional().describe("Replaces the whole label list; [] clears it."),
         suggestedModel: suggestedModelField.nullable().optional().describe("null clears it."),
         autopilot: autopilotField.optional(),
@@ -544,6 +547,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             ...(args.autoReview !== undefined ? { autoReview: args.autoReview } : {}),
             ...(args.reviewModel !== undefined
               ? { reviewModel: reviewModelValue(args.reviewModel, services.settings.get()) }
+              : {}),
+            ...(args.prReviewers !== undefined
+              ? { prReviewers: prReviewersValue(args.prReviewers, services.settings.get()) }
               : {}),
             ...(args.labels !== undefined ? { labels: args.labels } : {}),
             ...(args.suggestedModel !== undefined ? { suggestedModel: args.suggestedModel } : {}),

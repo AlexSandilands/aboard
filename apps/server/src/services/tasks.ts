@@ -568,6 +568,7 @@ export function createTasksService(
           resolvedByTaskId: null,
           autoReview: null,
           reviewModel: null,
+          prReviewers: null,
           // A manual task's explicit Off is the same as Default, and it can't be flagged On (refused above).
           autopilot: manual ? null : (input.autopilot ?? null),
           autoMerge: manual ? null : (input.autoMerge ?? null),
@@ -696,6 +697,16 @@ export function createTasksService(
         if (input.reviewModel !== undefined && !sameModelChoice(input.reviewModel, current.reviewModel)) {
           next.reviewModel = overrideValue(input.reviewModel);
           changed.push("reviewModel");
+        }
+        if (
+          input.prReviewers !== undefined &&
+          JSON.stringify(input.prReviewers) !== JSON.stringify(current.prReviewers)
+        ) {
+          if (current.kind === "epic" && input.prReviewers !== null) {
+            throw new AppError("VALIDATION", "An epic has no PR of its own to review: set reviewers on its tasks.");
+          }
+          next.prReviewers = input.prReviewers;
+          changed.push("prReviewers");
         }
         if (current.kind === "epic" && input.manual) throw new AppError("VALIDATION", EPIC_MANUAL_MESSAGE);
         const manual = input.manual ?? current.manual;

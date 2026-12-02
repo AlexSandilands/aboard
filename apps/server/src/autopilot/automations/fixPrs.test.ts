@@ -1437,6 +1437,41 @@ describe("fixPrompt", () => {
     }
   });
 
+  it("lists every reviewer's review, named, and says how to weigh disagreement", () => {
+    const reviewBy = (id: number, provider: string, model: string) => ({
+      kind: "pr_review" as const,
+      linkId: "l",
+      prUrl: pr.url,
+      headOid: pr.headOid,
+      round: 1,
+      maxRounds: 3,
+      reviewUrl: `${pr.url}#pullrequestreview-${id}`,
+      reviewId: id,
+      counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+      fyi: 0,
+      threshold: "major" as const,
+      actionable: 1,
+      handoff: "fix" as const,
+      reviewer: { slotId: provider, provider, model },
+    });
+    const reviews = [reviewBy(11, "claude-code", "opus"), reviewBy(12, "codex", "gpt-5.5")];
+    const prompt = fixPrompt({
+      task: { number: 3, title: "T" },
+      pr,
+      round: 1,
+      maxRounds: 3,
+      triggers: [{ kind: "review", key: "review@11,12", review: reviews[0]!, reviews, reviewers: 2 }],
+      stillOpen: [],
+      hints: githubAgentHints(pr),
+      skill: { source: "builtin" },
+    });
+    expect(prompt).toContain("2 reviewers, each on its own model, reviewed this commit independently");
+    expect(prompt).toContain("**Claude Code · opus** (round 1 of 3");
+    expect(prompt).toContain("**Codex · gpt-5.5** (round 1 of 3");
+    expect(prompt).toContain("pullrequestreview-12");
+    expect(prompt).toContain("fix a point once even if several raised it");
+  });
+
   it("points at a chosen skill it can't read", () => {
     const prompt = fixPrompt({
       task: { number: 3, title: "T" },

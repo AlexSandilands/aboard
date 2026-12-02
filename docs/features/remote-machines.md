@@ -760,8 +760,10 @@ says which task rows are held. The board records the hold only after the runner 
 task is no longer as it was sent (its whole state is compared: a link added meanwhile doesn't stamp the task). An epic, a manual task and an archived task can't be handed over.
 
 **What the copy carries**, and so what the machine orders: title, description, plan context, status, resolution,
-the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual), due date, an agent's request for
-attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
+the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual), the task's PR reviewers
+(`prReviewers`, [Review PRs](autopilot.md#several-reviewers); added to `CopiedTaskFields` without raising
+`CHANGE_LOG_FORMAT`, so it is optional and an entry without it leaves the task's as it is), due date, an agent's
+request for attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
 poller read of them: each side polls for itself, except a session that ran on the machine, whose status is the
 machine's to read) and the tasks blocking it. **What stays the board's**: the task's project, its epic, its place in the lane,
 archiving and deleting. Archiving a held task (by itself or with its epic), deleting it and moving it to another

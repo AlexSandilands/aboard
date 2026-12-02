@@ -368,6 +368,23 @@ describe("local review loop over MCP", () => {
     expect((await call(agent, "update_task", { task: taskRef, reviewModel: "a b" })).isError).toBe(true);
   });
 
+  it("sets the task's PR reviewers through update_task, and get_task says so", async () => {
+    const id = () => h.services.tasks.resolveId(taskRef);
+    await call(agent, "update_task", { task: taskRef, prReviewers: 3 });
+    expect(h.services.tasks.summary(id()).prReviewers).toEqual({ count: 3 });
+    expect((await call(agent, "get_task", { task: taskRef })).text).toContain(
+      "PR reviewers: the first 3 of Review PRs' reviewers",
+    );
+    await call(agent, "update_task", { task: taskRef, prReviewers: ["deep", "codex:gpt-5.5"] });
+    expect(h.services.tasks.summary(id()).prReviewers).toEqual({
+      models: [{ tier: "deep" }, { provider: "codex", model: "gpt-5.5" }],
+    });
+    expect((await call(agent, "get_task", { task: taskRef })).text).toContain("PR reviewers: deep, codex:gpt-5.5");
+    await call(agent, "update_task", { task: taskRef, prReviewers: null });
+    expect(h.services.tasks.summary(id()).prReviewers).toBeNull();
+    expect((await call(agent, "update_task", { task: taskRef, prReviewers: 9 })).isError).toBe(true);
+  });
+
   it("refuses a bare model id for reviewModel, naming the added providers to put in front of it", async () => {
     h.services.settings.update({
       providers: [

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { AutopilotRun } from "./autopilot.ts";
+import { isRetried, unretiredKey } from "./runKeys.ts";
 import { BRAND } from "./brand.ts";
+import { ModelChoice, modelChoiceKey, sameModelChoice } from "./modelProfiles.ts";
+import { PROVIDERS, type ProviderId } from "./providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
 
 // Autopilot's PR review (docs/features/autopilot.md#review-prs): a read-only agent reviews a linked pull request and
@@ -86,12 +89,171 @@ export function parseAutopilotReply(
  */
 export const isAutopilotMarked = (body: string | null | undefined): boolean => parseAutopilotReply(body ?? "") !== null;
 
-/** The dedupe key of the review of one PR link at one head commit. */
-export const prReviewDedupeKey = (linkId: string, headOid: string): string => `review:pr:${linkId}:${headOid}`;
+// ── Reviewers ────────────────────────────────────────────────────────────
+// Review PRs can run several independent reviewers ("slots") on each PR head, each on its own model, posting its own
+// review and keeping its own round count. Their verdicts are combined into one per head (prReviewsAtHead), which Fix
+// PRs and the merge gate act on.
 
-/** Whether a run's dedupe key is a review of this link, at any head commit. */
+/** The slot every review made before reviewers existed belongs to, and the one an empty reviewers list runs. */
+export const DEFAULT_REVIEWER_SLOT = "default";
+
+/** The most reviewers a PR can have at once. */
+export const MAX_PR_REVIEWERS = 5;
+
+/** A slot's id goes into dedupe keys (`…:<head>@<slot>`), so it has no `:` or `@`. */
+export const ReviewerSlotId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,23}$/, "A reviewer id is up to 24 lower-case letters, digits and dashes");
+
+/**
+ * One reviewer of Review PRs: its model, and how many rounds it gets (`rounds`, null for the automation's own). A slot
+ * with `rounds: 1` reviews each PR once, then stays out of the loop.
+ */
+export const PrReviewerSlot = z.object({
+  id: ReviewerSlotId,
+  model: ModelChoice,
+  rounds: z.number().int().min(1).max(10).nullable(),
+});
+export type PrReviewerSlot = z.infer<typeof PrReviewerSlot>;
+
+/**
+ * A task's own say in how many reviewers its PRs get: the first `count` of the automation's reviewers, or exactly
+ * these models (with the automation's rounds). Null on the task follows the automation.
+ */
+export const TaskPrReviewers = z.union([
+  z.object({ count: z.number().int().min(1).max(MAX_PR_REVIEWERS) }),
+  z.object({ models: z.array(ModelChoice).min(1).max(MAX_PR_REVIEWERS) }),
+]);
+export type TaskPrReviewers = z.infer<typeof TaskPrReviewers>;
+
+/** A slot as a PR's reviews run it: its rounds resolved. */
+export interface ResolvedReviewer {
+  id: string;
+  model: ModelChoice;
+  /** The rounds this reviewer gets per PR, before any the user grants by retrying. */
+  rounds: number;
+}
+
+/** What `resolvePrReviewers` reads of Review PRs' config. Anything missing or invalid takes the default. */
+export interface ReviewersConfig {
+  reviewers?: unknown;
+  reviewerCount?: unknown;
+  modelChoice?: unknown;
+  rounds?: unknown;
+}
+
+const DEFAULT_ROUNDS = 3;
+
+/**
+ * The reviewers configured at a scope, in order. An empty list is one reviewer on the automation's Model, so a board
+ * set up before reviewers existed runs as it did. Ids are deduplicated (a hand-edited config), keeping the first.
+ */
+const baseRounds = (config: ReviewersConfig): number => {
+  const rounds = z.number().int().min(1).max(10).safeParse(config.rounds);
+  return rounds.success ? rounds.data : DEFAULT_ROUNDS;
+};
+
+export function configuredReviewers(config: ReviewersConfig): ResolvedReviewer[] {
+  const base = baseRounds(config);
+  const listed = z.array(z.unknown()).safeParse(config.reviewers);
+  const seen = new Set<string>();
+  const out: ResolvedReviewer[] = [];
+  for (const raw of listed.success ? listed.data : []) {
+    const slot = PrReviewerSlot.safeParse(raw);
+    if (!slot.success || seen.has(slot.data.id)) continue;
+    seen.add(slot.data.id);
+    out.push({ id: slot.data.id, model: slot.data.model, rounds: slot.data.rounds ?? base });
+  }
+  if (out.length > 0) return out.slice(0, MAX_PR_REVIEWERS);
+  const model = ModelChoice.safeParse(config.modelChoice);
+  return [{ id: DEFAULT_REVIEWER_SLOT, model: model.success ? model.data : "inherit", rounds: base }];
+}
+
+/**
+ * A task's own model as a reviewer id: `t` and a hash of the model, so it keeps its id (and with it its rounds and
+ * earlier reviews on the PR) wherever it sits in the list, and a removed model's id never passes to the next one. The
+ * same model picked again gets `-2`, `-3`….
+ */
+function pickedReviewerId(model: ModelChoice, taken: ReadonlySet<string>): string {
+  let hash = 0x811c9dc5;
+  for (const ch of modelChoiceKey(model)) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  const base = `t${hash.toString(36)}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/**
+ * The reviewers a task's PRs get: the first `reviewerCount` configured ones, or what the task asks for. A task's
+ * `count` can't go past the reviewers configured. Its `models` all take the automation's rounds, and reuse a
+ * configured reviewer's id where one has the same model (so its earlier reviews still count); the rest get an id from
+ * their model (`pickedReviewerId`).
+ */
+export function resolvePrReviewers(
+  task: { prReviewers?: TaskPrReviewers | null } | null,
+  config: ReviewersConfig,
+): ResolvedReviewer[] {
+  const all = configuredReviewers(config);
+  const own = task?.prReviewers ?? null;
+  if (own && "models" in own) {
+    const rounds = baseRounds(config);
+    const free = [...all];
+    const taken = new Set(all.map((s) => s.id));
+    return own.models.slice(0, MAX_PR_REVIEWERS).map((model) => {
+      const match = free.findIndex((slot) => sameModelChoice(slot.model, model));
+      const id = match >= 0 ? free.splice(match, 1)[0]!.id : pickedReviewerId(model, taken);
+      taken.add(id);
+      return { id, model, rounds };
+    });
+  }
+  const count = own
+    ? own.count
+    : (() => {
+        const parsed = z.number().int().min(1).safeParse(config.reviewerCount);
+        return parsed.success ? parsed.data : 1;
+      })();
+  return all.slice(0, Math.max(1, count));
+}
+
+/** Who wrote a review: its slot, and the provider and model it ran on (null when the run didn't say). */
+export const PrReviewer = z.object({
+  slotId: z.string(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+});
+export type PrReviewer = z.infer<typeof PrReviewer>;
+
+/** "Claude Code · opus", "Codex", or null when the run didn't record its provider. */
+export function reviewerLabel(reviewer: Pick<PrReviewer, "provider" | "model"> | null | undefined): string | null {
+  if (!reviewer?.provider) return null;
+  const provider = reviewer.provider as ProviderId;
+  const name = provider in PROVIDERS ? PROVIDERS[provider].label : reviewer.provider;
+  return reviewer.model ? `${name} · ${reviewer.model}` : name;
+}
+
+/** The dedupe key of one reviewer's review of one PR link at one head commit. The default reviewer has no suffix. */
+export const prReviewDedupeKey = (linkId: string, headOid: string, slotId: string = DEFAULT_REVIEWER_SLOT): string =>
+  `review:pr:${linkId}:${headOid}${slotId === DEFAULT_REVIEWER_SLOT ? "" : `@${slotId}`}`;
+
+/** Whether a run's dedupe key is a review of this link, at any head commit, by any reviewer. */
 export const isReviewOfLink = (dedupeKey: string, linkId: string): boolean =>
   dedupeKey.startsWith(`review:pr:${linkId}:`);
+
+/**
+ * The head commit and reviewer of a review run on the link (`review:pr:<link>:<head>[@<slot>][:<try>]`), or null for
+ * another link's or not one.
+ */
+export function parseReviewKey(dedupeKey: string, linkId: string): { headOid: string; slotId: string } | null {
+  const prefix = `review:pr:${linkId}:`;
+  if (!dedupeKey.startsWith(prefix)) return null;
+  const [at = ""] = dedupeKey.slice(prefix.length).split(":");
+  const [headOid, slotId] = at.split("@");
+  return headOid ? { headOid, slotId: slotId || DEFAULT_REVIEWER_SLOT } : null;
+}
+
+/** Whether the run is one reviewer's review of the link at any head. */
+export const isReviewBySlot = (dedupeKey: string, linkId: string, slotId: string): boolean =>
+  parseReviewKey(dedupeKey, linkId)?.slotId === slotId;
 
 /** One point the reviewer raised, as the agent reports it. FYI points are posted but never ask for a fix. */
 export const PrReviewIssue = z.object({
@@ -210,8 +372,46 @@ export const PrReviewRunOutput = z.object({
    * them there (this review's own comments are only about the merge).
    */
   openFrom: z.object({ reviewId: z.number().int().nullable(), reviewUrl: z.string() }).optional(),
+  /** Which reviewer wrote it, and on what. Left out by reviews made before reviewers existed: those are the default's. */
+  reviewer: PrReviewer.optional(),
+  /**
+   * How many reviewers the PR had at this head, when more than one: their hand-off run then says what the reviews add
+   * up to (`ReviewHandoffOutput`), and readers count a gave-up there, not on each review.
+   */
+  reviewers: z.number().int().min(2).optional(),
 });
 export type PrReviewRunOutput = z.infer<typeof PrReviewRunOutput>;
+
+/** What Review PRs' hand-off run leaves once every reviewer has finished at a head: the combined verdict. */
+export const ReviewHandoffOutput = z.object({
+  kind: z.literal("review_handoff"),
+  linkId: z.string(),
+  headOid: z.string(),
+  handoff: PrReviewHandoff,
+  reviewers: z.number().int().positive(),
+  /**
+   * What the hand-off took Fix PRs to do with the points when it told the task's thread: nudge that thread itself
+   * (`thread`), or fix them in a run of its own (`own`), which Fix PRs then keeps to. Left out when nothing was decided.
+   */
+  fixPrs: z.enum(["thread", "own"]).optional(),
+});
+export type ReviewHandoffOutput = z.infer<typeof ReviewHandoffOutput>;
+
+/**
+ * Whether a Review PRs run records Autopilot giving up on a PR: a lone reviewer's review that did, or the hand-off of
+ * several whose combined verdict did. One of several reviewers using its last round isn't giving up.
+ */
+export function reviewRunGaveUp(run: ReviewRun): boolean {
+  if (run.automation !== AUTOPILOT_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return false;
+  const review = prReviewOutput(run);
+  if (review) return review.handoff === "gave_up" && review.reviewers === undefined;
+  const handoff = ReviewHandoffOutput.safeParse(run.output);
+  return handoff.success && handoff.data.handoff === "gave_up" && handoff.data.reviewers > 1;
+}
+
+/** The reviewer slot a review belongs to: a review made before reviewers existed is the default one's. */
+export const reviewSlotOf = (output: Pick<PrReviewRunOutput, "reviewer">): string =>
+  output.reviewer?.slotId ?? DEFAULT_REVIEWER_SLOT;
 
 type ReviewRun = Pick<AutopilotRun, "automation" | "status" | "dryRun" | "output">;
 
@@ -223,30 +423,222 @@ export function prReviewOutput(run: ReviewRun): PrReviewRunOutput | null {
 }
 
 /**
- * The newest finished review of the link, of any head. `runs` are newest first, as `runsForTask` lists them: the
- * highest round wins, and on a tie (a verdict carried forward or a conflict review keeps its round) the newer run.
+ * The newest finished review of the link, of any head, by one reviewer (`slotId`) or, left out, by any. `runs` are
+ * newest first, as `runsForTask` lists them: the highest round wins, and on a tie (a verdict carried forward or a
+ * conflict review keeps its round) the newer run.
  */
-export function latestPrReview(runs: readonly ReviewRun[], linkId: string): PrReviewRunOutput | null {
+export function latestPrReview(runs: readonly ReviewRun[], linkId: string, slotId?: string): PrReviewRunOutput | null {
   let latest: PrReviewRunOutput | null = null;
   for (const run of runs) {
     const out = prReviewOutput(run);
-    if (out && out.linkId === linkId && (!latest || out.round > latest.round)) latest = out;
+    if (!out || out.linkId !== linkId || (slotId !== undefined && reviewSlotOf(out) !== slotId)) continue;
+    if (!latest || out.round > latest.round) latest = out;
   }
   return latest;
 }
 
 /**
- * The newest finished review of the link, only if it is of the PR's current head: the one the fix automation and the
- * merge gate act on. A review of an older commit says nothing about the code now, and a newer review supersedes an
- * older one. `runs` are newest first (see `latestPrReview`).
+ * One reviewer's newest finished review of the link, only if it is of the PR's current head. A review of an older
+ * commit says nothing about the code now, and a newer review supersedes an older one. `runs` are newest first (see
+ * `latestPrReview`). The default reviewer's unless `slotId` says otherwise: with several reviewers, read
+ * `prReviewsAtHead`, which Fix PRs and the merge gate act on.
  */
 export function currentPrReview(
   runs: readonly ReviewRun[],
   linkId: string,
   headOid: string | null | undefined,
+  slotId: string = DEFAULT_REVIEWER_SLOT,
 ): PrReviewRunOutput | null {
-  const latest = latestPrReview(runs, linkId);
+  const latest = latestPrReview(runs, linkId, slotId);
   return latest && headOid && latest.headOid === headOid ? latest : null;
+}
+
+type KeyedReviewRun = ReviewRun & Pick<AutopilotRun, "dedupeKey">;
+
+/** The basis a run's output names, whatever else it holds (a failed conflict review leaves only that). */
+export const reviewBasisOf = (output: Record<string, unknown> | null | undefined): PrReviewBasis | undefined =>
+  output?.basis === "carried" || output?.basis === "conflict_review" ? output.basis : undefined;
+
+/** Whether a run's key is of this reviewer's review of the link at `headOid` (any try). */
+const atHeadKey = (dedupeKey: string, linkId: string, slotId: string, headOid: string): boolean => {
+  const key = parseReviewKey(dedupeKey, linkId);
+  return key !== null && key.slotId === slotId && key.headOid === headOid;
+};
+
+/** How far one reviewer is through its rounds on a link, as the check and the combined verdict count them. */
+export interface ReviewerRounds {
+  /** Counted rounds it has used: reviews that posted (not skipped), less carried verdicts and conflict reviews. */
+  used: number;
+  /** Its rounds plus any the user granted by retrying a "rounds used up" run at `headOid`. */
+  maxRounds: number;
+  /** Conflict resolution reviews it has had, and the extra ones the user granted at `headOid`. */
+  conflictReviews: number;
+  grantedConflict: number;
+}
+
+/**
+ * One reviewer's rounds on the link. A retried notice grants one more round (or conflict review) at its own head only:
+ * a notice of an older head said nothing about this one, so retrying it late banks nothing for later.
+ */
+export function reviewerRounds(
+  runs: readonly KeyedReviewRun[],
+  linkId: string,
+  slot: Pick<ResolvedReviewer, "id" | "rounds">,
+  headOid: string,
+): ReviewerRounds {
+  let used = 0;
+  let conflictReviews = 0;
+  let granted = 0;
+  let grantedConflict = 0;
+  for (const run of runs) {
+    if (run.automation !== AUTOPILOT_REVIEW_PRS || run.dryRun) continue;
+    if (isRetried(run.dedupeKey)) {
+      if (!atHeadKey(unretiredKey(run.dedupeKey), linkId, slot.id, headOid)) continue;
+      if (run.output?.[REVIEW_ROUNDS_USED_UP] === true) granted += 1;
+      if (run.output?.[CONFLICT_REVIEWS_USED_UP] === true) grantedConflict += 1;
+      continue;
+    }
+    if (parseReviewKey(run.dedupeKey, linkId)?.slotId !== slot.id || run.status === "skipped") continue;
+    const basis = reviewBasisOf(run.output);
+    if (basis === undefined) used += 1;
+    else if (basis === "conflict_review") conflictReviews += 1;
+  }
+  return { used, maxRounds: slot.rounds + granted, conflictReviews, grantedConflict };
+}
+
+/**
+ * Where one reviewer is at the PR's head: `done` with its verdict, `pending` (still to run, running, or tried again
+ * after a failure in passing), or `stopped`: its run at this head failed, or stopped for the user (rounds or conflict
+ * reviews used up). A stopped reviewer keeps the merge gate shut until its run is retried.
+ */
+export interface ReviewerAtHead {
+  slot: ResolvedReviewer;
+  state: "done" | "pending" | "stopped";
+  review: PrReviewRunOutput | null;
+  rounds: ReviewerRounds;
+}
+
+/** The reviewers' verdicts at one head, read as one. */
+export interface CombinedPrReview {
+  /**
+   * `fix` when some review has points to fix and some reviewer will review again; `gave_up` when none will; else
+   * `needs_person` when only points for the user are left, or `clean`.
+   */
+  handoff: PrReviewHandoff;
+  /** Every review's points at or above its threshold, "Needs a person" ones included. */
+  actionable: number;
+  /** The "Needs a person" titles of every review, each once. */
+  needsPerson: string[];
+  /** The finished reviews, in the reviewers' order. */
+  reviews: PrReviewRunOutput[];
+  /** Those with points for Fix PRs (actionable beyond the "Needs a person" ones). */
+  toFix: PrReviewRunOutput[];
+  /** What Fix PRs' trigger is keyed on: every finished review's id (or round), sorted. One review keys as before. */
+  key: string;
+}
+
+export interface PrReviewsAtHead {
+  /** The reviewers this head waits for, in order. */
+  reviewers: ReviewerAtHead[];
+  pending: ReviewerAtHead[];
+  stopped: ReviewerAtHead[];
+  /** Null while a reviewer is pending, or when none has finished. */
+  combined: CombinedPrReview | null;
+}
+
+/** "review@123" for one review, "review@123,456" for several: the key Fix PRs' review trigger dedupes on. */
+const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
+  `review@${reviews
+    .map((r) => (r.reviewId !== null ? String(r.reviewId) : `r${r.round}`))
+    .sort((a, b) => a.localeCompare(b))
+    .join(",")}`;
+
+/**
+ * The reviewers' verdicts on a PR at its head, and what they add up to: what Fix PRs, the merge gate and Merge into
+ * epic act on. A reviewer is expected at the head while it has rounds left, when it already reviewed, is reviewing or
+ * stopped at this head, or while its last verdict holds "Needs a person" points. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
+ * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
+ */
+export function prReviewsAtHead(
+  runs: readonly KeyedReviewRun[],
+  linkId: string,
+  headOid: string | null | undefined,
+  slots: readonly ResolvedReviewer[],
+): PrReviewsAtHead {
+  if (!headOid || slots.length === 0) return { reviewers: [], pending: [], stopped: [], combined: null };
+  const ofLink = runs.filter(
+    (r) => r.automation === AUTOPILOT_REVIEW_PRS && !r.dryRun && parseReviewKey(r.dedupeKey, linkId) !== null,
+  );
+  const states = slots.map((slot) => {
+    const rounds = reviewerRounds(runs, linkId, slot, headOid);
+    const atHead = ofLink.filter((r) => atHeadKey(r.dedupeKey, linkId, slot.id, headOid));
+    const review =
+      atHead.map((r) => prReviewOutput(r)).find((o): o is PrReviewRunOutput => o?.headOid === headOid) ?? null;
+    const newest = atHead[0];
+    // A review still queued or running (here, or at an older head the PR has since left) has counted its round
+    // already, so it keeps the reviewer expected until it finishes.
+    const inFlight =
+      !review &&
+      ofLink.some(
+        (r) =>
+          (r.status === "queued" || r.status === "running") && parseReviewKey(r.dedupeKey, linkId)?.slotId === slot.id,
+      );
+    const latest = latestPrReview(ofLink, linkId, slot.id);
+    const stopped =
+      !review &&
+      newest !== undefined &&
+      (newest.status === "failed" ||
+        (newest.status === "skipped" &&
+          (newest.output?.[REVIEW_ROUNDS_USED_UP] === true || newest.output?.[CONFLICT_REVIEWS_USED_UP] === true)));
+    return {
+      slot,
+      state: review ? "done" : stopped ? "stopped" : "pending",
+      review,
+      rounds,
+      atHead: review !== null || stopped || inFlight,
+      roundsLeft: rounds.used < rounds.maxRounds,
+      openBefore: (latest?.actionable ?? 0) > 0,
+      // Points only the user can settle hold the PR whoever else still has rounds: the reviewer that raised them stays
+      // expected, so a base merge carries them and a change asks the user, as with one reviewer.
+      forPerson: (latest?.needsPerson?.length ?? 0) > 0,
+    } as const;
+  });
+  const anyLeft = states.some((s) => s.roundsLeft);
+  const reviewers: ReviewerAtHead[] = states
+    .filter((s, i) => s.atHead || s.roundsLeft || s.forPerson || (!anyLeft && (i === 0 || s.openBefore)))
+    .map(({ slot, state, review, rounds }) => ({ slot, state, review, rounds }));
+  const pending = reviewers.filter((r) => r.state === "pending");
+  const stopped = reviewers.filter((r) => r.state === "stopped");
+  const reviews = reviewers.flatMap((r) => (r.review ? [r.review] : []));
+  if (pending.length > 0 || reviews.length === 0) return { reviewers, pending, stopped, combined: null };
+  const needsPerson = [...new Set(reviews.flatMap((r) => r.needsPerson ?? []))];
+  const toFix = reviews.filter((r) => r.actionable - (r.needsPerson?.length ?? 0) > 0);
+  // Who can review again after this head: a finished reviewer below its last round, or a stopped one with rounds left.
+  const again = reviews.some((r) => r.round < r.maxRounds) || stopped.some((r) => r.rounds.used < r.rounds.maxRounds);
+  // One reviewer's verdict stands as it was given: the review run decided it with what it knew.
+  const handoff: PrReviewHandoff =
+    reviews.length === 1 && stopped.length === 0
+      ? reviews[0]!.handoff
+      : toFix.length > 0
+        ? again
+          ? "fix"
+          : "gave_up"
+        : needsPerson.length > 0
+          ? "needs_person"
+          : "clean";
+  return {
+    reviewers,
+    pending,
+    stopped,
+    combined: {
+      handoff,
+      actionable: reviews.reduce((sum, r) => sum + r.actionable, 0),
+      needsPerson,
+      reviews,
+      toFix,
+      key: combinedKey(reviews),
+    },
+  };
 }
 
 /** Whether a review used one of the PR's rounds: one that cost none says so in `basis`. */

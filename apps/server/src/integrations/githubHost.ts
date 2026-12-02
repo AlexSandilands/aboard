@@ -338,19 +338,22 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     ref: PrRef,
     headOid: string,
     since: number,
+    header?: string,
   ): Promise<{ id: number | null; url: string; body: string } | null> => {
     const [owner, name] = splitRepo(ref.repo);
     const raw = await api.graphql(ref.host, VIEWER_REVIEWS_QUERY, { owner, name, number: ref.number });
     const parsed = ViewerReviews.safeParse(raw);
     if (!parsed.success) return null;
-    const header = prReviewHeader();
+    // A reviewer's own header is its whole first line: "… review · Codex" mustn't match "… review · Codex · o3".
+    const ours = (body: string) =>
+      header ? body.split("\n", 1)[0]!.trimEnd() === header.trimEnd() : body.startsWith(prReviewHeader());
     const found = parsed.data.repository.pullRequest.reviews.nodes.findLast(
       (r) =>
         r !== null &&
         r.viewerDidAuthor === true &&
         r.state.toUpperCase() !== "PENDING" &&
         r.commit?.oid.toLowerCase() === headOid.toLowerCase() &&
-        (r.body ?? "").startsWith(header) &&
+        ours(r.body ?? "") &&
         Date.parse(r.submittedAt ?? "") >= since - CLOCK_SKEW_MS,
     );
     return found ? { id: found.databaseId ?? null, url: found.url, body: found.body ?? "" } : null;
@@ -476,7 +479,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
         const landed = async (error: unknown, folded: number): Promise<PostedReview | null> => {
           if (!isTransientHostError(error)) return null;
           try {
-            const found = await findPostedReview(ref, head, startedAt);
+            const found = await findPostedReview(ref, head, startedAt, input.header);
             return found ? { id: found.id, url: found.url, headOid: head, folded } : null;
           } catch {
             // The lookup failing says nothing: the original error is the one to report.

@@ -23,6 +23,7 @@ import {
   isClockTime,
   parseLimit,
   parseNumberField,
+  stepNumberField,
   pillState,
   pillTooltip,
   projectActiveRuns,
@@ -33,6 +34,7 @@ import {
   summaryRun,
   taskActiveRun,
   withConfigValue,
+  runReviewer,
 } from "./autopilot.logic";
 
 const run = (
@@ -236,6 +238,23 @@ describe("config forms", () => {
     expect(parseNumberField("11", field)).toBeNull();
     expect(parseNumberField("abc", field)).toBeNull();
     expect(parseNumberField("-3", {})).toBe(-3);
+  });
+
+  it("steps a number field from what it shows, within its range", () => {
+    const field = { min: 1, max: 5 };
+    expect(stepNumberField("3", 3, field, 1)).toBe(4);
+    expect(stepNumberField("3", 3, field, -1)).toBe(2);
+    // The typed text wins over the saved value; empty or invalid text steps from the saved value.
+    expect(stepNumberField("4", 2, field, 1)).toBe(5);
+    expect(stepNumberField("", 2, field, 1)).toBe(3);
+    expect(stepNumberField("abc", 2, field, -1)).toBe(1);
+    // Nothing saved: from the bottom of the range.
+    expect(stepNumberField("", undefined, field, 1)).toBe(2);
+    // At a limit it can't move; past one it comes back into range.
+    expect(stepNumberField("5", 5, field, 1)).toBeNull();
+    expect(stepNumberField("1", 1, field, -1)).toBeNull();
+    expect(stepNumberField("9", 3, field, -1)).toBe(5);
+    expect(stepNumberField("0.1", 0, { step: 0.2 }, 1)).toBe(0.3);
   });
 
   it("accepts only a complete 24-hour HH:MM time", () => {
@@ -481,5 +500,48 @@ describe("scheduled agent runs", () => {
     expect(scheduledAnswerOf({ output })).toEqual(output);
     expect(scheduledAnswerOf({ output: null })).toBeNull();
     expect(scheduledAnswerOf({ output: { kind: "pr_review", summary: "x" } })).toBeNull();
+  });
+});
+
+describe("runReviewer", () => {
+  const review = {
+    kind: "pr_review",
+    linkId: "l1",
+    prUrl: "https://github.com/o/r/pull/1",
+    headOid: "abc",
+    round: 1,
+    maxRounds: 3,
+    reviewUrl: "https://github.com/o/r/pull/1#r",
+    reviewId: 9,
+    counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+    fyi: 0,
+    threshold: "minor",
+    actionable: 1,
+    handoff: "fix",
+  };
+  const model = { provider: "claude-code", model: "opus", effort: null, source: "automation" };
+
+  it("names the reviewer its review records, else the model the run ran on", () => {
+    const reviewer = { slotId: "codex", provider: "codex", model: "gpt-6.1-sol" };
+    expect(runReviewer({ automation: "review_prs", output: { ...review, reviewer }, model })).toEqual({
+      kind: "reviewer",
+      provider: "codex",
+      label: "Codex · gpt-6.1-sol",
+    });
+    expect(runReviewer({ automation: "review_prs", output: null, model })).toEqual({
+      kind: "reviewer",
+      provider: "claude-code",
+      label: "Claude Code · opus",
+    });
+  });
+
+  it("counts a hand-off's reviewers, and says nothing for other automations or a run with no model", () => {
+    const handoff = { kind: "review_handoff", linkId: "l1", headOid: "abc", handoff: "fix", reviewers: 2 };
+    expect(runReviewer({ automation: "review_prs", output: handoff, model: null })).toEqual({
+      kind: "handoff",
+      reviewers: 2,
+    });
+    expect(runReviewer({ automation: "fix_prs", output: null, model })).toBeNull();
+    expect(runReviewer({ automation: "review_prs", output: null, model: null })).toBeNull();
   });
 });

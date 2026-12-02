@@ -5,6 +5,7 @@ import {
   FIX_GAVE_UP_KEY_PREFIX,
   fixRunKeyPrefix,
   prReviewOutput,
+  reviewRunGaveUp,
   type AutopilotRun,
   type Project,
   type StatsBreakdown,
@@ -425,6 +426,7 @@ export function createStatsService(
       for (const pr of mergedPrs.values()) {
         count("prs_merged", pr.at);
         add("pr_open_to_merged", "ms", "median", pr.at, Math.max(0, Date.parse(pr.at) - Date.parse(pr.openedAt)));
+        // A PR's review rounds are the most any of its reviewers took (each counts its own).
         let reviewRounds = 0;
         let fixAttempts = 0;
         for (const { linkId, taskId } of pr.links) {
@@ -468,7 +470,7 @@ export function createStatsService(
         // Review PRs says so in its verdict; Fix PRs records a run of its own, under a dedupe key made for it.
         const gaveUp =
           run.automation === AUTOPILOT_REVIEW_PRS
-            ? prReviewOutput(run)?.handoff === "gave_up"
+            ? reviewRunGaveUp(run)
             : run.automation === AUTOPILOT_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX);
         if (gaveUp) {
           count("autopilot.gave_up", at);

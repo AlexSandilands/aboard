@@ -4,6 +4,7 @@ import { OperationId, OperationNeed, RunModelRecord } from "./operations.ts";
 import { T3RuntimeMode } from "./t3Launch.ts";
 import { AUTOPILOT_FIX_PRS, FIX_GAVE_UP_KEY_PREFIX } from "./prReview.ts";
 import { isStalledPr } from "./prThreads.ts";
+import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
 
 // Autopilot: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
@@ -251,6 +252,23 @@ export const AutopilotField = z.discriminatedUnion("kind", [
     kind: z.literal("skill"),
     /** What the built-in entry is called, when it isn't the review skill (e.g. "Default workflow"). */
     builtinLabel: z.string().optional(),
+  }),
+  /**
+   * Review PRs' reviewers (a PrReviewerSlot list, in order): each a model picked as `model` fields are, for `operation`,
+   * with its own rounds. Empty is one reviewer on the automation's Model field (`modelKey`), and the editor shows it so.
+   */
+  z.object({
+    ...FieldBase,
+    kind: z.literal("reviewers"),
+    operation: OperationId,
+    /** The field holding the automation's Model, which an empty list runs on. */
+    modelKey: z.string(),
+    /** The field holding the automation's rounds, which a reviewer without its own takes. */
+    roundsKey: z.string(),
+    /** The field holding how many reviewers review every task PR, from the top. */
+    countKey: z.string(),
+    /** The most reviewers the list holds. */
+    max: z.number().int().positive(),
   }),
 ]);
 export type AutopilotField = z.infer<typeof AutopilotField>;
@@ -820,13 +838,7 @@ export const OrchestrateState = z.object({
 });
 export type OrchestrateState = z.infer<typeof OrchestrateState>;
 
-/**
- * A retried run keeps its row as history under this prefix plus its id, so its old dedupe key is free for the
- * engine to act on again and automations that read keys (rounds, attempts) no longer count it.
- */
-export const RETRIED_PREFIX = "retried:";
-
-export const isRetried = (dedupeKey: string): boolean => dedupeKey.startsWith(RETRIED_PREFIX);
+export { RETRIED_PREFIX, isRetried, unretiredKey };
 
 /**
  * A board's Start planned run that handed its task to a machine running Autopilot itself takes this key
@@ -835,10 +847,6 @@ export const isRetried = (dedupeKey: string): boolean => dedupeKey.startsWith(RE
  * the machine starts the task.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";
-
-/** The key a retired one (`retried:<runId>:<key>`) had before it was retired. */
-export const unretiredKey = (dedupeKey: string): string =>
-  isRetried(dedupeKey) ? dedupeKey.slice(dedupeKey.indexOf(":", RETRIED_PREFIX.length) + 1) : dedupeKey;
 
 /**
  * Whether the same automation has made a real run on the same task (or, for a task-less run, in the same project)

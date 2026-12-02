@@ -19,6 +19,7 @@ import type { ConfigUpdate } from "./AutomationRows";
 import { formatCost, runStatusLabel, runStatusVariant, withConfigValue } from "./autopilot.logic";
 import { dayLabel, spendText, weekBars } from "./health.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
+import { RunReviewerLabel } from "./RunReviewerLabel";
 
 /** This week: runs, failures and spend, a bar a day, and the latest runs. */
 export function WeekSection({ automation }: { automation: string }) {
@@ -70,6 +71,7 @@ export function WeekSection({ automation }: { automation: string }) {
                     <Badge variant={runStatusVariant(run.status, run.deferred)} size="sm">
                       {runStatusLabel(run)}
                     </Badge>
+                    <RunReviewerLabel run={run} className="text-foreground/80" />
                     <span className="min-w-0 flex-1 truncate text-muted-foreground" title={run.error ?? run.summary}>
                       {run.error ?? run.summary}
                     </span>

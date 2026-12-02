@@ -7,6 +7,7 @@ import {
   type AutopilotRun,
   type AutopilotRunStatus,
   prReviewOutput,
+  reviewRunGaveUp,
   type FindingSeverity,
   type FindingStatus,
   type PrReviewRunOutput,
@@ -325,7 +326,7 @@ export function createActivityService(
           lastOnTask.set(key, run.status);
         }
         const review = run.automation === AUTOPILOT_REVIEW_PRS ? prReviewOutput(run) : null;
-        if (review?.handoff === "gave_up") group.gaveUp += 1;
+        if (reviewRunGaveUp(run)) group.gaveUp += 1;
         if (review && ref) {
           pr.push({
             ...ref,

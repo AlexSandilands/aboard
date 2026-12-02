@@ -236,7 +236,7 @@ below are `autoMergeVerdict`, which both share.
   task with no PR, or more than one, not merged or closed, a PR from a fork, and whenever `notMergeable`
   ([Autopilot's gate](autopilot.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
-  clean at the head, changes requested, checks not passing (or none for 10 minutes), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
+  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](autopilot.md#several-reviewers)), changes requested, checks not passing (or none for 10 minutes), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
 - **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkAutopilotMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a

@@ -281,6 +281,11 @@ export interface PostReviewInput {
    * for the last two, after the board's own approval gate passed; task PRs are only ever commented on.
    */
   event?: "comment" | "approve" | "request_changes";
+  /**
+   * The review's first line, which a post the host answered with an error is found again by (so one reviewer's retry
+   * can't take another's review for its own). Autopilot's plain header when left out.
+   */
+  header?: string;
 }
 
 export interface PostedReview {

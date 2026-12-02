@@ -1,4 +1,6 @@
 import {
+  INHERIT,
+  type ModelChoice,
   readsSessionStatus,
   storedTaskNumber,
   taskLabel,
@@ -46,6 +48,16 @@ import {
   unansweredThreads,
   approvalBlock,
 } from "@repo/contracts";
+
+/** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
+const modelChoiceText = (choice: ModelChoice): string =>
+  choice === INHERIT
+    ? "inherit"
+    : "tier" in choice
+      ? choice.tier
+      : "profile" in choice
+        ? choice.profile
+        : `${choice.provider}:${choice.model}`;
 import { redact } from "../integrations/claudeTranscript.ts";
 import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
 
@@ -987,6 +999,13 @@ export function renderTaskDetail(
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }
   if (task.autopilot !== null) lines.push(`Autopilot: flagged ${task.autopilot ? "on" : "off"}`);
+  if (task.prReviewers) {
+    const which =
+      "count" in task.prReviewers
+        ? `the first ${task.prReviewers.count} of Review PRs' reviewers`
+        : task.prReviewers.models.map(modelChoiceText).join(", ");
+    lines.push(`PR reviewers: ${which} (set on this task; each posts its own review)`);
+  }
   if (task.autoMerge !== null) {
     lines.push(
       `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Autopilot's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,

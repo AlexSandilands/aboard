@@ -10,6 +10,10 @@ import {
   DEFERRAL_TEXT,
   RateLimitDeferralOutput,
   isRetried,
+  PrReviewRunOutput,
+  ProviderId,
+  reviewerLabel,
+  ReviewHandoffOutput,
   ScheduledAgentRunOutput,
   type AutopilotActiveRun,
   type AutopilotAutoPause,
@@ -198,6 +202,27 @@ export function parseNumberField(
   return value;
 }
 
+/**
+ * A number field's value one step up (1) or down (-1) from what its input shows, kept in range: from the typed number
+ * when it is one, else the saved value, else the bottom of the range. Null when it can't move (already at the limit).
+ */
+export function stepNumberField(
+  text: string,
+  value: unknown,
+  field: Pick<Extract<AutopilotField, { kind: "number" }>, "min" | "max" | "step">,
+  direction: 1 | -1,
+): number | null {
+  const typed = text.trim() === "" ? Number.NaN : Number(text);
+  const from = Number.isFinite(typed) ? typed : typeof value === "number" ? value : (field.min ?? 0);
+  const step = field.step ?? 1;
+  // Rounded to the step's decimals, so 0.1 + 0.2 shows as 0.3.
+  const decimals = (String(step).split(".")[1] ?? "").length;
+  let next = Number((from + direction * step).toFixed(decimals));
+  if (field.min !== undefined) next = Math.max(field.min, next);
+  if (field.max !== undefined) next = Math.min(field.max, next);
+  return next === from ? null : next;
+}
+
 /** Whether `text` is a complete 24-hour "HH:MM" time, the form a time field and quiet hours save. */
 export function isClockTime(text: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
@@ -375,4 +400,25 @@ export function runsSummary(runs: ReadonlyArray<Pick<AutopilotRun, "status" | "n
   if (active) parts.push(`${active} running`);
   if (flagged) parts.push(`${flagged} need${flagged === 1 ? "s" : ""} attention`);
   return parts.join(" · ");
+}
+
+/** Who a Review PRs run is: one reviewer (its provider and "Claude Code · opus"), or the hand-off of several. */
+export type RunReviewer =
+  | { kind: "reviewer"; provider: ProviderId | null; label: string }
+  | { kind: "handoff"; reviewers: number };
+
+/**
+ * The reviewer a Review PRs run names on its row: the one its review records, else the model the run recorded (a run
+ * still going, or one that failed before reviewing). Null for other automations and runs that recorded neither.
+ */
+export function runReviewer(run: Pick<AutopilotRun, "automation" | "output" | "model">): RunReviewer | null {
+  if (run.automation !== AUTOPILOT_REVIEW_PRS) return null;
+  const handoff = ReviewHandoffOutput.safeParse(run.output);
+  if (handoff.success) return { kind: "handoff", reviewers: handoff.data.reviewers };
+  const review = PrReviewRunOutput.safeParse(run.output);
+  const who = review.success && review.data.reviewer ? review.data.reviewer : run.model;
+  const label = reviewerLabel(who);
+  if (!who || !label) return null;
+  const provider = ProviderId.safeParse(who.provider);
+  return { kind: "reviewer", provider: provider.success ? provider.data : null, label };
 }

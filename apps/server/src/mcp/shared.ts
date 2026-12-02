@@ -9,7 +9,10 @@ import {
   AgentHarness,
   type AppSettings,
   ExplicitModel,
+  INHERIT,
+  MAX_PR_REVIEWERS,
   type ModelChoice,
+  type TaskPrReviewers,
   MODEL_TIERS,
   ModelTier,
   PlanInput,
@@ -172,6 +175,25 @@ export const reviewModelField = z
       'model on one provider as provider:model (e.g. "claude-code:claude-opus-5-5", "codex:gpt-5.5"). null follows ' +
       "the project's setting, then the board's. Set it only when the user has asked for it; never on your own.",
   );
+
+export const prReviewersField = z
+  .union([z.number().int().min(1).max(MAX_PR_REVIEWERS), z.array(reviewModelField).min(1).max(MAX_PR_REVIEWERS)])
+  .describe(
+    "How many independent reviewers Autopilot's Review PRs runs on this task's pull requests: a number takes that " +
+      "many of the reviewers the user set up for Review PRs, in their order; a list of models (each a tier, a custom " +
+      "model's id, or provider:model) runs exactly those. Each reviewer posts its own review, and fixes wait for all " +
+      "of them. null follows Review PRs' own setting. Set it only when the user has asked for it; never on your own.",
+  );
+
+/** The stored reviewers for a tool's `prReviewers` argument: a count, or the models (as `reviewModelValue` reads them). */
+export const prReviewersValue = (
+  value: number | string[] | null,
+  settings: Pick<AppSettings, "modelProfiles" | "providers">,
+): TaskPrReviewers | null => {
+  if (value === null) return null;
+  if (typeof value === "number") return { count: value };
+  return { models: value.map((choice) => reviewModelValue(choice, settings) ?? INHERIT) };
+};
 
 /**
  * The stored reviewer model for a tool's `reviewModel` argument: a tier, a custom model's id, or `provider:model`. A
