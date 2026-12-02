@@ -745,9 +745,8 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
         // has any left (prReviewsAtHead).
         const atHead = prReviewsAtHead(runs, link.id, headOid, slots);
         const { reviewers } = atHead;
-        const crossRepository = snapshot.isCrossRepository === true;
-        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, crossRepository, atHead, (combined) =>
-          wantsThreadMessage(services, task, config, combined, crossRepository),
+        const handoff = handoffCandidate(task.id, link.id, ref.number, headOid, atHead, (combined) =>
+          wantsThreadMessage(services, task, config, combined),
         );
         return [
           ...handoff,
@@ -819,8 +818,6 @@ interface HandoffData {
   headOid: string;
   /** The combined verdict's key: the reviews it was made of. */
   key: string;
-  /** The PR is from a fork: Fix PRs has nowhere to push, so the thread is never told it is fixing. */
-  crossRepository?: boolean;
 }
 
 const isHandoffData = (data: unknown): data is HandoffData =>
@@ -834,13 +831,12 @@ function handoffCandidate(
   linkId: string,
   number: number,
   headOid: string,
-  crossRepository: boolean,
   at: PrReviewsAtHead,
   messages: (combined: CombinedPrReview) => boolean,
 ): Candidate[] {
   const { combined } = at;
   if (!combined || (at.reviewers.length < 2 && !messages(combined))) return [];
-  const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key, crossRepository };
+  const data: HandoffData = { kind: "review_handoff", linkId, number, headOid, key: combined.key };
   return [
     {
       dedupeKey: reviewHandoffKey(linkId, headOid, combined.key),
@@ -854,17 +850,16 @@ function handoffCandidate(
 
 /**
  * What Fix PRs does with the reviews: fixes them by nudging the task's live T3 thread (`thread`), in a run of its own
- * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, nothing to fix, or a
- * PR from a fork, which it never pushes to). It can still give up later (a spent budget); its notice tells the user.
+ * (`own`), or not at all (null: off or in Preview where the task is, not on Autopilot's review, or nothing to fix). It
+ * can still give up later (a spent budget); its notice tells the user. (PRs from forks are never reviewed.)
  */
 function fixPrsTakes(
   services: Services,
   task: TaskSummary,
   combined: CombinedPrReview,
-  crossRepository: boolean,
   at = Date.now(),
 ): "thread" | "own" | null {
-  if (combined.handoff !== "fix" || crossRepository) return null;
+  if (combined.handoff !== "fix") return null;
   const fix = services.autopilot.automations().find((a) => a.key === AUTOPILOT_FIX_PRS);
   if (!fix) return null;
   const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
@@ -917,7 +912,6 @@ function wantsThreadMessage(
   task: TaskSummary,
   config: Pick<ReviewPrsConfig, "tellTaskThread">,
   combined: CombinedPrReview,
-  crossRepository: boolean,
 ): boolean {
   if (!config.tellTaskThread || !implementingThread(task)) return false;
   return (
@@ -926,7 +920,7 @@ function wantsThreadMessage(
       headOid: "",
       reviewers: 1,
       combined,
-      fixPrs: fixPrsTakes(services, task, combined, crossRepository),
+      fixPrs: fixPrsTakes(services, task, combined),
     }) !== null
   );
 }
@@ -983,7 +977,7 @@ async function actHandoff(
         headOid: data.headOid,
         reviewers: at.reviewers.length,
         combined,
-        fixPrs: fixPrsTakes(services, task, combined, data.crossRepository === true),
+        fixPrs: fixPrsTakes(services, task, combined),
       })
     : null;
   let told = "";

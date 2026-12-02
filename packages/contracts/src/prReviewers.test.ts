@@ -195,6 +195,14 @@ describe("prReviewsAtHead", () => {
     expect(at.combined).toBeNull();
   });
 
+  it("waits for a reviewer whose last round is still running at an older head", () => {
+    const running = { ...failed("b", H1), status: "running" as const };
+    const runs = [review("a", H2), running, review("a", H1, fix())];
+    const at = prReviewsAtHead(runs, LINK, H2, slots(["a", 3], ["b", 1]));
+    expect(at.pending.map((r) => r.slot.id)).toEqual(["b"]);
+    expect(at.combined).toBeNull();
+  });
+
   it("keeps a reviewer out of rounds expected while its points for a person are unanswered", () => {
     const person = { actionable: 1, handoff: "needs_person" as const, needsPerson: ["Needs a person: sign-off"] };
     const runs = [review("a", H2), review("b", H1, { ...person, round: 1, maxRounds: 1 }), review("a", H1)];

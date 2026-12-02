@@ -783,7 +783,8 @@ applies to each.
   the Model field). A provider that can't run a PR review fails that reviewer's run with the reason, with no
   fallback, and the others go on.
 - **Who is expected at a head** (`prReviewsAtHead`). A reviewer is expected while it has rounds left, when it
-  already reviewed, is reviewing (a queued or running run counts its round already) or stopped at this head, and while
+  already reviewed or stopped at this head, while a review of its is queued or running (at this head or an older one: it
+  has counted its round already), and while
   its last verdict holds "Needs a person" points, so another reviewer with rounds left can't let the PR through with
   the user's decision unmade. When none has rounds left, the first one is, plus any whose last verdict
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
@@ -828,8 +829,7 @@ applies to each.
   PRs (null), A number of them (`{count}`, a stepper up to the reviewers listed) or Pick models (`{models}`), reading
   Review PRs' config where the server does: the task's epic, else its project. Switching starts from who reviews now. Review PRs' run rows (This week,
   the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
-  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The hand-off never
-  tells the thread Fix PRs is fixing a PR from a fork, which Fix PRs doesn't push to. The sentence says
+  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
 
 #### Other people's PRs

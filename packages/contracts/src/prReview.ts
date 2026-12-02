@@ -570,8 +570,14 @@ export function prReviewsAtHead(
     const review =
       atHead.map((r) => prReviewOutput(r)).find((o): o is PrReviewRunOutput => o?.headOid === headOid) ?? null;
     const newest = atHead[0];
-    // A review still queued or running here has counted its round already, so it must keep the reviewer expected.
-    const inFlight = !review && newest !== undefined && (newest.status === "queued" || newest.status === "running");
+    // A review still queued or running (here, or at an older head the PR has since left) has counted its round
+    // already, so it keeps the reviewer expected until it finishes.
+    const inFlight =
+      !review &&
+      ofLink.some(
+        (r) =>
+          (r.status === "queued" || r.status === "running") && parseReviewKey(r.dedupeKey, linkId)?.slotId === slot.id,
+      );
     const latest = latestPrReview(ofLink, linkId, slot.id);
     const stopped =
       !review &&
