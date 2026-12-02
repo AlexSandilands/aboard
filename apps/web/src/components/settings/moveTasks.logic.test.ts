@@ -3,13 +3,18 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MOVE_FILTERS,
   blockedReason,
+  epicPickable,
+  epicTickState,
   filterOfferedTasks,
+  groupOffer,
   hiddenPickCount,
   matchNote,
+  pickWarnings,
   projectMap,
   projectTargets,
   selectAllState,
   taskNote,
+  toggleEpic,
 } from "./moveTasks.logic";
 
 const task = (overrides: Partial<ImportTask> = {}): ImportTask => ({
@@ -19,6 +24,7 @@ const task = (overrides: Partial<ImportTask> = {}): ImportTask => ({
   status: "in_progress",
   kind: "task",
   projectId: "p1",
+  epicId: null,
   archived: false,
   onBoard: "no",
   busy: false,
@@ -129,6 +135,90 @@ describe("moving tasks from another machine", () => {
     it("counts picked tasks the filters hide", () => {
       expect(hiddenPickCount(offered.slice(0, 1), new Set(["a", "b", "c"]))).toBe(2);
       expect(hiddenPickCount(offered, new Set(["a"]))).toBe(0);
+    });
+  });
+
+  describe("epics and their tasks", () => {
+    const epic = task({ taskId: "e", number: 10, title: "Epic", kind: "epic", status: "planned" });
+    const offered = [
+      task({ taskId: "loose", number: 20 }),
+      epic,
+      task({ taskId: "c1", number: 12, epicId: "e" }),
+      task({ taskId: "c2", number: 11, epicId: "e", status: "done" }),
+      task({ taskId: "busy", number: 9, epicId: "e", busy: true }),
+      task({ taskId: "old", number: 8, epicId: "e", archived: true }),
+      task({ taskId: "here", number: 7, epicId: "e", onBoard: "here" }),
+      task({ taskId: "orphan", number: 5, epicId: "gone" }),
+    ];
+    const rows = (shown: readonly (typeof epic)[]) =>
+      groupOffer(shown).map((r) => (r.child ? `  ${r.task.taskId}` : r.task.taskId));
+
+    it("puts each epic's tasks under it, and leaves tasks whose epic isn't shown loose", () => {
+      expect(rows(offered)).toEqual(["loose", "e", "  c1", "  c2", "  busy", "  old", "  here", "orphan"]);
+      expect(rows(offered.filter((t) => t.taskId !== "e"))).toEqual([
+        "loose",
+        "c1",
+        "c2",
+        "busy",
+        "old",
+        "here",
+        "orphan",
+      ]);
+    });
+
+    it("ticks an epic with its pickable tasks that aren't archived, done ones included", () => {
+      const moved = toggleEpic(new Set(["loose"]), epic, offered, "move", true);
+      expect([...moved].toSorted()).toEqual(["c1", "c2", "e", "loose"]);
+      expect(epicTickState(epic, offered, moved, "move")).toBe("all");
+      // Copying can take the busy task too, so the same picks are only some of it.
+      expect(epicTickState(epic, offered, moved, "copy")).toBe("some");
+      expect([...toggleEpic(moved, epic, offered, "copy", true)].toSorted()).toEqual([
+        "busy",
+        "c1",
+        "c2",
+        "e",
+        "loose",
+      ]);
+    });
+
+    it("unticks an epic with all of its tasks", () => {
+      const picked = new Set(["loose", "e", "c1", "old"]);
+      expect([...toggleEpic(picked, epic, offered, "move", false)]).toEqual(["loose"]);
+    });
+
+    it("shows a dash when only some of an epic is picked", () => {
+      expect(epicTickState(epic, offered, new Set(), "move")).toBe("off");
+      expect(epicTickState(epic, offered, new Set(["c1"]), "move")).toBe("some");
+      expect(epicTickState(epic, offered, new Set(["e"]), "move")).toBe("some");
+    });
+
+    it("lets an epic already here still tick its tasks", () => {
+      const hereEpic = { ...epic, onBoard: "here" as const };
+      const tasks = offered.map((t) => (t.taskId === "e" ? hereEpic : t));
+      expect(epicPickable(hereEpic, tasks, "move")).toBe(true);
+      expect([...toggleEpic(new Set(), hereEpic, tasks, "move", true)].toSorted()).toEqual(["c1", "c2"]);
+      expect(epicPickable(hereEpic, [hereEpic], "move")).toBe(false);
+    });
+
+    it("warns when a move leaves an epic's open tasks behind", () => {
+      expect(pickWarnings(offered, new Set(["e", "c1", "c2", "busy"]), "move", "laptop")).toEqual([]);
+      expect(pickWarnings(offered, new Set(["e", "c1"]), "move", "laptop")).toEqual([
+        "Epic #10 moves without #9: laptop takes it out of the epic when it applies the move.",
+      ]);
+      expect(pickWarnings(offered, new Set(["e"]), "move", "laptop")).toEqual([
+        "Epic #10 moves without #12 and #9: laptop takes them out of the epic when it applies the move.",
+      ]);
+      expect(pickWarnings(offered, new Set(["e"]), "copy", "laptop")).toEqual([]);
+    });
+
+    it("warns when a task comes without its epic, unless the epic is here", () => {
+      expect(pickWarnings(offered, new Set(["c1", "c2"]), "copy", "laptop")).toEqual([
+        "#12 and #11 land outside any epic: their epic #10 isn't picked or on this board.",
+      ]);
+      const tasks = offered.map((t) => (t.taskId === "e" ? { ...t, onBoard: "here" as const } : t));
+      expect(pickWarnings(tasks, new Set(["c1"]), "move", "laptop")).toEqual([]);
+      // An epic missing from the backup can't be checked, so there's nothing to say.
+      expect(pickWarnings(offered, new Set(["orphan"]), "move", "laptop")).toEqual([]);
     });
   });
 });

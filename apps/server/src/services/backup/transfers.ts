@@ -171,6 +171,7 @@ export function createTransferService(
         status: String(task.status),
         kind: String(task.kind ?? "task"),
         projectId: String(task.project_id),
+        epicId: task.parent_id ? String(task.parent_id) : null,
         archived: task.archived_at !== null && task.archived_at !== undefined,
         onBoard: !onBoard ? "no" : onBoard.archivedAt === null ? "here" : "archived",
         busy: busy.has(id),

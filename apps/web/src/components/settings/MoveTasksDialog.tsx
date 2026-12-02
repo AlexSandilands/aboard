@@ -1,9 +1,11 @@
 import { TASK_STATUSES, taskLabel } from "@repo/contracts";
 import type { BackupMachine, ImportTasksInput, ImportTasksResult, MachineTasks, TransferMode } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { SearchIcon } from "lucide-react";
+import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
+import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -20,19 +22,25 @@ import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { api } from "~/lib/api";
+import { cn } from "~/lib/utils";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useBoard } from "~/state/queries";
 import {
   DEFAULT_MOVE_FILTERS,
   type MoveFilters,
   blockedReason,
+  epicPickable,
+  epicTickState,
   filterOfferedTasks,
+  groupOffer,
   hiddenPickCount,
   matchNote,
+  pickWarnings,
   projectMap,
   projectTargets,
   selectAllState,
   taskNote,
+  toggleEpic,
 } from "./moveTasks.logic";
 
 /** Brings tasks from another machine's latest backup onto this board: moved (the default) or copied. */
@@ -129,6 +137,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<MoveFilters>(DEFAULT_MOVE_FILTERS);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const switchId = useId();
   const board = useBoard();
   const projectsHere = (board.data?.projects ?? []).filter((p) => p.archivedAt === null);
@@ -147,6 +156,9 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
   const shown = filterOfferedTasks(offer.tasks, filters, mode);
   const allState = selectAllState(shown, chosen, mode);
   const hiddenPicks = hiddenPickCount(shown, chosen);
+  const rows = groupOffer(shown);
+  const hasEpics = rows.some((r) => r.child);
+  const warnings = pickWarnings(offer.tasks, chosen, mode, offer.folder);
   const setFilter = <K extends keyof MoveFilters>(key: K, value: MoveFilters[K]) =>
     setFilters((prev) => ({ ...prev, [key]: value }));
   const toggle = (ids: readonly string[], on: boolean) =>
@@ -156,6 +168,12 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
         if (on) next.add(id);
         else next.delete(id);
       }
+      return next;
+    });
+  const fold = (epicId: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(epicId)) next.add(epicId);
       return next;
     });
   const projectFilters = [
@@ -293,24 +311,71 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                   Select all shown
                 </label>
                 <ul className="max-h-72 divide-y overflow-y-auto">
-                  {shown.map((task) => {
+                  {rows.map(({ task, child }) => {
+                    if (child && task.epicId && folded.has(task.epicId)) return null;
                     const blocked = blockedReason(task, mode);
+                    const isEpic = !child && rows.some((r) => r.child && r.task.epicId === task.taskId);
+                    const tick = isEpic ? epicTickState(task, offer.tasks, chosen, mode) : null;
+                    const open = !folded.has(task.taskId);
+                    const children = isEpic ? rows.filter((r) => r.child && r.task.epicId === task.taskId) : [];
+                    const pickedChildren = children.filter((r) => chosen.has(r.task.taskId)).length;
                     return (
-                      <li key={task.taskId} className="flex items-start gap-2.5 px-3 py-2 text-xs">
+                      <li
+                        key={task.taskId}
+                        className={cn("flex items-start gap-2.5 px-3 py-2 text-xs", child && "pl-[3.75rem]")}
+                      >
+                        {isEpic ? (
+                          <button
+                            type="button"
+                            aria-label={`${open ? "Fold" : "Unfold"} ${taskLabel(task)}`}
+                            aria-expanded={open}
+                            className="-m-1 cursor-pointer rounded-sm p-1 hover:bg-accent"
+                            onClick={() => fold(task.taskId)}
+                          >
+                            <ChevronRightIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3.5 text-muted-foreground transition-transform duration-100 motion-reduce:transition-none",
+                                open && "rotate-90",
+                              )}
+                            />
+                          </button>
+                        ) : hasEpics && !child ? (
+                          <span aria-hidden className="w-3.5 shrink-0" />
+                        ) : null}
                         <input
                           type="checkbox"
-                          aria-label={`Pick ${taskLabel(task)}`}
+                          aria-label={`Pick ${taskLabel(task)}${isEpic ? " and its tasks" : ""}`}
                           className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
-                          checked={chosen.has(task.taskId)}
-                          disabled={blocked !== null || run.isPending}
-                          onChange={(event) => toggle([task.taskId], event.currentTarget.checked)}
+                          ref={(el) => {
+                            if (el) el.indeterminate = tick === "some";
+                          }}
+                          checked={tick ? tick === "all" : chosen.has(task.taskId)}
+                          disabled={
+                            run.isPending || (isEpic ? !epicPickable(task, offer.tasks, mode) : blocked !== null)
+                          }
+                          onChange={(event) =>
+                            isEpic
+                              ? setPicked((prev) => toggleEpic(prev, task, offer.tasks, mode, tick !== "all"))
+                              : toggle([task.taskId], event.currentTarget.checked)
+                          }
                         />
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate">
-                            {taskLabel(task)} {task.title}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {task.kind === "epic" ? (
+                              <Badge size="sm" variant="info">
+                                Epic
+                              </Badge>
+                            ) : null}
+                            <span className="truncate">
+                              {taskLabel(task)} {task.title}
+                            </span>
                           </span>
                           <span className="text-muted-foreground">
                             {blocked ?? taskNote(task, titles.get(task.projectId) ?? null)}
+                            {isEpic && !open
+                              ? ` · ${children.length} ${children.length === 1 ? "task" : "tasks"}, ${pickedChildren} picked`
+                              : ""}
                           </span>
                         </span>
                       </li>
@@ -322,6 +387,15 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
           </div>
         </div>
       )}
+      {warnings.length > 0 ? (
+        <Alert variant="warning">
+          <AlertDescription className="flex flex-col gap-1 break-words">
+            {warnings.map((w) => (
+              <span key={w}>{w}</span>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {targets.length > 0 ? (
         <div className="flex flex-col gap-2">
           <p className="text-xs text-muted-foreground">Into projects here</p>

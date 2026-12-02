@@ -439,6 +439,8 @@ export const ImportTask = z.object({
   status: z.string(),
   kind: z.string(),
   projectId: z.string(),
+  /** The epic it belongs to on that machine; null when it's in none. The epic may not be in the backup. */
+  epicId: z.string().nullable(),
   archived: z.boolean(),
   /**
    * no: not here. here: on this board, so it can't come in again. archived: an archived copy is here (it was moved
