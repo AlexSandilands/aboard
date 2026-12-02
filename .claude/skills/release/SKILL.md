@@ -59,12 +59,15 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    and its CI run:
 
    ```sh
-   git fetch origin main
-   sha=$(git rev-parse origin/main)
-   gh run list --workflow CI --branch main --commit "$sha" --json status,conclusion,databaseId,url
+   git fetch origin main && git rev-parse origin/main
+   gh run list --workflow CI --branch main --commit "$(git rev-parse origin/main)" \
+     --json status,conclusion,databaseId,url
    ```
 
-   - **`completed` and `success`:** carry on, and remember the short sha for step 8.
+   `--commit` matches only the full sha: a short one, or an empty one, lists the wrong runs or none. Keep the full
+   sha for step 9; the short one is only for showing to the user.
+
+   - **`completed` and `success`:** carry on, and say so in step 8.
    - **`completed` and `failure`:** stop. Name the failed jobs and tests, then ask whether to wait for a rerun or a
      fix. Don't draft on red unless the user says so.
 
@@ -75,8 +78,10 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
 
    - **`queued` or `in_progress`, or no run yet:** say so and carry on writing the notes; step 9 checks again
      before creating anything.
-   - **`cancelled`** (CI cancels a run when a newer push to `main` supersedes it) **or any other conclusion:** it
-     didn't pass. Say so and ask, as for a failure.
+   - **`cancelled`:** CI cancels a run when a newer push to `main` supersedes it, so fetch again: if `main` has
+     moved, check the new commit. If it hasn't, the run was cancelled by hand: say so and ask whether to rerun it
+     (`gh run rerun <databaseId>`) and wait, or go ahead.
+   - **Any other conclusion:** it didn't pass. Say so and ask, as for a failure.
 
 4. **List what merged since.** PR titles follow Conventional Commits:
 
@@ -116,8 +121,9 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    until they approve.
 
 9. **Create the draft.** First check CI again if step 3 wasn't a pass or `origin/main` has moved since (fetch and
-   compare the sha): run step 3's commands for the commit `main` is at now. Go on only on `success`; on anything
-   else, stop and say why, as in step 3. Then create it from a file in your scratchpad:
+   compare the full sha): run step 3's commands for the commit `main` is at now. Go on on `success`, or when the
+   user has already said to go ahead on this commit's result; on anything else, stop and ask, as in step 3. Then
+   create it from a file in your scratchpad:
 
    ```sh
    gh release create v<next> --draft --target main --title "<displayName> v<next>" --notes-file <file>
