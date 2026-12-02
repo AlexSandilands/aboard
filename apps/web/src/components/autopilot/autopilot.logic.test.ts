@@ -23,6 +23,7 @@ import {
   isClockTime,
   parseLimit,
   parseNumberField,
+  stepNumberField,
   pillState,
   pillTooltip,
   projectActiveRuns,
@@ -237,6 +238,23 @@ describe("config forms", () => {
     expect(parseNumberField("11", field)).toBeNull();
     expect(parseNumberField("abc", field)).toBeNull();
     expect(parseNumberField("-3", {})).toBe(-3);
+  });
+
+  it("steps a number field from what it shows, within its range", () => {
+    const field = { min: 1, max: 5 };
+    expect(stepNumberField("3", 3, field, 1)).toBe(4);
+    expect(stepNumberField("3", 3, field, -1)).toBe(2);
+    // The typed text wins over the saved value; empty or invalid text steps from the saved value.
+    expect(stepNumberField("4", 2, field, 1)).toBe(5);
+    expect(stepNumberField("", 2, field, 1)).toBe(3);
+    expect(stepNumberField("abc", 2, field, -1)).toBe(1);
+    // Nothing saved: from the bottom of the range.
+    expect(stepNumberField("", undefined, field, 1)).toBe(2);
+    // At a limit it can't move; past one it comes back into range.
+    expect(stepNumberField("5", 5, field, 1)).toBeNull();
+    expect(stepNumberField("1", 1, field, -1)).toBeNull();
+    expect(stepNumberField("9", 3, field, -1)).toBe(5);
+    expect(stepNumberField("0.1", 0, { step: 0.2 }, 1)).toBe(0.3);
   });
 
   it("accepts only a complete 24-hour HH:MM time", () => {

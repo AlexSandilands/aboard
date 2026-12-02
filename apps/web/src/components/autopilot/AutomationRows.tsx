@@ -7,7 +7,7 @@ import {
   type AutopilotField,
   type AutopilotScopeEntry,
 } from "@repo/contracts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -26,7 +26,14 @@ import {
 import { useSetAutopilotScope } from "~/state/mutations";
 import { useAutopilotOverview, useAutopilotScope, useSettings, useSkills } from "~/state/queries";
 import { toastManager } from "~/components/ui/toast";
-import { entryFor, fieldText, isClockTime, parseNumberField, withConfigValue } from "./autopilot.logic";
+import {
+  entryFor,
+  fieldText,
+  isClockTime,
+  parseNumberField,
+  stepNumberField,
+  withConfigValue,
+} from "./autopilot.logic";
 import { fieldValueText } from "./automationList.logic";
 import { ReviewersField } from "./ReviewersField";
 import { TimeInput } from "./TimeInput";
@@ -344,7 +351,13 @@ function ModelField({
   );
 }
 
-/** A number saved on blur or Enter. Empty clears the key, so it inherits again; a value out of range is put back. */
+/** How long the arrows wait after the last step before saving, so a run of clicks saves once. */
+const STEP_SAVE_DELAY_MS = 500;
+
+/**
+ * A number saved on blur or Enter. Empty clears the key, so it inherits again; a value out of range is put back. The
+ * arrows beside it (and the arrow keys) step it within range and save once the stepping stops.
+ */
 function NumberField({
   field,
   value,
@@ -354,27 +367,70 @@ function NumberField({
   value: unknown;
   onSave: (next: unknown) => boolean;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What the input shows, so the arrows can grey out at the range's ends.
+  const [shown, setShown] = useState(fieldText(value));
+  const commit = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const el = input.current;
+    if (!el) return;
+    const next = parseNumberField(el.value, field);
+    if (next === null) {
+      el.value = fieldText(value);
+      setShown(el.value);
+      toastManager.add({
+        type: "warning",
+        title: `${field.label} not saved`,
+        description: rangeHint(field),
+      });
+    } else if (next !== (typeof value === "number" ? value : undefined) && !onSave(next)) {
+      el.value = fieldText(value);
+      setShown(el.value);
+    }
+  };
+  // A step still waiting when the field goes (the page changes) is saved, not dropped.
+  const commitRef = useRef(commit);
+  useEffect(() => {
+    commitRef.current = commit;
+  });
+  useEffect(
+    () => () => {
+      if (timer.current) commitRef.current();
+    },
+    [],
+  );
+  const step = (direction: 1 | -1) => {
+    const el = input.current;
+    if (!el) return;
+    const next = stepNumberField(el.value, value, field, direction);
+    if (next === null) return;
+    el.value = String(next);
+    setShown(el.value);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(commit, STEP_SAVE_DELAY_MS);
+  };
   return (
     <UnitInput
+      ref={input}
       aria-label={field.label}
       unit={field.unit}
       defaultValue={fieldText(value)}
-      onBlur={(event) => {
-        const input = event.currentTarget;
-        const next = parseNumberField(input.value, field);
-        if (next === null) {
-          input.value = fieldText(value);
-          toastManager.add({
-            type: "warning",
-            title: `${field.label} not saved`,
-            description: rangeHint(field),
-          });
-        } else if (next !== (typeof value === "number" ? value : undefined) && !onSave(next)) {
-          input.value = fieldText(value);
-        }
+      stepper={{
+        label: field.label,
+        canUp: stepNumberField(shown, value, field, 1) !== null,
+        canDown: stepNumberField(shown, value, field, -1) !== null,
+        onStep: step,
       }}
+      onChange={(event) => setShown(event.currentTarget.value)}
+      onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
+        else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          step(event.key === "ArrowUp" ? 1 : -1);
+        }
       }}
     />
   );

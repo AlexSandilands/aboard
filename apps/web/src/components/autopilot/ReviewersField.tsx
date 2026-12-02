@@ -4,6 +4,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { INHERIT, type AutopilotField, type PrReviewerSlot } from "@repo/contracts";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useSortableSensors } from "~/components/task/ManagedSections";
@@ -43,10 +44,22 @@ export function ReviewersField({
 }) {
   const settings = useOperationSettings(field.operation);
   const sensors = useSortableSensors();
-  const rows = reviewerRows(value, config[field.modelKey]);
+  const saved = reviewerRows(value, config[field.modelKey]);
+  // A change shows at once, until its save comes back: the server's list only arrives after the PUT, and without this
+  // a dropped row snaps back to where it was and then slides to its new place. It is kept while the saved list is
+  // one it was made from (the list before, or an earlier change still saving), so a reply to an earlier change in a
+  // quick run doesn't flash it, and anything else (another tab's change) replaces it. A rejected save remounts this.
+  const [pending, setPending] = useState<{ through: string[]; rows: PrReviewerSlot[] } | null>(null);
+  const savedKey = JSON.stringify(saved);
+  const live = pending?.through.includes(savedKey) ? pending : null;
+  const rows = live ? live.rows : saved;
   const base = typeof config[field.roundsKey] === "number" ? (config[field.roundsKey] as number) : 3;
   const perPr = reviewersPerPr(config[field.countKey], rows.length);
-  const change = (next: ReviewersChange) => onSave(changeReviewers(rows, next, field.max));
+  const change = (next: ReviewersChange) => {
+    const nextRows = changeReviewers(rows, next, field.max);
+    setPending({ through: [...(live?.through ?? []), savedKey, JSON.stringify(rows)], rows: nextRows });
+    onSave(nextRows);
+  };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && active.id !== over.id) change({ kind: "move", id: String(active.id), overId: String(over.id) });
   };
