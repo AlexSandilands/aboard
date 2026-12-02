@@ -196,8 +196,9 @@ function labelList(tasks: readonly ImportTask[]): string {
 }
 
 /**
- * What the picked tasks do to their epics, for warnings under the list. A move takes an epic's open tasks left
- * behind out of it on that machine; a task picked without its epic lands outside any epic unless the epic is here.
+ * What the picked tasks do to their epics, for warnings under the list. A move takes an epic's tasks left behind
+ * (done ones too, all but archived ones) out of it on that machine; a task picked without its epic lands outside
+ * any epic unless the epic is here.
  */
 export function pickWarnings(
   tasks: readonly ImportTask[],
@@ -210,9 +211,7 @@ export function pickWarnings(
     if (epic.kind !== "epic") continue;
     const children = tasks.filter((t) => t.epicId === epic.taskId);
     if (mode === "move" && chosen.has(epic.taskId)) {
-      const left = children.filter(
-        (t) => !chosen.has(t.taskId) && t.status !== "done" && !t.archived && t.onBoard !== "here",
-      );
+      const left = children.filter((t) => !chosen.has(t.taskId) && !t.archived && t.onBoard !== "here");
       if (left.length > 0)
         warnings.push(
           `Epic #${epic.number} moves without ${labelList(left)}: ${machine} takes ${left.length === 1 ? "it" : "them"} out of the epic when it applies the move.`,

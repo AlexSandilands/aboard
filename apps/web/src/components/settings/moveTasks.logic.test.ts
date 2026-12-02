@@ -200,13 +200,13 @@ describe("moving tasks from another machine", () => {
       expect(epicPickable(hereEpic, [hereEpic], "move")).toBe(false);
     });
 
-    it("warns when a move leaves an epic's open tasks behind", () => {
+    it("warns when a move leaves an epic's unarchived tasks behind, done ones included", () => {
       expect(pickWarnings(offered, new Set(["e", "c1", "c2", "busy"]), "move", "laptop")).toEqual([]);
-      expect(pickWarnings(offered, new Set(["e", "c1"]), "move", "laptop")).toEqual([
+      expect(pickWarnings(offered, new Set(["e", "c1", "c2"]), "move", "laptop")).toEqual([
         "Epic #10 moves without #9: laptop takes it out of the epic when it applies the move.",
       ]);
       expect(pickWarnings(offered, new Set(["e"]), "move", "laptop")).toEqual([
-        "Epic #10 moves without #12 and #9: laptop takes them out of the epic when it applies the move.",
+        "Epic #10 moves without #12, #11 and #9: laptop takes them out of the epic when it applies the move.",
       ]);
       expect(pickWarnings(offered, new Set(["e"]), "copy", "laptop")).toEqual([]);
     });

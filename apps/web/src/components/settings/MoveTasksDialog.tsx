@@ -314,7 +314,8 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                   {rows.map(({ task, child }) => {
                     if (child && task.epicId && folded.has(task.epicId)) return null;
                     const blocked = blockedReason(task, mode);
-                    const isEpic = !child && rows.some((r) => r.child && r.task.epicId === task.taskId);
+                    // An epic ticks its tasks even when the filters hide them all.
+                    const isEpic = task.kind === "epic";
                     const tick = isEpic ? epicTickState(task, offer.tasks, chosen, mode) : null;
                     const open = !folded.has(task.taskId);
                     const children = isEpic ? rows.filter((r) => r.child && r.task.epicId === task.taskId) : [];
@@ -324,7 +325,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                         key={task.taskId}
                         className={cn("flex items-start gap-2.5 px-3 py-2 text-xs", child && "pl-[3.75rem]")}
                       >
-                        {isEpic ? (
+                        {children.length > 0 ? (
                           <button
                             type="button"
                             aria-label={`${open ? "Fold" : "Unfold"} ${taskLabel(task)}`}
@@ -373,7 +374,7 @@ function Picker({ offer, onDone }: { offer: MachineTasks; onDone: () => void }) 
                           </span>
                           <span className="text-muted-foreground">
                             {blocked ?? taskNote(task, titles.get(task.projectId) ?? null)}
-                            {isEpic && !open
+                            {children.length > 0 && !open
                               ? ` · ${children.length} ${children.length === 1 ? "task" : "tasks"}, ${pickedChildren} picked`
                               : ""}
                           </span>
