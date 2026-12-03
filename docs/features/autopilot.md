@@ -2132,7 +2132,7 @@ for the others): the argv, a parser that turns its output into an outcome, and w
 Each "yes" for Codex was checked against codex-cli 0.166.0, and each Antigravity cell against agy 1.5.19; the findings
 are below. "No, warns": Codex has every other
 part of the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission
-profile could, see below and #291), so an operation that reads text anyone can write runs on it only
+profile could, see below; #293 would use one), so an operation that reads text anyone can write runs on it only
 when the user chose it, with a warning ([Warnings](#capability-warnings)).
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
