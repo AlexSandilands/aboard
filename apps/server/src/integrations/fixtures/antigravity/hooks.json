@@ -1,0 +1,10 @@
+{
+  "board-lockdown": {
+    "PreToolUse": [
+      {
+        "matcher": "search_web|schedule|send_message|ask_question|define_subagent|invoke_subagent|manage_subagents|swarm|run_workflow",
+        "hooks": [{ "type": "command", "command": "/work/hooks/deny.sh", "timeout": 10 }]
+      }
+    ]
+  }
+}
