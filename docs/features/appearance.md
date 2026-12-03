@@ -295,6 +295,17 @@ Once the animations exist:
   panel's and sidebar's groups sit above the board's, since a closing panel is only in the old state, which the
   browser stacks underneath.
 
+**The relation lines are hidden while it runs.** They (`DependencyLines`, see
+[relations.md](relations.md#on-the-board)) are an SVG inside the board's content, not a card, so they were painted into
+the page's snapshot: the old one while the panel or the sidebar opens, where they stayed where the cards had been and
+jumped to their new places at the end. `prepareBoardTransition` now sets `data-board-transition` on `<html>` for the
+length of the transition, and `index.css` hides `[data-dependency-lines]` under it, so they are in neither snapshot. On
+the root, so lines drawn during the transition (opening a task focuses its card) are hidden too; only elements the rule
+matches restyle. When the latest transition is over, `onBoardTransitionEnd` tells the overlay, which measures the cards
+again and fades in over the Panel animations duration. A transition taken over by another, or one the browser never
+started, doesn't count. Lines that followed the cards' snapshots frame by frame were tried and dropped in favour of the
+fade.
+
 **The URL waits for the snapshots.** On the GPU compositor, Chromium drops a transition's old snapshots when the page
 changes its URL (`pushState` or `replaceState`) any time from a frame or two before `startViewTransition` until the
 transition is `ready`. Every old snapshot then draws nothing, and the window's white base shows through: opening, the
@@ -436,7 +447,7 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
 | `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation and font prefs and applying them          |
 | `apps/web/src/lib/slide.ts`, `slide.logic.ts`               | The sidebar and task panel slide: `startSlide`, its curve and maths  |
-| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold    |
+| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransitionEnd` |
 | `apps/web/src/lib/urlHold.logic.ts`                         | Holding the browser's URL writes and making them later, in order     |
 | `scripts/flash-check.ts`                                    | Counts light frames while the panel or sidebar slides, in dark       |
 | `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`     | The task window's zoom: its source, the FLIP and its maths           |

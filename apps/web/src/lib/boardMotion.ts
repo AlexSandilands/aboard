@@ -74,6 +74,20 @@ const HURRY_EVENTS = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
 /** How long a hurried transition takes to finish. */
 const HURRY_MS = 120;
 
+const endListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` each time a board transition is over, once the page shows the live board again. The relation lines
+ * (DependencyLines) are hidden while one runs (index.css) and fade in from here. One taken over by another doesn't
+ * count, and nor does one the browser never started. Returns a function that stops listening.
+ */
+export function onBoardTransitionEnd(listener: () => void): () => void {
+  endListeners.add(listener);
+  return () => {
+    endListeners.delete(listener);
+  };
+}
+
 /** What the latest transition named. A transition started over a running one takes them over (see unname). */
 let named: HTMLElement[] = [];
 /** Whether a board transition is running, from prepareBoardTransition until the latest one finishes. */
@@ -156,18 +170,24 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
     }
     mine.push(element);
   }
-  const release = () => {
+  const root = document.documentElement;
+  // Hides the relation lines until it is over (index.css). On the root, so lines drawn during the transition are hidden
+  // too; only elements the rule matches restyle.
+  root.dataset.boardTransition = kind;
+  const release = (ran: boolean) => {
     if (named !== mine) return;
     unname(mine);
     named = [];
     running = false;
+    delete root.dataset.boardTransition;
+    if (ran) for (const listener of endListeners) listener();
   };
   // Both callers start the transition right after this, synchronously.
   queueMicrotask(() => {
     const transition = document.activeViewTransition;
     if (!transition) {
       releaseUrlWrites();
-      return release();
+      return release(false);
     }
     // Before the animations start, ready or not, and never while a transition that took over is still capturing.
     whenReady(transition, () => document.activeViewTransition, releaseUrlWrites);
@@ -176,7 +196,7 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
       () => animate(transition),
       () => {},
     );
-    void transition.finished.finally(release);
+    void transition.finished.finally(() => release(true));
   });
 }
 

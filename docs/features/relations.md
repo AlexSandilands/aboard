@@ -83,7 +83,9 @@ Starting blocked tasks automatically is the autopilot's job and reads `blocked`;
   further out is a little darker (`edgeColor`). Lines to a Done blocker are dashed and faint. A related card that
   isn't shown (in a collapsed column or lane, or filtered out) gets a short stub toward its column or lane with
   its number. Selecting a card softens its lines. The overlay takes no pointer events, scrolls with the board,
-  measures again on resize and content changes, and is hidden while a card is dragged.
+  measures again on resize (in the same frame, so the lines keep up as the board reflows) and content changes, and
+  is hidden while a card is dragged. With Smooth board motion, it is hidden while the panel or the sidebar opens or
+  closes and fades in at the cards' new places afterwards ([appearance.md](appearance.md#snapshot-motion)).
 
 ## Decisions
 
@@ -119,6 +121,6 @@ Starting blocked tasks automatically is the autopilot's job and reads `blocked`;
 | `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
 | `packages/contracts/src/derive.ts`                     | `isBlocked`                                                             |
 | `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested) |
-| `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs                          |
+| `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, the fade after a board transition |
 | `apps/web/src/components/board/TaskCard.tsx`           | The lock                                                                |
 | `apps/web/src/components/task/RelationsSection.tsx`    | The panel section and picker                                            |

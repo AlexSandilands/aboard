@@ -1,6 +1,9 @@
 import { taskLabel } from "@repo/contracts";
 import type { Project, TaskSummary } from "@repo/contracts";
-import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import { onBoardTransitionEnd } from "~/lib/boardMotion";
+import { useAppearance } from "~/state/ui";
 import { isInPriorityLane } from "./board.logic";
 import {
   arrowPath,
@@ -33,7 +36,8 @@ interface Layout {
  *
  * The overlay sits inside the scrolling content, so scrolling carries it along; it measures the cards' boxes when
  * the focus, the tasks or the content's size change, and, with the priority lane pinned, as the board scrolls (the
- * lane's cards don't scroll with it). It never takes the pointer.
+ * lane's cards don't scroll with it). It never takes the pointer. Smooth board motion moves snapshots of the cards
+ * rather than the cards, so the lines are hidden while it runs (index.css) and fade in once it is over.
  */
 export function DependencyLines({
   containerRef,
@@ -59,6 +63,9 @@ export function DependencyLines({
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [shift, setShift] = useState(false);
   const [layout, setLayout] = useState<Layout>({ boxes: new Map() });
+  const svgRef = useRef<SVGSVGElement>(null);
+  /** Measures the cards again, while any are wanted: for the end of a board transition. */
+  const measureRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const root = containerRef.current;
@@ -117,10 +124,13 @@ export function DependencyLines({
       setLayout({ boxes });
     };
     measure();
+    measureRef.current = measure;
     let frame = 0;
+    // Measured and drawn in the frame that resized: the observer runs after layout and before paint. Deferred to the
+    // next frame, the lines trailed the cards by a frame while the board reflowed under a sliding panel or sidebar.
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      flushSync(measure);
     });
     observer.observe(root);
     // The pinned lane changes size when it sticks or unsticks, which leaves the content's size alone (a spacer
@@ -156,8 +166,22 @@ export function DependencyLines({
       cancelAnimationFrame(frame);
       cancelAnimationFrame(scrollFrame);
       window.clearTimeout(settle);
+      measureRef.current = null;
     };
   }, [containerRef, wanted, pinnedLane]);
+
+  // Drawn where the cards now are before the first frame shows them, then faded in.
+  useEffect(
+    () =>
+      onBoardTransitionEnd(() => {
+        const measure = measureRef.current;
+        if (measure) flushSync(measure);
+        const ms = useAppearance.getState().panelAnimationMs;
+        if (ms <= 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        svgRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
+      }),
+    [],
+  );
 
   if (!focusId || edges.length === 0 || !layout.boxes.has(focusId)) return null;
 
@@ -167,7 +191,12 @@ export function DependencyLines({
   const opacity = hovering ? 1 : SELECTED_OPACITY;
 
   return (
-    <svg aria-hidden className="pointer-events-none absolute inset-0 z-5 size-full overflow-visible">
+    <svg
+      ref={svgRef}
+      aria-hidden
+      data-dependency-lines
+      className="pointer-events-none absolute inset-0 z-5 size-full overflow-visible"
+    >
       {edges.map((edge) => {
         const from = layout.boxes.get(edge.blockerId);
         const to = layout.boxes.get(edge.blockedId);

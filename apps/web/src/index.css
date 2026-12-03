@@ -728,6 +728,13 @@
   view-transition-class: board stretch;
 }
 
+/* The relation lines (DependencyLines) aren't drawn while a board transition runs, and fade in at the cards' new places
+   once it is over (onBoardTransitionEnd). Drawn, they were painted into the page's snapshot, the old one while opening,
+   so they stayed where the cards had been and jumped at the end. prepareBoardTransition sets data-board-transition. */
+:root[data-board-transition] [data-dependency-lines] {
+  visibility: hidden;
+}
+
 /* Named all the time: a name does nothing outside a transition. Offcanvas, the sidebar is there in both states, so its
    snapshot slides between its two places on its own. */
 [data-task-panel] {
