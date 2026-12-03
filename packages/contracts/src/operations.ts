@@ -96,8 +96,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
   // `--json-schema` only. Neither `--mode plan` nor `--sandbox` stops its file tools writing, `--settings` can't add an
   // MCP server for one run, and it picks its own conversation id. `agy acp` can be given the run's server, made to ask
-  // before each file, shell and MCP call and have its unasked tools (`search_web`, …) denied by a hook, but a
-  // workspace's own hooks still run unasked; no driver uses it yet.
+  // before each file, shell and MCP call and have its unasked tools denied by a hook (seen for `search_web`,
+  // `schedule`, `invoke_subagent`), but a workspace's own hooks still run unasked; no driver uses it yet.
   antigravity: { ...LIMITED, outputSchema: true, presetSessionId: false, runTools: false },
 };
 

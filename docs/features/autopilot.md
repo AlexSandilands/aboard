@@ -2221,8 +2221,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
     (#283); the recorded sessions are in `integrations/fixtures/antigravity/acp-*.jsonl`. What was seen:
     - Run tools work. `session/new` takes `mcpServers` (`{type: "http", name, url, headers}`, so the token goes in a
       header), and agy calls the endpoint as `mcp_<server>_<tool>`. The user's own servers load too unless
-      `--gemini-dir` names a fresh folder. The login still works from an empty one, so the board writes nothing under
-      `~/.gemini`. Every MCP call asks the client first (`session/request_permission`), even for a tool marked
+      `--gemini-dir` names a fresh folder. The login still works from an empty one, so the board writes no config or
+      conversation under `~/.gemini` (agy still writes its own log to `~/.gemini/antigravity-cli/log/`). Every MCP call asks the client first (`session/request_permission`), even for a tool marked
       `readOnlyHint`; the request's `rawInput` is the arguments plus an agy-added `toolSummary`, which agy strips
       before the call.
     - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
@@ -2235,7 +2235,7 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
       nothing is written.
     - Some built-in tools never ask: `search_web` (hosted, so it reaches the network), `schedule`, `send_message`,
       `ask_question`, `define_subagent`, `manage_subagents` and `invoke_subagent`. No `settings.json` key turns a tool
-      off (all 38 that `--settings` accepts were tried), nor do deny rules or `disableBuiltInTools`. A `PreToolUse`
+      off (none of the 38 keys `--settings` accepts is a tool switch), nor do deny rules or `disableBuiltInTools`. A `PreToolUse`
       hook does: `<gemini-dir>/config/hooks.json` with a `matcher` naming those tools and a command that prints
       `{"decision": "deny"}` failed the three that were tried, `search_web`, `schedule` and `invoke_subagent` ("tool
       call denied by pre-tool hook"), and the turn carried on; the others weren't tried behind the hook (the
