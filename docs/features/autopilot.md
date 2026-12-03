@@ -2165,10 +2165,26 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
   (`web__run`) and, once the shell is off, the hosted `codex_apps` connector. Claude Code's isolated read-only run is
   its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
-- **Codex can't confine reads,** so it lacks `untrusted`. Its read-only sandbox read a file outside the working folder.
-  `--disable shell_tool --disable unified_exec` does remove the shell, but the run keeps code-mode `exec`,
-  `spawn_agent` subagents and `view_image`, several of the features involved are marked under development, and what
-  the model lists as its tools changed from run to run, so no reliable confinement was found.
+- **Codex can't confine reads** with `--sandbox read-only`, so it lacks `untrusted`: that sandbox read a file outside
+  the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
+  codex-cli 0.173.0 (2026-12-03, Linux, by hand with a scratch `CODEX_HOME`; #291), with a marker file in `~/.cache`
+  reached through symlinks in the working folder (named directly, the model refused on its own and never called the
+  tool):
+  - *Served tools alone: no.* `--disable shell_tool --disable unified_exec` removes the shell, and a run given an MCP
+    server's list, search and read tools used them. But the run kept `view_image`, `spawn_agent` subagents,
+    `apply_patch` and code-mode `exec` (the same list on three runs), and `view_image` read the image outside the
+    folder. Code-mode `exec` itself has no `require`, `Deno` or `fetch`.
+  - *Answering its requests: no.* Over `codex app-server` with `approvalPolicy: "untrusted"` and a read-only sandbox,
+    `cat`, `ls` and `python3 -c` each sent `item/commandExecution/requestApproval` (with `commandActions` parsed as
+    read, listFiles and unknown), and a `decline` held. But `view_image` asked nothing and read the image. With
+    `"on-request"` nothing asked and everything read.
+  - *A permission profile: yes.* `-c default_permissions="<name>" -c
+    'permissions.<name>.filesystem={":minimal"="read", ":workspace_roots"="read"}'` in place of `--sandbox` (Codex
+    refuses both at once; it works with `--ignore-user-config`). Under it the shell's `cat`, `view_image` and a spawned
+    subagent's `cat` all got "No such file or directory", in two runs, while the same prompt under `--sandbox
+    read-only` read all three. `codex sandbox` with the profile sees only `/bin /dev /etc /lib /lib64 /proc /sbin
+    /usr`, an empty `/tmp` and the working folder: no `/home` or `/run/user`, its own pid namespace, no DNS and no
+    writes. A path given `"none"` gets "Permission denied". MCP tools still ran under it.
 - **Codex:** `codex exec --json --skip-git-repo-check --sandbox danger-full-access [--model <m>] [-c
   model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), prompt on stdin. Checked against
   codex-cli 0.166.0 (recorded output is in `integrations/fixtures/codex/`). Edit runs leave Codex's sandbox off. Its
