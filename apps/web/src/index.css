@@ -728,6 +728,13 @@
   view-transition-class: board stretch;
 }
 
+/* The relation lines (DependencyLines) aren't drawn while a board transition runs, and fade in at the cards' new places
+   once it is over (onBoardTransitionEnd). Drawn, they were painted into the page's snapshot, the old one while opening,
+   so they stayed where the cards had been and jumped at the end. prepareBoardTransition sets data-board-transition. */
+:root[data-board-transition] [data-dependency-lines] {
+  visibility: hidden;
+}
+
 /* Named all the time: a name does nothing outside a transition. Offcanvas, the sidebar is there in both states, so its
    snapshot slides between its two places on its own. */
 [data-task-panel] {
@@ -792,33 +799,10 @@ html:active-view-transition-type(panel-close, sidebar-close)::view-transition-ol
   transform-origin: 0 0;
 }
 
-/* The relation lines' overlay (DependencyLines), named for a board transition only (prepareBoardTransition sets
-   data-board-transition). Unnamed, it was painted into the page's snapshot, the old one while opening, so the lines
-   stayed where the cards had been and jumped at the end. Its new snapshot is live, and the overlay redraws the lines
-   as the cards move, so neither the old snapshot nor the group animates: the group sits at the overlay's new box. */
-:root[data-board-transition] [data-dependency-lines] {
-  view-transition-name: dependency-lines;
-}
-
-::view-transition-group(dependency-lines),
-::view-transition-new(dependency-lines) {
-  animation: none;
-}
-
-::view-transition-old(dependency-lines) {
-  animation: none;
-  opacity: 0;
-}
-
-/* Above the cards' snapshots and below the panel's and the sidebar's. */
-::view-transition-group(dependency-lines) {
-  z-index: 1;
-}
-
 /* Above the board's snapshots: closing, the panel is only in the old state, which the browser stacks underneath. */
 ::view-transition-group(task-panel),
 ::view-transition-group(app-sidebar) {
-  z-index: 2;
+  z-index: 1;
 }
 
 /* The panel slides only when it opens or closes. In a sidebar transition it is there in both states, at the same place,

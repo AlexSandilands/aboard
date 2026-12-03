@@ -10,56 +10,7 @@
 export const SLIDE_SCALE = 3;
 
 /** The slide's curve, fitted frame by frame from the same recording: a fast start and a long, soft tail. */
-const SLIDE_CURVE = [0.2, 0.9, 0.25, 1] as const;
-
-/** SLIDE_CURVE as a CSS timing function. */
-export const SLIDE_EASING = `cubic-bezier(${SLIDE_CURVE.join(", ")})`;
-
-/**
- * SLIDE_EASING applied to `progress` (0 to 1), for what is drawn by hand alongside a slide the browser eases, such as
- * the relation lines following the cards' snapshots (DependencyLines).
- */
-export function slideEase(progress: number): number {
-  return cubicBezier(...SLIDE_CURVE, progress);
-}
-
-/**
- * The CSS `cubic-bezier(x1, y1, x2, y2)` timing function at `t`: solves the curve's x for `t` (Newton's method, then
- * bisection where that stalls) and returns its y there.
- */
-export function cubicBezier(x1: number, y1: number, x2: number, y2: number, t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  // Each coordinate is 3(1-s)²s·p1 + 3(1-s)s²·p2 + s³, as a polynomial in s.
-  const cx = 3 * x1;
-  const bx = 3 * (x2 - x1) - cx;
-  const ax = 1 - cx - bx;
-  const cy = 3 * y1;
-  const by = 3 * (y2 - y1) - cy;
-  const ay = 1 - cy - by;
-  const x = (s: number) => ((ax * s + bx) * s + cx) * s;
-  const dx = (s: number) => (3 * ax * s + 2 * bx) * s + cx;
-  const y = (s: number) => ((ay * s + by) * s + cy) * s;
-  let s = t;
-  for (let i = 0; i < 8; i++) {
-    const error = x(s) - t;
-    if (Math.abs(error) < 1e-6) return y(s);
-    const slope = dx(s);
-    if (Math.abs(slope) < 1e-6) break;
-    s -= error / slope;
-  }
-  let low = 0;
-  let high = 1;
-  s = t;
-  for (let i = 0; i < 40; i++) {
-    const value = x(s);
-    if (Math.abs(value - t) < 1e-6) break;
-    if (value < t) low = s;
-    else high = s;
-    s = (low + high) / 2;
-  }
-  return y(s);
-}
+export const SLIDE_EASING = "cubic-bezier(0.2, 0.9, 0.25, 1)";
 
 /** How long the slide takes for a Panel animations setting of `panelAnimationMs`; 0 is off. */
 export function slideDurationMs(panelAnimationMs: number): number {

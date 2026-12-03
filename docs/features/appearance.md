@@ -167,7 +167,6 @@ These are prefs in the `useAppearance` store (`state/ui.ts`, persisted under `ap
 | Glass opacity    | 40–100 %    | 80 %    | `--glass-opacity`; at 100 % also `--glass-blur: 0px`                                              |
 | Panel animations | 0–400 ms    | 150 ms  | `--panel-animation-duration`, `--slide-duration` and `data-panel-animations` (`false` under reduced motion) |
 | Smooth board motion | on / off | on    | `data-board-motion`: `snapshot` or `reflow` ([Snapshot motion](#snapshot-motion))                  |
-| Relation lines while the board moves | follow / fade | follow | Nothing on `<html>`: `DependencyLines` reads it as a transition starts ([Relation lines](#relation-lines-during-a-transition)); shown only with Smooth board motion on |
 | Zoom windows from their source | on / off | on | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom)) |
 | Interface font   | name; 12–20 px | system, 16 px | `--font-sans`; the size is the root font size, so every rem scales                         |
 | Monospace font   | name        | system  | `--font-mono`                                                                                     |
@@ -296,6 +295,17 @@ Once the animations exist:
   panel's and sidebar's groups sit above the board's, since a closing panel is only in the old state, which the
   browser stacks underneath.
 
+**The relation lines are hidden while it runs.** They (`DependencyLines`, see
+[relations.md](relations.md#on-the-board)) are an SVG inside the board's content, not a card, so they were painted into
+the page's snapshot: the old one while the panel or the sidebar opens, where they stayed where the cards had been and
+jumped to their new places at the end. `prepareBoardTransition` now sets `data-board-transition` on `<html>` for the
+length of the transition, and `index.css` hides `[data-dependency-lines]` under it, so they are in neither snapshot. On
+the root, so lines drawn during the transition (opening a task focuses its card) are hidden too; only elements the rule
+matches restyle. When the latest transition is over, `onBoardTransitionEnd` tells the overlay, which measures the cards
+again and fades in over the Panel animations duration. A transition taken over by another, or one the browser never
+started, doesn't count. Lines that followed the cards' snapshots frame by frame were tried and dropped in favour of the
+fade.
+
 **The URL waits for the snapshots.** On the GPU compositor, Chromium drops a transition's old snapshots when the page
 changes its URL (`pushState` or `replaceState`) any time from a frame or two before `startViewTransition` until the
 transition is `ready`. Every old snapshot then draws nothing, and the window's white base shows through: opening, the
@@ -313,42 +323,6 @@ microtask) calls `holdUrlWrites`, and `prepareBoardTransition` releases the held
 its history, which keeps the methods it finds as the browser's own. The router's location changes at once; only the
 address bar and `window.location` lag, by about 70 ms. Back or forward while a write is held drops it, since the router
 follows the entry the browser moved to.
-
-#### Relation lines during a transition
-
-The relation lines (`DependencyLines`, see [relations.md](relations.md#on-the-board)) are an SVG inside the board's
-content, not a card. Unnamed, they were painted into the page's snapshot, which is the old page while the panel or the
-sidebar opens: they stayed where the cards had been and jumped to their new places at the end. Now:
-
-- `prepareBoardTransition` sets `data-board-transition` on `<html>` for the length of the transition, and `index.css`
-  names the overlay `dependency-lines` under it. On the root rather than on the SVG, so an overlay that mounts during
-  the transition (opening a task focuses its card) is named too; only elements the rule matches restyle. Its old
-  snapshot is hidden, and neither its group nor its new snapshot animates: the group sits on the live overlay, which
-  redraws itself. The group stacks above the cards' (`z-index: 1`) and below the panel's and the sidebar's (`2`).
-- A named snapshot isn't clipped by the scroller, and the overlay is as big as the board's content. While a
-  transition runs, its box shrinks to the part of the board on screen, before and after (the union: opening, the old,
-  wider board shows until the panel covers it), below the sticky column header, with a `viewBox` so it still draws in
-  the content's coordinates. The listener writes that box onto the SVG directly as well, because the old state is
-  captured before React renders again. The overlay stays mounted, empty if need be, for the whole transition: the
-  browser gives it a snapshot only if it is there when the new state is captured.
-- `onBoardTransition(listener)` hands the overlay each transition before the board changes: `startBox(element)`
-  (where `prepareBoardTransition` measured each named element, so where its snapshot starts, matched by element like
-  the snapshots), `stretches(element)`, `progress()` (one group animation's current time over its end, so
-  `holdFirstFrame` and `hurryToEnd` carry over) and `done`.
-
-The **Relation lines while the board moves** setting (`transitionLines`, under Smooth board motion, hidden while it is
-off) picks what they do:
-
-- **Follow** (the default): every frame, each card's box is its start box moved toward where the card now is by
-  `slideEase(progress)` (`SLIDE_EASING` through `cubicBezier` in `lib/slide.logic.ts`), with `lerpBox`: the top left
-  glides, the width only where the snapshot stretches, and the height is the new one. The lines are drawn from those
-  boxes in the same frame (`flushSync`). A card with no start box (off screen as it began) is drawn where it is.
-- **Fade:** nothing is drawn while the transition runs; once it is over the overlay fades in over the Panel animations
-  duration (none at 0 ms or under reduced motion, where snapshot motion is off anyway).
-
-With Smooth board motion off nothing of this runs: the overlay is part of the content the board lays out every frame,
-and it measures again in its `ResizeObserver` callback, after layout and before paint, so where the columns stretch
-(a wide window) the lines keep up in the same frame.
 
 `pnpm flash:check <sandbox url> --headed` (`scripts/flash-check.ts`) measures it: it opens and closes the panel (or with `--sidebar`, the
 sidebar) and counts composited frames in which the board, sidebar or panel area is light in a dark theme, and each
@@ -473,7 +447,7 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
 | `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation and font prefs and applying them          |
 | `apps/web/src/lib/slide.ts`, `slide.logic.ts`               | The sidebar and task panel slide: `startSlide`, its curve and maths  |
-| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransition` |
+| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransitionEnd` |
 | `apps/web/src/lib/urlHold.logic.ts`                         | Holding the browser's URL writes and making them later, in order     |
 | `scripts/flash-check.ts`                                    | Counts light frames while the panel or sidebar slides, in dark       |
 | `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`     | The task window's zoom: its source, the FLIP and its maths           |

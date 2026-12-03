@@ -831,7 +831,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
           <div
             ref={columnHeaderRef}
-            data-board-column-header
             className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
           >
             <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">

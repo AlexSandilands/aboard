@@ -7,11 +7,9 @@ import {
   edgeColor,
   edgeGeometry,
   farEnd,
-  lerpBox,
   reach,
   relationCandidates,
   stubDirection,
-  union,
   type RelatedTask,
 } from "./dependencies.logic";
 
@@ -159,37 +157,5 @@ describe("relationCandidates", () => {
     // b is blocked by a: a can't also depend on b. c is already a dependent.
     expect(ids(relationCandidates(all, "b", "dependents"))).toEqual(["d", "e"]);
     expect(relationCandidates(all, "missing", "blockers")).toEqual([]);
-  });
-});
-
-describe("lerpBox", () => {
-  const from = { left: 0, top: 100, width: 200, height: 80 };
-  const to = { left: 100, top: 50, width: 300, height: 90 };
-
-  it("glides the top left and keeps the new size when the snapshot only moves", () => {
-    expect(lerpBox(from, to, 0.5, false)).toEqual({ left: 50, top: 75, width: 300, height: 90 });
-  });
-
-  it("glides the width too when the snapshot stretches", () => {
-    expect(lerpBox(from, to, 0.5, true)).toEqual({ left: 50, top: 75, width: 250, height: 90 });
-  });
-
-  it("is the old place at 0 and the new box at 1", () => {
-    expect(lerpBox(from, to, 0, true)).toEqual({ ...from, height: 90 });
-    expect(lerpBox(from, to, 1, true)).toEqual(to);
-  });
-});
-
-describe("union", () => {
-  it("holds both boxes", () => {
-    expect(
-      union({ left: 256, top: 88, width: 1024, height: 700 }, { left: 256, top: 88, width: 484, height: 700 }),
-    ).toEqual({ left: 256, top: 88, width: 1024, height: 700 });
-    expect(union({ left: 0, top: 10, width: 10, height: 10 }, { left: 20, top: 0, width: 10, height: 5 })).toEqual({
-      left: 0,
-      top: 0,
-      width: 30,
-      height: 20,
-    });
   });
 });

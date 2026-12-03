@@ -16,9 +16,6 @@ export const DEFAULT_MONO_FONT_STACK = '"SF Mono", "SFMono-Regular", Menlo, Cons
 export const BOARD_MOTIONS = ["snapshot", "reflow"] as const;
 export type BoardMotion = (typeof BOARD_MOTIONS)[number];
 
-export const TRANSITION_LINES = ["follow", "fade"] as const;
-export type TransitionLines = (typeof TRANSITION_LINES)[number];
-
 export interface AppearancePrefs {
   contrast: number;
   glassOpacity: number;
@@ -29,11 +26,6 @@ export interface AppearancePrefs {
    * `reflow` lays it out again every frame.
    */
   boardMotion: BoardMotion;
-  /**
-   * What the relation lines do while smooth board motion moves the cards: `follow` redraws them each frame where the
-   * cards' snapshots are, `fade` hides them and fades them in at the cards' new places once the board has settled.
-   */
-  transitionLines: TransitionLines;
   /**
    * Zoom windows from their source: the task window grows out of the task's card or the docked panel and shrinks back
    * into it. Off, it fades in place. It follows Panel animations, so it is off with those too.
@@ -50,7 +42,6 @@ export const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
   glassOpacity: GLASS_OPACITY.default,
   panelAnimationMs: PANEL_ANIMATION_MS.default,
   boardMotion: "snapshot",
-  transitionLines: "follow",
   windowZoom: true,
   fontSans: "",
   fontMono: "",
@@ -75,8 +66,6 @@ export function normalizeAppearancePrefs(value: Partial<Record<keyof AppearanceP
     glassOpacity: clampSetting(value.glassOpacity, GLASS_OPACITY),
     panelAnimationMs: clampSetting(value.panelAnimationMs, PANEL_ANIMATION_MS),
     boardMotion: BOARD_MOTIONS.find((motion) => motion === value.boardMotion) ?? DEFAULT_APPEARANCE_PREFS.boardMotion,
-    transitionLines:
-      TRANSITION_LINES.find((lines) => lines === value.transitionLines) ?? DEFAULT_APPEARANCE_PREFS.transitionLines,
     windowZoom: typeof value.windowZoom === "boolean" ? value.windowZoom : DEFAULT_APPEARANCE_PREFS.windowZoom,
     fontSans: typeof value.fontSans === "string" ? value.fontSans.slice(0, 200) : "",
     fontMono: typeof value.fontMono === "string" ? value.fontMono.slice(0, 200) : "",

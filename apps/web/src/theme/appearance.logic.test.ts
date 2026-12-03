@@ -47,12 +47,6 @@ describe("normalizeAppearancePrefs", () => {
     expect(normalizeAppearancePrefs({ boardMotion: "teleport" }).boardMotion).toBe("snapshot");
   });
 
-  it("keeps a saved transition lines choice and falls back to follow", () => {
-    expect(normalizeAppearancePrefs({ transitionLines: "fade" }).transitionLines).toBe("fade");
-    expect(normalizeAppearancePrefs({}).transitionLines).toBe("follow");
-    expect(normalizeAppearancePrefs({ transitionLines: "blink" }).transitionLines).toBe("follow");
-  });
-
   it("keeps a saved window zoom and falls back to on", () => {
     expect(normalizeAppearancePrefs({ windowZoom: false }).windowZoom).toBe(false);
     expect(normalizeAppearancePrefs({}).windowZoom).toBe(true);
