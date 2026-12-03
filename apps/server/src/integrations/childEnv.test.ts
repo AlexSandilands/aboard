@@ -67,7 +67,9 @@ describe("processes started under a runner service", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-    rmSync(dir, { recursive: true, force: true });
+    // On Windows the detached terminal can still have the folder as its cwd for a moment after its
+    // script wrote the file, and removing it then fails with EPERM.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   /** A stand-in CLI that prints its environment. */
