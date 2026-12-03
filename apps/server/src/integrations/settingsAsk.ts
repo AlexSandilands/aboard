@@ -12,8 +12,8 @@ import {
 import { z } from "zod";
 import type { Services } from "../services/types.ts";
 import { resolveExecutable } from "./claudeCli.ts";
-import { runHeadlessAgent, type RunAgent } from "./headlessAgent.ts";
-import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import type { RunAgent } from "./headlessAgent.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { messageOf } from "./util.ts";
 
 // The settings "Ask": answers "how do I…?" with a headless run on the Ask operation's model (the light tier by
@@ -74,8 +74,12 @@ export interface SettingsAsker {
   ask(input: AskSettingsInput): Promise<AskSettingsResult>;
 }
 
-export function createSettingsAsker(deps: { services: () => Services; runAgent?: RunAgent }): SettingsAsker {
-  const runAgent = deps.runAgent ?? runHeadlessAgent;
+export function createSettingsAsker(deps: {
+  services: () => Services;
+  executor?: HeadlessExecutor;
+  runAgent?: RunAgent;
+}): SettingsAsker {
+  const executor = deps.executor ?? asHeadlessExecutor(deps.runAgent);
   // One run at a time: a question edited while it is pending is discarded by the page, not stopped, so without this
   // a few Enters would pile up paid runs.
   let running = false;
@@ -84,10 +88,10 @@ export function createSettingsAsker(deps: { services: () => Services; runAgent?:
       const settings = deps.services().settings.get();
       const resolved = resolveOperationModel("ask", {}, settings);
       if (!resolved.ok) return { ok: false, error: resolved.reason };
-      const driver = headlessDriverFor(resolved.provider);
+      const driver = executor.driverFor(resolved.provider);
       const cli = harnessCliSetting(settings, resolved.provider);
-      // A fake runner (tests) stands in for the CLI, so only a real run needs it to exist.
-      if (!deps.runAgent && !resolveExecutable(cli ?? driver.command)) {
+      // A fake runner (tests) or a custom driver stands in for the CLI, so only a real argv run needs it to exist.
+      if (executor.realProcess && !driver.run && !resolveExecutable(cli ?? driver.command)) {
         return {
           ok: false,
           error: cli
@@ -101,10 +105,12 @@ export function createSettingsAsker(deps: { services: () => Services; runAgent?:
       try {
         // The run needs a folder to start in, and none of the project settings a real checkout carries.
         cwd = await mkdtemp(join(tmpdir(), `${BRAND.id}-ask-`));
-        const folder = cwd;
-        const stdout = await withDriverArgs(
-          driver,
-          {
+        const outcome = await executor.run(driver, {
+          cli,
+          cwd,
+          prompt: askPrompt(input),
+          timeoutMs: ASK_TIMEOUT_MS,
+          input: {
             access: driver.capabilities.noTools ? "none" : "read-only",
             isolated: true,
             ephemeral: true,
@@ -115,18 +121,7 @@ export function createSettingsAsker(deps: { services: () => Services; runAgent?:
             defaultBranch: null,
             outputSchema: ASK_OUTPUT_SCHEMA,
           },
-          (args) =>
-            runAgent({
-              cli,
-              command: driver.command,
-              label: driver.label,
-              cwd: folder,
-              prompt: driverStdin(driver, askPrompt(input)),
-              timeoutMs: ASK_TIMEOUT_MS,
-              args,
-            }),
-        );
-        const outcome = driver.parse(stdout, ASK_OUTPUT_SCHEMA);
+        });
         // An ask runs ephemeral, so its own output is the only record of what it used (token-usage.md).
         deps.services().usage.recordRun({
           harness: resolved.provider,

@@ -1,0 +1,221 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, type AgentHarness } from "@repo/contracts";
+import { RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
+import {
+  mcpWaitEnv,
+  runHeadlessAgent,
+  runToolsMcpConfig,
+  type AgentArgsInput,
+  type AgentOutcome,
+  type HeadlessDriver,
+  type MintedRunTools,
+  type RunAgent,
+} from "./headlessAgent.ts";
+import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import { messageOf, type Logger } from "./util.ts";
+
+// The single seam every headless agent call runs through (docs/features/autopilot.md#headless-drivers). Built once
+// in integrations/index.ts with the process runner and run-tool minting, and handed to the Autopilot runner, the
+// board reviewer, issue import, Ask and project checklists. Argv drivers keep their `args` and `parse`; a driver
+// that holds a conversation (ACP, or a test double) implements `run(job)` itself.
+
+/** How much longer than its timeout a run's tools stay usable: the run is stopped at its timeout and revokes them. */
+const RUN_TOOLS_GRACE_MS = 5 * 60_000;
+
+/** Mints a run's board-served tools (`/mcp/run`): the endpoint URL, bearer token and revoker. */
+export interface RunToolsMinter {
+  mint(runId: string, scope: RunToolScope, ttlMs: number): { url: string; token: string; revoke: () => void };
+}
+
+/** One headless job handed to the executor. */
+export interface HeadlessRunJob {
+  /** The provider's CLI path from Settings → Agents → Providers; null looks it up on PATH. */
+  cli: string | null;
+  cwd: string;
+  /** Folders outside `cwd` the run may read (e.g. a task's screenshot folders). */
+  readDirs?: readonly string[];
+  prompt: string;
+  /** The structured run parameters: access, budget, session id, model, effort, schema, isolation, tool rules, etc. */
+  input: AgentArgsInput;
+  timeoutMs: number;
+  /** Extra environment variables added on top of childEnvironment (e.g. push guard, MCP wait). */
+  env?: Record<string, string>;
+  /** Ends the agent and what it started when aborted. */
+  signal?: AbortSignal;
+  /** Called once as soon as the run's session id is known (for drivers whose CLI picks its own). */
+  onSessionId?: (sessionId: string) => void;
+  /** Board-served run tools (`/mcp/run`) the executor mints before the run and revokes when it ends. */
+  runTools?: { runId?: string; scope: RunToolScope };
+  /**
+   * Optional argv override for a caller that keeps a tighter or specialised flag list on an argv driver
+   * (Claude Code's `headlessArgs` and `importArgs`). Ignored when the driver implements `run(job)` itself.
+   */
+  args?: (input: AgentArgsInput, readDirs: readonly string[]) => string[];
+}
+
+export interface HeadlessExecutorDeps {
+  /** Runs one argv-based CLI process to completion. Defaults to `runHeadlessAgent`. */
+  runAgent?: RunAgent;
+  /** Mints a run's board-served tools (`/mcp/run`), paired with the server's URL. */
+  runTools?: RunToolsMinter;
+  /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
+  driverFor?: (harness: AgentHarness) => HeadlessDriver;
+  log?: Logger;
+}
+
+export interface HeadlessExecutor {
+  /** Resolves a harness to its driver (`headlessDriverFor` unless overridden, e.g. in tests). */
+  driverFor(harness: AgentHarness): HeadlessDriver;
+  /** Runs one headless job on `driver` and returns its outcome. */
+  run(driver: HeadlessDriver, job: HeadlessRunJob): Promise<AgentOutcome>;
+  /** True when argv drivers spawn a real CLI process (false when a test injected a fake `runAgent`). */
+  readonly realProcess: boolean;
+}
+
+interface MintedToolsHandle extends MintedRunTools {
+  release(): Promise<void>;
+}
+
+export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): HeadlessExecutor {
+  const runAgent = deps.runAgent ?? runHeadlessAgent;
+  const driverFor = deps.driverFor ?? headlessDriverFor;
+  const log = deps.log ?? console;
+  const realProcess = deps.runAgent === undefined;
+
+  /**
+   * Mints a run's board-served tools: a token bound to the run and its scope, living a little longer than the run
+   * may, and the MCP config naming them, in a folder of its own outside the worktree (it carries the token, so the
+   * agent's file tools can't reach it). `release` revokes the token and removes the folder.
+   */
+  const mintRunTools = async (runId: string, scope: RunToolScope, timeoutMs: number): Promise<MintedToolsHandle> => {
+    if (!deps.runTools) throw new Error("The board's run tools aren't available to the runner");
+    const minted = deps.runTools.mint(runId, scope, timeoutMs + RUN_TOOLS_GRACE_MS);
+    let dir: string | null = null;
+    try {
+      dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-run-tools-`));
+      const configPath = join(dir, "mcp.json");
+      await writeFile(configPath, runToolsMcpConfig(minted.url, minted.token), { mode: 0o600 });
+      const folder = dir;
+      return {
+        url: minted.url,
+        token: minted.token,
+        configPath,
+        release: async () => {
+          minted.revoke();
+          await rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
+            log.warn(`[autopilot] couldn't remove ${folder}: ${messageOf(error)}`);
+          });
+        },
+      };
+    } catch (error) {
+      minted.revoke();
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => null);
+      throw error;
+    }
+  };
+
+  return {
+    driverFor,
+    realProcess,
+
+    async run(driver, job) {
+      const readDirs = job.readDirs ?? job.input.readDirs ?? [];
+      const tools = job.runTools
+        ? await mintRunTools(job.runTools.runId ?? randomUUID(), job.runTools.scope, job.timeoutMs)
+        : null;
+      let reportedSessionId = false;
+      const reportSessionId = job.onSessionId
+        ? (id: string) => {
+            if (reportedSessionId) return;
+            reportedSessionId = true;
+            job.onSessionId!(id);
+          }
+        : undefined;
+      try {
+        const argsInput: AgentArgsInput = {
+          ...job.input,
+          ...(readDirs.length > 0 ? { readDirs } : {}),
+          ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
+        };
+        const env: Record<string, string> = {
+          ...job.env,
+          ...mcpWaitEnv({
+            access: argsInput.access,
+            untrusted: argsInput.untrusted,
+            tools: argsInput.tools,
+            runTools: Boolean(tools ?? argsInput.runTools),
+          }),
+          ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
+        };
+
+        if (driver.run) {
+          const outcome = await driver.run({
+            cli: job.cli,
+            cwd: job.cwd,
+            readDirs,
+            prompt: job.prompt,
+            input: argsInput,
+            timeoutMs: job.timeoutMs,
+            env,
+            ...(job.signal ? { signal: job.signal } : {}),
+            ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
+            ...(tools ? { runTools: { url: tools.url, token: tools.token, configPath: tools.configPath } } : {}),
+          });
+          if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
+          return outcome;
+        }
+
+        if (!driver.args || !driver.parse) {
+          throw new Error(`${driver.label} driver implements neither run() nor args()/parse()`);
+        }
+        const argvDriver = {
+          args: (input: AgentArgsInput) => driver.args!(input),
+          ...(driver.schemaFile ? { schemaFile: driver.schemaFile } : {}),
+        };
+        const runWithArgs = (args: string[]) =>
+          runAgent({
+            cli: job.cli,
+            command: driver.command,
+            label: driver.label,
+            cwd: job.cwd,
+            prompt: driverStdin(driver, job.prompt),
+            timeoutMs: job.timeoutMs,
+            ...(Object.keys(env).length > 0 ? { env } : {}),
+            ...(job.signal ? { signal: job.signal } : {}),
+            ...(driver.sessionIdOf && reportSessionId
+              ? {
+                  onStdoutLine: (line: string) => {
+                    const id = driver.sessionIdOf?.(line);
+                    if (id) reportSessionId(id);
+                  },
+                }
+              : {}),
+            args,
+          });
+        const stdout = job.args
+          ? await runWithArgs(job.args(argsInput, readDirs))
+          : await withDriverArgs(argvDriver, argsInput, runWithArgs);
+        const outcome = driver.parse(stdout, argsInput.outputSchema);
+        // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
+        if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
+        return outcome;
+      } finally {
+        await tools?.release();
+      }
+    },
+  };
+}
+
+/** Shared default executor with real CLI spawning and no run-tool minter, for direct/standalone callers. */
+export const defaultHeadlessExecutor: HeadlessExecutor = createHeadlessExecutor();
+
+/** Turns an optional executor or legacy `RunAgent` test fake into a `HeadlessExecutor`. */
+export const asHeadlessExecutor = (executor?: HeadlessExecutor | RunAgent): HeadlessExecutor =>
+  executor === undefined
+    ? defaultHeadlessExecutor
+    : typeof executor === "function"
+      ? createHeadlessExecutor({ runAgent: executor })
+      : executor;

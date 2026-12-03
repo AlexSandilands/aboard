@@ -14,7 +14,9 @@ import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import type { ImportResult, Services } from "../services/types.ts";
 import type { HostIssue, HostMilestone } from "./gitHost.ts";
 import { messageOf } from "./util.ts";
+import type { HeadlessExecutor } from "./headlessExecutor.ts";
 import {
+  createIssueImporter as createHeadlessIssueImporter,
   listConnectedMcpServers,
   runIssueImport,
   writeToolDenyRules,
@@ -60,11 +62,12 @@ export function createIssueImporter(deps: {
     /** The URLs of the milestone's open issues, without its pull requests. */
     listMilestoneIssues(ref: MilestoneRef): Promise<string[]>;
   };
+  executor?: HeadlessExecutor;
   runImport?: RunImport;
   listMcpServers?: (cli: string | null, cwd: string) => Promise<string[]>;
   log?: Logger;
 }): IssueImporter {
-  const runImport = deps.runImport ?? runIssueImport;
+  const runImport = deps.runImport ?? (deps.executor ? createHeadlessIssueImporter(deps.executor) : runIssueImport);
   const listServers = deps.listMcpServers ?? listConnectedMcpServers;
   const log = deps.log ?? console;
   /** `claude mcp list` health-checks every server, which takes seconds; the answer is kept for a while. */

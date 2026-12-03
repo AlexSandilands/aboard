@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import { childEnvironment } from "./childEnv.ts";
-import { claudeOutput, parseClaudeOutput, runClaude } from "./claudeCli.ts";
+import { claudeOutput } from "./claudeCli.ts";
 import type { RunModelUsage } from "./runUsage.ts";
-import type { RunAgent } from "./headlessAgent.ts";
-import { headlessDriverFor } from "./headlessDrivers.ts";
+import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
@@ -241,15 +241,19 @@ export function importPrompt(
  * An import on a provider other than Claude Code: a GitHub issue or milestone only, read-only and isolated (with `untrusted`, which
  * on Codex adds nothing its sandbox can enforce, hence the resolver's warning), with no session kept.
  */
-async function runImportOnDriver(job: ImportJob, provider: AgentHarness, runAgent?: RunAgent): Promise<ImportOutcome> {
-  const driver = headlessDriverFor(provider);
+async function runImportOnDriver(
+  job: ImportJob,
+  provider: AgentHarness,
+  executor: HeadlessExecutor,
+): Promise<ImportOutcome> {
+  const driver = executor.driverFor(provider);
   const source = job.source;
   if (source.kind === "ticket") throw new Error(`Importing a ticket needs Claude Code, not ${driver.label}`);
   // A folder of its own, not the shared temp folder: Codex reads an AGENTS.md from where it runs, and anything local
   // could put one there for a run that reads untrusted text.
   const cwd = await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`));
   try {
-    return await runInFolder(job, source, driver, cwd, runAgent);
+    return await runInFolder(job, source, driver, cwd, executor);
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => {});
   }
@@ -258,11 +262,12 @@ async function runImportOnDriver(job: ImportJob, provider: AgentHarness, runAgen
 async function runInFolder(
   job: ImportJob,
   source: Exclude<IssueSource, { kind: "ticket" }>,
-  driver: ReturnType<typeof headlessDriverFor>,
+  driver: HeadlessDriver,
   cwd: string,
-  runAgent: RunAgent | undefined,
+  executor: HeadlessExecutor,
 ): Promise<ImportOutcome> {
   const { output, costUsd, usage } = await runStructured({
+    executor,
     driver,
     cli: job.cli,
     cwd,
@@ -282,44 +287,63 @@ async function runInFolder(
     },
     schema: ImportOutput,
     what: "import",
-    ...(runAgent ? { runAgent } : {}),
   });
   return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
 }
 
-/** The import runner on each provider; `runAgent` stands in for a CLI other than Claude Code's (tests). */
-export function createIssueImporter(runAgent?: RunAgent): RunImport {
+/** The import runner on each provider, through the headless executor seam. */
+export function createIssueImporter(executor?: HeadlessExecutor | RunAgent): RunImport {
+  const exec = asHeadlessExecutor(executor);
   return (job) =>
     job.provider && job.provider !== "claude-code"
-      ? runImportOnDriver(job, job.provider, runAgent)
-      : runClaudeImport(job);
+      ? runImportOnDriver(job, job.provider, exec)
+      : runClaudeImport(job, exec);
 }
 
-/** Runs one import with Claude Code headless. Throws with the CLI's own message when it fails or can't read the issue. */
-const runClaudeImport: RunImport = async (job) => {
+/**
+ * Runs one import with Claude Code through the headless executor seam. Keeps `importArgs` byte-for-byte (no built-in
+ * tools at all for GitHub issues/milestones, `--disable-slash-commands`, `--setting-sources user`, and `--settings`
+ * for ticket runs until #285).
+ */
+async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Promise<ImportOutcome> {
   const dir = job.source.kind === "ticket" ? await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`)) : null;
-  let stdout: string;
   try {
     let settingsPath: string | null = null;
     if (dir) {
       settingsPath = join(dir, "settings.json");
       await writeFile(settingsPath, importSettings(job));
     }
-    const env = importEnv(job.source.kind);
-    stdout = await runClaude({
+    const env = job.source.kind === "ticket" ? { MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
+    const { output, costUsd, usage } = await runStructured({
+      executor,
+      driver: executor.driverFor("claude-code"),
       cli: job.cli,
       cwd: job.cwd,
       prompt: importPrompt(job.source, job.boardLabels),
-      args: importArgs({ ...job, settingsPath }),
       timeoutMs: job.source.kind === "ticket" ? TICKET_TIMEOUT_MS : GITHUB_TIMEOUT_MS,
       ...(env ? { env } : {}),
+      input: {
+        access: job.source.kind === "ticket" ? "read-only" : "none",
+        isolated: job.source.kind !== "ticket",
+        untrusted: true,
+        ephemeral: true,
+        budgetUsd: job.budgetUsd,
+        sessionId: "",
+        model: job.model,
+        effort: job.effort ?? null,
+        defaultBranch: null,
+        outputSchema: IMPORT_OUTPUT_SCHEMA,
+        ...(job.source.kind === "ticket" ? { tools: job.importTools, deniedTools: job.denyTools } : {}),
+      },
+      args: () => importArgs({ ...job, settingsPath }),
+      schema: ImportOutput,
+      what: "import",
     });
+    return { ...importOutcome(output, job.source.kind, costUsd), usage };
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
-  const { output, costUsd, usage } = parseClaudeOutput(stdout, ImportOutput, "import");
-  return { ...importOutcome(output, job.source.kind, costUsd), usage };
-};
+}
 
 /** Runs one import on the job's provider. */
 export const runIssueImport: RunImport = createIssueImporter();

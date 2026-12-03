@@ -8,9 +8,9 @@ import {
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { z } from "zod";
-import { parseClaudeOutput, runClaude } from "./claudeCli.ts";
+import { parseClaudeOutput } from "./claudeCli.ts";
 import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
-import { headlessDriverFor } from "./headlessDrivers.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
 
 // The board's own reviewer: a headless CLI on the board reviewer's provider (`claude -p` or `codex exec`), read-only
@@ -165,23 +165,20 @@ export interface HeadlessJob {
 export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
 
 /**
- * The headless review on the job's provider. Claude Code keeps its own argv (headlessArgs: its read-only tool list,
- * extra folders and budget). Any other driver runs read-only and isolated (no writes, no network, none of the user's
- * MCP servers), with no session kept; its sandbox reads any file, so the task's images need no extra folder.
+ * The headless review on the job's provider, through the headless executor seam. Claude Code keeps its own argv
+ * (headlessArgs: its read-only tool list, extra folders from readDirs, and budget; no `--setting-sources user`,
+ * push deny rules or `--session-id`). Any other driver runs read-only and isolated (no writes, no network, none of
+ * the user's MCP servers), with no session kept, and still receives `readDirs` for the task's screenshot folders.
  */
-export function createHeadlessReviewer(runAgent?: RunAgent): RunHeadless {
+export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
+  const exec = asHeadlessExecutor(executor);
   return async ({ provider = "claude-code", cli, cwd, prompt, budgetUsd, model, effort, addDirs }) => {
-    if (provider === "claude-code") {
-      const args = headlessArgs(budgetUsd, model, effort, addDirs);
-      const stdout = runAgent
-        ? await runAgent({ cli, cwd, prompt, args, timeoutMs: RUN_TIMEOUT_MS })
-        : await runClaude({ cli, cwd, prompt, args, timeoutMs: RUN_TIMEOUT_MS });
-      return parseHeadlessOutput(stdout);
-    }
     const { output, costUsd, usage } = await runStructured({
-      driver: headlessDriverFor(provider),
+      executor: exec,
+      driver: exec.driverFor(provider),
       cli,
       cwd,
+      ...(addDirs?.length ? { readDirs: addDirs } : {}),
       prompt,
       timeoutMs: RUN_TIMEOUT_MS,
       input: {
@@ -195,9 +192,12 @@ export function createHeadlessReviewer(runAgent?: RunAgent): RunHeadless {
         defaultBranch: null,
         outputSchema: REVIEW_OUTPUT_SCHEMA,
       },
+      // Keep Claude Code's reviewer argv byte-for-byte, deriving `--add-dir` from the job's readDirs.
+      ...(provider === "claude-code"
+        ? { args: (_input, readDirs) => headlessArgs(budgetUsd, model, effort, readDirs) }
+        : {}),
       schema: ReviewOutput,
       what: "review",
-      ...(runAgent ? { runAgent } : {}),
     });
     return { summary: output.summary, findings: output.findings, costUsd, usage };
   };
