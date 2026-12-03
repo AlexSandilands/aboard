@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { gapStartWidth, slideDurationForDistance, slideDurationMs, slideStartOffset } from "./slide.logic";
+import {
+  cubicBezier,
+  gapStartWidth,
+  slideDurationForDistance,
+  slideDurationMs,
+  slideEase,
+  slideStartOffset,
+} from "./slide.logic";
 
 describe("slideDurationMs", () => {
   it("scales the panel animation setting, so the default is 450 ms", () => {
@@ -59,5 +66,36 @@ describe("gapStartWidth", () => {
     // Closing turned back 100 px into the slide: 156 px of the sidebar still show.
     expect(gapStartWidth({ from: -100, width: 256, opening: true })).toBe(156);
     expect(gapStartWidth({ from: 156, width: 256, opening: false })).toBe(156);
+  });
+});
+
+describe("cubicBezier", () => {
+  it("is the identity for a linear curve", () => {
+    for (const t of [0.1, 0.25, 0.5, 0.9]) expect(cubicBezier(0, 0, 1, 1, t)).toBeCloseTo(t, 5);
+  });
+
+  it("matches CSS ease at known points", () => {
+    // ease is cubic-bezier(0.25, 0.1, 0.25, 1); browsers give about 0.8024 at the halfway mark.
+    expect(cubicBezier(0.25, 0.1, 0.25, 1, 0.5)).toBeCloseTo(0.8024, 3);
+  });
+
+  it("starts at 0, ends at 1 and clamps outside", () => {
+    expect(cubicBezier(0.2, 0.9, 0.25, 1, 0)).toBe(0);
+    expect(cubicBezier(0.2, 0.9, 0.25, 1, 1)).toBe(1);
+    expect(cubicBezier(0.2, 0.9, 0.25, 1, -1)).toBe(0);
+    expect(cubicBezier(0.2, 0.9, 0.25, 1, 2)).toBe(1);
+  });
+});
+
+describe("slideEase", () => {
+  it("starts fast and keeps rising", () => {
+    expect(slideEase(0.2)).toBeGreaterThan(0.5);
+    let last = 0;
+    for (let t = 0.05; t <= 1; t += 0.05) {
+      const value = slideEase(t);
+      expect(value).toBeGreaterThanOrEqual(last);
+      last = value;
+    }
+    expect(slideEase(1)).toBe(1);
   });
 });

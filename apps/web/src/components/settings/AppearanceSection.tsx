@@ -21,6 +21,8 @@ import {
   GLASS_OPACITY,
   INTERFACE_FONT_SIZE,
   PANEL_ANIMATION_MS,
+  TRANSITION_LINES,
+  type TransitionLines,
 } from "~/theme/appearance.logic";
 import { isFontFamilyAvailable, isMonospaceFamily } from "~/theme/fonts";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
@@ -49,6 +51,7 @@ export function AppearanceSection() {
       <SettingsSection title="Motion">
         <PanelAnimationsRow />
         <SnapshotMotionRow />
+        <TransitionLinesRow />
         <WindowZoomRow />
       </SettingsSection>
       <SettingsSection title="Typography">
@@ -282,6 +285,45 @@ function SnapshotMotionRow() {
           onCheckedChange={(on) => setPrefs({ boardMotion: on ? "snapshot" : "reflow" })}
           aria-label="Smooth board motion"
         />
+      }
+    />
+  );
+}
+
+const TRANSITION_LINES_LABELS: Record<TransitionLines, string> = {
+  follow: "Follow the cards",
+  fade: "Fade in after",
+};
+
+/** Only with Smooth board motion on: without it the lines are measured again as the board reflows. */
+function TransitionLinesRow() {
+  const snapshot = useAppearance((s) => s.boardMotion === "snapshot");
+  const lines = useAppearance((s) => s.transitionLines);
+  const setPrefs = useAppearance((s) => s.setPrefs);
+  if (!snapshot) return null;
+  return (
+    <SettingsRow
+      id="board.appearance.transition-lines"
+      title="Relation lines while the board moves"
+      description="Follow keeps the lines between related cards attached as the cards move. Fade hides them while the board moves and fades them in at the cards' new places."
+      control={
+        <Select
+          value={lines}
+          onValueChange={(next) => {
+            if (next) setPrefs({ transitionLines: next });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-40 shrink-0" aria-label="Relation lines while the board moves">
+            <SelectValue>{TRANSITION_LINES_LABELS[lines]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {TRANSITION_LINES.map((value) => (
+              <SelectItem hideIndicator key={value} value={value}>
+                {TRANSITION_LINES_LABELS[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
       }
     />
   );

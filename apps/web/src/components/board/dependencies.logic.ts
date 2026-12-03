@@ -138,6 +138,33 @@ export interface EdgeGeometry {
   c2: Point;
 }
 
+/**
+ * Where a card's box is `progress` (eased, 0 to 1) of the way from `from` to `to`, as its snapshot is drawn while the
+ * board moves: its top left glides, and so does its width when the snapshot stretches (`stretch`, the sidebar's
+ * transitions); otherwise it keeps its new size, as does its height.
+ */
+export function lerpBox(from: Box, to: Box, progress: number, stretch: boolean): Box {
+  const lerp = (a: number, b: number) => a + (b - a) * progress;
+  return {
+    left: lerp(from.left, to.left),
+    top: lerp(from.top, to.top),
+    width: stretch ? lerp(from.width, to.width) : to.width,
+    height: to.height,
+  };
+}
+
+/** The smallest box holding both. */
+export function union(a: Box, b: Box): Box {
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  return {
+    left,
+    top,
+    width: Math.max(a.left + a.width, b.left + b.width) - left,
+    height: Math.max(a.top + a.height, b.top + b.height) - top,
+  };
+}
+
 const MIN_REACH = 36;
 const SAME_COLUMN_BULGE = 30;
 

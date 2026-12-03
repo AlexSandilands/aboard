@@ -149,6 +149,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["motion", "smooth", "frame rate", "refresh rate", "performance", "lag", "jank", "view transition"],
   ),
   draft(
+    "board.appearance.transition-lines",
+    "Relation lines while the board moves",
+    "With smooth board motion, keep the lines between related cards attached as the cards move, or fade them in once the board has settled.",
+    ["dependency lines", "relations", "blockers", "arrows", "motion", "follow", "fade"],
+  ),
+  draft(
     "board.appearance.window-zoom",
     "Zoom windows from their source",
     "Grow the task window out of the task's card or the side panel, and shrink it back when it closes. Off, it fades in place.",

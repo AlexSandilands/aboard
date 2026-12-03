@@ -170,6 +170,7 @@ const prefsOf = (s: AppearancePrefs): AppearancePrefs => ({
   glassOpacity: s.glassOpacity,
   panelAnimationMs: s.panelAnimationMs,
   boardMotion: s.boardMotion,
+  transitionLines: s.transitionLines,
   windowZoom: s.windowZoom,
   fontSans: s.fontSans,
   fontMono: s.fontMono,

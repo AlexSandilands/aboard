@@ -74,6 +74,41 @@ const HURRY_EVENTS = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
 /** How long a hurried transition takes to finish. */
 const HURRY_MS = 120;
 
+/**
+ * A board transition as the relation lines (DependencyLines) see it. Their overlay is named `dependency-lines` for the
+ * length of one (index.css), so it isn't painted into the page's old snapshot, which the page shows while the panel or
+ * the sidebar opens: the lines would stay where the cards were and jump to their new places at the end. Its new
+ * snapshot is live, so the overlay can redraw the lines as the cards' snapshots move.
+ */
+export interface BoardTransition {
+  kind: "panel" | "sidebar";
+  /**
+   * Where `element` was on screen as the transition started, which is where its snapshot starts; undefined for one
+   * that wasn't named (off screen), which has no snapshot of its own. By element, as the snapshots are matched.
+   */
+  startBox(element: Element): DOMRect | undefined;
+  /** Whether `element`'s snapshot stretches to its new width rather than only moving. */
+  stretches(element: Element): boolean;
+  /**
+   * How far the cards' snapshots are along their slide, from 0 to 1 before the slide's easing (SLIDE_EASING). It reads
+   * one of their animations, so it follows holdFirstFrame and hurryToEnd. 0 until they start, 1 once it is over.
+   */
+  progress(): number;
+  /** Settles once the transition is over: finished, skipped, or taken over by another. */
+  done: Promise<void>;
+}
+
+const transitionListeners = new Set<(transition: BoardTransition) => void>();
+
+/**
+ * Calls `listener` as each board transition is about to start: before the old state is captured and before the board
+ * changes, so what it measures is the old layout. Returns a function that stops listening.
+ */
+export function onBoardTransition(listener: (transition: BoardTransition) => void): () => void {
+  transitionListeners.add(listener);
+  return () => transitionListeners.delete(listener);
+}
+
 /** What the latest transition named. A transition started over a running one takes them over (see unname). */
 let named: HTMLElement[] = [];
 /** Whether a board transition is running, from prepareBoardTransition until the latest one finishes. */
@@ -141,6 +176,7 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
   // names: it only unnames its own when it was the latest.
   unname(named);
   const mine: HTMLElement[] = [];
+  const starts = new Map<Element, DOMRect>();
   named = mine;
   running = true;
   const { innerWidth: width, innerHeight: height } = window;
@@ -149,6 +185,7 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
     const box = element.getBoundingClientRect();
     if (box.width === 0 || box.bottom <= 0 || box.top >= height || box.right <= 0 || box.left >= width) continue;
     element.setAttribute("data-vt", "");
+    starts.set(element, box);
     if (element.hasAttribute("data-vt-frame")) element.style.viewTransitionName = `${FRAME_NAME}${mine.length}`;
     else if (kind === "sidebar" && element.matches(CARDS)) {
       element.setAttribute("data-vt-stretch", "");
@@ -156,11 +193,31 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
     }
     mine.push(element);
   }
+  const root = document.documentElement;
+  // Names the relation lines' overlay (index.css). On the root rather than the overlay itself, so an overlay that
+  // mounts during the transition is named too; only elements that match the rule restyle.
+  root.dataset.boardTransition = kind;
+  // The animation progress() reads, once the transition is ready; undefined until then.
+  let slide: Animation | null | undefined;
+  let over = false;
+  let settle = () => {};
+  const done = new Promise<void>((resolve) => (settle = resolve));
+  const handle: BoardTransition = {
+    kind,
+    startBox: (element) => starts.get(element),
+    stretches: (element) => element.hasAttribute("data-vt-stretch"),
+    progress: () => (over || slide === null ? 1 : slide ? animationProgress(slide) : 0),
+    done,
+  };
+  for (const listener of transitionListeners) listener(handle);
   const release = () => {
+    over = true;
+    settle();
     if (named !== mine) return;
     unname(mine);
     named = [];
     running = false;
+    delete root.dataset.boardTransition;
   };
   // Both callers start the transition right after this, synchronously.
   queueMicrotask(() => {
@@ -173,14 +230,31 @@ export function prepareBoardTransition(kind: "panel" | "sidebar") {
     whenReady(transition, () => document.activeViewTransition, releaseUrlWrites);
     // A skipped transition rejects `ready`; there is nothing to animate then.
     transition.ready.then(
-      () => animate(transition),
+      () => {
+        slide = animate(transition).find((animation) => isGroup(animation)) ?? null;
+        return slide;
+      },
       () => {},
     );
     void transition.finished.finally(release);
   });
 }
 
-function animate(transition: ViewTransition) {
+/** Whether an animation moves a snapshot's group, which is what carries a card from its old box to its new one. */
+function isGroup(animation: Animation): boolean {
+  const effect = animation.effect;
+  return effect instanceof KeyframeEffect && effect.pseudoElement?.startsWith("::view-transition-group(") === true;
+}
+
+/** How far `animation` is through its run, from 0 to 1, whatever its playback rate. */
+function animationProgress(animation: Animation): number {
+  const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
+  if (!(end > 0)) return 1;
+  return Math.min(1, Math.max(0, Number(animation.currentTime ?? 0) / end));
+}
+
+/** Sets up the transition's animations (see prepareBoardTransition) and returns them. */
+function animate(transition: ViewTransition): Animation[] {
   const animations = document.getAnimations().filter((animation) => {
     const effect = animation.effect;
     return effect instanceof KeyframeEffect && effect.pseudoElement?.startsWith("::view-transition") === true;
@@ -199,6 +273,7 @@ function animate(transition: ViewTransition) {
   };
   for (const type of HURRY_EVENTS) window.addEventListener(type, hurry, { capture: true, passive: true });
   void transition.finished.finally(stopListening);
+  return animations;
 }
 
 /**
