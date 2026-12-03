@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "stub-http": {
+      "disabled": false,
+      "headers": {
+        "Authorization": "Bearer stub-token"
+      },
+      "serverUrl": "http://127.0.0.1:47811/mcp"
+    },
+    "stub-sse": {
+      "disabled": true,
+      "serverUrl": "https://example.invalid/sse"
+    },
+    "stub-stdio": {
+      "args": ["/nonexistent/server.mjs", "--flag"],
+      "command": "node",
+      "disabled": false,
+      "env": {
+        "STUB_TOKEN": "xyz"
+      }
+    }
+  }
+}
