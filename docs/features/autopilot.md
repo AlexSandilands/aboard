@@ -2237,7 +2237,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
       `ask_question`, `define_subagent`, `manage_subagents` and `invoke_subagent`. No `settings.json` key turns a tool
       off (all 38 that `--settings` accepts were tried), nor do deny rules or `disableBuiltInTools`. A `PreToolUse`
       hook does: `<gemini-dir>/config/hooks.json` with a `matcher` naming those tools and a command that prints
-      `{"decision": "deny"}` failed each call ("tool call denied by pre-tool hook") and the turn carried on (the
+      `{"decision": "deny"}` failed the three that were tried, `search_web`, `schedule` and `invoke_subagent` ("tool
+      call denied by pre-tool hook"), and the turn carried on; the others weren't tried behind the hook (the
       recorded `hooks.json`, hook script and the hook's input are in the fixtures folder). Left on, a recurring
       `schedule` keeps the prompt from ever ending (it runs its prompt each tick until `session/cancel`), a one-time
       one holds it open until it fires, and `send_message` can leave a message in any other conversation in the same
