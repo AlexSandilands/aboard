@@ -4,6 +4,7 @@ import {
   gapStartWidth,
   slideDurationForDistance,
   slideDurationMs,
+  SLIDE_EASING,
   slideEase,
   slideStartOffset,
 } from "./slide.logic";
@@ -88,6 +89,10 @@ describe("cubicBezier", () => {
 });
 
 describe("slideEase", () => {
+  it("is the curve SLIDE_EASING names", () => {
+    expect(SLIDE_EASING).toBe("cubic-bezier(0.2, 0.9, 0.25, 1)");
+  });
+
   it("starts fast and keeps rising", () => {
     expect(slideEase(0.2)).toBeGreaterThan(0.5);
     let last = 0;

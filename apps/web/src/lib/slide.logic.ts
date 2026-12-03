@@ -10,14 +10,17 @@
 export const SLIDE_SCALE = 3;
 
 /** The slide's curve, fitted frame by frame from the same recording: a fast start and a long, soft tail. */
-export const SLIDE_EASING = "cubic-bezier(0.2, 0.9, 0.25, 1)";
+const SLIDE_CURVE = [0.2, 0.9, 0.25, 1] as const;
+
+/** SLIDE_CURVE as a CSS timing function. */
+export const SLIDE_EASING = `cubic-bezier(${SLIDE_CURVE.join(", ")})`;
 
 /**
  * SLIDE_EASING applied to `progress` (0 to 1), for what is drawn by hand alongside a slide the browser eases, such as
  * the relation lines following the cards' snapshots (DependencyLines).
  */
 export function slideEase(progress: number): number {
-  return cubicBezier(0.2, 0.9, 0.25, 1, progress);
+  return cubicBezier(...SLIDE_CURVE, progress);
 }
 
 /**
