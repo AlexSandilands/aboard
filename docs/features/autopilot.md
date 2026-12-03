@@ -2131,7 +2131,8 @@ for the others): the argv, a parser that turns its output into an outcome, and w
 
 Each "yes" for Codex was checked against codex-cli 0.166.0, and each Antigravity cell against agy 1.5.19; the findings
 are below. "No, warns": Codex has every other
-part of the lockdown but can't confine its file reads, so an operation that reads text anyone can write runs on it only
+part of the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission
+profile could, see below and #291), so an operation that reads text anyone can write runs on it only
 when the user chose it, with a warning ([Warnings](#capability-warnings)).
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
@@ -2184,7 +2185,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
     subagent's `cat` all got "No such file or directory", in two runs, while the same prompt under `--sandbox
     read-only` read all three. `codex sandbox` with the profile sees only `/bin /dev /etc /lib /lib64 /proc /sbin
     /usr`, an empty `/tmp` and the working folder: no `/home` or `/run/user`, its own pid namespace, no DNS and no
-    writes. A path given `"none"` gets "Permission denied". MCP tools still ran under it.
+    writes. A path given `"none"` gets "Permission denied". A stdio MCP server's tools still ran under it; the board's HTTP
+    run-tools endpoint wasn't tried.
 - **Codex:** `codex exec --json --skip-git-repo-check --sandbox danger-full-access [--model <m>] [-c
   model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), prompt on stdin. Checked against
   codex-cli 0.166.0 (recorded output is in `integrations/fixtures/codex/`). Edit runs leave Codex's sandbox off. Its
