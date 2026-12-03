@@ -106,7 +106,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         release: async () => {
           minted.revoke();
           await rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
-            log.warn(`[autopilot] couldn't remove ${folder}: ${messageOf(error)}`);
+            log.warn(`[headless] couldn't remove ${folder}: ${messageOf(error)}`);
           });
         },
       };

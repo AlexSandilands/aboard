@@ -8,7 +8,6 @@ import {
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { z } from "zod";
-import { parseClaudeOutput } from "./claudeCli.ts";
 import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
@@ -139,12 +138,6 @@ export interface HeadlessReview {
   costUsd: number | null;
   /** Tokens by model, as the reviewer's output reports them; absent from fakes. */
   usage?: RunModelUsage[];
-}
-
-/** Parses `--output-format json` stdout. Throws with the CLI's own message when it didn't produce findings. */
-export function parseHeadlessOutput(stdout: string): HeadlessReview {
-  const { output, costUsd, usage } = parseClaudeOutput(stdout, ReviewOutput, "review");
-  return { summary: output.summary, findings: output.findings, costUsd, usage };
 }
 
 export interface HeadlessJob {

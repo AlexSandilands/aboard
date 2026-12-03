@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
-import { childEnvironment } from "./childEnv.ts";
 import { claudeOutput } from "./claudeCli.ts";
 import type { RunModelUsage } from "./runUsage.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
@@ -148,12 +147,12 @@ export function importArgs(
 }
 
 /**
- * The environment for one import's CLI; undefined keeps the server's. `claude -p` connects MCP servers in the
- * background and `--tools ""` drops ToolSearch, which would wait for them, so a ticket run makes it connect them
- * before the first turn or a slow server's tools aren't there yet.
+ * Extra environment variables for one import's CLI, merged into childEnvironment by the executor; undefined adds none.
+ * `claude -p` connects MCP servers in the background and `--tools ""` drops ToolSearch, which would wait for them, so
+ * a ticket run makes it connect them before the first turn or a slow server's tools aren't there yet.
  */
-export function importEnv(sourceKind: IssueSource["kind"]): NodeJS.ProcessEnv | undefined {
-  return sourceKind === "ticket" ? childEnvironment({ MCP_CONNECTION_NONBLOCKING: "false" }) : undefined;
+export function importEnv(sourceKind: IssueSource["kind"]): Record<string, string> | undefined {
+  return sourceKind === "ticket" ? { MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
 }
 
 const STYLE = [
@@ -313,7 +312,7 @@ async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Prom
       settingsPath = join(dir, "settings.json");
       await writeFile(settingsPath, importSettings(job));
     }
-    const env = job.source.kind === "ticket" ? { MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
+    const env = importEnv(job.source.kind);
     const { output, costUsd, usage } = await runStructured({
       executor,
       driver: executor.driverFor("claude-code"),

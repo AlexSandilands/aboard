@@ -52,7 +52,15 @@ export async function runStructured<T>(job: StructuredRun<T>): Promise<Structure
     ...(job.signal ? { signal: job.signal } : {}),
     ...(job.args ? { args: job.args } : {}),
   });
-  if (!outcome.ok) throw new Error(`${driver.label}'s ${job.what} failed: ${outcome.error ?? "unknown error"}`);
+  if (!outcome.ok) {
+    // Claude Code's parser names a missing structured result generically ("no agent result returned"); restore the
+    // caller's own label ("review", "import") so the message stays specific.
+    const reason =
+      outcome.error === "no agent result returned"
+        ? `no ${job.what} result returned`
+        : (outcome.error ?? "unknown error");
+    throw new Error(`${driver.label}'s ${job.what} failed: ${reason}`);
+  }
   const output = job.schema.safeParse(outcome.output);
   if (!output.success) throw new Error(`${driver.label}'s result didn't match the expected shape`);
   return { output: output.data, costUsd: outcome.costUsd, usage: outcome.usage };
