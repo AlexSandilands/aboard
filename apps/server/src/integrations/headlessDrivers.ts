@@ -10,7 +10,13 @@ import {
   type OperationNeed,
 } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
-import { claudeDriver, type AgentArgsInput, type AgentOutcome, type HeadlessDriver } from "./headlessAgent.ts";
+import {
+  claudeDriver,
+  type AgentArgsInput,
+  type AgentOutcome,
+  type ArgvHeadlessDriver,
+  type HeadlessDriver,
+} from "./headlessAgent.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
 
@@ -184,7 +190,7 @@ export function codexSessionId(line: string): string | null {
   return id && UUID.test(id) ? id.toLowerCase() : null;
 }
 
-export const codexDriver: HeadlessDriver = {
+export const codexDriver: ArgvHeadlessDriver = {
   harness: "codex",
   command: "codex",
   label: "Codex",
@@ -263,7 +269,7 @@ export function parseCopilotOutput(stdout: string): AgentOutcome {
   };
 }
 
-export const copilotDriver: HeadlessDriver = {
+export const copilotDriver: ArgvHeadlessDriver = {
   harness: "copilot-cli",
   command: "copilot",
   label: "Copilot CLI",
@@ -389,7 +395,7 @@ export function parseAntigravityOutput(stdout: string, outputSchema?: object | n
   };
 }
 
-export const antigravityDriver: HeadlessDriver = {
+export const antigravityDriver: ArgvHeadlessDriver = {
   harness: "antigravity",
   command: "agy",
   label: "Antigravity",
@@ -427,7 +433,7 @@ export const driverStdin = (driver: HeadlessDriver, prompt: string): string => d
  * settles.
  */
 export async function withDriverArgs<T>(
-  driver: HeadlessDriver,
+  driver: Pick<ArgvHeadlessDriver, "args" | "schemaFile">,
   input: AgentArgsInput,
   run: (args: string[]) => Promise<T>,
 ): Promise<T> {

@@ -17,7 +17,8 @@ import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
 import type { Services } from "../services/types.ts";
 import { messageOf } from "./util.ts";
-import { headlessPrompt, runHeadlessReview, type RunHeadless } from "./headlessReview.ts";
+import type { HeadlessExecutor } from "./headlessExecutor.ts";
+import { createHeadlessReviewer, headlessPrompt, runHeadlessReview, type RunHeadless } from "./headlessReview.ts";
 import type { T3Integration, ThreadLink } from "./t3.ts";
 import type { Logger } from "./util.ts";
 
@@ -66,6 +67,7 @@ export interface ReviewFallbacks {
 export function createReviewFallbacks(deps: {
   services: () => Services;
   t3: Pick<T3Integration, "sendToThread" | "threadWorkspace">;
+  executor?: HeadlessExecutor;
   runHeadless?: RunHeadless;
   /**
    * On a runner: the folder a task's change is in, which is the worktree its last session ran in. The project's own
@@ -83,7 +85,7 @@ export function createReviewFallbacks(deps: {
   agentGraceMs?: number;
   log?: Logger;
 }): ReviewFallbacks {
-  const runHeadless = deps.runHeadless ?? runHeadlessReview;
+  const runHeadless = deps.runHeadless ?? (deps.executor ? createHeadlessReviewer(deps.executor) : runHeadlessReview);
   const now = deps.now ?? Date.now;
   const grace = deps.graceMs ?? REVIEW_GRACE_MS;
   const agentGrace = deps.agentGraceMs ?? AGENT_REVIEW_GRACE_MS;

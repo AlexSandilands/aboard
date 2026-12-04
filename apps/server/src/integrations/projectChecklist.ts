@@ -13,8 +13,8 @@ import type { EventBus } from "../bus.ts";
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import { resolveExecutable } from "./claudeCli.ts";
-import { runHeadlessAgent, type RunAgent } from "./headlessAgent.ts";
-import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import type { RunAgent } from "./headlessAgent.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { stackFingerprint } from "./stackFingerprint.ts";
 import { messageOf, type Logger } from "./util.ts";
 
@@ -135,11 +135,12 @@ const IDLE: ChecklistGeneration = { state: "idle", error: null, dropped: 0, capp
 export function createChecklistGenerator(deps: {
   services: () => Services;
   bus: EventBus;
+  executor?: HeadlessExecutor;
   runAgent?: RunAgent;
   log?: Logger;
 }): ChecklistGenerator {
   const log = deps.log ?? console;
-  const runAgent = deps.runAgent ?? runHeadlessAgent;
+  const executor = deps.executor ?? asHeadlessExecutor(deps.runAgent);
   const states = new Map<string, ChecklistGeneration>();
   const running = new Map<string, Promise<void>>();
   const changed = () => deps.bus.publish({ type: "machines.changed" });
@@ -150,10 +151,10 @@ export function createChecklistGenerator(deps: {
     const settings = services.settings.get();
     const resolved = resolveOperationModel("projectChecklist", {}, settings);
     if (!resolved.ok) throw new Error(resolved.reason);
-    const driver = headlessDriverFor(resolved.provider);
+    const driver = executor.driverFor(resolved.provider);
     const cli = harnessCliSetting(settings, resolved.provider);
-    // A fake runner (tests) stands in for the CLI, so only a real run needs it to exist.
-    if (!deps.runAgent && !resolveExecutable(cli ?? driver.command)) {
+    // A fake runner (tests) or a custom driver stands in for the CLI, so only a real argv run needs it to exist.
+    if (executor.realProcess && !driver.run && !resolveExecutable(cli ?? driver.command)) {
       throw new Error(
         cli
           ? `The ${driver.label} CLI wasn't found at ${cli}`
@@ -162,9 +163,12 @@ export function createChecklistGenerator(deps: {
     }
     // Taken before the run, so a change made while it reads counts as a change after.
     const fingerprint = stackFingerprint(cwd);
-    const stdout = await withDriverArgs(
-      driver,
-      {
+    const outcome = await executor.run(driver, {
+      cli,
+      cwd,
+      prompt: checklistPrompt(project.title),
+      timeoutMs: CHECKLIST_TIMEOUT_MS,
+      input: {
         access: "read-only",
         isolated: true,
         untrusted: true,
@@ -176,18 +180,7 @@ export function createChecklistGenerator(deps: {
         defaultBranch: null,
         outputSchema: CHECKLIST_OUTPUT_SCHEMA,
       },
-      (args) =>
-        runAgent({
-          cli,
-          command: driver.command,
-          label: driver.label,
-          cwd,
-          prompt: driverStdin(driver, checklistPrompt(project.title)),
-          timeoutMs: CHECKLIST_TIMEOUT_MS,
-          args,
-        }),
-    );
-    const outcome = driver.parse(stdout, CHECKLIST_OUTPUT_SCHEMA);
+    });
     // It runs ephemeral, so its own output is the only record of what it used (token-usage.md).
     services.usage.recordRun({
       harness: resolved.provider,

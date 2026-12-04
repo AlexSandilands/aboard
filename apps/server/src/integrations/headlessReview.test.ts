@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AgentJob } from "./headlessAgent.ts";
-import { createHeadlessReviewer, headlessArgs, headlessPrompt, parseHeadlessOutput } from "./headlessReview.ts";
+import { createHeadlessReviewer, headlessArgs, headlessPrompt } from "./headlessReview.ts";
 
 const codexAnswer = (text: string) =>
   [
@@ -137,7 +137,8 @@ describe("headless review", () => {
     expect(jobs[0]!.args).toEqual(headlessArgs(2, "sonnet", null, []));
   });
 
-  it("parses structured findings and surfaces failures", () => {
+  it("parses structured findings and surfaces failures", async () => {
+    const job = { cli: null, cwd: "/w", prompt: "p", budgetUsd: 1, model: null } as const;
     const ok = JSON.stringify({
       type: "result",
       subtype: "success",
@@ -145,14 +146,18 @@ describe("headless review", () => {
       total_cost_usd: 0.42,
       structured_output: { summary: "One bug", findings: [{ severity: "major", title: "Off by one", line: 3 }] },
     });
-    expect(parseHeadlessOutput(`warning: something\n${ok}\n`)).toEqual({
+    expect(await createHeadlessReviewer(async () => `warning: something\n${ok}\n`)(job)).toEqual({
       summary: "One bug",
       findings: [{ severity: "major", title: "Off by one", line: 3 }],
       costUsd: 0.42,
       usage: [],
     });
     const budget = JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true });
-    expect(() => parseHeadlessOutput(budget)).toThrow("error max budget usd");
-    expect(() => parseHeadlessOutput("")).toThrow("no JSON result");
+    await expect(createHeadlessReviewer(async () => budget)(job)).rejects.toThrow("error max budget usd");
+    const missing = JSON.stringify({ type: "result", subtype: "success", is_error: false });
+    await expect(createHeadlessReviewer(async () => missing)(job)).rejects.toThrow(
+      "Claude Code's review failed: no review result returned",
+    );
+    await expect(createHeadlessReviewer(async () => "")(job)).rejects.toThrow("no JSON result");
   });
 });

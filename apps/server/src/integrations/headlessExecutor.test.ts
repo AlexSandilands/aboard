@@ -1,0 +1,713 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  HEADLESS_CAPABILITIES,
+  PR_REVIEW_OUTPUT_SCHEMA,
+  type AgentHarness,
+  type AskSettingsResult,
+  type AutopilotRun,
+  type ProjectChecklistView,
+} from "@repo/contracts";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAutopilotRunner } from "../autopilot/runner.ts";
+import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
+import { createGitFixture } from "../test/gitRepo.ts";
+import { createTestHarness } from "../test/harness.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { z } from "zod";
+import { agentArgs, claudeDriver, type AgentOutcome, type DriverRunJob, type HeadlessDriver } from "./headlessAgent.ts";
+import { createHeadlessExecutor } from "./headlessExecutor.ts";
+import { createIssueImporter as createHeadlessImporter, importArgs, type IssueSource } from "./headlessImport.ts";
+import { createHeadlessReviewer, headlessArgs } from "./headlessReview.ts";
+import { runStructured } from "./structuredRun.ts";
+
+const SESSION_ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+const PR_SCOPE: RunToolScope = {
+  toolSet: "prReview",
+  target: { kind: "pr", host: "github.com", repo: "acme/app", number: 7 },
+};
+
+const neverSpawn = () => Promise.reject(new Error("argv process runner must not be called for a run() driver"));
+
+/** Builds a driver that implements `run(job)` itself, with no `args` or `parse`. */
+function customDriver(
+  harness: AgentHarness,
+  run: (job: DriverRunJob) => Promise<AgentOutcome>,
+  extra: Partial<HeadlessDriver> = {},
+): HeadlessDriver {
+  return {
+    harness,
+    command: `fake-${harness}`,
+    label: `Custom ${harness}`,
+    capabilities: HEADLESS_CAPABILITIES[harness],
+    run,
+    ...extra,
+  };
+}
+
+const okOutcome = (over: Partial<AgentOutcome> = {}): AgentOutcome => ({
+  ok: true,
+  error: null,
+  result: "done",
+  output: undefined,
+  sessionId: null,
+  costUsd: null,
+  usage: [],
+  ...over,
+});
+
+describe("headless executor seam", () => {
+  it("delegates to driver.run() with cwd, readDirs, prompt, input, timeout, env, signal and onSessionId", async () => {
+    const seen: DriverRunJob[] = [];
+    const sessionIds: string[] = [];
+    const controller = new AbortController();
+    const driver = customDriver(
+      "codex",
+      async (job) => {
+        seen.push(job);
+        job.onSessionId?.(SESSION_ID);
+        // A second callback or outcome.sessionId must not fire the caller's callback twice.
+        job.onSessionId?.("00000000-0000-4000-8000-000000000000");
+        return okOutcome({ result: "hello", sessionId: SESSION_ID });
+      },
+      { capabilities: { ...HEADLESS_CAPABILITIES.codex, presetSessionId: false } },
+    );
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn });
+
+    const outcome = await executor.run(driver, {
+      cli: "/opt/custom",
+      cwd: "/work",
+      readDirs: ["/shots/a", "/shots/b"],
+      prompt: "do the work",
+      timeoutMs: 12_345,
+      env: { EXTRA_FLAG: "1" },
+      signal: controller.signal,
+      onSessionId: (id) => sessionIds.push(id),
+      input: {
+        access: "read-only",
+        budgetUsd: 2,
+        sessionId: "",
+        model: "m1",
+        effort: "high",
+        defaultBranch: "main",
+      },
+    });
+
+    expect(outcome).toMatchObject({ ok: true, result: "hello", sessionId: SESSION_ID });
+    expect(sessionIds).toEqual([SESSION_ID]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      cli: "/opt/custom",
+      cwd: "/work",
+      readDirs: ["/shots/a", "/shots/b"],
+      prompt: "do the work",
+      timeoutMs: 12_345,
+      signal: controller.signal,
+      env: { EXTRA_FLAG: "1" },
+    });
+    expect(seen[0]!.runTools).toBeUndefined();
+    expect(seen[0]!.input.readDirs).toEqual(["/shots/a", "/shots/b"]);
+  });
+
+  it("reports outcome.sessionId via onSessionId when driver.run() didn't stream it earlier", async () => {
+    const sessionIds: string[] = [];
+    const driver = customDriver("codex", async () => okOutcome({ sessionId: SESSION_ID }), {
+      capabilities: { ...HEADLESS_CAPABILITIES.codex, presetSessionId: false },
+    });
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn });
+    await executor.run(driver, {
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 5_000,
+      onSessionId: (id) => sessionIds.push(id),
+      input: { access: "edit", budgetUsd: 1, sessionId: "", model: null, defaultBranch: "main" },
+    });
+    expect(sessionIds).toEqual([SESSION_ID]);
+  });
+
+  it("passes readDirs to Claude Code's agentArgs as --add-dir when no args override is set", async () => {
+    const seenArgs: string[][] = [];
+    const executor = createHeadlessExecutor({
+      runAgent: async (job) => {
+        seenArgs.push(job.args);
+        return JSON.stringify({ type: "result", subtype: "success", result: "ok" });
+      },
+    });
+    await executor.run(claudeDriver, {
+      cli: null,
+      cwd: "/work",
+      readDirs: ["/shots/1", "/shots/2"],
+      prompt: "review",
+      timeoutMs: 5_000,
+      input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
+    });
+    expect(seenArgs[0]).toEqual(
+      agentArgs({
+        access: "read-only",
+        budgetUsd: 1,
+        sessionId: SESSION_ID,
+        model: null,
+        defaultBranch: null,
+        readDirs: ["/shots/1", "/shots/2"],
+      }),
+    );
+    const idx = seenArgs[0]!.indexOf("--add-dir");
+    expect(seenArgs[0]!.slice(idx, idx + 3)).toEqual(["--add-dir", "/shots/1", "/shots/2"]);
+  });
+
+  it("mints run tools only when requested, passes url/token/configPath, and revokes on success or failure", async () => {
+    const tokens = createRunTokens();
+    const mintedIds: Array<{ runId: string; ttlMs: number }> = [];
+    const executor = createHeadlessExecutor({
+      runAgent: neverSpawn,
+      runTools: {
+        mint: (runId, scope, ttlMs) => {
+          mintedIds.push({ runId, ttlMs });
+          const { token, revoke } = tokens.mint(runId, scope, ttlMs);
+          return { url: "http://127.0.0.1:4317/mcp/run", token, revoke };
+        },
+      },
+    });
+
+    // No runTools on the job -> nothing minted.
+    const plainDriver = customDriver("claude-code", async (job) => {
+      expect(job.runTools).toBeUndefined();
+      expect(job.env).toEqual({});
+      return okOutcome();
+    });
+    await executor.run(plainDriver, {
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 10_000,
+      input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
+    });
+    expect(mintedIds).toHaveLength(0);
+    expect(tokens.size()).toBe(0);
+
+    // With runTools on a driver that does not take token via env (Claude Code).
+    let configPath = "";
+    const toolDriver = customDriver("claude-code", async (job) => {
+      expect(job.runTools).toBeDefined();
+      configPath = job.runTools!.configPath;
+      expect(tokens.resolve(job.runTools!.token)).not.toBeNull();
+      expect(existsSync(configPath)).toBe(true);
+      const otherAccess = process.platform === "win32" ? 0 : statSync(configPath).mode & 0o077;
+      expect(otherAccess).toBe(0);
+      const parsed = JSON.parse(readFileSync(configPath, "utf8"));
+      expect(parsed.mcpServers[RUN_SERVER_NAME]).toEqual({
+        type: "http",
+        url: "http://127.0.0.1:4317/mcp/run",
+        headers: { Authorization: `Bearer ${job.runTools!.token}` },
+      });
+      expect(job.env.MCP_CONNECTION_NONBLOCKING).toBe("false");
+      expect(job.env[RUN_TOKEN_ENV]).toBeUndefined();
+      return okOutcome();
+    });
+    await executor.run(toolDriver, {
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 60_000,
+      runTools: { runId: "run-1", scope: PR_SCOPE },
+      input: {
+        access: "read-only",
+        untrusted: true,
+        budgetUsd: 1,
+        sessionId: SESSION_ID,
+        model: null,
+        defaultBranch: null,
+      },
+    });
+    expect(mintedIds).toEqual([{ runId: "run-1", ttlMs: 60_000 + 5 * 60_000 }]);
+    expect(tokens.size()).toBe(0);
+    expect(existsSync(dirname(configPath))).toBe(false);
+
+    // On a runTokenFromEnv driver (Codex) that throws (abort / timeout) -> token is still revoked and config deleted.
+    let codexConfig = "";
+    const failingDriver = customDriver(
+      "codex",
+      async (job) => {
+        codexConfig = job.runTools!.configPath;
+        expect(job.env[RUN_TOKEN_ENV]).toBe(job.runTools!.token);
+        expect(tokens.resolve(job.runTools!.token)).not.toBeNull();
+        throw new Error("timed out");
+      },
+      { runTokenFromEnv: true },
+    );
+    await expect(
+      executor.run(failingDriver, {
+        cli: null,
+        cwd: "/work",
+        prompt: "p",
+        timeoutMs: 5_000,
+        runTools: { scope: PR_SCOPE },
+        input: { access: "read-only", budgetUsd: 1, sessionId: "", model: null, defaultBranch: null },
+      }),
+    ).rejects.toThrow("timed out");
+    expect(tokens.size()).toBe(0);
+    expect(existsSync(dirname(codexConfig))).toBe(false);
+  });
+
+  it("refuses runTools when the executor was built without a minter", async () => {
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn });
+    const driver = customDriver("claude-code", async () => okOutcome());
+    await expect(
+      executor.run(driver, {
+        cli: null,
+        cwd: "/work",
+        prompt: "p",
+        timeoutMs: 5_000,
+        runTools: { scope: PR_SCOPE },
+        input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
+      }),
+    ).rejects.toThrow("The board's run tools aren't available to the runner");
+  });
+});
+
+describe("a custom run() driver works at every call site", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  let repo: ReturnType<typeof createGitFixture>;
+  beforeEach(() => {
+    repo = createGitFixture();
+  }, PROCESS_TEST_TIMEOUT);
+  afterEach(() => repo.cleanup());
+
+  const checklistDir = mkdtempSync(join(tmpdir(), "seam-checklist-"));
+  writeFileSync(join(checklistDir, "package.json"), JSON.stringify({ packageManager: "pnpm@11.2.0" }));
+  writeFileSync(join(checklistDir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  afterAll(() => rmSync(checklistDir, { recursive: true, force: true }));
+
+  it("structuredRun passes readDirs, signal and timeout to a run() driver", async () => {
+    const seen: DriverRunJob[] = [];
+    const controller = new AbortController();
+    const driver = customDriver("codex", async (job) => {
+      seen.push(job);
+      return okOutcome({ output: { answer: "yes" }, costUsd: 0.02 });
+    });
+    const out = await runStructured({
+      executor: createHeadlessExecutor({ runAgent: neverSpawn }),
+      driver,
+      cli: "/opt/codex",
+      cwd: "/w",
+      readDirs: ["/extra"],
+      prompt: "check",
+      timeoutMs: 7_500,
+      signal: controller.signal,
+      input: {
+        access: "read-only",
+        isolated: true,
+        ephemeral: true,
+        budgetUsd: 1,
+        sessionId: "",
+        model: "m",
+        defaultBranch: null,
+        outputSchema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"] },
+      },
+      schema: z.object({ answer: z.string() }),
+      what: "check",
+    });
+    expect(out).toEqual({ output: { answer: "yes" }, costUsd: 0.02, usage: [] });
+    expect(seen[0]).toMatchObject({ cwd: "/w", readDirs: ["/extra"], timeoutMs: 7_500, signal: controller.signal });
+  });
+
+  it("board reviewer routes both Claude Code and non-Claude providers through driver.run() with readDirs", async () => {
+    const seen: Array<{ harness: AgentHarness; readDirs: readonly string[]; cwd: string }> = [];
+    const executor = createHeadlessExecutor({
+      runAgent: neverSpawn,
+      driverFor: (harness) =>
+        customDriver(harness, async (job) => {
+          seen.push({ harness, readDirs: job.readDirs, cwd: job.cwd });
+          return okOutcome({ output: { summary: `Clean from ${harness}`, findings: [] }, costUsd: 0.1 });
+        }),
+    });
+    const review = createHeadlessReviewer(executor);
+
+    const claudeOut = await review({
+      provider: "claude-code",
+      cli: null,
+      cwd: "/repo",
+      prompt: "review claude",
+      budgetUsd: 1.5,
+      model: "sonnet",
+      addDirs: ["/data/shots/1"],
+    });
+    const codexOut = await review({
+      provider: "codex",
+      cli: null,
+      cwd: "/repo",
+      prompt: "review codex",
+      budgetUsd: 1.5,
+      model: "gpt-5.5",
+      addDirs: ["/data/shots/1", "/data/shots/2"],
+    });
+
+    expect(claudeOut.summary).toBe("Clean from claude-code");
+    expect(codexOut.summary).toBe("Clean from codex");
+    expect(seen).toEqual([
+      { harness: "claude-code", readDirs: ["/data/shots/1"], cwd: "/repo" },
+      { harness: "codex", readDirs: ["/data/shots/1", "/data/shots/2"], cwd: "/repo" },
+    ]);
+  });
+
+  it("board reviewer passes readDirs as --add-dir on Claude Code's argv path", async () => {
+    const seenArgs: string[][] = [];
+    const review = createHeadlessReviewer(async (job) => {
+      seenArgs.push(job.args);
+      return JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        structured_output: { summary: "ok", findings: [] },
+      });
+    });
+    await review({
+      provider: "claude-code",
+      cli: null,
+      cwd: "/repo",
+      prompt: "p",
+      budgetUsd: 2,
+      model: "sonnet",
+      effort: "high",
+      addDirs: ["/shots/t1"],
+    });
+    expect(seenArgs[0]).toEqual(headlessArgs(2, "sonnet", "high", ["/shots/t1"]));
+  });
+
+  it("issue import routes Claude GitHub, Claude ticket and Codex GitHub imports through driver.run()", async () => {
+    const seen: Array<{
+      harness: AgentHarness;
+      env: Record<string, string>;
+      access: string;
+      tools?: readonly string[];
+    }> = [];
+    const executor = createHeadlessExecutor({
+      runAgent: neverSpawn,
+      driverFor: (harness) =>
+        customDriver(harness, async (job) => {
+          seen.push({ harness, env: job.env, access: job.input.access, tools: job.input.tools });
+          return okOutcome({
+            output: { found: true, title: `Imported via ${harness}`, description: "Details", labels: ["bug"] },
+            costUsd: 0.01,
+          });
+        }),
+    });
+    const runImport = createHeadlessImporter(executor);
+    const ghIssue: IssueSource = {
+      kind: "issue",
+      repo: "acme/app",
+      number: 9,
+      url: "https://github.com/acme/app/issues/9",
+      title: "Bug",
+      body: "Body",
+      labels: ["bug"],
+    };
+    const ticket: IssueSource = {
+      kind: "ticket",
+      key: "ENG-9",
+      url: "https://tracker.example.com/ENG-9",
+      system: { name: "Jira", importInstructions: "Read it" },
+    };
+    const base = {
+      cli: null,
+      cwd: tmpdir(),
+      model: "haiku",
+      budgetUsd: 0.2,
+      boardLabels: [],
+      importTools: [],
+      denyTools: [],
+    };
+
+    expect((await runImport({ ...base, provider: "claude-code", source: ghIssue })).title).toBe(
+      "Imported via claude-code",
+    );
+    expect(
+      (
+        await runImport({
+          ...base,
+          provider: "claude-code",
+          source: ticket,
+          importTools: ["mcp__jira__get_issue"],
+          denyTools: ["mcp__jira__create*"],
+        })
+      ).title,
+    ).toBe("Imported via claude-code");
+    expect((await runImport({ ...base, provider: "codex", source: ghIssue })).title).toBe("Imported via codex");
+
+    expect(seen).toEqual([
+      { harness: "claude-code", env: {}, access: "none", tools: undefined },
+      {
+        harness: "claude-code",
+        env: { MCP_CONNECTION_NONBLOCKING: "false" },
+        access: "read-only",
+        tools: ["mcp__jira__get_issue"],
+      },
+      { harness: "codex", env: {}, access: "read-only", tools: undefined },
+    ]);
+  });
+
+  it("issue import keeps Claude Code's importArgs byte-for-byte on the argv path", async () => {
+    const seen: Array<{ args: string[]; env?: Record<string, string> }> = [];
+    const runImport = createHeadlessImporter(async (job) => {
+      seen.push({ args: job.args, env: job.env });
+      return JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        structured_output: { found: true, title: "Fix crash", description: "Steps", labels: [] },
+      });
+    });
+    const ghIssue: IssueSource = {
+      kind: "issue",
+      repo: "acme/app",
+      number: 9,
+      url: "https://github.com/acme/app/issues/9",
+      title: "Bug",
+      body: "Body",
+      labels: [],
+    };
+    await runImport({
+      provider: "claude-code",
+      cli: null,
+      cwd: tmpdir(),
+      model: "haiku",
+      effort: "low",
+      budgetUsd: 0.25,
+      source: ghIssue,
+      boardLabels: [],
+      importTools: [],
+      denyTools: [],
+    });
+    expect(seen[0]!.args).toEqual(
+      importArgs({ model: "haiku", effort: "low", budgetUsd: 0.25, source: ghIssue, settingsPath: null }),
+    );
+    expect(seen[0]!.env).toBeUndefined();
+  });
+
+  it("settings Ask and project checklist run through the shared executor's driver.run()", async () => {
+    const called: string[] = [];
+    const h = createTestHarness({
+      integrations: {
+        runAgent: neverSpawn,
+        driverFor: (harness) =>
+          customDriver(harness, async (job) => {
+            if (job.prompt.includes("find a setting")) {
+              called.push("ask");
+              return okOutcome({
+                output: { settingId: "autopilot.engine.quiet-hours", answer: "Use quiet hours." },
+                costUsd: 0.003,
+              });
+            }
+            called.push("checklist");
+            return okOutcome({
+              output: {
+                checks: [
+                  {
+                    label: "pnpm 11",
+                    program: "pnpm",
+                    args: ["--version"],
+                    exitCode: 0,
+                    minVersion: "11",
+                    stdoutMatches: null,
+                    fix: null,
+                  },
+                ],
+              },
+              costUsd: 0.005,
+            });
+          }),
+      },
+    });
+    h.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
+
+    const askRes = await h.request("/api/settings/ask", {
+      method: "POST",
+      json: {
+        question: "How do I pause at night?",
+        entries: [
+          {
+            id: "autopilot.engine.quiet-hours",
+            title: "Quiet hours",
+            description: "No agent runs start in this window.",
+            location: "Autopilot",
+            keywords: [],
+          },
+        ],
+      },
+    });
+    expect((await askRes.json()) as AskSettingsResult).toEqual({
+      ok: true,
+      settingId: "autopilot.engine.quiet-hours",
+      answer: "Use quiet hours.",
+      costUsd: 0.003,
+    });
+
+    const project = h.services.projects.create({ title: "App", workspaceRoot: checklistDir });
+    const genRes = await h.request(`/api/projects/${project.id}/checklist/generate`, { method: "POST" });
+    expect(genRes.status).toBe(202);
+    await vi.waitFor(async () => {
+      const view = (await (await h.request(`/api/projects/${project.id}/checklist`)).json()) as ProjectChecklistView;
+      expect(view.generation.state).toBe("idle");
+      expect(view.checklist?.checks).toHaveLength(1);
+    });
+    expect(called).toEqual(["ask", "checklist"]);
+  });
+
+  it("Autopilot runner supports a run() driver with session callback, run tools, abort and timeout", async () => {
+    const h = createTestHarness();
+    h.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+    });
+    const project = h.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
+    const task = h.services.tasks.create({
+      projectId: project.id,
+      title: "Add seam",
+      plan: { phases: [{ title: "Build", steps: [{ title: "a" }] }] },
+    });
+    const tokens = createRunTokens();
+    const seen: DriverRunJob[] = [];
+    let abortable = false;
+    let tokenLiveDuringRun = false;
+    const executor = createHeadlessExecutor({
+      runAgent: neverSpawn,
+      runTools: {
+        mint: (runId, scope, ttlMs) => {
+          const { token, revoke } = tokens.mint(runId, scope, ttlMs);
+          return { url: "http://127.0.0.1:4317/mcp/run", token, revoke };
+        },
+      },
+      driverFor: (harness) =>
+        customDriver(
+          harness,
+          async (job) => {
+            seen.push(job);
+            if (abortable) {
+              return new Promise<AgentOutcome>((_resolve, reject) => {
+                job.signal?.addEventListener(
+                  "abort",
+                  () => reject(job.signal?.reason instanceof Error ? job.signal.reason : new Error("aborted")),
+                  { once: true },
+                );
+              });
+            }
+            tokenLiveDuringRun = Boolean(job.runTools && tokens.resolve(job.runTools.token) !== null);
+            job.onSessionId?.(SESSION_ID);
+            return okOutcome({
+              result: "reviewed",
+              output: { summary: "Looks good", issues: [] },
+              sessionId: SESSION_ID,
+              costUsd: 0.12,
+            });
+          },
+          { runTokenFromEnv: harness === "codex" },
+        ),
+    });
+
+    const runner = createAutopilotRunner({
+      services: () => h.services,
+      t3: {
+        status: () => ({
+          detected: false,
+          origin: null,
+          environmentId: null,
+          label: null,
+          liveStatus: "off",
+          error: null,
+        }),
+        test: async () => {
+          throw new Error("no T3");
+        },
+        launchTaskThread: async () => {
+          throw new Error("no T3");
+        },
+        sendToThread: async () => {},
+        threadWorkspace: async () => null,
+        retryPreparation: async () => {},
+      },
+      worktreesDir: repo.worktrees,
+      executor,
+      log: { warn: () => {} },
+    });
+
+    const makeRun = (): AutopilotRun => ({
+      id: randomUUID(),
+      automation: "review-prs",
+      taskId: task.id,
+      projectId: project.id,
+      dedupeKey: "k",
+      status: "running",
+      summary: "review",
+      dryRun: false,
+      runner: null,
+      sessionId: null,
+      threadUrl: null,
+      worktreePath: null,
+      costUsd: null,
+      detail: null,
+      exitCode: null,
+      error: null,
+      deferred: null,
+      needsAttention: false,
+      dismissedAt: null,
+      output: null,
+      model: null,
+      createdAt: "2026-10-17T00:00:00.000Z",
+      startedAt: "2026-10-17T00:00:00.000Z",
+      finishedAt: null,
+      updatedAt: "2026-10-17T00:00:00.000Z",
+    });
+
+    // 1. Codex run with runTools, session id callback, timeoutMinutes.
+    const patched: Array<{ sessionId?: string | null }> = [];
+    const res = await runner.start(
+      {
+        run: makeRun(),
+        prompt: "Review it",
+        operation: "taskRun",
+        options: { runner: "headless", timeoutMinutes: 7, modelChoice: { provider: "codex", model: "gpt-5.5-codex" } },
+        access: "read-only",
+        outputSchema: PR_REVIEW_OUTPUT_SCHEMA,
+        runTools: PR_SCOPE,
+      },
+      (p) => patched.push(p),
+    );
+    expect(res).toMatchObject({
+      runner: "headless",
+      sessionId: SESSION_ID,
+      costUsd: 0.12,
+      output: { summary: "Looks good", issues: [] },
+    });
+    expect(patched.some((p) => p.sessionId === SESSION_ID)).toBe(true);
+    expect(seen[0]!.timeoutMs).toBe(7 * 60_000);
+    expect(seen[0]!.runTools?.url).toBe("http://127.0.0.1:4317/mcp/run");
+    expect(seen[0]!.env[RUN_TOKEN_ENV]).toBe(seen[0]!.runTools?.token);
+    expect(tokenLiveDuringRun).toBe(true);
+    expect(tokens.size()).toBe(0);
+
+    // 2. Abort signal propagates to driver.run() and revokes runTools.
+    abortable = true;
+    const stop = new AbortController();
+    const pending = runner.start(
+      {
+        run: makeRun(),
+        prompt: "Wait",
+        operation: "taskRun",
+        options: { runner: "headless", modelChoice: { provider: "codex", model: "gpt-5.5-codex" } },
+        access: "read-only",
+        runTools: PR_SCOPE,
+        signal: stop.signal,
+      },
+      () => {},
+    );
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(tokens.size()).toBe(1);
+    stop.abort(new Error("cancelled by test"));
+    await expect(pending).rejects.toThrow("cancelled by test");
+    expect(tokens.size()).toBe(0);
+  });
+});

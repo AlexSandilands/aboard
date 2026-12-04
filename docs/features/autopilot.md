@@ -2116,7 +2116,24 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
 #### Headless drivers
 
 Each harness has a `HeadlessDriver` (`integrations/headlessAgent.ts` for Claude Code, `integrations/headlessDrivers.ts`
-for the others): the argv, a parser that turns its output into an outcome, and what it can be held to.
+for the others): either a one-shot CLI (`args` + `parse`) or a driver that implements `run(job)` itself for a
+conversation protocol, plus what it can be held to. Every headless call goes through one `HeadlessExecutor` seam
+(`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
+minter and handed to every caller: the Autopilot runner (`autopilot/runner.ts`), the board reviewer
+(`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
+(`settingsAsk.ts`) and project checklists (`projectChecklist.ts`). For an argv driver, the executor runs
+`withDriverArgs` + `runAgent` + `parse` (preserving Claude Code's tighter `headlessArgs` and `importArgs` where a
+caller passes an `args` override); for a driver with `run(job)`, it hands over a `DriverRunJob` carrying `cwd`,
+`readDirs`, `prompt`, `input`, `timeoutMs`, `env`, `signal`, `onSessionId` and any minted `runTools`, and returns its
+`AgentOutcome`.
+
+- **`readDirs`.** Folders outside `cwd` a run may read, such as the board reviewer's task screenshot folders. The
+  board reviewer passes them on every provider (`HeadlessRunJob.readDirs`), and Claude Code turns them into
+  `--add-dir`.
+- **Conformance suite.** `integrations/headlessDrivers.conformance.test.ts` runs one parameterised outcome-level suite
+  against a real fake CLI for every driver in `HEADLESS_DRIVERS` (valid, invalid, missing and duplicate structured
+  output; abort; timeout; early exit; a bad model; the session id; and refusals for every capability graded `no`),
+  without re-testing argv. Any new driver added to `HEADLESS_DRIVERS` has to pass it.
 
 | Capability                                        | Claude Code | Codex          | Copilot CLI | Antigravity |
 | ------------------------------------------------- | ----------- | -------------- | ----------- | ----------- |
@@ -2142,9 +2159,10 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and, when the user chooses it, those that read
   text anyone can write (PR review, GitHub [issue import](issue-import.md)), with a [warning](#capability-warnings).
   Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom automations on a
-  task). The Copilot CLI runs only edit and plain read-only runs. Every operation goes through `headlessDriverFor`: the
-  Autopilot runner, the board reviewer (`headlessReview.ts`), Ask (`settingsAsk.ts`) and issue import
-  (`headlessImport.ts`, through `structuredRun.ts`).
+  task). The Copilot CLI runs only edit and plain read-only runs. Every operation goes through the shared
+  `HeadlessExecutor` (and `headlessDriverFor`): the Autopilot runner, the board reviewer (`headlessReview.ts`), Ask
+  (`settingsAsk.ts`), project checklists (`projectChecklist.ts`) and issue import (`headlessImport.ts`, through
+  `structuredRun.ts`).
 - **Needs.** Each operation's needs are in `OPERATIONS` (contracts `operations.ts`): the board reviewer and Ask need
   `outputSchema` and `readOnly` (isolated read-only, for the user's own diff or question); PR review needs
   `outputSchema`, `untrusted` and `runTools`; issue import needs `outputSchema` and `untrusted` for a GitHub issue (its
@@ -2296,12 +2314,14 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
 - **The scope.** `RunnerRequest.runTools` is `{toolSet, target}` (`mcp/runTokens.ts`): one tool set per kind of
   operation and the one thing it is bound to. The sets are `prReview` (a task's PR) and `repoPrReview` (another person's
   PR), whose target is a PR, and `orchestrate`, whose target is a project (`{ kind: "project", projectId }`).
-- **The token.** `runOnDriver` mints one before the agent starts (`RunTokens.mint`, through the runner's `runTools`
-  dep): 32 random bytes, kept in memory by its SHA-256 only, alive for the run's timeout plus five minutes and never
-  more than a day (`RUN_TOKEN_MAX_TTL_MS`). It writes the MCP config (`runToolsMcpConfig`) to a temp folder of its own
-  outside the worktree, mode 0600, and in a `finally` revokes the token and removes the folder, however the run
-  ended. Only a driver that reads the token from its environment (`runTokenFromEnv`: Codex) gets it there, in
-  `RUN_TOKEN_ENV`. The token is never logged, never in a URL, never on a command line.
+- **The token.** The headless executor (`integrations/headlessExecutor.ts`) mints one before the agent starts
+  (`RunTokens.mint`, wired once in `integrations/index.ts`) whenever a job asks for `runTools`: 32 random bytes, kept
+  in memory by its SHA-256 only, alive for the run's timeout plus five minutes and never more than a day
+  (`RUN_TOKEN_MAX_TTL_MS`). It writes the MCP config (`runToolsMcpConfig`) to a temp folder of its own outside the
+  worktree, mode 0600, and in a `finally` revokes the token and removes the folder, however the run ended. Only a
+  driver that reads the token from its environment (`runTokenFromEnv`: Codex) gets it there, in `RUN_TOKEN_ENV`; a
+  driver implementing `run(job)` receives `{ url, token, configPath }` directly. Callers that ask for no run tools get
+  none. The token is never logged, never in a URL, never on a command line.
 - **The endpoint.** `POST /mcp/run` with `Authorization: Bearer <run token>` (`mcp/runTools.ts`): stateless
   streamable HTTP like `/mcp`, but each request gets a server with only its grant's tools. A missing, unknown,
   revoked or expired token gets 401 without the token in the answer; the board's own API token is neither needed nor
@@ -2792,8 +2812,10 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/pushGuard.ts` | The worktree's push guard: the config and folder guards, the probe that picks one, the hash check |
 | `apps/server/src/autopilot/pushCheck.ts` | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch |
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
-| `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, the driver interface |
+| `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob` |
 | `apps/server/src/integrations/headlessDrivers.ts` | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code |
+| `apps/server/src/integrations/headlessExecutor.ts` | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs` |
+| `apps/server/src/integrations/headlessDrivers.conformance.test.ts` | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts` | Run tools: the tokens, `/mcp/run` and the tool sets |
 | `apps/server/src/integrations/gitHost.ts`, `githubReads.ts` | `GitHost`, the paging helpers, and GitHub's reads |
 | `apps/server/src/integrations/gitHosts.ts` | The `GitHosts` registry and `gitHostActions`, what `ctx.gitHosts` is |

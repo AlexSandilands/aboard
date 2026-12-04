@@ -7,6 +7,7 @@ import {
   taskLabel,
   epicBranchName,
   planningSessionLabel,
+  type AgentHarness,
   type AutopilotRun,
   type StartSessionInput,
   type Project,
@@ -45,7 +46,8 @@ import { createPrMerges } from "./prMerge.ts";
 import { createPrPoller } from "./prPoller.ts";
 import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./mergeTaskPr.ts";
-import type { RunAgent } from "./headlessAgent.ts";
+import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
+import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import type { RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
@@ -155,6 +157,10 @@ export interface IntegrationOverrides {
   autopilotGit?: RunGit;
   /** Runs one headless Autopilot agent (`claude -p`) to the end. */
   runAgent?: RunAgent;
+  /** Replaces the shared headless executor used by every headless call site (tests). */
+  headlessExecutor?: HeadlessExecutor;
+  /** Overrides which driver handles a harness in the shared headless executor (tests). */
+  driverFor?: (harness: AgentHarness) => HeadlessDriver;
   /** Replaces the Autopilot catalogue (read by the services, see createContext). */
   automations?: readonly Automation[];
   /** Runs custom automations' shell commands (read by the services, see createContext). */
@@ -216,6 +222,20 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     gitHost: overrides.gitHost ? () => overrides.gitHost! : (host) => hosts.forHost(host),
     services: deps.services,
   };
+  // Built once and handed to every headless caller: runner, board reviewer, issue import, Ask and checklists.
+  const headless =
+    overrides.headlessExecutor ??
+    createHeadlessExecutor({
+      ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
+      runTools: {
+        mint: (runId, scope, ttlMs) => {
+          const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
+          return { url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`, token, revoke };
+        },
+      },
+      ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
+      ...(overrides.log ? { log: overrides.log } : {}),
+    });
   const isRunner = deps.config.role === "runner";
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
@@ -250,6 +270,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const reviews = createReviewFallbacks({
     services: deps.services,
     t3,
+    executor: headless,
     // Unknown until the machine has answered once: then it is taken to, as every machine on this version does.
     reviewsThere: (machineId) => machines.can(machineId, "runs") !== false,
     ...(deps.config.role === "runner"
@@ -263,13 +284,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const importer = createIssueImporter({
     services: deps.services,
     issues: gitHostIssues(hosts),
+    executor: headless,
     ...(overrides.runImport ? { runImport: overrides.runImport } : {}),
     ...(overrides.listMcpServers ? { listMcpServers: overrides.listMcpServers } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const settingsAsker = createSettingsAsker({
     services: deps.services,
-    ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
+    executor: headless,
   });
   const backup = createBackupIntegration({
     services: deps.services,
@@ -430,17 +452,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3,
       worktreesDir: deps.config.worktreesDir,
       gate: repoGate,
+      executor: headless,
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
-      ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
       sessionLinked: refreshSession,
       boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       ...(isRunner ? { machine: thisMachine } : {}),
-      runTools: {
-        mint: (runId, scope, ttlMs) => {
-          const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
-          return { url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`, token, revoke };
-        },
-      },
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   /**
@@ -582,7 +598,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     generator: createChecklistGenerator({
       services: deps.services,
       bus: deps.bus,
-      ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
+      executor: headless,
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bus: deps.bus,

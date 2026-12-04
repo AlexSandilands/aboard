@@ -25,21 +25,17 @@ import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
   boardMcpConfig,
-  mcpWaitEnv,
-  runToolsMcpConfig,
-  runHeadlessAgent,
   type AgentArgsInput,
   type AgentOutcome,
   type HeadlessDriver,
   type RunAgent,
 } from "../integrations/headlessAgent.ts";
+import { driverNeeds, headlessDriverFor, type DriverNeeds } from "../integrations/headlessDrivers.ts";
 import {
-  driverNeeds,
-  driverStdin,
-  headlessDriverFor,
-  withDriverArgs,
-  type DriverNeeds,
-} from "../integrations/headlessDrivers.ts";
+  createHeadlessExecutor,
+  type HeadlessExecutor,
+  type RunToolsMinter,
+} from "../integrations/headlessExecutor.ts";
 import {
   isT3Unavailable,
   t3Unavailable,
@@ -48,7 +44,6 @@ import {
   type ThreadWorkspace,
 } from "../integrations/t3.ts";
 import type { Logger } from "../integrations/util.ts";
-import { RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
 import {
   armPushGuard,
@@ -99,6 +94,7 @@ export function headlessRun(
   task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
   settings: OperationSettings,
   needs: DriverNeeds,
+  driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
 ): { driver: HeadlessDriver; resolved: ResolvedModel; note: string } {
   const resolved = resolveOperationModel(
     request.operation,
@@ -107,7 +103,7 @@ export function headlessRun(
   );
   if (!resolved.ok) throw new Error(resolved.reason);
   const note = [resolved.note, describeResolution(resolved)].filter(Boolean).join("\n");
-  return { driver: headlessDriverFor(resolved.provider), resolved, note };
+  return { driver: driverFor(resolved.provider), resolved, note };
 }
 
 /**
@@ -134,8 +130,6 @@ export const T3_RETRY_MS = 15_000;
  * a `git fetch`). Past it the gate is released and the run goes on as if the workspace were ready.
  */
 export const T3_PREPARE_MS = 3 * 60_000;
-/** How much longer than its timeout a run's tools stay usable: the run is stopped at its timeout and revokes them. */
-const RUN_TOOLS_GRACE_MS = 5 * 60_000;
 
 /** How often a launch looks at whether T3 has prepared the workspace. */
 export const T3_PREPARE_POLL_MS = 2_000;
@@ -196,6 +190,9 @@ export function createAutopilotRunner(deps: {
   runGit?: RunGit;
   /** The per-repository fetch gate, shared with whatever else fetches in the same checkouts (the engine's actions). */
   gate?: RepoGate;
+  /** Runs headless jobs on any driver (built once in integrations/index.ts). */
+  executor?: HeadlessExecutor;
+  /** Test convenience when `executor` isn't passed: process runner for argv drivers. */
   runAgent?: RunAgent;
   newSessionId?: () => string;
   /** A headless session was just linked to its task, so the board can read its state at once. */
@@ -208,13 +205,8 @@ export function createAutopilotRunner(deps: {
    * have no registration for it (or one for a board on the same machine).
    */
   machine?: () => { id: string; name: string } | null;
-  /**
-   * Mints a run's board-served tools (`request.runTools`): the `/mcp/run` URL, the run's token for it, and how to
-   * revoke the token when the run ends.
-   */
-  runTools?: {
-    mint: (runId: string, scope: RunToolScope, ttlMs: number) => { url: string; token: string; revoke: () => void };
-  };
+  /** Test convenience when `executor` isn't passed: mints a run's board-served tools (`/mcp/run`). */
+  runTools?: RunToolsMinter;
   /** How the push guard asks the agent's git whether it runs config-based hooks (armPushGuard). */
   probeHooks?: ProbeHooks;
   log?: Logger;
@@ -223,9 +215,15 @@ export function createAutopilotRunner(deps: {
   // branch, a launch from the dialog) doesn't queue behind them: a hold can last minutes.
   const gate = deps.gate ?? createRepoGate();
   const runGit = gateFetches(deps.runGit ?? defaultRunGit, gate);
-  const runAgent = deps.runAgent ?? runHeadlessAgent;
   const newSessionId = deps.newSessionId ?? randomUUID;
   const log = deps.log ?? console;
+  const executor =
+    deps.executor ??
+    createHeadlessExecutor({
+      ...(deps.runAgent ? { runAgent: deps.runAgent } : {}),
+      ...(deps.runTools ? { runTools: deps.runTools } : {}),
+      log,
+    });
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
 
   /**
@@ -484,15 +482,22 @@ export function createAutopilotRunner(deps: {
     link: (harness: AgentHarness, sessionId: string) => void,
   ): Promise<{ outcome: AgentOutcome; sessionId: string | null }> => {
     const access = request.access ?? "edit";
-    const plan = headlessRun(request, options, task, settings, {
-      access,
-      outputSchema: request.outputSchema,
-      untrusted: request.untrustedInput,
-      tools: request.tools,
-      deniedTools: request.deniedTools,
-      unguarded: !where.pushGuard,
-      runTools: Boolean(request.runTools),
-    });
+    const plan = headlessRun(
+      request,
+      options,
+      task,
+      settings,
+      {
+        access,
+        outputSchema: request.outputSchema,
+        untrusted: request.untrustedInput,
+        tools: request.tools,
+        deniedTools: request.deniedTools,
+        unguarded: !where.pushGuard,
+        runTools: Boolean(request.runTools),
+      },
+      (harness) => executor.driverFor(harness),
+    );
     const { driver, resolved } = plan;
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;
@@ -509,7 +514,6 @@ export function createAutopilotRunner(deps: {
     // Before the agent starts: the guard as written, and the way the agent's own git will run it.
     const armed = guard ? await armPushGuard(guard, probeHooks) : null;
     if (armed?.replaced) guardReplaced(task, update);
-    const tools = request.runTools ? await mintRunTools(request.run.id, request.runTools, options) : null;
     // The window the push check reads the clone's reflog in: from just before the agent starts to after it ends.
     let pushStart: PushCheckStart | null = null;
     if (task && where.pushTo && access === "edit") {
@@ -523,11 +527,6 @@ export function createAutopilotRunner(deps: {
       }
     }
     try {
-      const env = {
-        ...(armed ? armed.env : {}),
-        ...mcpWaitEnv({ access, untrusted: request.untrustedInput, tools: request.tools, runTools: Boolean(tools) }),
-        ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
-      };
       const argsInput: AgentArgsInput = {
         access,
         budgetUsd: options.budgetUsd,
@@ -542,33 +541,19 @@ export function createAutopilotRunner(deps: {
         ...(request.untrustedInput ? { untrusted: true } : {}),
         ...(where.boardMcpConfig ? { boardMcpConfig: where.boardMcpConfig } : {}),
         ...(where.ownMcp ? { ownMcp: where.ownMcp } : {}),
-        ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
         ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
       };
-      const stdout = await withDriverArgs(driver, argsInput, (args) =>
-        runAgent({
-          cli: harnessCliSetting(settings, driver.harness),
-          command: driver.command,
-          label: driver.label,
-          cwd: where.cwd,
-          prompt: driverStdin(driver, where.prompt),
-          timeoutMs: options.timeoutMinutes * 60_000,
-          ...(Object.keys(env).length > 0 ? { env } : {}),
-          ...(request.signal ? { signal: request.signal } : {}),
-          ...(driver.sessionIdOf
-            ? {
-                onStdoutLine: (line: string) => {
-                  const id = driver.sessionIdOf?.(line);
-                  if (id) found(id);
-                },
-              }
-            : {}),
-          args,
-        }),
-      );
-      const outcome = driver.parse(stdout, request.outputSchema);
-      // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
-      if (outcome.sessionId && !driver.capabilities.presetSessionId) found(outcome.sessionId);
+      const outcome = await executor.run(driver, {
+        cli: harnessCliSetting(settings, driver.harness),
+        cwd: where.cwd,
+        prompt: where.prompt,
+        input: argsInput,
+        timeoutMs: options.timeoutMinutes * 60_000,
+        ...(armed ? { env: armed.env } : {}),
+        ...(request.signal ? { signal: request.signal } : {}),
+        onSessionId: found,
+        ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
+      });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
@@ -589,7 +574,6 @@ export function createAutopilotRunner(deps: {
       if (!outcome.ok) throw new Error(`${driver.label} stopped: ${outcome.error ?? "unknown error"}`);
       return { outcome, sessionId };
     } finally {
-      await tools?.release();
       // However the run ended: a hook installer the agent ran may have written over the folder guard's pre-push.
       if (guard) {
         try {
@@ -626,38 +610,6 @@ export function createAutopilotRunner(deps: {
     const note = pushCheckUnknown(unknown);
     log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
     update({ detail: [detail, note].filter(Boolean).join("\n") });
-  };
-
-  /**
-   * A run's board-served tools: a token bound to the run and its scope, living a little longer than the run may, and
-   * the MCP config naming them, in a folder of its own outside the worktree (it carries the token, so the agent's
-   * file tools can't reach it). `release` revokes the token and removes the folder.
-   */
-  const mintRunTools = async (runId: string, scope: RunToolScope, options: RunnerOptions) => {
-    if (!deps.runTools) throw new Error("The board's run tools aren't available to the runner");
-    const minted = deps.runTools.mint(runId, scope, options.timeoutMinutes * 60_000 + RUN_TOOLS_GRACE_MS);
-    let dir: string | null = null;
-    try {
-      dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-run-tools-`));
-      const configPath = join(dir, "mcp.json");
-      await writeFile(configPath, runToolsMcpConfig(minted.url, minted.token), { mode: 0o600 });
-      const folder = dir;
-      return {
-        url: minted.url,
-        token: minted.token,
-        configPath,
-        release: async () => {
-          minted.revoke();
-          await rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
-            log.warn(`[autopilot] couldn't remove ${folder}: ${messageOf(error)}`);
-          });
-        },
-      };
-    } catch (error) {
-      minted.revoke();
-      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => null);
-      throw error;
-    }
   };
 
   const startHeadless = async (

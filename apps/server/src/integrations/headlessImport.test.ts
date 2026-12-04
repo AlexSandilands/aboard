@@ -101,13 +101,11 @@ describe("import arguments", () => {
 });
 
 describe("import environment", () => {
-  it("makes a ticket run connect the user's MCP servers before its first turn, keeping the rest", () => {
-    const env = importEnv("ticket");
-    expect(env?.MCP_CONNECTION_NONBLOCKING).toBe("false");
-    expect(env?.PATH).toBe(process.env.PATH);
+  it("makes a ticket run connect the user's MCP servers before its first turn", () => {
+    expect(importEnv("ticket")).toEqual({ MCP_CONNECTION_NONBLOCKING: "false" });
   });
 
-  it("leaves a GitHub issue run on the server's environment", () => {
+  it("leaves a GitHub issue run on the default environment", () => {
     expect(importEnv("issue")).toBeUndefined();
   });
 });
@@ -336,5 +334,24 @@ describe("finding MCP servers", () => {
       "Importing a ticket needs Claude Code, not Codex",
     );
     expect(jobs).toHaveLength(2);
+  });
+
+  it("names import in Claude Code's failure when structured output is missing", async () => {
+    const run = createIssueImporter(async () =>
+      JSON.stringify({ type: "result", subtype: "success", is_error: false }),
+    );
+    await expect(
+      run({
+        provider: "claude-code",
+        cli: null,
+        cwd: "/tmp",
+        model: "haiku",
+        budgetUsd: 0.1,
+        source: github,
+        boardLabels: [],
+        importTools: [],
+        denyTools: [],
+      }),
+    ).rejects.toThrow("Claude Code's import failed: no import result returned");
   });
 });

@@ -156,6 +156,8 @@ export interface AgentArgsInput {
    * config carries a token, which a CLI given only the URL (Codex) can't send.
    */
   ownMcp?: { url: string; configPath: string; token: boolean };
+  /** Folders outside the working folder the run may read (e.g. a task's screenshots). */
+  readDirs?: readonly string[];
 }
 
 /**
@@ -245,6 +247,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
     ...(readOnly ? ["Edit", "Write", "NotebookEdit"] : []),
     ...pushDenyRules(input.defaultBranch),
     ...(input.deniedTools ?? []),
+    ...(input.readDirs?.length ? ["--add-dir", ...input.readDirs] : []),
     // No MCP servers, and none of the settings the checkout carries: a branch's .claude/settings.json could allow
     // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
     // only the built-in tools it needs are available: a global allow rule for WebFetch or the like finds no tool.
@@ -328,14 +331,49 @@ export interface AgentJob {
   signal?: AbortSignal;
 }
 
-/** One harness's headless CLI: how to call it and how to read what it printed. */
+/** Board-served run tools minted by the headless executor for one run. */
+export interface MintedRunTools {
+  url: string;
+  token: string;
+  configPath: string;
+}
+
+/**
+ * Everything a driver receives when it runs a job itself (`HeadlessDriver.run`). Run-tool minting and cleanup happen
+ * in the executor around the call; the driver receives the minted endpoint and token (when the job asked for run tools)
+ * and never has to revoke them.
+ */
+export interface DriverRunJob {
+  /** The provider's CLI path from Settings → Agents → Providers; null looks it up on PATH. */
+  cli: string | null;
+  cwd: string;
+  /** Folders outside `cwd` the run may read (e.g. a task's screenshot folders). Always present (empty when none). */
+  readDirs: readonly string[];
+  prompt: string;
+  /** The run's parameters: access, budget, session id, model, effort, schema, isolation, tool rules, etc. */
+  input: AgentArgsInput;
+  timeoutMs: number;
+  /** Extra environment variables on top of childEnvironment (push guard, MCP wait, RUN_TOKEN_ENV when applicable). */
+  env: Record<string, string>;
+  /** Ends the agent and what it started when aborted. */
+  signal?: AbortSignal;
+  /** Called as soon as the run learns its session id, for a driver whose CLI picks its own. */
+  onSessionId?: (sessionId: string) => void;
+  /** Present when the job asked for board-served run tools (`/mcp/run`), minted by the executor for this run. */
+  runTools?: MintedRunTools;
+}
+
+/**
+ * One harness's headless driver: either a one-shot CLI (`args` + `parse`, driven by the executor's default path) or a
+ * driver that runs the job itself (`run`, e.g. a conversation protocol like ACP).
+ */
 export interface HeadlessDriver {
   harness: AgentHarness;
   /** Its name on PATH. */
   command: string;
   /**
    * The CLI reads the run tools' token from its environment (RUN_TOKEN_ENV) rather than from a config file. Only then
-   * does the runner put it there, where every process the agent starts would inherit it.
+   * does the executor put it there, where every process the agent starts would inherit it.
    */
   runTokenFromEnv?: boolean;
   /** How runs and errors name it. */
@@ -347,17 +385,25 @@ export interface HeadlessDriver {
    */
   schemaFile?: "strict" | "as-is";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */
-  args(input: AgentArgsInput): string[];
+  args?(input: AgentArgsInput): string[];
   /** What the CLI reads on stdin for the prompt (driverStdin), for one that doesn't take it as plain text. */
   stdin?(prompt: string): string;
   /** The run's outcome; with the run's output schema, its structured output is checked for and read. */
-  parse(stdout: string, outputSchema?: object | null): AgentOutcome;
+  parse?(stdout: string, outputSchema?: object | null): AgentOutcome;
   /** The session id a stdout line reports, for a CLI that picks its own. */
   sessionIdOf?(line: string): string | null;
+  /** Optional: run the job directly instead of going through `withDriverArgs` + `runAgent` + `parse`. */
+  run?(job: DriverRunJob): Promise<AgentOutcome>;
+}
+
+/** A one-shot CLI driver whose argv and stdout parser are always present. */
+export interface ArgvHeadlessDriver extends HeadlessDriver {
+  args(input: AgentArgsInput): string[];
+  parse(stdout: string, outputSchema?: object | null): AgentOutcome;
 }
 
 /** Claude Code (`claude -p`): every capability. */
-export const claudeDriver: HeadlessDriver = {
+export const claudeDriver: ArgvHeadlessDriver = {
   harness: "claude-code",
   command: "claude",
   label: "Claude Code",
