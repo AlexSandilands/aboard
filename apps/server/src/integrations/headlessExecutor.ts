@@ -121,91 +121,134 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     driverFor,
     realProcess,
 
-    async run(driver, job) {
-      const readDirs = job.readDirs ?? job.input.readDirs ?? [];
-      const tools = job.runTools
-        ? await mintRunTools(job.runTools.runId ?? randomUUID(), job.runTools.scope, job.timeoutMs)
+    async run(driver, requested) {
+      // A no-tools request on a CLI that can't be started with none runs read-only, isolated, in an empty folder the
+      // seam makes itself: the caller's folder may hold anything (noToolsFallback).
+      const fallbackDir = noToolsFallbackNeeded(driver, requested.input)
+        ? await mkdtemp(join(tmpdir(), `${BRAND.id}-no-tools-`))
         : null;
-      let reportedSessionId = false;
-      const reportSessionId = job.onSessionId
-        ? (id: string) => {
-            if (reportedSessionId) return;
-            reportedSessionId = true;
-            job.onSessionId!(id);
-          }
-        : undefined;
       try {
-        const argsInput: AgentArgsInput = {
-          ...job.input,
-          ...(readDirs.length > 0 ? { readDirs } : {}),
-          ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
-        };
-        const env: Record<string, string> = {
-          ...job.env,
-          ...mcpWaitEnv({
-            access: argsInput.access,
-            untrusted: argsInput.untrusted,
-            tools: argsInput.tools,
-            runTools: Boolean(tools ?? argsInput.runTools),
-          }),
-          ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
-        };
-
-        if (driver.run) {
-          const outcome = await driver.run({
-            cli: job.cli,
-            cwd: job.cwd,
-            readDirs,
-            prompt: job.prompt,
-            input: argsInput,
-            timeoutMs: job.timeoutMs,
-            env,
-            ...(job.signal ? { signal: job.signal } : {}),
-            ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
-            ...(tools ? { runTools: { url: tools.url, token: tools.token, configPath: tools.configPath } } : {}),
-          });
-          if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
-          return outcome;
-        }
-
-        if (!driver.args || !driver.parse) {
-          throw new Error(`${driver.label} driver implements neither run() nor args()/parse()`);
-        }
-        const argvDriver = {
-          args: (input: AgentArgsInput) => driver.args!(input),
-          ...(driver.schemaFile ? { schemaFile: driver.schemaFile } : {}),
-        };
-        const runWithArgs = (args: string[]) =>
-          runAgent({
-            cli: job.cli,
-            command: driver.command,
-            label: driver.label,
-            cwd: job.cwd,
-            prompt: driverStdin(driver, job.prompt),
-            timeoutMs: job.timeoutMs,
-            ...(Object.keys(env).length > 0 ? { env } : {}),
-            ...(job.signal ? { signal: job.signal } : {}),
-            ...(driver.sessionIdOf && reportSessionId
-              ? {
-                  onStdoutLine: (line: string) => {
-                    const id = driver.sessionIdOf?.(line);
-                    if (id) reportSessionId(id);
-                  },
-                }
-              : {}),
-            args,
-          });
-        const stdout = job.args
-          ? await runWithArgs(job.args(argsInput, readDirs))
-          : await withDriverArgs(argvDriver, argsInput, runWithArgs);
-        const outcome = driver.parse(stdout, argsInput.outputSchema);
-        // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
-        if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
-        return outcome;
+        return await runJob(driver, fallbackDir ? noToolsFallback(requested, fallbackDir) : requested);
       } finally {
-        await tools?.release();
+        if (fallbackDir) {
+          await rm(fallbackDir, { recursive: true, force: true }).catch((error: unknown) => {
+            log.warn(`[headless] couldn't remove ${fallbackDir}: ${messageOf(error)}`);
+          });
+        }
       }
     },
+  };
+
+  async function runJob(driver: HeadlessDriver, job: HeadlessRunJob): Promise<AgentOutcome> {
+    const readDirs = job.readDirs ?? job.input.readDirs ?? [];
+    const tools = job.runTools
+      ? await mintRunTools(job.runTools.runId ?? randomUUID(), job.runTools.scope, job.timeoutMs)
+      : null;
+    let reportedSessionId = false;
+    const reportSessionId = job.onSessionId
+      ? (id: string) => {
+          if (reportedSessionId) return;
+          reportedSessionId = true;
+          job.onSessionId!(id);
+        }
+      : undefined;
+    try {
+      const argsInput: AgentArgsInput = {
+        ...job.input,
+        ...(readDirs.length > 0 ? { readDirs } : {}),
+        ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
+      };
+      const env: Record<string, string> = {
+        ...job.env,
+        ...mcpWaitEnv({
+          access: argsInput.access,
+          untrusted: argsInput.untrusted,
+          tools: argsInput.tools,
+          runTools: Boolean(tools ?? argsInput.runTools),
+        }),
+        ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
+      };
+
+      if (driver.run) {
+        const outcome = await driver.run({
+          cli: job.cli,
+          cwd: job.cwd,
+          readDirs,
+          prompt: job.prompt,
+          input: argsInput,
+          timeoutMs: job.timeoutMs,
+          env,
+          ...(job.signal ? { signal: job.signal } : {}),
+          ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
+          ...(tools ? { runTools: { url: tools.url, token: tools.token, configPath: tools.configPath } } : {}),
+        });
+        if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
+        return outcome;
+      }
+
+      if (!driver.args || !driver.parse) {
+        throw new Error(`${driver.label} driver implements neither run() nor args()/parse()`);
+      }
+      const argvDriver = {
+        args: (input: AgentArgsInput) => driver.args!(input),
+        ...(driver.schemaFile ? { schemaFile: driver.schemaFile } : {}),
+      };
+      const runWithArgs = (args: string[]) =>
+        runAgent({
+          cli: job.cli,
+          command: driver.command,
+          label: driver.label,
+          cwd: job.cwd,
+          prompt: driverStdin(driver, job.prompt),
+          timeoutMs: job.timeoutMs,
+          ...(Object.keys(env).length > 0 ? { env } : {}),
+          ...(job.signal ? { signal: job.signal } : {}),
+          ...(driver.sessionIdOf && reportSessionId
+            ? {
+                onStdoutLine: (line: string) => {
+                  const id = driver.sessionIdOf?.(line);
+                  if (id) reportSessionId(id);
+                },
+              }
+            : {}),
+          args,
+        });
+      const stdout = job.args
+        ? await runWithArgs(job.args(argsInput, readDirs))
+        : await withDriverArgs(argvDriver, argsInput, runWithArgs);
+      const outcome = driver.parse(stdout, argsInput.outputSchema);
+      // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
+      if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
+      return outcome;
+    } finally {
+      await tools?.release();
+    }
+  }
+}
+
+/** Whether a no-tools request on this driver takes the fallback: its CLI can't be started with no tools at all. */
+export const noToolsFallbackNeeded = (driver: HeadlessDriver, input: Pick<AgentArgsInput, "access">): boolean =>
+  input.access === "none" && driver.capabilities.noTools !== true;
+
+/**
+ * A no-tools job as a CLI that can't be started with none runs it: read-only and held apart from the user's setup
+ * (`isolated`), keeping nothing to resume, in `cwd`, an empty folder the seam made for it. Whatever the job asked to
+ * reach beyond its prompt goes: run tools, extra tools, the folders it may read and the board's own server, which a
+ * no-tools run never has either, and an argv override, which is Claude Code's. The resolver grades `noTools` relaxed
+ * for such a CLI, and the run carries that note.
+ */
+export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJob {
+  const input: AgentArgsInput = { ...job.input, access: "read-only", isolated: true, ephemeral: true };
+  for (const key of ["tools", "deniedTools", "readDirs", "runTools", "ownMcp"] as const) delete input[key];
+  return {
+    cli: job.cli,
+    cwd,
+    prompt: job.prompt,
+    input,
+    timeoutMs: job.timeoutMs,
+    ...(job.env ? { env: job.env } : {}),
+    ...(job.signal ? { signal: job.signal } : {}),
+    ...(job.onSessionId ? { onSessionId: job.onSessionId } : {}),
   };
 }
 

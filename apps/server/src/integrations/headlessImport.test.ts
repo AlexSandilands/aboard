@@ -281,7 +281,7 @@ describe("finding MCP servers", () => {
     expect(rules).toContain("mcp__corp__create*");
   });
 
-  it("summarises a GitHub issue on Codex, read-only and isolated, in the import's schema", async () => {
+  it("summarises a GitHub issue on Codex as a no-tools run: read-only and isolated, in the import's schema", async () => {
     const jobs: AgentJob[] = [];
     const answer = { found: true, reason: null, title: "Fix export", description: "It crashes.", labels: ["bug"] };
     const run = createIssueImporter(async (job) => {
@@ -313,9 +313,9 @@ describe("finding MCP servers", () => {
       usage: [],
     });
     expect(jobs[0]!.command).toBe("codex");
-    // Its own empty folder, not the shared temp folder, where anything could leave an AGENTS.md.
+    // A no-tools run: the executor's own empty folder, not the shared temp folder, where anything could leave an AGENTS.md.
     expect(jobs[0]!.cwd).not.toBe("/tmp");
-    expect(jobs[0]!.cwd).toContain("-import-");
+    expect(jobs[0]!.cwd).toContain("-no-tools-");
     expect(jobs[0]!.args).toEqual(
       expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ephemeral", "--output-schema"]),
     );

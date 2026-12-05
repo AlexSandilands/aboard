@@ -1425,6 +1425,29 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
       });
 
+      it("runs a no-tools digest on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
+        const { h, run, jobs, start, patches } = setup({
+          t3: T3_UP,
+          agent: async () =>
+            [
+              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Digest" } }),
+              JSON.stringify({ type: "turn.completed" }),
+            ].join("\n"),
+        });
+        h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+        const out = await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        expect(out).toMatchObject({ runner: "headless", result: "Digest" });
+        const job = jobs[0]!;
+        expect(job.command).toBe("codex");
+        expect(job.cwd).toContain("-no-tools-");
+        expect(existsSync(job.cwd)).toBe(false);
+        expect(job.args).toEqual(
+          expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ephemeral"]),
+        );
+        expect(patches.some((p) => p.detail?.includes("Codex can't be started with no tools"))).toBe(true);
+      });
+
       it("with a repo, tells the agent not to push to the default branch and denies it", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: repo.checkout });

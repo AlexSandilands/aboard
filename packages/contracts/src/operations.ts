@@ -89,7 +89,8 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
- * isolated read-only, and keeps the untrusted lockdown only in part, since it can't confine its reads; Antigravity's
+ * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
+ * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's
  * `agy` returns structured output from work in a folder; the Copilot CLI only does work in a folder. Each claim was
  * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
@@ -105,8 +106,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     runTools: true,
   },
   // `--output-schema` (strict), `--sandbox read-only` with `--ignore-user-config`, and `-c mcp_servers.<name>…` for the
-  // board's endpoint as its only server. `untrusted` only in part: its read-only sandbox still reads any file the user
-  // can (checked on codex-cli 0.173.0).
+  // board's endpoint as its only server. `untrusted` and `noTools` only in part: its read-only sandbox still reads any
+  // file the user can (checked on codex-cli 0.173.0).
   codex: {
     ...LIMITED,
     outputSchema: true,
@@ -114,6 +115,12 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     untrusted: {
       relaxed:
         "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+    },
+    // It can't be started with no tools: the headless executor runs such a request read-only and isolated in an empty
+    // folder of its own instead (docs/features/autopilot.md#no-tools-runs).
+    noTools: {
+      relaxed:
+        "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
     },
     presetSessionId: false,
     runTools: true,
@@ -332,8 +339,8 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: false,
     default: { tier: "light" },
   },
-  // The user's own question, answered in an empty folder.
-  ask: { label: "Ask", needs: ["outputSchema", "readOnly"], taskScoped: false, default: { tier: "light" } },
+  // The user's own question, answered with no tools from the settings list in its prompt.
+  ask: { label: "Ask", needs: ["outputSchema", "noTools"], taskScoped: false, default: { tier: "light" } },
   projectChecklist: {
     label: "Project checklists",
     // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.

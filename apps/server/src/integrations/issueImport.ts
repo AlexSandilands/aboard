@@ -182,7 +182,8 @@ export function createIssueImporter(deps: {
     });
     const settings = s.settings.get();
     if (!settings.issueImportEnabled) return raw();
-    const resolved = resolveOperationModel("issueImport", {}, settings);
+    // The board fetched the issue, so the run needs no tools at all.
+    const resolved = resolveOperationModel("issueImport", { needs: ["noTools"] }, settings);
     if (!resolved.ok) {
       log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${resolved.reason}`);
       return raw();

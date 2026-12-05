@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -18,6 +18,7 @@ import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { z } from "zod";
 import { agentArgs, claudeDriver, type AgentOutcome, type DriverRunJob, type HeadlessDriver } from "./headlessAgent.ts";
+import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
 import { createIssueImporter as createHeadlessImporter, importArgs, type IssueSource } from "./headlessImport.ts";
 import { createHeadlessReviewer, headlessArgs } from "./headlessReview.ts";
@@ -262,6 +263,106 @@ describe("headless executor seam", () => {
         input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
       }),
     ).rejects.toThrow("The board's run tools aren't available to the runner");
+  });
+});
+
+describe("a no-tools request", () => {
+  const noTools = {
+    cli: null,
+    cwd: "/caller/folder",
+    readDirs: ["/shots/1"],
+    prompt: "summarise",
+    timeoutMs: 5_000,
+    runTools: { scope: PR_SCOPE },
+    input: {
+      access: "none" as const,
+      untrusted: true,
+      budgetUsd: 1,
+      sessionId: SESSION_ID,
+      model: null,
+      defaultBranch: null,
+      tools: ["mcp__jira__get_issue"],
+      deniedTools: ["mcp__jira__create*"],
+      outputSchema: { type: "object", properties: {} },
+    },
+  };
+
+  it("runs on Claude Code with no tools, in the caller's folder", async () => {
+    const seen: string[][] = [];
+    const cwds: string[] = [];
+    const executor = createHeadlessExecutor({
+      runAgent: async (job) => {
+        seen.push(job.args);
+        cwds.push(job.cwd);
+        return JSON.stringify({ type: "result", subtype: "success", result: "ok", structured_output: {} });
+      },
+    });
+    const { runTools: _runTools, ...job } = noTools;
+    await executor.run(claudeDriver, job);
+    expect(cwds).toEqual(["/caller/folder"]);
+    expect(seen[0]![seen[0]!.indexOf("--tools") + 1]).toBe("");
+    expect(seen[0]).toContain("--strict-mcp-config");
+  });
+
+  it("runs on Codex read-only and isolated, in an empty folder of the seam's own that is gone afterwards", async () => {
+    const jobs: Array<{ cwd: string; args: string[]; empty: boolean }> = [];
+    const executor = createHeadlessExecutor({
+      runAgent: async (job) => {
+        jobs.push({ cwd: job.cwd, args: job.args, empty: readdirSync(job.cwd).length === 0 });
+        return [
+          JSON.stringify({ type: "thread.started", thread_id: SESSION_ID }),
+          JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
+          JSON.stringify({ type: "turn.completed" }),
+        ].join("\n");
+      },
+    });
+    // No minter: the fallback never mints run tools, so this doesn't throw.
+    const outcome = await executor.run(codexDriver, noTools);
+    expect(outcome.ok).toBe(true);
+    const [job] = jobs;
+    expect(job!.cwd).not.toBe("/caller/folder");
+    expect(job!.cwd.startsWith(tmpdir())).toBe(true);
+    expect(job!.cwd).toContain("-no-tools-");
+    expect(job!.empty).toBe(true);
+    expect(existsSync(job!.cwd)).toBe(false);
+    expect(job!.args).toEqual(
+      expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules", "--ephemeral"]),
+    );
+    expect(job!.args.join(" ")).not.toContain(RUN_SERVER_NAME);
+    expect(job!.args).not.toContain("/shots/1");
+  });
+
+  it("gives a run() driver the fallback's folder and input, with nothing to reach beyond its prompt", async () => {
+    const seen: DriverRunJob[] = [];
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn });
+    await executor.run(
+      customDriver("codex", async (job) => {
+        seen.push(job);
+        return okOutcome({ output: {} });
+      }),
+      { ...noTools, args: () => ["--claude-only"] },
+    );
+    expect(seen[0]!.cwd).toContain("-no-tools-");
+    expect(seen[0]!.readDirs).toEqual([]);
+    expect(seen[0]!.runTools).toBeUndefined();
+    expect(seen[0]!.input).toMatchObject({ access: "read-only", isolated: true, ephemeral: true, untrusted: true });
+    for (const key of ["tools", "deniedTools", "readDirs", "runTools", "ownMcp"]) {
+      expect(seen[0]!.input).not.toHaveProperty(key);
+    }
+    expect(seen[0]!.input.outputSchema).toEqual({ type: "object", properties: {} });
+  });
+
+  it("removes its folder when the run fails", async () => {
+    let cwd = "";
+    const executor = createHeadlessExecutor({
+      runAgent: async (job) => {
+        cwd = job.cwd;
+        throw new Error("boom");
+      },
+    });
+    await expect(executor.run(codexDriver, noTools)).rejects.toThrow("boom");
+    expect(cwd).toContain("-no-tools-");
+    expect(existsSync(cwd)).toBe(false);
   });
 });
 

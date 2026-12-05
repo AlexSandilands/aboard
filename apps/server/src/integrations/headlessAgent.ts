@@ -21,6 +21,13 @@ import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
  */
 export type AgentAccess = "edit" | "read-only" | "none";
 
+/**
+ * What the prompt of a no-tools run says about tools. It holds on every CLI: one that can't be started with no tools
+ * runs such a request read-only in an empty folder (noToolsFallback), where "you have no tools" wouldn't be true.
+ */
+export const NO_TOOLS_LINE =
+  "Everything you need is below: answer from it alone, without reading files or running commands.";
+
 /** Read files, search, and read-only git. Everything else is denied by `--permission-mode dontAsk`. */
 export const READ_ONLY_TOOLS = [
   "Read",
