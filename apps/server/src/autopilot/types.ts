@@ -311,22 +311,13 @@ export interface RunnerRequest {
   access?: AgentAccess;
   /** Headless only: tools allowed on top of the access's list, e.g. `Bash(gh pr review *)`. */
   tools?: readonly string[];
-  /** Headless only: tools denied whatever else allows them, e.g. a board MCP tool the run may not call. */
-  deniedTools?: readonly string[];
   /** Headless only: a JSON schema the agent's answer must match, returned as `output`. */
   outputSchema?: object | null;
   /**
-   * Headless read-only only: the agent reads text anyone can write (a PR's description and comments). It gets no
-   * board tools, no MCP servers and no files outside its worktree.
+   * Headless read-only only: the agent reads text anyone can write (a PR's description and comments). It gets no MCP
+   * servers but its run tools, and no files outside its worktree.
    */
   untrustedInput?: boolean;
-  /**
-   * With `untrustedInput`, task-less runs only: the agent still gets this board's MCP server (and no other), for one
-   * that works through the board (Orchestrate). Narrow the board's tools with `deniedTools`.
-   */
-  boardTools?: boolean;
-  /** With `boardTools`: the actor the board records the run's writes under, whatever the agent passes as `actor`. */
-  boardActor?: string;
   /**
    * Headless only: the board's run tools for this run (docs/decisions/0013-board-served-run-tools.md). The runner mints
    * a token bound to the run and this scope before the agent starts, points the CLI at `/mcp/run` with it, and revokes

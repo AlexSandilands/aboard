@@ -3,7 +3,7 @@ import { z } from "zod";
 import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
 import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
-import type { OperationNeed } from "./operations.ts";
+import { runNeeds, type OperationNeed } from "./operations.ts";
 import { WeeklySchedule } from "./recurring.ts";
 import { CustomToolRule } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
@@ -193,9 +193,9 @@ export const CustomAction = z.discriminatedUnion("kind", [
      */
     check: CustomScript.nullable().default(null),
     /**
-     * Items often carry text anyone can write (a PR title, a comment), so by default their agents run read-only, with
-     * only this board's MCP server, and that narrowed (CHECK_ITEM_DENIED_TOOLS in the server's autopilot/custom.ts). Off gives them the same access
-     * as any scheduled agent. Only read with a check.
+     * Items often carry text anyone can write (a PR title, a comment), so by default their agents run read-only and
+     * locked down, served only a few board tools (CHECK_ITEM_BOARD_TOOLS in the server's autopilot/custom.ts). Off gives
+     * them the same access as any scheduled agent. Only read with a check.
      */
     untrustedItems: z.boolean().default(true),
   }),
@@ -698,10 +698,11 @@ export function customAllowedTools(action: CustomAction): string[] {
 }
 
 /**
- * What an agent action's runs ask of their provider beyond their operation's own needs, as the runner starts them
- * (autopilot/custom.ts, driverNeeds): extra tools are tool rules. A scheduled agent runs in a folder of its own with no
- * pre-push guard, so only tool rules keep it from force-pushing; a run per untrusted check item is also locked down;
- * and one with no check answers in a schema (its handover).
+ * What an agent action's runs ask of their provider, as the runner starts them (autopilot/custom.ts), through
+ * `runNeeds`: on a task, its extra tools are tool rules; a scheduled agent edits in a folder of its own with no
+ * pre-push guard, so only tool rules keep it from force-pushing, and with no check it answers in a schema (its
+ * handover); a run per untrusted check item is read-only, locked down and served its board tools, with none of the
+ * action's own tools.
  */
 export function customAgentNeeds(
   triggerKind: CustomTrigger["kind"],
@@ -710,10 +711,10 @@ export function customAgentNeeds(
     check: unknown;
   },
 ): OperationNeed[] {
-  const tools = action.allowedTools.length > 0 || action.slots.some((slot) => slot.tools.length > 0);
-  if (triggerKind !== "schedule") return tools ? ["toolRules"] : [];
-  if (!action.check) return ["outputSchema", "toolRules"];
-  return action.untrustedItems ? ["untrusted", "toolRules"] : ["toolRules"];
+  const tools = [...action.allowedTools, ...action.slots.flatMap((slot) => slot.tools)];
+  if (triggerKind !== "schedule") return runNeeds({ access: "edit", tools });
+  if (action.check && action.untrustedItems) return runNeeds({ access: "read-only", untrusted: true, runTools: true });
+  return runNeeds({ access: "edit", unguarded: true, tools, outputSchema: !action.check });
 }
 
 /** The slots of an agent action nobody has filled with tools yet. */

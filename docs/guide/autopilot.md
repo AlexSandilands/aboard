@@ -286,16 +286,18 @@ under a provider's column for each tier and custom model in Settings → Agents 
 that can and has a model for it. So a `codex61` label can mean Codex in T3 Code and headless alike. Add the provider
 with its CLI path if it isn't on your PATH, and register the board's MCP server with it
 ([connecting agents](connect-agents.md)) so the agent can move its task. Some things only Claude Code can do: a
-digest with no tools, a run held to tool rules, reading untrusted text fully locked down. Those runs go to Claude Code,
+digest with no tools and a run held to tool rules (a custom automation with tools of its own, a ticket import). Those
+runs go to Claude Code,
 on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
 added they fail and say what is missing, rather than running somewhere else. Codex can also run the board reviewer and
-the settings Ask, and, if you choose it, PR review and GitHub issue import. For those two the model picker shows a
-warning: Codex can't keep its file reads inside the checkout, so text in a pull request or issue could make it leak
-local files into what it writes. Autopilot never picks Codex for them on its own, not even through a tier that prefers Codex unless you set that tier
-for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
+the settings Ask, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+untrusted check items (the board serves those their tools), PR review and GitHub issue import. For those the model
+picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
+an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
+for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity runs task runs, PR fixes and custom
 automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
-Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
-out. Codex and Antigravity have no budget and report no
+Ask, PR review, Orchestrate, Improve automations, untrusted check items, issue import), because its file tools write
+even when told to plan, so those rows grey it out. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
@@ -431,8 +433,9 @@ its work moving, like a T3 Code thread you'd leave watching the board:
 - it lists the pull requests that look ready to merge. It never merges: [Merge ready PRs](#merge-ready-prs) does that;
 - it flags a task under **Needs attention** when only you can decide something.
 
-It works through the board's tools and `gh`, never edits code, and runs only while the project has work going on, so
-an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
+It works through tools the board serves to that run alone: a few of the board's own, and its project's pull requests
+and CI, which the board reads for it. It has no `gh` and no network, so it runs the same on Claude Code and Codex.
+It never edits code, and runs only while the project has work going on, so an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
 the board's layout for me to check"): they're added to its prompt and win where they differ. Each run leaves a
 handover for the next, so it remembers what it's waiting on. Switch it on per project or for the board; it counts
 against the agent limits below.

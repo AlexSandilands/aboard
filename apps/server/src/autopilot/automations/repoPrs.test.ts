@@ -252,7 +252,7 @@ describe("other people's PRs: approving", () => {
     expect(request).toMatchObject({
       access: "read-only",
       untrustedInput: true,
-      runTools: { toolSet: "repoPrReview", target: { kind: "pr", host: "github.com", repo: "acme/app", number: 42 } },
+      runTools: { pr: { host: "github.com", repo: "acme/app", number: 42, threadsAndIssues: true } },
       checkout: { branch: "feat/thing", tag: "pr42" },
       expectHead: A,
       repo: "/work/alpha",

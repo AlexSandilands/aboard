@@ -7,7 +7,45 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { AppError } from "../errors.ts";
-import { ORCHESTRATE_BOARD_TOOLS, ORCHESTRATE_DENIED_BOARD_TOOLS } from "../autopilot/automations/orchestrate.ts";
+import { ORCHESTRATE_BOARD_TOOLS } from "../autopilot/automations/orchestrate.ts";
+import { IMPROVE_BOARD_TOOLS } from "../autopilot/automations/improveAutomations.ts";
+import { CHECK_ITEM_BOARD_TOOLS } from "../autopilot/custom.ts";
+import { START_TASK_SESSION } from "./runTools.ts";
+
+/** The board tools each run that reads untrusted text is served (its board slice, runTools.ts). */
+const RUN_BOARD_SETS: Record<string, readonly string[]> = {
+  orchestrate: ORCHESTRATE_BOARD_TOOLS,
+  improve: IMPROVE_BOARD_TOOLS,
+  checkItem: CHECK_ITEM_BOARD_TOOLS,
+};
+
+/**
+ * Board tools no run that reads untrusted text is ever served: none may hand it a way past the merge gate (a task
+ * flagged for auto-merge, a PR link of its choosing, findings marked away), merge, close or reshape tasks, or start
+ * agents outside Autopilot's limits. A tool the board adds is placed here or in a set above on purpose.
+ */
+const NEVER_IN_A_RUN = new Set([
+  "add_to_backlog",
+  "create_task",
+  "create_epic",
+  "update_task",
+  "move_task",
+  "close_task",
+  "set_plan",
+  "update_plan",
+  "add_steps",
+  "update_step",
+  "link",
+  "unlink",
+  "start_review",
+  "submit_review",
+  "resolve_finding",
+  "social_read",
+  "social_post",
+  "draft_automation",
+  "merge_task_pr",
+  "start_task_thread",
+]);
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -46,15 +84,20 @@ describe("MCP endpoint", () => {
     h.db.close();
   });
 
-  it("places every tool on one side of Orchestrate's allow or deny list", async () => {
+  it("places every tool in or out of each run's board set, and names only tools that exist", async () => {
     // The social network's tools are registered only while it is on.
     h.services.settings.update({ socialNetwork: true });
-    const { tools } = await client.listTools();
-    const placed = new Set<string>([...ORCHESTRATE_BOARD_TOOLS, ...ORCHESTRATE_DENIED_BOARD_TOOLS]);
-    expect(tools.map((t) => t.name).filter((name) => !placed.has(name))).toEqual([]);
-    expect(
-      ORCHESTRATE_BOARD_TOOLS.filter((name) => (ORCHESTRATE_DENIED_BOARD_TOOLS as readonly string[]).includes(name)),
-    ).toEqual([]);
+    const registered = (await client.listTools()).tools.map((t) => t.name);
+    const served = new Set(Object.values(RUN_BOARD_SETS).flat());
+    expect(registered.filter((name) => !served.has(name) && !NEVER_IN_A_RUN.has(name))).toEqual([]);
+    for (const [set, names] of Object.entries(RUN_BOARD_SETS)) {
+      // A renamed tool would otherwise drop out of the run without a word.
+      expect({ set, unknown: names.filter((n) => n !== START_TASK_SESSION && !registered.includes(n)) }).toEqual({
+        set,
+        unknown: [],
+      });
+      expect({ set, never: names.filter((n) => NEVER_IN_A_RUN.has(n)) }).toEqual({ set, never: [] });
+    }
   });
 
   it("records a run's writes under the actor its config pins, whatever the agent passes", async () => {

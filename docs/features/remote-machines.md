@@ -1753,8 +1753,9 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
   (`AUTOPILOT_AUTO_PAUSE_FAILURES`, `standbyFailing`) stops until the board is back, rather than failing every slot all
   night. On the board those failures don't count toward its own Orchestrate's auto-pause in the project
   (`autoPauseAfter` leaves a machine's Orchestrate runs out), since they were the machine's.
-- **Tools and prompt.** `message_task_thread` and `retry_autopilot_run` are board-only here (`BOARD_ONLY_TOOLS`), so
-  the standby is denied them as well (`STANDBY_DENIED_TOOLS`). Its prompt says it runs on this machine while the board
+- **Tools and prompt.** The standby is served the board's Orchestrate set; `message_task_thread` and
+  `retry_autopilot_run` in it are board-only here (`BOARD_ONLY_TOOLS`), so they refuse as on the machine's `/mcp`
+  (its run tools go through `guardRunnerTools` too). Its prompt says it runs on this machine while the board
   is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with
   `start_task_session` where the board would message a thread, only when nothing is working on the task, and leaves
   retries to the board, naming them in its handover. It may be stopped at any moment, so it notes what it starts on each

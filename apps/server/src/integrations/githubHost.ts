@@ -20,6 +20,7 @@ import {
   type ReviewComment,
 } from "./gitHost.ts";
 import { createGhTokens, createGithubApi, GithubApiError, type GithubApi, type GraphqlError } from "./githubApi.ts";
+import { createGithubCi } from "./githubCi.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
 import {
@@ -258,6 +259,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
   const api: GithubApi = createGithubApi({ tokens, rateLimits, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const gh = createGhStatus(runGh);
   const repoPrs = createGithubRepoPrs(api);
+  const ci = createGithubCi(api);
   const timers: NodeJS.Timeout[] = [];
 
   const claims = (host: string): boolean => {
@@ -362,8 +364,31 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
   return {
     kind: "github",
     definition: GITHUB_HOST,
-    capabilities: { autoMerge: true, reviewThreads: true, subIssues: true, milestones: true, createRepo: true },
+    capabilities: {
+      autoMerge: true,
+      reviewThreads: true,
+      subIssues: true,
+      milestones: true,
+      createRepo: true,
+      ci: true,
+    },
     ...createGithubReads(api),
+    async listChecks(ref, headSha) {
+      await requireSignedIn(ref.host);
+      return asAppError(() => ci.listChecks(ref, headSha), "GitHub couldn't list the checks: ");
+    },
+    async getCiRun(host, repo, runId) {
+      await requireSignedIn(host);
+      return asAppError(() => ci.getCiRun(host, repo, runId), `GitHub couldn't read CI run ${runId}: `);
+    },
+    async getJobLog(host, repo, jobId) {
+      await requireSignedIn(host);
+      return asAppError(() => ci.getJobLog(host, repo, jobId), `GitHub couldn't read the log of job ${jobId}: `);
+    },
+    async rerunFailedJobs(host, repo, runId) {
+      await requireSignedIn(host);
+      await asAppError(() => ci.rerunFailedJobs(host, repo, runId), `GitHub couldn't rerun CI run ${runId}: `);
+    },
 
     status: () => gh.current(),
     checkStatus: () => gh.check(),

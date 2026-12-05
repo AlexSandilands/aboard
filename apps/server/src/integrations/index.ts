@@ -36,12 +36,11 @@ import { createRepoGate, gateFetches } from "../autopilot/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createBackupSetup } from "./backupSetup.ts";
-import type { GitHostReads } from "./gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createRepoUrls, remoteRepo } from "./gitRemote.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
-import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
+import { RUN_TOOLS_PATH, type RunHost, type RunToolsContext } from "../mcp/runTools.ts";
 import { createPrMerges } from "./prMerge.ts";
 import { createPrPoller } from "./prPoller.ts";
 import { messageOf } from "./util.ts";
@@ -149,8 +148,8 @@ export interface IntegrationOverrides {
   /** The machine "Open in terminal" runs on, and how it starts a terminal. */
   terminalHost?: () => TerminalHost;
   spawnTerminal?: SpawnTerminal;
-  /** What run tools read instead of the git host. */
-  gitHost?: GitHostReads;
+  /** What run tools read instead of the git host (its CI too, when the fake has it). */
+  gitHost?: RunHost;
   /** Carries out Autopilot's agent actions; replaces the T3 and headless runners entirely. */
   autopilotRunner?: Runner;
   /** Git for Autopilot's worktrees (the runner and their cleanup). */
@@ -220,7 +219,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runTools: RunToolsContext = {
     tokens: createRunTokens(),
     gitHost: overrides.gitHost ? () => overrides.gitHost! : (host) => hosts.forHost(host),
-    services: deps.services,
   };
   // Built once and handed to every headless caller: runner, board reviewer, issue import, Ask and checklists.
   const headless =

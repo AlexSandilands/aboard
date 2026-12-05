@@ -13,7 +13,6 @@ import {
   codexSessionId,
   copilotArgs,
   copilotDriver,
-  driverNeeds,
   driverStdin,
   headlessDriverFor,
   parseAntigravityOutput,
@@ -457,23 +456,5 @@ describe("choosing a driver", () => {
     expect(copilotDriver.capabilities.presetSessionId).toBe(true);
     expect(copilotDriver.capabilities.runTools).toBe(false);
     expect(copilotDriver.capabilities.budget).toBe(false);
-  });
-
-  it("turns what a run asks into the needs the resolver checks providers against", () => {
-    expect(driverNeeds({ access: "edit" })).toEqual(["edit"]);
-    expect(driverNeeds({ access: "read-only" })).toEqual([]);
-    expect(driverNeeds({ access: "none", outputSchema: {} })).toEqual(["noTools", "outputSchema"]);
-    expect(driverNeeds({ access: "read-only", untrusted: true, tools: ["Bash(gh pr review *)"] })).toEqual([
-      "untrusted",
-      "toolRules",
-    ]);
-    // With no worktree there is no push guard: only Claude Code's deny rules hold an editing agent back.
-    expect(driverNeeds({ access: "edit", unguarded: true })).toEqual(["edit", "toolRules"]);
-    expect(driverNeeds({ access: "read-only", unguarded: true })).toEqual([]);
-    expect(driverNeeds({ access: "read-only", untrusted: true, runTools: true, outputSchema: {} })).toEqual([
-      "outputSchema",
-      "untrusted",
-      "runTools",
-    ]);
   });
 });

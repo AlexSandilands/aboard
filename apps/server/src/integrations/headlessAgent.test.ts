@@ -91,26 +91,6 @@ describe("headless agent", () => {
     expect(JSON.parse(after(args, "--json-schema")!)).toEqual({ type: "object" });
   });
 
-  it("gives an untrusted agent with a board config that board's server and nothing more", () => {
-    const args = agentArgs({
-      access: "read-only",
-      budgetUsd: 1,
-      sessionId: SESSION,
-      model: null,
-      defaultBranch: null,
-      untrusted: true,
-      boardMcpConfig: "/tmp/board-mcp.json",
-      tools: ["Bash(gh pr view *)"],
-    });
-    expect(after(args, "--mcp-config")).toBe("/tmp/board-mcp.json");
-    expect(args).toContain("--strict-mcp-config");
-    expect(after(args, "--setting-sources")).toBe("user");
-    expect(after(args, "--tools")).toBe("Read,Grep,Glob,Bash");
-    expect(args).toEqual(expect.arrayContaining(["Read(./**)", `mcp__${BRAND.id}`, "Bash(gh pr view *)"]));
-    expect(args).not.toContain("Read");
-    expect(args).not.toContain("Bash(git diff *)");
-  });
-
   it("gives an untrusted agent with run tools the run's server and nothing more", () => {
     const base = {
       access: "read-only",
@@ -128,11 +108,9 @@ describe("headless agent", () => {
     // No gh, and not the board's own tools.
     expect(allowed.some((t) => t.includes("gh "))).toBe(false);
     expect(allowed).not.toContain(`mcp__${BRAND.id}`);
-    // With a board config too, both servers and no other.
-    const both = agentArgs({ ...base, untrusted: true, boardMcpConfig: "/tmp/board-mcp.json" });
-    expect(both.slice(both.indexOf("--mcp-config") + 1, both.indexOf("--setting-sources"))).toEqual([
+    // Its run tools are the only server it gets.
+    expect(locked.slice(locked.indexOf("--mcp-config") + 1, locked.indexOf("--setting-sources"))).toEqual([
       "/tmp/run-mcp.json",
-      "/tmp/board-mcp.json",
     ]);
     // Any other run keeps the user's servers and gets the run's on top.
     const open = agentArgs(base);

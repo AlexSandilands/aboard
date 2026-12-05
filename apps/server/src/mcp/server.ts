@@ -94,6 +94,15 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   };
   // Before the tools: on a runner each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
+  registerBoardTools(server, tc);
+  return server;
+}
+
+/**
+ * Registers every tool of the board's own MCP server on `server`. A run's board slice (runTools.ts) registers the same
+ * ones through a filter, so a run's tool reads and behaves as on `/mcp`.
+ */
+export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerReadTools(server, tc);
   registerTaskTools(server, tc);
   registerPlanTools(server, tc);
@@ -103,10 +112,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   registerThreadTools(server, tc);
   registerAutopilotTools(server, tc);
   // Only while the user has it on, so it costs nothing otherwise and nothing else points agents to it.
-  if (ctx.services.settings.get().socialNetwork) registerSocialTools(server, tc);
+  if (tc.services.settings.get().socialNetwork) registerSocialTools(server, tc);
   registerSuggestionTools(server, tc);
   registerTranscriptTools(server, tc);
-  return server;
 }
 
 const methodNotAllowed = () =>

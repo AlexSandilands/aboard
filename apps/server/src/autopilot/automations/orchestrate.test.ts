@@ -1,6 +1,5 @@
 import {
   AUTOPILOT_ACTOR,
-  BRAND,
   ORCHESTRATE_ACTOR,
   type PlanInput,
   type PrReviewThreadInfo,
@@ -12,9 +11,7 @@ import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
 import type { RunnerRequest, RunnerResult } from "../types.ts";
 import {
   AUTOPILOT_ORCHESTRATE,
-  ORCHESTRATE_DENIED_SHELL,
-  ORCHESTRATE_DENIED_TOOLS,
-  ORCHESTRATE_TOOLS,
+  ORCHESTRATE_BOARD_TOOLS,
   orchestrate,
   orchestratePrompt,
   orchestrateState,
@@ -98,7 +95,7 @@ describe("Orchestrate", () => {
     expect(agentRuns).toEqual([]);
   });
 
-  it("runs once per slot per project with work, task-less, headless, read-only with gh reads", async () => {
+  it("runs once per slot per project with work, task-less, headless, read-only with its served tools", async () => {
     const { s, project, other, busyTask, pass, on, agentRuns } = setup();
     busyTask();
     on({ everyMinutes: 15 });
@@ -114,24 +111,30 @@ describe("Orchestrate", () => {
       label: "Orchestrate · Alpha",
       access: "read-only",
       untrustedInput: true,
-      boardTools: true,
       repo: "/work/alpha",
       options: { runner: "headless", everyMinutes: 15 },
     });
-    expect(request.tools).toContain("Bash(gh pr checks *)");
-    // It reads text anyone can write, so it can't flag tasks for auto-merge, or close, move or delete them.
-    expect(request.deniedTools).toEqual(ORCHESTRATE_DENIED_TOOLS);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__update_task`);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__merge_task_pr`);
-    // It starts sessions only through its own run tool, bound to its project, which goes through Autopilot's limits.
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__start_task_thread`);
-    expect(request.runTools).toEqual({ toolSet: "orchestrate", target: { kind: "project", projectId: project.id } });
-    // What it writes is recorded as Orchestrate's, so its notes don't end a task's quiet.
-    expect(request.boardActor).toBe(ORCHESTRATE_ACTOR);
+    // No gh, no tool rules: its tools are served to it, bound to its project, on any provider.
+    expect(request.tools).toBeUndefined();
+    // Its board tools, with what it writes recorded as Orchestrate's, so its notes don't end a task's quiet; and its
+    // pull requests and CI, read through the board.
+    expect(request.runTools).toEqual({
+      board: { tools: ORCHESTRATE_BOARD_TOOLS, projectId: project.id, actor: ORCHESTRATE_ACTOR },
+      host: { projectId: project.id },
+    });
+    // It reads text anyone can write, so it can't flag tasks for auto-merge, or close, move or delete them, and it
+    // starts sessions only through start_task_session, which goes through Autopilot's limits.
+    for (const tool of ["update_task", "merge_task_pr", "move_task", "start_task_thread", "link"]) {
+      expect(ORCHESTRATE_BOARD_TOOLS).not.toContain(tool);
+    }
+    expect(ORCHESTRATE_BOARD_TOOLS).toContain("start_task_session");
     expect(request.outputSchema).toMatchObject({ required: ["summary", "handover"] });
-    // The allow list takes plain commands only, so the prompt says so rather than leaving a refusal to read as "Bash is off".
-    expect(request.prompt).toContain("Run each `gh` command on its own, one per Bash call");
-    expect(request.prompt).toContain("not that Bash is off");
+    // The prompt names the served tools, never a gh command it can't run.
+    for (const tool of ["pr_status", "pr_checks", "pr_comments", "pr_diff", "ci_run", "ci_log", "ci_rerun"]) {
+      expect(request.prompt).toContain(tool);
+    }
+    expect(request.prompt).not.toMatch(/gh (pr|api|run) /);
+    expect(request.prompt).toContain("You have no `gh`, no network and no repository");
 
     // The next slot has nothing new to look at; the one after the task has been quiet 30 minutes looks again, and the
     // one after a long gap catches up once.
@@ -254,14 +257,13 @@ describe("Orchestrate", () => {
     expect(agentRuns.map((r) => r.label)).toEqual(["Orchestrate · Alpha", "Orchestrate · Beta"]);
   });
 
-  it("always denies merge_task_pr, says to leave merging to Merge ready PRs, and appends the user's instructions", async () => {
+  it("is never served merge_task_pr, says to leave merging to Merge ready PRs, and appends the user's instructions", async () => {
     const { busyTask, pass, on, agentRuns } = setup();
     busyTask();
     on({ instructions: "Hold anything touching the editor." });
     await pass();
     const request = agentRuns[0]!;
-    expect(request.deniedTools).toEqual(ORCHESTRATE_DENIED_TOOLS);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__merge_task_pr`);
+    expect(request.runTools?.board?.tools).not.toContain("merge_task_pr");
     expect(request.prompt).toContain("Don't merge; list what's ready");
     expect(request.prompt).toContain("Merge ready PRs");
     expect(request.prompt).not.toContain("merge_task_pr");
@@ -539,7 +541,8 @@ describe("orchestratePrompt", () => {
     expect(prompt).toContain(
       "Leave the PR alone while a Fix PRs run on it is going, or while one that succeeded started on its current head commit less than a run's interval ago",
     );
-    expect(prompt).toContain("`gh api repos/<owner>/<repo>/pulls/<number>/comments`");
+    expect(prompt).toContain("pr_comments(pr) lists the inline review comments");
+    expect(prompt).toContain("pr_status gives the PR's head commit");
     // The wait covers only work that may still push: what failed, gave up or went quiet is what the ladder is for, at
     // the same head, or the ladder would never run once Fix PRs has touched that head.
     expect(prompt).toContain(
@@ -740,66 +743,5 @@ describe("Orchestrate's Run now and state", () => {
     s.autopilot.updateEngine({ dailyRunCap: 1 });
     expect(orchestrateState(s, project.id, new Date()).hold).toBe("daily_cap");
     expect(() => requestOrchestrateRun(s, project.id, new Date())).toThrow("Today's Autopilot run cap is reached");
-  });
-});
-
-/**
- * Claude Code's Bash rules as they match a plain command: `*` is any run of characters, spaces included, and a deny
- * rule wins over an allow rule. A model of the matcher, so the rules' intent is checked here, not Claude Code itself.
- */
-function shellAllowed(command: string, allow: readonly string[], deny: readonly string[]): boolean {
-  const matches = (rule: string) => {
-    const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
-    if (pattern === undefined) return false;
-    const source = pattern
-      .split("*")
-      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*");
-    return new RegExp(`^${source}$`, "s").test(command);
-  };
-  return !deny.some(matches) && allow.some(matches);
-}
-
-describe("Orchestrate's gh api reads", () => {
-  const allowed = (command: string) => shellAllowed(command, ORCHESTRATE_TOOLS, ORCHESTRATE_DENIED_TOOLS);
-
-  it("reads a PR's inline review comments", () => {
-    expect(allowed("gh api repos/acme/app/pulls/7/comments")).toBe(true);
-    expect(allowed("gh api repos/acme/my-frontend/pulls/7/comments --paginate")).toBe(true);
-    expect(allowed("gh pr view https://github.com/acme/app/pull/7 --comments")).toBe(true);
-  });
-
-  it("refuses every way to write through gh api, and other endpoints", () => {
-    for (const command of [
-      "gh api repos/acme/app/pulls/7/comments -X POST",
-      "gh api repos/acme/app/pulls/7/comments --method POST",
-      "gh api repos/acme/app/pulls/7/comments --method=PATCH",
-      "gh api repos/acme/app/pulls/7/comments -f body=hi",
-      "gh api repos/acme/app/pulls/7/comments -F in_reply_to=1",
-      "gh api repos/acme/app/pulls/7/comments --field body=hi",
-      "gh api repos/acme/app/pulls/7/comments --raw-field body=hi",
-      "gh api repos/acme/app/pulls/7/comments --input body.json",
-      // A `*` spans spaces, so a write can hide between the allowed rule's parts.
-      "gh api repos/acme/app/issues/7/comments -f body=hi -F x=/pulls/1/comments",
-      "gh api repos/acme/app/pulls/7/comments -XPOST -f body=hi --jq .a/pulls/1/comments",
-      // gh takes combined short flags: --include with --method DELETE, or with -f.
-      "gh api repos/acme/app/git/refs/heads/main -iXDELETE --jq .a/pulls/1/comments",
-      "gh api repos/acme/app/pulls/7/comments -ifbody=x",
-      "gh api repos/acme/app/pulls/7/comments -iX DELETE --paginate",
-      "gh api repos/acme/app/pulls/7/comments --paginate --input body.json",
-      "gh api -X POST repos/acme/app/pulls/7/comments",
-      "gh api repos/acme/app/pulls/7/merge",
-      "gh api repos/acme/app/pulls/7/reviews",
-      "gh api graphql",
-    ]) {
-      expect({ command, allowed: allowed(command) }).toEqual({ command, allowed: false });
-    }
-  });
-
-  it("denies the write forms whatever else allows gh api", () => {
-    expect(ORCHESTRATE_DENIED_SHELL.every((rule) => ORCHESTRATE_DENIED_TOOLS.includes(rule))).toBe(true);
-    for (const command of ["gh api repos/a/b/pulls/1/comments -X POST", "gh api repos/a/b/pulls/1 -iXDELETE"]) {
-      expect(shellAllowed(command, ["Bash(gh api *)"], ORCHESTRATE_DENIED_SHELL)).toBe(false);
-    }
   });
 });

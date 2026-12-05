@@ -6,14 +6,11 @@ import type { PrRef } from "@repo/contracts";
 import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/gitHost.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createRunTokens, RUN_TOKEN_MAX_TTL_MS, type RunToolScope } from "./runTokens.ts";
-import { RUN_TOOL_NAMES, RUN_TOOLS_PATH } from "./runTools.ts";
+import { PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION } from "./runTools.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
-const PR: RunToolScope = {
-  toolSet: "prReview",
-  target: { kind: "pr", host: "github.com", repo: "acme/widgets", number: 7 },
-};
+const PR: RunToolScope = { pr: { host: "github.com", repo: "acme/widgets", number: 7 } };
 
 const patchOf = (name: string, n: number) =>
   [`@@ -0,0 +1,${n} @@`, ...Array.from({ length: n }, (_, i) => `+${name} line ${i + 1}`)].join("\n");
@@ -134,7 +131,7 @@ describe("run tokens", () => {
     const b = tokens.mint("run-b", PR, 10 * RUN_TOKEN_MAX_TTL_MS);
     expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a.token).not.toBe(b.token);
-    expect(tokens.resolve(a.token)).toMatchObject({ runId: "run-a", toolSet: "prReview", target: PR.target });
+    expect(tokens.resolve(a.token)).toMatchObject({ runId: "run-a", pr: PR.pr });
     expect(tokens.resolve(b.token)?.expiresAt).toBe(now + RUN_TOKEN_MAX_TTL_MS);
     now += 60_000;
     expect(tokens.resolve(a.token)).toBeNull();
@@ -194,7 +191,7 @@ describe("/mcp/run/:token", () => {
     const client = await connect(h, token);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual([...RUN_TOOL_NAMES.prReview]);
+      expect(tools.map((t) => t.name)).toEqual([...PR_REVIEW_TOOLS]);
       for (const name of ["get_task", "move_task", "add_note", "pr_merge"]) {
         const result = await client.callTool({ name, arguments: {} });
         expect(result.isError).toBe(true);
@@ -293,11 +290,11 @@ describe("Orchestrate's run tools", () => {
 
     const { token } = h.integrations.runTools.tokens.mint(
       "orchestrate-run",
-      { toolSet: "orchestrate", target: { kind: "project", projectId: alpha.id } },
+      { board: { tools: [START_TASK_SESSION], projectId: alpha.id, actor: "orchestrate" } },
       60_000,
     );
     const client = await connect(h, token);
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(RUN_TOOL_NAMES.orchestrate);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual([START_TASK_SESSION]);
 
     const asked = await client.callTool({
       name: "start_task_session",
@@ -324,7 +321,7 @@ describe("Orchestrate's run tools", () => {
       name: "start_task_session",
       arguments: { task: `#${elsewhere.number}`, note: "x" },
     });
-    expect(text(other)).toContain("isn't in the project this run looks after");
+    expect(text(other)).toContain("isn't in Alpha, the project this run looks after");
     await client.close();
 
     // The board's own endpoint, which every other agent uses, has no such tool.
@@ -337,5 +334,134 @@ describe("Orchestrate's run tools", () => {
     );
     expect((await board.listTools()).tools.map((t) => t.name)).not.toContain("start_task_session");
     await board.close();
+  });
+});
+
+describe("a run's board slice", () => {
+  let h: Harness;
+  beforeEach(() => {
+    h = createTestHarness({ token: "board-secret", integrations: { gitHost: fakeHost(filesOf(1, 1)).host } });
+  });
+  afterEach(() => h.db.close());
+
+  const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
+
+  async function boardTools() {
+    const board = new Client({ name: "claude-code", version: "1.0.0" });
+    await board.connect(
+      new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
+        fetch: fetchVia(h),
+        requestInit: { headers: { authorization: "Bearer board-secret" } },
+      }),
+    );
+    const { tools } = await board.listTools();
+    await board.close();
+    return tools;
+  }
+
+  it("serves only the tools it names, as /mcp describes them, and refuses the rest", async () => {
+    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const names = ["get_task", "add_note", START_TASK_SESSION];
+    const { token } = h.integrations.runTools.tokens.mint(
+      "run-1",
+      { board: { tools: names, projectId: alpha.id, actor: "orchestrate" } },
+      60_000,
+    );
+    const client = await connect(h, token);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name).sort()).toEqual([...names].sort());
+      const onBoard = await boardTools();
+      for (const name of ["get_task", "add_note"]) {
+        expect(tools.find((t) => t.name === name)?.description).toBe(onBoard.find((t) => t.name === name)?.description);
+      }
+      for (const name of ["move_task", "merge_task_pr", "update_task", "link"]) {
+        const result = await client.callTool({ name, arguments: { task: "#1" } });
+        expect(result.isError).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("records its writes under the pinned actor, whatever the agent passes", async () => {
+    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const task = h.services.tasks.create({ projectId: alpha.id, title: "Work", plan });
+    const { token } = h.integrations.runTools.tokens.mint(
+      "run-1",
+      { board: { tools: ["add_note"], projectId: alpha.id, actor: "improve-automations:abc12345" } },
+      60_000,
+    );
+    const client = await connect(h, token);
+    try {
+      const noted = await client.callTool({
+        name: "add_note",
+        arguments: { task: `#${task.number}`, text: "Looked", actor: "the-user" },
+      });
+      expect(noted.isError).toBeFalsy();
+      expect(h.services.tasks.detail(task.id).lastNote).toMatchObject({
+        text: "Looked",
+        actor: "improve-automations:abc12345",
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("reads any task but changes none outside its project", async () => {
+    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const beta = h.services.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const own = h.services.tasks.create({ projectId: alpha.id, title: "Ours", plan });
+    const other = h.services.tasks.create({ projectId: beta.id, title: "Theirs", plan });
+    const { token } = h.integrations.runTools.tokens.mint(
+      "run-1",
+      { board: { tools: ["get_task", "add_note", "request_attention"], projectId: alpha.id, actor: "orchestrate" } },
+      60_000,
+    );
+    const client = await connect(h, token);
+    try {
+      expect(text(await client.callTool({ name: "get_task", arguments: { task: `#${other.number}` } }))).toContain(
+        "Theirs",
+      );
+      const note = await client.callTool({ name: "add_note", arguments: { task: `#${other.number}`, text: "x" } });
+      expect(note.isError).toBe(true);
+      expect(text(note)).toBe(
+        `CONFLICT: #${other.number} isn't in Alpha, the project this run looks after; it can only read it.`,
+      );
+      const ask = await client.callTool({
+        name: "request_attention",
+        arguments: { task: `#${other.number}`, message: "x" },
+      });
+      expect(ask.isError).toBe(true);
+      expect(h.services.tasks.detail(other.id).lastNote).toBeNull();
+      const ours = await client.callTool({ name: "add_note", arguments: { task: `#${own.number}`, text: "fine" } });
+      expect(ours.isError).toBeFalsy();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("combines with a pull request slice on one run", async () => {
+    const { token } = h.integrations.runTools.tokens.mint(
+      "run-1",
+      { ...PR, board: { tools: ["get_task"], projectId: null, actor: "autopilot" } },
+      60_000,
+    );
+    const client = await connect(h, token);
+    try {
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual([...PR_REVIEW_TOOLS, "get_task"]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("can't be minted with start_task_session and no project", () => {
+    expect(() =>
+      h.integrations.runTools.tokens.mint(
+        "run-1",
+        { board: { tools: [START_TASK_SESSION], projectId: null, actor: "autopilot" } },
+        60_000,
+      ),
+    ).toThrow("start_task_session is bound to a project");
   });
 });

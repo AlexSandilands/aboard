@@ -867,7 +867,7 @@ export async function actRepoPr(
       operation: "prReview",
       options: config,
       access: "read-only",
-      runTools: { toolSet: "repoPrReview", target: { kind: "pr", ...ref } },
+      runTools: { pr: { ...ref, threadsAndIssues: true } },
       untrustedInput: true,
       outputSchema: REPO_PR_REVIEW_OUTPUT_SCHEMA,
       repo: project.workspaceRoot,

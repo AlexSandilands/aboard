@@ -1,5 +1,4 @@
 import {
-  BRAND,
   brandEnv,
   customAutomationKey,
   HANDOVER_MAX_CHARS,
@@ -1464,14 +1463,15 @@ describe("custom automations: an agent with a check script", () => {
     expect(request).toMatchObject({
       access: "read-only",
       untrustedInput: true,
-      boardTools: true,
+      runTools: { board: { projectId: project.id, actor: "autopilot" } },
       options: { runner: "headless" },
       repo: "/work/alpha",
     });
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__merge_task_pr`);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__start_task_thread`);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__update_task`);
-    expect(request.deniedTools).not.toContain(`mcp__${BRAND.id}__add_note`);
+    const served = request.runTools!.board!.tools;
+    for (const tool of ["merge_task_pr", "start_task_thread", "update_task", "message_task_thread"]) {
+      expect(served).not.toContain(tool);
+    }
+    expect(served).toContain("add_note");
     expect(runsOf().map((r) => r.dedupeKey)).toEqual([`check:${project.id}:pr-2`, `check:${project.id}:pr-1`]);
     expect(runsOf()[0]).toMatchObject({ automation: customAutomationKey(custom.id), status: "succeeded" });
     // The same slot again: no second check, no second agent.

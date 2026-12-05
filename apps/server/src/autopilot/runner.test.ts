@@ -16,12 +16,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import type { AgentJob } from "../integrations/headlessAgent.ts";
 import { t3Unavailable, type T3Integration, type TaskThreadInput, type ThreadWorkspace } from "../integrations/t3.ts";
+import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
+const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createAutopilotRunner, headlessRun } from "./runner.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
@@ -154,6 +156,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       newSessionId: () => SESSION,
       sessionLinked: (id) => linked.push(id),
       boardMcp: () => ({ url: "http://127.0.0.1:4317/mcp", token: BOARD_TOKEN }),
+      runTools: { mint: () => ({ url: "http://127.0.0.1:4317/mcp/run", token: RUN_TOKEN, revoke: () => {} }) },
       runAgent: async (job) => {
         jobs.push(job);
         return opts.agent ? opts.agent(job) : result({ result: "Done", session_id: SESSION, total_cost_usd: 0.75 });
@@ -1455,7 +1458,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(jobs[0]!.args.join(" ")).not.toContain("git push * main");
       });
 
-      it("gives a run that reads untrusted text only the board's MCP server, from a config outside its folder", async () => {
+      it("gives a run that reads untrusted text only its run tools, from a config outside its folder, never the board's token", async () => {
         let config: { path: string; text: string } | null = null;
         const { run, jobs, start } = setup({
           t3: T3_UP,
@@ -1469,7 +1472,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           run: { ...run, taskId: null },
           access: "read-only",
           untrustedInput: true,
-          boardTools: true,
+          runTools: { board: { tools: ["get_task", "add_note"], projectId: "p1", actor: "orchestrate" } },
           operation: "customDetached",
           options: {},
           repo: null,
@@ -1479,31 +1482,22 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(job.args[job.args.indexOf("--setting-sources") + 1]).toBe("user");
         expect(job.args[job.args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob,Bash");
         expect(job.args).toContain("Read(./**)");
-        expect(job.args).toContain(`mcp__${BRAND.id}`);
+        expect(job.args).toContain(`mcp__${RUN_SERVER_NAME}`);
+        expect(job.args).not.toContain(`mcp__${BRAND.id}`);
         expect(job.args).not.toContain("Read");
+        expect(job.args.join(" ")).not.toContain(BOARD_TOKEN);
         expect(config!.path.startsWith(job.cwd)).toBe(false);
         expect(JSON.parse(config!.text)).toEqual({
           mcpServers: {
-            [BRAND.id]: {
+            [RUN_SERVER_NAME]: {
               type: "http",
-              url: "http://127.0.0.1:4317/mcp",
-              headers: { Authorization: `Bearer ${BOARD_TOKEN}` },
+              url: "http://127.0.0.1:4317/mcp/run",
+              headers: { Authorization: `Bearer ${RUN_TOKEN}` },
             },
           },
         });
+        expect(config!.text).not.toContain(BOARD_TOKEN);
         expect(existsSync(config!.path)).toBe(false);
-      });
-
-      it("refuses board tools for a run that may edit or doesn't count its input as untrusted", async () => {
-        const { run, jobs, start } = setup({ t3: T3_UP });
-        const detached = { ...run, taskId: null };
-        await expect(
-          start({ run: detached, boardTools: true, operation: "customDetached", options: {} }),
-        ).rejects.toThrow("only for a read-only run");
-        await expect(
-          start({ run: detached, access: "read-only", boardTools: true, operation: "customDetached", options: {} }),
-        ).rejects.toThrow("only for a read-only run");
-        expect(jobs).toEqual([]);
       });
 
       it("never uses T3 Code or a nudge, and removes its folder when the agent fails", async () => {

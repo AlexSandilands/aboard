@@ -114,7 +114,7 @@ export interface AgentArgsInput {
   defaultBranch: string | null;
   /** Allowed on top of the access's own list, e.g. `Bash(gh pr review *)` for a read-only reviewer. */
   tools?: readonly string[];
-  /** Denied on top of the push rules, e.g. one of the board's MCP tools the run may not use. */
+  /** Denied on top of the push rules, e.g. a ticket import's tools it may not call. */
   deniedTools?: readonly string[];
   /** A JSON schema the agent's final answer must match (`--json-schema`). */
   outputSchema?: object | null;
@@ -137,12 +137,6 @@ export interface AgentArgsInput {
    * that reach only its own worktree. Read-only agents only.
    */
   untrusted?: boolean;
-  /**
-   * With `untrusted`: an MCP config file naming only this board's server, which the agent then gets (and no other
-   * server: `--strict-mcp-config` still applies). For a read-only agent that reads untrusted text but works through the
-   * board (Orchestrate). The caller narrows the board's own tools with `deniedTools`.
-   */
-  boardMcpConfig?: string;
   /**
    * The board's run tools (docs/decisions/0013-board-served-run-tools.md): the run's `/mcp/run` URL, and an MCP config
    * file naming only that server with the run's token (runToolsMcpConfig), for a CLI that reads one. The token itself
@@ -216,7 +210,6 @@ export function agentArgs(input: AgentArgsInput): string[] {
   const runTools = none ? null : (input.runTools ?? null);
   const mcpConfigs = [
     ...(runTools ? [runTools.configPath] : []),
-    ...(lockedDown && input.boardMcpConfig ? [input.boardMcpConfig] : []),
     ...(!lockedDown && !isolated && !none && input.ownMcp ? [input.ownMcp.configPath] : []),
   ];
   return [
@@ -235,7 +228,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
           "--allowedTools",
           ...(readOnly
             ? input.untrusted
-              ? [...UNTRUSTED_TOOLS, ...(input.boardMcpConfig ? [`mcp__${BRAND.id}`] : [])]
+              ? UNTRUSTED_TOOLS
               : isolated
                 ? READ_ONLY_TOOLS
                 : [...READ_ONLY_TOOLS, `mcp__${BRAND.id}`]
@@ -251,7 +244,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
     // No MCP servers, and none of the settings the checkout carries: a branch's .claude/settings.json could allow
     // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
     // only the built-in tools it needs are available: a global allow rule for WebFetch or the like finds no tool.
-    // With a board config or run tools, those are the only MCP servers it gets.
+    // With run tools, those are the only MCP servers it gets.
     ...(lockedDown
       ? [
           "--strict-mcp-config",

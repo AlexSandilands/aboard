@@ -24,10 +24,7 @@ const ALL_PROVIDERS: ProviderSetting[] = [
   { id: "claude-code", enabled: true },
   { id: "codex", enabled: true },
 ];
-const SCOPE: RunToolScope = {
-  toolSet: "prReview",
-  target: { kind: "pr", host: "github.com", repo: "acme/app", number: 7 },
-};
+const SCOPE: RunToolScope = { pr: { host: "github.com", repo: "acme/app", number: 7 } };
 
 /** A large PR: 25 files of 600 added lines, 15,000 lines in all. */
 const FILES: HostPrFile[] = Array.from({ length: 25 }, (_, i) => ({

@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUTOPILOT_ACTOR, BRAND, BUILTIN_IMPROVE_SKILL_BODY, type Suggestion } from "@repo/contracts";
+import { AUTOPILOT_ACTOR, BUILTIN_IMPROVE_SKILL_BODY, type Suggestion } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createAutopilotEngine, type AutopilotEngine } from "../engine.ts";
 import type { RunnerRequest } from "../types.ts";
-import { AUTOPILOT_IMPROVE, IMPROVE_DENIED_TOOLS, improveAutomations } from "./improveAutomations.ts";
+import { AUTOPILOT_IMPROVE, IMPROVE_BOARD_TOOLS, improveAutomations } from "./improveAutomations.ts";
 
 const engines: AutopilotEngine[] = [];
 afterEach(() => {
@@ -18,8 +18,8 @@ const DAY_MS = 24 * 3_600_000;
 /** `onRun` is what the fake agent does while it runs, such as writing suggestions. */
 type Services = ReturnType<typeof createTestHarness>["services"];
 
-/** What the board records the run's writes under: the runner pins it in the MCP config. */
-const actorIn = (request: RunnerRequest): string => request.boardActor!;
+/** What the board records the run's writes under: its board slice pins it. */
+const actorIn = (request: RunnerRequest): string => request.runTools!.board!.actor;
 
 function setup(onRun: (s: Services, request: RunnerRequest) => void = () => {}, fail = false) {
   const home = mkdtempSync(join(tmpdir(), "improve-home-"));
@@ -84,7 +84,7 @@ describe("Improve automations", () => {
       operation: "improve",
       access: "read-only",
       untrustedInput: true,
-      boardTools: true,
+      runTools: { board: { tools: IMPROVE_BOARD_TOOLS, projectId: expect.any(String) } },
     });
     expect(request.prompt).toContain(BUILTIN_IMPROVE_SKILL_BODY);
     expect(request.prompt).toContain('since "14d"');
@@ -105,8 +105,8 @@ describe("Improve automations", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("can write suggestions but can't touch tasks: every other board tool is denied", () => {
-    const denied = (tool: string) => IMPROVE_DENIED_TOOLS.includes(`mcp__${BRAND.id}__${tool}`);
+  it("can write suggestions but can't touch tasks: no other board tool is served", () => {
+    const denied = (tool: string) => !(IMPROVE_BOARD_TOOLS as readonly string[]).includes(tool);
     for (const tool of [
       "suggest_change",
       "get_editable_prompt",

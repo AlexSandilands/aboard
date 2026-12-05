@@ -681,16 +681,27 @@ describe("customAgentNeeds", () => {
     CustomAction.parse({ kind: "agent", prompt: "Do it", ...over }) as Extract<CustomAction, { kind: "agent" }>;
 
   it("asks a schema of a scheduled agent, and tool rules of one with tools", () => {
-    // A scheduled agent has no pre-push guard, so it needs tool rules whatever its tools.
-    expect(customAgentNeeds("schedule", agent())).toEqual(["outputSchema", "toolRules"]);
-    expect(customAgentNeeds("schedule", agent({ allowedTools: ["WebFetch"] }))).toEqual(["outputSchema", "toolRules"]);
-    expect(customAgentNeeds("status_change", agent())).toEqual([]);
-    expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["toolRules"]);
+    // A scheduled agent edits with no pre-push guard, so it needs tool rules whatever its tools.
+    expect(customAgentNeeds("schedule", agent())).toEqual(["edit", "outputSchema", "toolRules"]);
+    expect(customAgentNeeds("schedule", agent({ allowedTools: ["WebFetch"] }))).toEqual([
+      "edit",
+      "outputSchema",
+      "toolRules",
+    ]);
+    expect(customAgentNeeds("status_change", agent())).toEqual(["edit"]);
+    expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["edit", "toolRules"]);
   });
 
-  it("locks a check's untrusted items down, and holds trusted ones to tool rules", () => {
+  it("serves a check's untrusted items their tools, and holds trusted ones to tool rules", () => {
     const check = { language: "node", body: "console.log('[]')", timeoutSeconds: 30 };
-    expect(customAgentNeeds("schedule", agent({ check } as never))).toEqual(["untrusted", "toolRules"]);
-    expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual(["toolRules"]);
+    // No tool rules: the item's agent is served its board tools, so any provider with run tools can run it.
+    expect(customAgentNeeds("schedule", agent({ check, allowedTools: ["WebFetch"] } as never))).toEqual([
+      "untrusted",
+      "runTools",
+    ]);
+    expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual([
+      "edit",
+      "toolRules",
+    ]);
   });
 });

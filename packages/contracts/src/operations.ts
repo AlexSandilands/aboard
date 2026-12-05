@@ -48,7 +48,11 @@ export const DriverCapability = z.enum([
   "untrusted",
   /** A run with no tools at all (`access: "none"`). */
   "noTools",
-  /** Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`). */
+  /**
+   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools, a
+   * ticket import's, and the push rules of a task-less editing run. A run that reads untrusted text is held by the
+   * tools it is served (`runTools`) instead.
+   */
   "toolRules",
   /** A spending cap per run. */
   "budget",
@@ -156,6 +160,40 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
   runTools: "use the board's run tools",
   edit: "edit code",
 };
+
+/**
+ * What a headless run asks of its provider, as the server builds it (autopilot/runner.ts) and an automation's form
+ * shows it. The one place a run's shape becomes needs, so the resolver, the picker and a provider check can't drift.
+ */
+export interface RunShape {
+  access: "edit" | "read-only" | "none";
+  outputSchema?: object | boolean | null | undefined;
+  untrusted?: boolean | undefined;
+  /** Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. */
+  tools?: readonly string[] | undefined;
+  /** Deny rules in Claude Code's syntax: a ticket import's. */
+  deniedTools?: readonly string[] | undefined;
+  /**
+   * The run works where no push guard is installed (a task-less run, in an empty folder): only Claude Code's own deny
+   * rules keep an editing agent from force-pushing or merging there.
+   */
+  unguarded?: boolean | undefined;
+  /** It is served the board's run tools (`/mcp/run`). */
+  runTools?: boolean | undefined;
+}
+
+/** What a run of this shape needs of its provider. */
+export function runNeeds(shape: RunShape): OperationNeed[] {
+  const out: OperationNeed[] = [];
+  if (shape.access === "edit") out.push("edit");
+  if (shape.access === "none") out.push("noTools");
+  if (shape.outputSchema) out.push("outputSchema");
+  if (shape.untrusted) out.push("untrusted");
+  if (shape.runTools) out.push("runTools");
+  const unguardedEdit = shape.unguarded && shape.access === "edit";
+  if (unguardedEdit || (shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
+  return out;
+}
 
 /** What a harness's headless CLI makes of an operation's needs. */
 export interface NeedsCheck {
@@ -265,15 +303,16 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT },
   orchestrate: {
     label: "Orchestrate",
-    // Run tools for start_task_session (ADR 0018).
-    needs: ["untrusted", "toolRules", "runTools"],
+    // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
+    // its pull requests and CI.
+    needs: ["untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "standard" },
   },
   improve: {
     label: "Improve automations",
-    // Like Orchestrate: it reads text agents and people wrote, with the board's tools narrowed by rule.
-    needs: ["untrusted", "toolRules"],
+    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses.
+    needs: ["untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "deep" },
   },

@@ -227,10 +227,17 @@ export interface GithubApi {
     variables?: Record<string, unknown>,
   ): Promise<{ data: unknown; errors: GraphqlError[] }>;
   /**
-   * One REST GET, for what GraphQL doesn't serve (a PR's file patches). `path` starts with `/` and may carry a query.
-   * Resolves the JSON body. Throws GithubApiError.
+   * One REST request, for what GraphQL doesn't serve (a PR's file patches, CI runs). `path` starts with `/` and may
+   * carry a query. A GET by default; `method: "POST"` sends no body (a rerun). Resolves the JSON body, or with
+   * `text`, the answer as text (a job's log, which GitHub serves through a redirect). Throws GithubApiError.
    */
-  rest(host: string, path: string): Promise<unknown>;
+  rest(host: string, path: string, opts?: RestOptions): Promise<unknown>;
+}
+
+export interface RestOptions {
+  method?: "GET" | "POST";
+  /** Resolve the body as text instead of parsing it as JSON. */
+  text?: boolean;
 }
 
 export function createGithubApi(deps: {
@@ -260,13 +267,19 @@ export function createGithubApi(deps: {
     }
   };
 
-  const send = async (host: string, token: string, body: string | null, restPath?: string): Promise<Response> => {
+  const send = async (
+    host: string,
+    token: string,
+    body: string | null,
+    restPath?: string,
+    method: "GET" | "POST" = "GET",
+  ): Promise<Response> => {
     try {
       return await fetchFn(
         restPath === undefined ? githubGraphqlUrl(host) : `${githubRestUrl(host)}${restPath}`,
         body === null
           ? {
-              method: "GET",
+              method,
               headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json" },
               signal: AbortSignal.timeout(timeoutMs),
             }
@@ -292,17 +305,22 @@ export function createGithubApi(deps: {
   };
 
   /** Sends with the host's token, asking gh again once when a cached token is refused. */
-  const authorized = async (host: string, body: string | null, restPath?: string): Promise<Response> => {
+  const authorized = async (
+    host: string,
+    body: string | null,
+    restPath?: string,
+    method?: "GET" | "POST",
+  ): Promise<Response> => {
     const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
     checkLimit(host, kind);
     let { token, cached } = await deps.tokens.get(host);
-    let response = await send(host, token, body, restPath);
+    let response = await send(host, token, body, restPath, method);
     limits?.record(host, kind, response.headers);
     // A cached token may have been revoked or switched since; ask gh once more before failing.
     if (response.status === 401 && cached) {
       deps.tokens.clear(host);
       ({ token, cached } = await deps.tokens.get(host));
-      response = await send(host, token, body, restPath);
+      response = await send(host, token, body, restPath, method);
       limits?.record(host, kind, response.headers);
     }
     if (response.status === 401) {
@@ -333,11 +351,15 @@ export function createGithubApi(deps: {
   return {
     graphql: async (host, query, variables = {}) => (await request(host, query, variables, false)).data,
     graphqlBatch: (host, query, variables = {}) => request(host, query, variables, true),
-    async rest(rawHost, path) {
+    async rest(rawHost, path, opts = {}) {
       const host = rawHost.toLowerCase();
-      const response = await authorized(host, null, path);
+      const response = await authorized(host, null, path, opts.method);
       const text = await response.text();
-      return classified(host, "rest", () => classifyRestResponse(host, response.status, response.headers, text));
+      return classified(host, "rest", () =>
+        opts.text
+          ? classifyRestText(host, response.status, response.headers, text)
+          : classifyRestResponse(host, response.status, response.headers, text),
+      );
     },
   };
 }
@@ -413,6 +435,16 @@ export function classifyGraphqlResponse(
     throw new GithubApiError("response", host, `GitHub at ${host} returned HTTP ${status}`);
   }
   return { data: body.data, errors: [] };
+}
+
+/**
+ * A REST answer's text (a log), or the GithubApiError its status means. An error answer is still JSON, so it is read
+ * as one; a success is the text as served, empty for a write that answers with no body.
+ */
+function classifyRestText(host: string, status: number, headers: Headers, text: string): string {
+  if (status >= 200 && status < 300) return text;
+  classifyRestResponse(host, status, headers, text);
+  throw new GithubApiError("response", host, `GitHub at ${host} returned HTTP ${status}`);
 }
 
 /** A REST answer's JSON body, or the GithubApiError its status means. */

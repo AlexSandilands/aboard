@@ -1,6 +1,5 @@
 import {
   taskLabel,
-  BRAND,
   capHandover,
   CHECK_FAILED_KEY_PREFIX,
   CHECK_NEW_ITEMS_MAX,
@@ -50,7 +49,6 @@ import { messageOf } from "../integrations/util.ts";
 import { InterpreterMissingError, type RunScript } from "../integrations/scriptRunner.ts";
 import { SHELL_OUTPUT_TAIL, type RunShell, type ShellResult } from "../integrations/shellCommand.ts";
 import type { Services } from "../services/types.ts";
-import { ORCHESTRATE_BOARD_TOOLS, ORCHESTRATE_DENIED_BOARD_TOOLS } from "./automations/orchestrate.ts";
 import { AUTOPILOT_BACKGROUND_MAX } from "./engine.ts";
 import { agentHold } from "./limits.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "./runnerOptions.ts";
@@ -134,22 +132,23 @@ function taskEvents(
 
 const AgentConfig = z.object(RUNNER_OPTION_SHAPE);
 
-/** Board tools Orchestrate may use that an untrusted item's agent may not: they reach other agents and runs. */
-const ITEM_HELD_BACK: ReadonlySet<string> = new Set([
-  "start_task_thread",
-  "message_task_thread",
-  "retry_autopilot_run",
-  "merge_task_pr",
-]);
-
 /**
- * The board tools an untrusted item's agent is denied: Orchestrate's (a test keeps that list complete), and the ones
- * that start, steer or retry other agents' work or merge. What is left reads the board, adds notes and asks the user.
+ * The board tools an untrusted item's agent is served (its board slice, mcp/runTools.ts): it reads the board, adds
+ * notes and asks the user. Nothing that starts, steers or retries other agents' work, merges, or changes a task's
+ * status, plan, links or flags: the item often carries text anyone can write.
  */
-export const CHECK_ITEM_DENIED_TOOLS = [
-  ...ORCHESTRATE_DENIED_BOARD_TOOLS,
-  ...ORCHESTRATE_BOARD_TOOLS.filter((tool) => ITEM_HELD_BACK.has(tool)),
-].map((tool) => `mcp__${BRAND.id}__${tool}`);
+export const CHECK_ITEM_BOARD_TOOLS = [
+  "board_overview",
+  "list_projects",
+  "list_templates",
+  "list_tasks",
+  "board_activity",
+  "get_task",
+  "epic_overview",
+  "get_handoff_prompt",
+  "add_note",
+  "request_attention",
+] as const;
 
 /** Where a check script's last run in a project stands. */
 type CheckState =
@@ -582,9 +581,15 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             modelChoice: action.model,
             options: { ...ctx.config, runner: "headless" },
             repo: project?.workspaceRoot ?? null,
-            // An item often carries text anyone can write: read-only, and only this board's server, narrowed.
+            // An item often carries text anyone can write: read-only and locked down, served only a few board tools.
             ...(action.untrustedItems
-              ? { access: "read-only", untrustedInput: true, boardTools: true, deniedTools: CHECK_ITEM_DENIED_TOOLS }
+              ? {
+                  access: "read-only",
+                  untrustedInput: true,
+                  runTools: {
+                    board: { tools: CHECK_ITEM_BOARD_TOOLS, projectId: project?.id ?? null, actor: ctx.actor },
+                  },
+                }
               : tools.length > 0
                 ? { tools }
                 : {}),

@@ -21,8 +21,10 @@ head), the merge gate and early-PR logic, which read only the `PrSnapshot`.
   by name. Pure, so the server and the web app share it. Only `github` exists.
 - **A `GitHost` per kind on the server** (`apps/server/src/integrations/gitHost.ts`): its status, which hosts it
   serves and reaches, the reads, `readSnapshots`, merges (`merge`, `mergeTarget`, `mergeAt`), reviews and threads,
-  `ensurePr`, `setPrBody`, sub-issues, `createRepo` and `agentHints` (the CLI commands a fix prompt gives an agent),
-  plus `capabilities` for what it can't do. GitHub's is `githubHost.ts`, over [0006](0006-github-graphql-via-gh-token.md)'s
+  `ensurePr`, `setPrBody`, sub-issues, `createRepo`, `agentHints` (the CLI commands a fix prompt gives an agent) and
+  its CI (`GitHostCi`: a pull request's checks, a CI run with its jobs, a job's log and rerunning a run's failed jobs,
+  for Orchestrate's run tools; added in #289), plus `capabilities` for what it can't do (`ci` false for a host whose CI
+  the board can't read). GitHub's is `githubHost.ts`, over [0006](0006-github-graphql-via-gh-token.md)'s
   GraphQL and REST with `gh`'s token.
 - **A `GitHosts` registry** (`gitHosts.ts`) picks the kind for a host: the first that claims it by name, else the first
   whose CLI is signed in to it. A host no kind serves gets none: its PR links show without live state and can't be

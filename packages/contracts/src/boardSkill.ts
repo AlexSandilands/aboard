@@ -575,8 +575,9 @@ the same context (no task), and decides whether an agent runs at all and for wha
   (a timestamp, a counter) starts a new agent every time. Put into the key only what makes the item worth another
   look: \`acme/shop#41\` reviews a PR once, ever; \`acme/shop#41:<head commit>\` reviews it again after each push.
 - At most 500 items are read and 50 new ones started per pass.
-- **Items are untrusted by default** (\`untrustedItems: true\`): their agents run read-only with only the board's own
-  narrowed tools, because an item usually carries text someone else wrote. Leave it on unless the agent must reach
+- **Items are untrusted by default** (\`untrustedItems: true\`): their agents run read-only and are served only a few of
+  the board's tools (reading the board, adding notes, asking the user), because an item usually carries text someone
+  else wrote. That works on any provider the board serves tools to, Codex included. Leave it on unless the agent must reach
   outside (run \`gh\` to read a diff and post a review), and then only for text from people the user trusts. Say so in
   the \`note\` when you turn it off. It can't be combined with \`allowedTools\` or slots.
 - A check starts only when an agent could (not in quiet hours, not while the agent caps are full).

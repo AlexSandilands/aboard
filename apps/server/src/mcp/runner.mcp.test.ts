@@ -4,6 +4,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import type { createTestHarness } from "../test/harness.ts";
+import { RUN_TOOLS_PATH } from "./runTools.ts";
 
 // An agent on a machine that holds tasks for a board: the same tools, on 127.0.0.1, against the runner's app.
 
@@ -12,9 +13,11 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-async function connect(h: ReturnType<typeof createTestHarness>) {
+async function connect(h: ReturnType<typeof createTestHarness>, runToken?: string) {
   const client = new Client({ name: "claude-code", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4318/mcp"), {
+  const path = runToken ? RUN_TOOLS_PATH : "/mcp";
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:4318${path}`), {
+    ...(runToken ? { requestInit: { headers: { authorization: `Bearer ${runToken}` } } } : {}),
     fetch: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
@@ -131,6 +134,50 @@ describe("the tools on a machine", () => {
     expect(text(epic)).toContain("create_epic works on the user's board, not on engine");
     const merge = await agent.callTool({ name: "merge_task_pr", arguments: { task: `#${held.number}` } });
     expect(merge.isError).toBe(true);
+  });
+});
+
+describe("a run's board tools on a machine", () => {
+  it("hold tasks and refuse board-only tools as /mcp does there", async () => {
+    const { board, runner, held, other, sync } = await setup();
+    // The machine's copy of the project, which a standby's slice is bound to.
+    const local = runner.services.tasks.summary(runner.services.tasks.resolveId(`#${held.number}`)).projectId;
+    const { token } = runner.integrations.runTools.tokens.mint(
+      "standby-run",
+      {
+        board: {
+          tools: ["get_task", "add_note", "message_task_thread", "retry_autopilot_run"],
+          projectId: local,
+          actor: "orchestrate",
+        },
+      },
+      60_000,
+    );
+    const agent = await connect(runner, token);
+    const thread = await agent.callTool({
+      name: "message_task_thread",
+      arguments: { task: `#${held.number}`, text: "go on" },
+    });
+    expect(thread.isError).toBe(true);
+    expect(text(thread)).toContain("message_task_thread works on the user's board, not on engine");
+    const retry = await agent.callTool({ name: "retry_autopilot_run", arguments: { task: `#${held.number}` } });
+    expect(text(retry)).toContain("retry_autopilot_run works on the user's board");
+    const elsewhere = await agent.callTool({
+      name: "add_note",
+      arguments: { task: `#${other.number}`, text: "x" },
+    });
+    expect(elsewhere.isError).toBe(true);
+    expect(text(elsewhere)).toContain(`#${other.number} isn't held by engine, so it can't be changed here`);
+    const noted = await agent.callTool({
+      name: "add_note",
+      arguments: { task: `#${held.number}`, text: "Standby looked", actor: "someone" },
+    });
+    expect(noted.isError).toBeFalsy();
+    await sync();
+    expect(board.services.tasks.detail(held.id).lastNote).toMatchObject({
+      text: "Standby looked",
+      actor: "orchestrate",
+    });
   });
 });
 
