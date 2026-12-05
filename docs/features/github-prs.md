@@ -46,6 +46,16 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   GraphQL, so a used-up `core` holds only the REST reads (milestones, branch rules, compares). `gh repo create`, which
   runs outside the API client, checks `exhausted(host, "graphql")` itself, as gh makes the repo over GraphQL. Settings → Integrations shows the host as signed in with a **Rate
   limited** badge, which limit it is and the reset time, without a sign-in hint.
+- **A network error isn't being signed out.** With no network (the first seconds after a resume from sleep, say),
+  `gh auth status` can't check a login either, and reports `state: "error"` with the connection error
+  (`dial tcp …: connection refused`, a DNS failure) or `state: "timeout"`. An error that doesn't start with
+  `HTTP 4xx` means the host never judged the login (no answer, or a 5xx during an outage), so `parseGhAuthStatus` keeps that host signed in with
+  `GitHostAccount.unreachable: true`: gh still holds the login, so its token may still go there (ADR 0006), and an
+  action fails with the real network error rather than "run `gh auth login`". A bad token (`HTTP 401`) still signs the
+  host out. A working login wins over a rate-limited one, which wins over an unreachable one. While any host is
+  unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
+  `requireSignedIn` refuses a host gh could serve on a cached status, it reads the status once more, so one bad check can't lock GitHub
+  out until the next. Settings shows the host as signed in with a **Can't reach `<host>`** badge and a warning dot.
 
 ### Rate limits
 
@@ -319,14 +329,14 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 
 | File                                                     | What it does                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------- |
-| `apps/server/src/integrations/githubApi.ts`              | API URLs, `gh` tokens, auth status, GraphQL with error and rate-limit handling |
+| `apps/server/src/integrations/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
 | `apps/server/src/integrations/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Autopilot's actions |
 | `apps/server/src/integrations/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
 | `apps/server/src/integrations/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
 | `apps/server/src/integrations/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
 | `apps/server/src/integrations/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
 | `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
-| `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit` |
+| `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
 | `apps/server/src/integrations/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |
 | `apps/server/src/integrations/prPolling.ts`              | `prTier`, `prIsDue`: how often each PR is read                  |

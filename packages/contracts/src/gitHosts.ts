@@ -67,6 +67,11 @@ export const GitHostAccount = z.object({
    * reset, which is not the same as being signed out. Absent or null otherwise.
    */
   rateLimit: GitHostRateLimit.nullable().optional(),
+  /**
+   * Set when the CLI couldn't reach the host to check the login (the network is down, as just after a resume from
+   * sleep). The login still counts as signed in: the CLI holds one, and the host never said it was bad. Absent otherwise.
+   */
+  unreachable: z.boolean().optional(),
 });
 export type GitHostAccount = z.infer<typeof GitHostAccount>;
 
