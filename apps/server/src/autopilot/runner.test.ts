@@ -6,6 +6,7 @@ import { join, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
+  type AgentHarness,
   type AutopilotRun,
   type ModelProfile,
   type OperationSettings,
@@ -93,6 +94,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       agent?: (job: AgentJob) => Promise<string>;
       /** What the push guard's probe hears from git; the machine's own git when unset. */
       probeHooks?: ProbeHooks;
+      /** The MCP servers each provider lists; none passed when unset. */
+      userMcpServers?: (provider: AgentHarness) => Promise<string[] | null>;
     } = {},
   ) {
     const h = createTestHarness();
@@ -162,6 +165,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         return opts.agent ? opts.agent(job) : result({ result: "Done", session_id: SESSION, total_cost_usd: 0.75 });
       },
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
+      ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -852,6 +856,35 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
       expect(own.jobs[0]!.args[0]).toBe("-p");
       expect(own.jobs[0]!.args.join(" ")).toContain("mcp__linear__get_issue");
+    });
+
+    it("refuses an automation whose tools name a server the chosen provider doesn't list, before it starts", async () => {
+      const listed: AgentHarness[] = [];
+      const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["github"], "claude-code": null };
+      const setupOn = (provider: AgentHarness) => {
+        const made = setup({
+          agent: async () => result({ result: "ok", session_id: SESSION }),
+          userMcpServers: async (asked) => {
+            listed.push(asked);
+            return lists[asked] ?? null;
+          },
+        });
+        made.h.services.settings.update({ mcpProvider: provider });
+        return made;
+      };
+      const codex = setupOn("codex");
+      await expect(codex.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] })).rejects.toThrow(
+        `The MCP server "linear" isn't installed in Codex.`,
+      );
+      expect(codex.jobs).toHaveLength(0);
+      // A list it couldn't read refuses nothing, and a run that names none of the user's servers asks for none.
+      const claude = setupOn("claude-code");
+      await claude.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] });
+      expect(claude.jobs).toHaveLength(1);
+      await setupOn("codex")
+        .start({ options: { runner: "headless" } })
+        .catch(() => {});
+      expect(listed).toEqual(["codex", "claude-code"]);
     });
 
     it("falls back on the model's own Claude Code model; a typed Codex model is refused, never run on claude", async () => {

@@ -101,9 +101,9 @@ describe("the operation registry", () => {
     });
     expect(checkNeeds("antigravity", ["userMcp"])).toEqual({ missing: [], relaxed: ["userMcp"] });
     expect(needsNote("antigravity", ["userMcp"])).toMatch(/an automation's agent edits in print mode/);
-    // Codex can't match a pattern of tool names.
+    // Codex holds read-only runs, not edit runs, to the named tools.
     expect(checkNeeds("codex", ["userMcp"])).toEqual({ missing: [], relaxed: ["userMcp"] });
-    expect(needsNote("codex", ["userMcp"])).toMatch(/^Codex can't match a pattern of tool names/);
+    expect(needsNote("codex", ["userMcp"])).toMatch(/^Codex holds a read-only run/);
     expect(checkNeeds("copilot-cli", ["userMcp"])).toEqual({ missing: ["userMcp"], relaxed: [] });
     expect(checkNeeds("copilot-cli", ["untrusted"])).toEqual({ missing: ["untrusted"], relaxed: [] });
     expect(checkNeeds("claude-code", ["untrusted", "readOnly", "noTools"])).toEqual({ missing: [], relaxed: [] });
@@ -113,7 +113,7 @@ describe("the operation registry", () => {
     expect(relaxedNotes("codex")).toEqual([
       CODEX_NOTE,
       expect.stringMatching(/^Codex can't be started with no tools/),
-      expect.stringMatching(/^Codex can't match a pattern of tool names/),
+      expect.stringMatching(/^Codex holds a read-only run/),
     ]);
     expect(relaxedNotes("claude-code")).toEqual([]);
   });
@@ -373,7 +373,7 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(resolveOperationModel("issueImport", { needs: IMPORT_TICKET_NEEDS }, codexOnly)).toMatchObject({
       ok: true,
       provider: "codex",
-      warning: expect.stringContaining("can't match a pattern of tool names"),
+      warning: expect.stringContaining("Codex holds a read-only run"),
     });
   });
 
@@ -430,7 +430,7 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(resolveOperationModel("customTask", { task: task("light"), needs: ["userMcp"] }, codexOnly)).toMatchObject({
       ok: true,
       provider: "codex",
-      warning: expect.stringContaining("can't match a pattern of tool names"),
+      warning: expect.stringContaining("Codex holds a read-only run"),
     });
     expect(resolveOperationModel("customTask", { task: task("light"), needs: ["userMcp"] }, settings())).toEqual({
       ok: false,

@@ -326,7 +326,8 @@ describe("issue import", () => {
     expect(jobs).toHaveLength(1);
   });
 
-  it("refuses nothing on a provider whose list it couldn't read: the run says what it found", async () => {
+  // The importer refuses nothing; Codex's driver then refuses a read-only run with no list (headlessImport.test.ts).
+  it("passes no server list to the run when the provider's list couldn't be read", async () => {
     const { s, create, run, jobs } = setup({ installed: { codex: null } });
     s.settings.update({ providers: [{ id: "codex", enabled: true }] });
     expect((await run(create("PROJ-8").id)).import).toMatchObject({ status: "done" });

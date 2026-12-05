@@ -300,7 +300,8 @@ export function createIssueImporter(deps: {
     const provider = resolved.provider;
     const cli = harnessCliSetting(settings, provider);
     // The board never installs a server: one the tools name that the provider doesn't list refuses, saying so. A list
-    // it couldn't read refuses nothing; the run says what it found.
+    // it couldn't read refuses nothing here: Claude Code and Antigravity go ahead and say what they found, and Codex's
+    // driver refuses a read-only run it can't switch the other servers off for (codexArgs).
     // Claude Code's one `claude mcp list` (it starts every server to check it) gives both: its connected servers are
     // what the deny rules cover and what the run can use. An empty or failed listing says nothing. Elsewhere, the
     // servers the provider's own list has.

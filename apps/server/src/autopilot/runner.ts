@@ -18,6 +18,7 @@ import {
   resolveOperationModel,
   runModelRecord,
   runNeeds,
+  userMcpServers,
   type RunShape,
   type AgentHarness,
   type AppSettings,
@@ -26,6 +27,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
+import { notInstalled } from "../integrations/userMcp.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
   boardMcpConfig,
@@ -208,6 +210,11 @@ export function createAutopilotRunner(deps: {
   /** Test convenience when `executor` isn't passed: process runner for argv drivers. */
   runAgent?: RunAgent;
   newSessionId?: () => string;
+  /**
+   * The MCP servers the user set up in a provider's CLI, or null when it can't say (integrations.userMcpServers): a run
+   * whose tools name one the chosen provider doesn't list refuses, saying so, before anything starts.
+   */
+  userMcpServers?: (provider: AgentHarness) => Promise<string[] | null>;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
   /** This server's MCP endpoint and API token, for a task run on a runner (`ownMcp`). */
@@ -519,6 +526,12 @@ export function createAutopilotRunner(deps: {
       (harness) => executor.driverFor(harness),
     );
     const { driver, resolved } = plan;
+    // The board never installs a server: one the tools name that the provider doesn't list refuses here, with the
+    // reason, rather than as the CLI's own config error. A list it couldn't read refuses nothing.
+    const named = userMcpServers(request.tools ?? [], BRAND.id);
+    const installed = named.length > 0 && deps.userMcpServers ? await deps.userMcpServers(driver.harness) : null;
+    const missing = installed ? named.filter((server) => !installed.includes(server)) : [];
+    if (missing.length > 0) throw new Error(notInstalled(missing[0]!, driver.harness));
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;
     update({ ...started, model: runModelRecord(resolved), ...(preset ? { sessionId: preset } : {}) });

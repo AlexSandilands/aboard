@@ -1754,17 +1754,21 @@ user may want a server in one provider only so it doesn't add to the others' con
   driver names them its own way. Claude Code takes them as allow rules (and a ticket's deny rules). Codex keeps the
   user's `config.toml` (where the server and its login are): each server whose rules all name one tool gets
   `enabled_tools` (read-only runs) and `tools.<tool>.approval_mode="approve"`; one named whole or by a pattern gets all
-  its tools approved on an edit run and none on a read-only one, where only the tools the server marks read-only run
-  (its relaxed grade); a read-only run switches off every other server it lists (`codexUserMcpArgs`, and it refuses to
-  start without that list). Antigravity over ACP is given each named server's entry from the user's
+  its tools approved on an edit run and none on a read-only one, where only the tools the server marks read-only run;
+  a read-only run switches off every other server it lists (`codexUserMcpArgs`, and it refuses to start without that
+  list). An edit run (an automation's agent) keeps every server in the config, so any tool a server marks read-only can
+  run there too (its relaxed grade). Antigravity over ACP is given each named server's entry from the user's
   `~/.gemini/config/mcp_config.json` in `session/new`, and its policy lets through `mcp_<server>_<tool>` for each rule
   (`*` matches anything) and refuses the deny rules. An edit runs in print mode, which loads every server in the user's
   agy config and asks before no call, so an automation's agent there isn't held to the tools it names (its relaxed
-  grade). What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
+  grade). Such automations run on either all the same, with the note: the user decided (2026-12-05) that no provider is
+  held back from them. Holding agy's edits to the named tools would mean running them over ACP. What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
 - **A server that isn't there.** `listUserMcpServers` reads `claude mcp list`, `codex mcp list --json` or agy's
   `mcp_config.json` (`GET /api/providers/:id/mcp-servers` for the web). A ticket import whose tools name a server the
-  provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"); Antigravity's driver
-  refuses the same way; the ticket system and automation editors warn. A list that can't be read refuses nothing.
+  provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"), and so does an
+  automation's agent run (the runner checks once it has the provider); Antigravity's driver refuses the same way; the
+  ticket system and automation editors warn. A list that can't be read refuses nothing, though Codex's driver refuses a
+  read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.
 
@@ -2189,7 +2193,8 @@ user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
 could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
 empty folder ([No-tools runs](#no-tools-runs)). Both providers' `userMcp` is relaxed: Codex can't match a pattern of
-tool names, and Antigravity's edits (an automation's agent) run in print mode, held to none of the user's tools
+tool names and keeps every server on an edit run, and Antigravity's edits (an automation's agent) run in print mode,
+held to none of the user's tools; both run such automations anyway, with the note
 ([Your own MCP servers](#your-own-mcp-servers)). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 

@@ -169,7 +169,7 @@ describe("a provider's notes", () => {
     expect(providerNotes("codex")).toEqual([
       expect.stringMatching(/^Codex can't confine its file reads/),
       expect.stringMatching(/^Codex can't be started with no tools/),
-      expect.stringMatching(/^Codex can't match a pattern of tool names/),
+      expect.stringMatching(/^Codex holds a read-only run/),
     ]);
     expect(providerNotes("claude-code")).toEqual([]);
     expect(providerNotes("t3-code")).toEqual([]);

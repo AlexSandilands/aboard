@@ -474,6 +474,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       gate: repoGate,
       executor: headless,
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
+      userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
       boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       ...(isRunner ? { machine: thisMachine } : {}),

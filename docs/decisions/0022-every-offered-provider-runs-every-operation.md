@@ -73,8 +73,11 @@ end.
   `config.toml` with every other server switched off and only the named tools enabled and approved; Antigravity over
   ACP by passing the server's entry from the user's `mcp_config.json` in `session/new` and answering each call from the
   run's policy. None needs bypass mode for a read-only run, such as a ticket import. Both grades are relaxed: Codex
-  can't match a pattern of tool names, and Antigravity edits in print mode, which loads every server of the user's and
-  asks before no call, so an automation's agent there isn't held to the tools it names.
+  can't match a pattern of tool names and keeps every server of the user's on an edit run, and Antigravity edits in
+  print mode, which loads every server of the user's and asks before no call, so an automation's agent there isn't held
+  to the tools it names. Alex decided (2026-12-05) that such automations run on both anyway, with the note, rather than
+  refusing: the point is that no provider is held back. Holding agy's edits to the named tools would mean running them
+  over ACP.
 - **Remote machines get no compatibility work.** A machine runs the same server, so it follows by being updated.
 
 ## Consequences

@@ -124,11 +124,12 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
       relaxed:
         "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
     },
-    // Keeps the user's config.toml with every other server switched off, and only the named tools enabled and approved
-    // (`enabled_tools`, `tools.<tool>.approval_mode`). Those take exact names only.
+    // Keeps the user's config.toml. A read-only run switches every other server off and enables only the named tools
+    // (`enabled_tools`, exact names only), each approved (`tools.<tool>.approval_mode`). An edit run keeps every server
+    // and approves the named tools: the user chose to run their own servers there (2026-12-05).
     userMcp: {
       relaxed:
-        "Codex can't match a pattern of tool names, so a rule naming a whole MCP server or a pattern (mcp__jira__search_*) lets a read-only run, such as a ticket import, call any of that server's tools it marks read-only, and an edit run any of its tools.",
+        "Codex holds a read-only run, such as a ticket import, to the MCP tools it names, or to the tools a server marks read-only when a rule names a whole server or a pattern (mcp__jira__search_*). An automation's agent edits with every server in your Codex config loaded: the tools it names are approved, and any tool a server marks read-only can run.",
     },
     presetSessionId: false,
     runTools: true,
