@@ -113,14 +113,14 @@ function git(
   root: string,
   args: readonly string[],
   quiet: readonly number[] = [],
-  opts: { listing?: boolean } = {},
+  opts: { listing?: boolean; literal?: boolean } = {},
 ): Promise<string> {
   return new Promise((resolveRun, reject) => {
     execFile(
       "git",
       // No fsmonitor (a command the checkout's config could name), no external diff or textconv drivers, paths taken
       // literally (no pathspec magic), and no index lock taken for a read.
-      ["-c", "core.fsmonitor=false", "--literal-pathspecs", "--no-pager", ...args],
+      ["-c", "core.fsmonitor=false", ...(opts.literal === false ? [] : ["--literal-pathspecs"]), "--no-pager", ...args],
       {
         cwd: root,
         env: gitEnv(root, opts.listing ?? false),
@@ -139,12 +139,23 @@ function git(
   });
 }
 
-/** Whether `root` is in a git work tree, its own or one it is part of: for listing and searching only. */
-const inWorkTree = (root: string): Promise<boolean> =>
-  git(root, ["rev-parse", "--is-inside-work-tree"], [], { listing: true }).then(
+/**
+ * Whether git can list `root`: it is in a work tree, its own or one it is part of, that doesn't ignore it (a home
+ * folder kept as a repository that ignores `*` would list nothing). For listing and searching only; otherwise a walk.
+ */
+const inWorkTree = async (root: string): Promise<boolean> => {
+  const tracked = await git(root, ["rev-parse", "--is-inside-work-tree"], [], { listing: true }).then(
     (out) => out.trim() === "true",
     () => false,
   );
+  if (!tracked) return false;
+  // check-ignore exits 0 for an ignored path and 1 for one that isn't. It takes no literal pathspecs, and its one
+  // path here is fixed.
+  return git(root, ["check-ignore", "-q", "--", "."], [], { listing: true, literal: false }).then(
+    () => false,
+    () => true,
+  );
+};
 
 /** Folders a walk never goes into: version control and dependencies, which git's own list leaves out too. */
 const SKIPPED = new Set([".git", "node_modules"]);

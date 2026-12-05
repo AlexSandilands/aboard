@@ -277,7 +277,11 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       };
 
       const notes = () =>
-        [ACP_NOT_REOPENABLE(profile.label), refusalsLine(profile.label, refused)].filter((n): n is string => !!n);
+        [
+          ACP_NOT_REOPENABLE(profile.label),
+          refusalsLine(profile.label, refused),
+          hookBroken ? `${profile.label}'s lockdown hook couldn't run, so its tool calls failed: ${hookBroken}` : null,
+        ].filter((n): n is string => !!n);
       const outcome = (o: Pick<AgentOutcome, "ok" | "error" | "result" | "output">): AgentOutcome => ({
         ...o,
         // Nothing to reopen: the conversation lives in the config folder removed below.

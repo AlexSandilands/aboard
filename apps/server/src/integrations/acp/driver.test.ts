@@ -604,6 +604,38 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(results[2]!.text).not.toContain("node_modules");
     });
 
+    it("walks a folder that the checkout around it ignores", async () => {
+      // A home folder kept as a repository that ignores everything: git would list nothing here.
+      const home = join(base, "home");
+      const project = join(home, "project");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(home, ".gitignore"), "*\n");
+      writeFileSync(join(project, "main.ts"), "export const answer = 42;\n");
+      git(home, "init", "-q");
+      const log = join(base, `log-${++n}.jsonl`);
+      await executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: project,
+        prompt: "x",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(
+          {
+            turns: [
+              [
+                { mcp: { tool: "list_files", args: {} } },
+                { mcp: { tool: "search_files", args: { pattern: "answer" } } },
+              ],
+            ],
+          },
+          log,
+        ),
+      });
+      const results = events(readLog(log), "mcp") as Array<{ text: string }>;
+      expect(results[0]!.text).toContain("main.ts");
+      expect(results[1]!.text).toContain("main.ts:1:export const answer = 42;");
+    });
+
     it("takes no option where a ref goes", async () => {
       const result = await text("git_diff", { base: "--output=/tmp/x" });
       expect(result.isError).toBe(true);

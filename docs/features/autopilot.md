@@ -2430,8 +2430,8 @@ executor sends the rest through `args` and `parse`.
   its timeout and one that prints something that isn't JSON each failed the call (`search_web`), and the turn carried
   on. In the desktop app the hook runs on Electron's binary with `ELECTRON_RUN_AS_NODE=1`, which agy passes on: run
   that way through agy, it let a `read_file` inside the folder through and refused `search_web`.
-- **A hook that can't run** (Node missing, a crash, a timeout) makes agy fail every call, so the run fails, and its
-  error says the lockdown hook couldn't run, with agy's reason (`AcpProfile.hookBroken`).
+- **A hook that can't run** (Node missing, a crash, a timeout) makes agy fail every call. The run's detail says the
+  lockdown hook couldn't run, with agy's reason (`AcpProfile.hookBroken`), and so does its error when the run fails.
 - **A backstop.** The driver watches every call's updates. One the policy refuses that completes anyway (a hook that
   let it through, a tool that never asked) stops the agent and fails the run, saying which tool ran, so nothing it
   wrote is handed on.
@@ -2456,7 +2456,7 @@ and searching); git runs only in the run's folder, with `--literal-pathspecs`, `
 run's folder for its history (`GIT_CEILING_DIRECTORIES`, and none of the `GIT_DIR`-like variables), so a folder that
 is only part of a bigger checkout has no git history here: otherwise `HEAD:../…` or a whole-repository diff would read
 the files beside it. Listing and searching may still use that checkout's own file list, scoped to the run's folder
-(ignored files left out); a folder in no checkout is walked, without `node_modules`. Provider-neutral: any driver with `serves.workspace` gets them.
+(ignored files left out); a folder in no checkout, or one its checkout ignores, is walked, without `node_modules`. Provider-neutral: any driver with `serves.workspace` gets them.
 
 #### The result tool
 
