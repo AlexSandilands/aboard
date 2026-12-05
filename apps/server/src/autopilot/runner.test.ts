@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import {
   BRAND,
@@ -95,7 +96,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       /** What the push guard's probe hears from git; the machine's own git when unset. */
       probeHooks?: ProbeHooks;
       /** The MCP servers each provider lists; none passed when unset. */
-      userMcpServers?: (provider: AgentHarness) => Promise<string[] | null>;
+      userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
     } = {},
   ) {
     const h = createTestHarness();
@@ -885,6 +886,22 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         .start({ options: { runner: "headless" } })
         .catch(() => {});
       expect(listed).toEqual(["codex", "claude-code"]);
+    });
+
+    it("lists the servers from the run's own folder, where Claude Code also loads the project's .mcp.json", async () => {
+      const folders: string[] = [];
+      const { h, start, jobs } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
+        // A project-scoped server: listed only from the project's folder, never from the temp one.
+        userMcpServers: async (_provider, cwd) => {
+          folders.push(cwd);
+          return cwd === tmpdir() ? [] : ["jira"];
+        },
+      });
+      h.services.settings.update({ mcpProvider: "claude-code" });
+      await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
+      expect(jobs).toHaveLength(1);
+      expect(folders).toEqual([jobs[0]!.cwd]);
     });
 
     it("falls back on the model's own Claude Code model; a typed Codex model is refused, never run on claude", async () => {

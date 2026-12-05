@@ -1766,8 +1766,9 @@ user may want a server in one provider only so it doesn't add to the others' con
 - **A server that isn't there.** `listUserMcpServers` reads `claude mcp list`, `codex mcp list --json` or agy's
   `mcp_config.json` (`GET /api/providers/:id/mcp-servers` for the web). A ticket import whose tools name a server the
   provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"), and so does an
-  automation's agent run (the runner checks once it has the provider); Antigravity's driver refuses the same way; the
-  ticket system and automation editors warn. A list that can't be read refuses nothing, though Codex's driver refuses a
+  automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
+  Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
+  automation editors warn, from a list taken outside any project, so a project's own servers aren't in it. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.

@@ -142,7 +142,7 @@ export interface IntegrationOverrides {
   runImport?: RunImport;
   listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
   /** The MCP servers in a provider's CLI, for a ticket import (listUserMcpServers); null when it can't say. */
-  listUserMcpServers?: (provider: AgentHarness, cli: string | null) => Promise<string[] | null>;
+  listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
   /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
   runGit?: RunGit;
   /** What provider detection runs: the CLIs and the MCP config files. */
@@ -285,18 +285,22 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runHeadless ? { runHeadless: overrides.runHeadless } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  // The user's MCP servers in each CLI, read from the CLI's own list (never written). Kept a minute: `claude mcp list`
-  // starts every server to check it.
+  // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
+  // run's worktree, where Claude Code also loads the project's `.mcp.json`, or the temp folder for the settings page.
+  // Kept a minute per provider and folder: `claude mcp list` starts every server to check it.
   const listUserMcp =
     overrides.listUserMcpServers ??
-    ((provider: AgentHarness, cli: string | null) =>
-      listUserMcpServers(provider, { cli, cwd: tmpdir(), userHome: deps.config.userHome }));
-  const userMcpLists = new Map<AgentHarness, { at: number; list: Promise<string[] | null> }>();
-  const userMcpServersOf = (provider: AgentHarness): Promise<string[] | null> => {
-    const kept = userMcpLists.get(provider);
-    if (kept && Date.now() - kept.at < 60_000) return kept.list;
-    const list = listUserMcp(provider, harnessCliSetting(deps.services().settings.get(), provider));
-    userMcpLists.set(provider, { at: Date.now(), list });
+    ((provider: AgentHarness, cli: string | null, cwd = tmpdir()) =>
+      listUserMcpServers(provider, { cli, cwd, userHome: deps.config.userHome }));
+  const userMcpLists = new Map<string, { at: number; list: Promise<string[] | null> }>();
+  const userMcpServersOf = (provider: AgentHarness, cwd: string = tmpdir()): Promise<string[] | null> => {
+    const key = `${provider}\0${cwd}`;
+    const now = Date.now();
+    for (const [k, kept] of userMcpLists) if (now - kept.at >= 60_000) userMcpLists.delete(k);
+    const kept = userMcpLists.get(key);
+    if (kept) return kept.list;
+    const list = listUserMcp(provider, harnessCliSetting(deps.services().settings.get(), provider), cwd);
+    userMcpLists.set(key, { at: now, list });
     return list;
   };
   const importer = createIssueImporter({

@@ -211,10 +211,11 @@ export function createAutopilotRunner(deps: {
   runAgent?: RunAgent;
   newSessionId?: () => string;
   /**
-   * The MCP servers the user set up in a provider's CLI, or null when it can't say (integrations.userMcpServers): a run
-   * whose tools name one the chosen provider doesn't list refuses, saying so, before anything starts.
+   * The MCP servers the user set up in a provider's CLI, as it lists them from `cwd`, or null when it can't say
+   * (integrations.userMcpServers): a run whose tools name one the chosen provider doesn't list refuses, saying so, before
+   * anything starts.
    */
-  userMcpServers?: (provider: AgentHarness) => Promise<string[] | null>;
+  userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
   /** This server's MCP endpoint and API token, for a task run on a runner (`ownMcp`). */
@@ -527,9 +528,11 @@ export function createAutopilotRunner(deps: {
     );
     const { driver, resolved } = plan;
     // The board never installs a server: one the tools name that the provider doesn't list refuses here, with the
-    // reason, rather than as the CLI's own config error. A list it couldn't read refuses nothing.
+    // reason, rather than as the CLI's own config error. A list it couldn't read refuses nothing. Listed from the run's
+    // own folder, since a Claude Code run there also loads the project's servers (its `.mcp.json`).
     const named = userMcpServers(request.tools ?? [], BRAND.id);
-    const installed = named.length > 0 && deps.userMcpServers ? await deps.userMcpServers(driver.harness) : null;
+    const installed =
+      named.length > 0 && deps.userMcpServers ? await deps.userMcpServers(driver.harness, where.cwd) : null;
     const missing = installed ? named.filter((server) => !installed.includes(server)) : [];
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, driver.harness));
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
