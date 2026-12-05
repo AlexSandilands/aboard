@@ -272,14 +272,19 @@ function OwnMcpServers({ settings }: { settings: ProviderEditorSettings }) {
         description="Ticket imports, and automations whose tools name an MCP server, run on this provider with the servers you set up in its CLI. A ticket system or an automation can choose another."
         info={`${BRAND.name} never installs, copies or writes an MCP server: set it up yourself, in the one CLI you want it in, so it doesn't add to the others' context. Not chosen follows the only provider switched on.`}
         status={
-          <StatusDot
-            tone={state.tone}
-            label={
-              listed && state.provider
-                ? `${state.detail} Its MCP servers: ${listed.length > 0 ? listed.join(", ") : "none yet"}.`
-                : state.detail
-            }
-          />
+          <span className="flex items-start gap-1.5">
+            <StatusDot
+              tone={state.tone}
+              label={state.tone === "success" ? "Chosen" : "Needs a choice"}
+              className="mt-1"
+            />
+            <span>
+              {state.detail}
+              {listed && state.provider
+                ? ` Its MCP servers: ${listed.length > 0 ? listed.join(", ") : "none yet"}.`
+                : ""}
+            </span>
+          </span>
         }
         control={
           <Select

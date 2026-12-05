@@ -215,10 +215,12 @@ function TicketSystemRows({
         description="Whose MCP servers read this system's tickets. The board never installs one: set the server up in that provider's CLI."
         status={
           missing.length > 0 && runsOn ? (
-            <StatusDot
-              tone="warning"
-              label={`${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} installed in ${PROVIDERS[runsOn].label}: set ${missing.length === 1 ? "it" : "them"} up there, or pick the provider that has ${missing.length === 1 ? "it" : "them"}.`}
-            />
+            <span className="flex items-start gap-1.5">
+              <StatusDot tone="warning" label="Not installed" className="mt-1" />
+              <span>
+                {`${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} installed in ${PROVIDERS[runsOn].label}: set ${missing.length === 1 ? "it" : "them"} up there, or pick the provider that has ${missing.length === 1 ? "it" : "them"}.`}
+              </span>
+            </span>
           ) : null
         }
         control={

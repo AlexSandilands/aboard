@@ -719,14 +719,17 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
           {parseAllowedTools(form.allowedTools).length > 0 ? (
             <Alert variant="warning">
               <AlertDescription>
-                These tools run unattended: nobody is asked to approve a call, so the agent can use everything they
-                offer, including anything that writes. Allow a single tool rather than a whole server when you can. The
-                server must be one you set up yourself in the provider that runs it (
-                <code className="font-mono">claude mcp add --scope user</code>,{" "}
-                <code className="font-mono">codex mcp add</code> or <code className="font-mono">agy mcp add</code>): the
-                board never installs one, and a server from a project&apos;s{" "}
-                <code className="font-mono">.mcp.json</code> needs an approval nobody can give in an unattended run. An
-                agent with extra tools runs headless, not in a T3 Code thread.
+                {/* One span: the description lays its children out as a column. */}
+                <span>
+                  These tools run unattended: nobody is asked to approve a call, so the agent can use everything they
+                  offer, including anything that writes. Allow a single tool rather than a whole server when you can.
+                  The server must be one you set up yourself in the provider that runs it (
+                  <code className="font-mono">claude mcp add --scope user</code>,{" "}
+                  <code className="font-mono">codex mcp add</code> or <code className="font-mono">agy mcp add</code>):
+                  the board never installs one, and a server from a project&apos;s{" "}
+                  <code className="font-mono">.mcp.json</code> needs an approval nobody can give in an unattended run.
+                  An agent with extra tools runs headless, not in a T3 Code thread.
+                </span>
               </AlertDescription>
             </Alert>
           ) : null}
