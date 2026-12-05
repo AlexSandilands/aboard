@@ -340,7 +340,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "tasks.new-tasks.import-enabled",
     "Fill in imported tasks",
-    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and Claude Code fills in its description.",
+    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills in its description.",
     ["issue import", "ticket", "github issue", "claude", "autofill"],
   ),
   draft(
@@ -378,8 +378,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "tasks.review.board-reviewer",
     "Board reviewer",
-    "When no agent reviews a round, the board runs Claude Code headless to review it.",
-    ["local review", "headless", "claude", "fallback", "automatic"],
+    "When no agent reviews a round, the board runs an agent headless to review it.",
+    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
   ),
   draft(
     "tasks.review.budget",

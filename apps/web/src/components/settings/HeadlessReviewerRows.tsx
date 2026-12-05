@@ -6,8 +6,8 @@ import { SettingsLink, SettingsRow } from "./settingsLayout";
 
 /**
  * The board's own reviewer: a fallback for rounds no agent picks up (a card dragged to Review by hand, or an
- * agent that stopped early). It runs Claude Code headless and read-only in the task's worktree, with the CLI set
- * under Integrations.
+ * agent that stopped early). It runs headless and read-only in the task's worktree, on the provider the Board reviewer
+ * operation resolves to.
  */
 export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
@@ -16,11 +16,11 @@ export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
       <SettingsRow
         id="tasks.review.board-reviewer"
         title="Board reviewer"
-        description="When no agent reviews a round, the board runs Claude Code headless and read-only."
+        description="When no agent reviews a round, the board runs one headless and read-only."
         info={
           <>
-            It runs after a T3 thread was nudged, if there is one, and uses the CLI set under{" "}
-            <SettingsLink to="agents.providers.claude-code.cli-path">Providers › Claude Code</SettingsLink>.
+            It runs after a T3 thread was nudged, if there is one, on the provider set for Board reviewer under{" "}
+            <SettingsLink to="agents.operations">Agents › Operations</SettingsLink>.
           </>
         }
         control={

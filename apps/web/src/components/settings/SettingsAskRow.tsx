@@ -35,7 +35,7 @@ export function SettingsAskRow({
   /** Click or Enter: asks, tries again after a failure, or goes to the setting. */
   onActivate: () => void;
   onHover: () => void;
-  /** Opens the Claude Code CLI setting. */
+  /** Opens Settings → Agents → Providers. */
   onSetUp: () => void;
 }) {
   return (

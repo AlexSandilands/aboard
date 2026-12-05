@@ -1,4 +1,10 @@
-import type { ProviderSetting, ProviderStatus, ProvidersStatus, T3IntegrationStatus } from "@repo/contracts";
+import {
+  EMPTY_MODEL_TIERS,
+  type ProviderSetting,
+  type ProviderStatus,
+  type ProvidersStatus,
+  type T3IntegrationStatus,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
@@ -180,18 +186,34 @@ describe("agentClisOf", () => {
 });
 
 describe("askUnavailableReason", () => {
-  it("needs Claude Code added, on, and its CLI found", () => {
+  const settings = (providers: ProviderSetting[]) => ({
+    providers,
+    modelTiers: EMPTY_MODEL_TIERS,
+    modelProfiles: [],
+    operationModels: {},
+  });
+
+  it("needs a provider added and on that can run Ask, with its CLI found", () => {
     expect(askUnavailableReason(undefined, undefined)).toBeNull();
-    expect(askUnavailableReason({ providers: [] }, agent())).toContain("Add Claude Code");
-    expect(askUnavailableReason({ providers: [on("claude-code", false)] }, agent())).toContain("switched off");
-    expect(askUnavailableReason({ providers: [on("claude-code")] }, undefined)).toBeNull();
-    expect(askUnavailableReason({ providers: [on("claude-code")] }, agent())).toBeNull();
+    expect(askUnavailableReason(settings([]), [agent()])).toContain("Ask needs a provider");
+    expect(askUnavailableReason(settings([on("claude-code", false)]), [agent()])).toContain("Ask needs a provider");
+    expect(askUnavailableReason(settings([on("claude-code")]), undefined)).toBeNull();
+    expect(askUnavailableReason(settings([on("claude-code")]), [agent()])).toBeNull();
     expect(
-      askUnavailableReason(
-        { providers: [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }] },
+      askUnavailableReason(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
         agent({ cli: { found: false } }),
-      ),
+      ]),
     ).toBe("The Claude Code CLI wasn't found at /opt/claude.");
+  });
+
+  it("runs on Codex alone, and names Codex's CLI when it is missing", () => {
+    const codex = { ...agent({ cli: { found: false } }), id: "codex" as const };
+    expect(askUnavailableReason(settings([on("codex")]), [agent()])).toBeNull();
+    expect(askUnavailableReason(settings([on("codex")]), [codex])).toBe(
+      "The Codex CLI (codex) wasn't found on your PATH.",
+    );
+    // Antigravity can't run read-only, so it can't answer.
+    expect(askUnavailableReason(settings([on("antigravity")]), [])).toContain("Ask needs a provider");
   });
 });
 

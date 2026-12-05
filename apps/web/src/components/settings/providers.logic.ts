@@ -9,11 +9,13 @@ import {
   providerOffered,
   type AgentCliStatus,
   type AppSettings,
+  type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
   type ProvidersStatus,
   type T3IntegrationStatus,
   relaxedNotes,
+  resolveOperationModel,
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
@@ -227,19 +229,22 @@ export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undef
   OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
 
 /**
- * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs
- * Claude Code headless, so it needs that provider added, on, and its CLI found.
+ * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs on
+ * whichever provider the Ask operation resolves to (resolveOperationModel), so it needs one added and on that can run
+ * it, with its CLI found.
  */
 export function askUnavailableReason(
-  settings: Pick<AppSettings, "providers"> | undefined,
-  claude: ProviderStatus | undefined,
+  settings: OperationSettings | undefined,
+  statuses: readonly ProviderStatus[] | undefined,
 ): string | null {
   if (!settings) return null;
-  const setting = settings.providers.find((p) => p.id === "claude-code");
-  if (!setting) return "Add Claude Code in Settings → Agents → Providers to ask in your own words.";
-  if (!setting.enabled) return "Claude Code is switched off in Settings → Agents → Providers.";
-  if (!claude?.cli || claude.cli.found) return null;
-  return setting.cliPath
-    ? `The Claude Code CLI wasn't found at ${setting.cliPath}.`
-    : "The Claude Code CLI (claude) wasn't found on your PATH.";
+  const resolved = resolveOperationModel("ask", {}, settings);
+  if (!resolved.ok) return resolved.reason;
+  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
+  if (!cli || cli.found) return null;
+  const label = PROVIDERS[resolved.provider].label;
+  const path = settings.providers.find((p) => p.id === resolved.provider)?.cliPath;
+  return path
+    ? `The ${label} CLI wasn't found at ${path}.`
+    : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`;
 }
