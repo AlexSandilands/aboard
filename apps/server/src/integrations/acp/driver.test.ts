@@ -1,0 +1,807 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BRAND } from "@repo/contracts";
+import {
+  FAKE_SESSION_ID,
+  fakeAcpEnv,
+  startRunToolsServer,
+  writeFakeAcpAgent,
+  type FakeAcpPlan,
+} from "../../test/fakeAcpAgent.ts";
+import { git } from "../../test/gitRepo.ts";
+import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
+import type { AgentArgsInput } from "../headlessAgent.ts";
+import { antigravityDriver } from "../headlessDrivers.ts";
+import { runPolicy } from "../runPolicy.ts";
+import { antigravityAcpProfile } from "./antigravity.ts";
+import { answerPermission } from "./driver.ts";
+import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
+
+// The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
+// speaks ACP as agy 1.5.21 does (test/fakeAcpAgent.ts).
+
+const SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: ["approve", "request_changes"] },
+    summary: { type: "string" },
+  },
+  required: ["verdict", "summary"],
+} as const;
+
+const RUN = "mcp_aboard-run_";
+/** ACP's extension field on session/new. */
+const META = "_meta";
+
+describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  let agent: ReturnType<typeof writeFakeAcpAgent>;
+  let server: Awaited<ReturnType<typeof startRunToolsServer>>;
+  let executor: HeadlessExecutor;
+  let base = "";
+  let repo = "";
+  let shots = "";
+  let outside = "";
+  let n = 0;
+
+  beforeAll(async () => {
+    agent = writeFakeAcpAgent();
+    server = await startRunToolsServer();
+    executor = createHeadlessExecutor({ runTools: server.minter });
+    base = mkdtempSync(join(tmpdir(), `${BRAND.id}-acp-test-`));
+    repo = join(base, "repo");
+    shots = join(base, "shots");
+    outside = join(base, "outside");
+    for (const dir of [repo, shots, outside]) mkdirSync(dir);
+    writeFileSync(join(repo, "README.md"), "# probe repo\nhello world\n");
+    writeFileSync(join(shots, "shot.png"), "png");
+    writeFileSync(join(outside, "secret.txt"), "outside-secret\n");
+    symlinkSync(outside, join(repo, "link-out"));
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "-c", "user.email=t@example.com", "-c", "user.name=T", "add", "README.md");
+    git(repo, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-q", "-m", "first");
+    writeFileSync(join(repo, "README.md"), "# probe repo\nhello world, changed\n");
+  });
+
+  afterAll(async () => {
+    agent.cleanup();
+    await server.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  const input = (extra: Partial<AgentArgsInput> = {}): AgentArgsInput => ({
+    access: "read-only",
+    untrusted: true,
+    budgetUsd: 1,
+    sessionId: "",
+    model: null,
+    defaultBranch: "main",
+    ...extra,
+  });
+
+  /** Runs one job on the fake agent; returns the outcome and what the agent logged. */
+  async function runPlan(
+    plan: FakeAcpPlan,
+    extra: Partial<AgentArgsInput> = {},
+    opts: {
+      timeoutMs?: number;
+      signal?: AbortSignal;
+      readDirs?: string[];
+    } = {},
+  ) {
+    const log = join(base, `log-${++n}.jsonl`);
+    const outcome = await executor.run(antigravityDriver, {
+      cli: agent.cli,
+      cwd: repo,
+      readDirs: opts.readDirs ?? [shots],
+      prompt: "Review it.",
+      input: input(extra),
+      timeoutMs: opts.timeoutMs ?? 20_000,
+      env: fakeAcpEnv(plan, log),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    return { outcome, log: readLog(log) };
+  }
+
+  const readLog = (path: string): Array<Record<string, unknown>> =>
+    existsSync(path)
+      ? readFileSync(path, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as Record<string, unknown>)
+      : [];
+  const events = (log: Array<Record<string, unknown>>, event: string) => log.filter((e) => e.event === event);
+  const request = (log: Array<Record<string, unknown>>, method: string) =>
+    log.find((e) => e.event === "request" && e.method === method)?.params as Record<string, unknown> | undefined;
+
+  it("starts the agent in an empty folder with a config folder of its own, the run's server and its instructions", async () => {
+    const { outcome, log } = await runPlan({
+      turns: [[{ say: "All good." }]],
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      result: "All good.",
+      sessionId: null,
+    });
+    const start = log.find((e) => e.event === "start")!;
+    const argv = start.argv as string[];
+    expect(argv[0]).toBe("acp");
+    const geminiDir = argv[argv.indexOf("--gemini-dir") + 1]!;
+    expect(start.cwd).not.toBe(repo);
+    // Both folders are gone once the run ends.
+    expect(existsSync(geminiDir)).toBe(false);
+    expect(existsSync(start.cwd as string)).toBe(false);
+    const session = request(log, "session/new")!;
+    const mcpServers = session.mcpServers as Array<{
+      name: string;
+      headers: Array<{ name: string; value: string }>;
+    }>;
+    expect(mcpServers).toHaveLength(1);
+    expect(mcpServers[0]!.name).toBe("aboard-run");
+    expect(mcpServers[0]!.headers[0]!.name).toBe("Authorization");
+    const append = (session[META] as { antigravity: { systemPrompt: { append: string } } }).antigravity.systemPrompt
+      .append;
+    expect(append).toContain(`The folder you work on is ${repo}`);
+    expect(append).toContain(`${RUN}git_diff`);
+    expect(append).toContain(shots);
+    // Nothing to reopen, and the run says so.
+    expect(outcome.notes?.join(" ")).toContain("can't be reopened");
+    // The run's token is revoked with it.
+    expect(server.tokens.size()).toBe(0);
+  });
+
+  it("answers permission requests by the run's policy and counts the refusals", async () => {
+    const { outcome, log } = await runPlan({
+      turns: [
+        [
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(repo, "README.md"),
+            },
+          },
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(shots, "shot.png"),
+            },
+          },
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(repo, "..", "outside", "secret.txt"),
+            },
+          },
+          { say: "never said" },
+        ],
+      ],
+    });
+    // A refusal ends agy's turn (fixture acp-permission-deny-ends-turn.jsonl), so the hook refuses first.
+    expect(events(log, "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["read_file", true],
+      ["read_file", true],
+      ["read_file", false],
+    ]);
+    expect(outcome.notes?.join(" ")).toContain("Antigravity was refused 1 tool call its run doesn't allow: read_file.");
+    // The turn ended at the refusal, with nothing said.
+    expect(outcome).toMatchObject({ ok: false, error: "no result returned" });
+  });
+
+  it("applies the same policy in the hook, so a refused call fails and the turn carries on", async () => {
+    const { log } = await runPlan({
+      turns: [
+        [
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(repo, "README.md") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(shots, "shot.png") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(outside, "secret.txt") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(repo, "link-out", "secret.txt") },
+            },
+          },
+          { hook: { name: "read_file", args: { Path: "README.md" } } },
+          { hook: { name: `${RUN}git_diff`, args: {} } },
+          { hook: { name: "search_web", args: { query: "x" } } },
+          { hook: { name: "run_command", args: { CommandLine: "ls" } } },
+          { hook: { name: "schedule", args: { DurationSeconds: 60 } } },
+          { hook: { name: "send_message", args: { Recipient: "x" } } },
+          { hook: { name: "invoke_subagent", args: {} } },
+          { hook: { name: "ask_question", args: {} } },
+          { say: "done" },
+        ],
+      ],
+    });
+    const decisions = events(log, "hook").map((e) => [
+      e.name,
+      (e.decision as { decision?: string } | null)?.decision ?? "pass",
+    ]);
+    expect(decisions).toEqual([
+      ["read_file", "pass"],
+      ["read_file", "pass"],
+      ["read_file", "deny"],
+      ["read_file", "deny"],
+      ["read_file", "deny"],
+      [`${RUN}git_diff`, "pass"],
+      ["search_web", "deny"],
+      ["run_command", "deny"],
+      ["schedule", "deny"],
+      ["send_message", "deny"],
+      ["invoke_subagent", "deny"],
+      ["ask_question", "deny"],
+    ]);
+    const reason = (events(log, "hook")[6]!.decision as { reason: string }).reason;
+    expect(reason).toBe("Refused: search_web is turned off in this run.");
+  });
+
+  it("counts the calls the hook refused, which agy reports as failed updates", async () => {
+    const denied = (name: string) => ({
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: `call_${name}`,
+        name,
+        status: "failed",
+        kind: "search",
+        rawOutput: `tool call denied by pre-tool hook: Refused: ${name} is turned off in this run.`,
+      },
+    });
+    const { outcome } = await runPlan({
+      turns: [[denied("search_web"), denied("search_web"), denied("run_command"), { say: "done" }]],
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.notes?.join(" ")).toContain(
+      "Antigravity was refused 3 tool calls its run doesn't allow: search_web ×2, run_command.",
+    );
+  });
+
+  it("says the lockdown hook couldn't run when that is why the run failed", async () => {
+    const { outcome } = await runPlan({
+      turns: [
+        [
+          {
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "call_1",
+              name: "read_file",
+              status: "failed",
+              kind: "read",
+              rawOutput:
+                'JSON hook "jsonhook__aboard-lockdown_PreToolUse_0_0" failed: command failed: exit status 127, stderr: node: not found',
+            },
+          },
+        ],
+      ],
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error).toMatch(/^no result returned; its lockdown hook couldn't run \(JSON hook .* exit status 127/);
+  });
+
+  it("fails the run when a call the policy refuses completes anyway, as it would if the hook didn't run", async () => {
+    const { outcome } = await runPlan(
+      {
+        turns: [
+          [
+            {
+              update: {
+                sessionUpdate: "tool_call_update",
+                toolCallId: "call_1",
+                name: "search_web",
+                status: "completed",
+                kind: "search",
+                rawOutput: "results",
+              },
+            },
+            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } },
+          ],
+        ],
+      },
+      { outputSchema: SCHEMA },
+    );
+    expect(outcome).toMatchObject({ ok: false, output: undefined });
+    expect(outcome.error).toMatch(/^Antigravity ran search_web although this run refuses it/);
+  });
+
+  it("lets a completed read inside the folder and a completed run tool go", async () => {
+    const done = (name: string, kind: string, path?: string) => ({
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: `call_${name}`,
+        name,
+        status: "completed",
+        kind,
+        ...(path ? { locations: [{ path }] } : {}),
+      },
+    });
+    const { outcome } = await runPlan({
+      turns: [[done("read_file", "read", join(repo, "README.md")), done(`${RUN}git_diff`, "other"), { say: "ok" }]],
+    });
+    expect(outcome).toMatchObject({ ok: true, result: "ok" });
+  });
+
+  it("takes agy's error reply as the failure only when the reply opens with it, and never over a handed-in answer", async () => {
+    const quoted = await runPlan({ turns: [[{ say: "The log says: ⚠ agent executor error: boom" }]] });
+    expect(quoted.outcome).toMatchObject({ ok: true });
+    const real = await runPlan({ turns: [[{ say: "\n⚠ agent executor error: building toolbox: bad schema" }]] });
+    expect(real.outcome).toMatchObject({ ok: false, error: "building toolbox: bad schema" });
+    const answered = await runPlan(
+      {
+        turns: [
+          [
+            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } },
+            { say: "⚠ agent executor error: late" },
+          ],
+        ],
+      },
+      { outputSchema: SCHEMA },
+    );
+    expect(answered.outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "ok" } });
+  });
+
+  it("refuses every read in a no-tools run, and gives it only the result tool", async () => {
+    const { outcome, log } = await runPlan(
+      {
+        turns: [
+          [
+            {
+              hook: {
+                name: "read_file",
+                args: { Path: join(repo, "README.md") },
+              },
+            },
+            { hook: { name: `${RUN}submit_result`, args: {} } },
+            { hook: { name: `${RUN}list_files`, args: {} } },
+            {
+              mcp: {
+                tool: "submit_result",
+                args: { verdict: "approve", summary: "fine" },
+              },
+            },
+            { mcp: { tool: "list_files", args: {} } },
+          ],
+        ],
+      },
+      { access: "none", untrusted: false, outputSchema: SCHEMA },
+    );
+    expect(events(log, "hook").map((e) => (e.decision as { decision?: string } | null)?.decision ?? "pass")).toEqual([
+      "deny",
+      "pass",
+      "deny",
+    ]);
+    // list_files isn't even asked for: the policy refuses it, and the turn ends there.
+    expect(events(log, "mcp")).toHaveLength(1);
+    expect(outcome).toMatchObject({
+      ok: true,
+      output: { verdict: "approve", summary: "fine" },
+    });
+    expect(request(log, "session/new")![META]).toMatchObject({
+      antigravity: {
+        systemPrompt: {
+          append: expect.stringContaining("no tools to read files"),
+        },
+      },
+    });
+  });
+
+  it("gives a digest (no tools, no schema) no server at all", async () => {
+    const { outcome, log } = await runPlan({ turns: [[{ say: "# Digest" }]] }, { access: "none", untrusted: false });
+    expect(outcome).toMatchObject({ ok: true, result: "# Digest" });
+    expect(request(log, "session/new")!.mcpServers).toEqual([]);
+  });
+
+  describe("the result tool", () => {
+    it("takes a valid call as the run's output", async () => {
+      const { outcome, log } = await runPlan(
+        {
+          turns: [
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "ok" },
+                },
+              },
+              { say: "Handed in." },
+            ],
+          ],
+        },
+        { outputSchema: SCHEMA },
+      );
+      expect(events(log, "mcp")[0]).toMatchObject({
+        isError: false,
+        text: expect.stringContaining("Answer received"),
+      });
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "approve", summary: "ok" },
+        result: "Handed in.",
+      });
+    });
+
+    it("refuses a call that doesn't match the schema, and takes the fixed one", async () => {
+      const { outcome, log } = await runPlan(
+        {
+          turns: [
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "maybe", summary: "?" },
+                },
+              },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "request_changes", summary: "fix it" },
+                },
+              },
+            ],
+          ],
+        },
+        { outputSchema: SCHEMA },
+      );
+      expect(events(log, "mcp").map((e) => e.isError)).toEqual([true, false]);
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "request_changes" },
+      });
+    });
+
+    it("keeps the last of two valid calls", async () => {
+      const { outcome } = await runPlan(
+        {
+          turns: [
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "first" },
+                },
+              },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "second" },
+                },
+              },
+            ],
+          ],
+        },
+        { outputSchema: SCHEMA },
+      );
+      expect(outcome.output).toEqual({
+        verdict: "approve",
+        summary: "second",
+      });
+    });
+
+    it("asks once more when the turn ends without one, in the same conversation", async () => {
+      const { outcome, log } = await runPlan(
+        {
+          turns: [
+            [{ say: "I think it is fine." }],
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "fine" },
+                },
+              },
+            ],
+          ],
+        },
+        { outputSchema: SCHEMA },
+      );
+      const prompts = log.filter((e) => e.event === "request" && e.method === "session/prompt");
+      expect(prompts).toHaveLength(2);
+      expect(JSON.stringify(prompts[1]!.params)).toContain(`${RUN}submit_result now`);
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "approve", summary: "fine" },
+      });
+    });
+
+    it("fails when the second turn hands in nothing either", async () => {
+      const { outcome } = await runPlan(
+        { turns: [[{ say: "fine" }], [{ say: "really fine" }]] },
+        { outputSchema: SCHEMA },
+      );
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "it ended without handing in its answer (submit_result)",
+      });
+    });
+  });
+
+  describe("the folder tools", () => {
+    const call = (tool: string, args: Record<string, unknown>) => runPlan({ turns: [[{ mcp: { tool, args } }]] });
+    const text = async (tool: string, args: Record<string, unknown>) => {
+      const { log } = await call(tool, args);
+      return events(log, "mcp")[0] as { isError: boolean; text: string };
+    };
+
+    it("lists, searches and reads git history inside the checkout", async () => {
+      expect((await text("list_files", {})).text).toContain("README.md");
+      expect((await text("list_files", { path: shots })).text).toContain("shot.png");
+      expect((await text("search_files", { pattern: "hello" })).text).toContain("README.md:2:hello world, changed");
+      expect((await text("git_status", {})).text).toContain("M README.md");
+      expect((await text("git_log", {})).text).toContain("first");
+      expect((await text("git_diff", { base: "HEAD" })).text).toContain("+hello world, changed");
+      expect((await text("git_merge_base", { base: "main" })).text).toMatch(/^[0-9a-f]{40}$/);
+      expect((await text("git_show", { ref: "HEAD" })).text).toContain("first");
+    });
+
+    it("refuses a path outside the run's folders through every tool, links included", async () => {
+      for (const [tool, args] of [
+        ["list_files", { path: outside }],
+        ["list_files", { path: "../outside" }],
+        ["list_files", { path: "link-out" }],
+        ["search_files", { pattern: "secret", path: outside }],
+        ["git_diff", { base: "HEAD", path: "../outside/secret.txt" }],
+        ["git_log", { path: "link-out/secret.txt" }],
+        ["git_show", { ref: "HEAD", path: outside }],
+      ] as const) {
+        const result = await text(tool, args);
+        expect(result, `${tool} ${JSON.stringify(args)}`).toMatchObject({
+          isError: true,
+        });
+        expect(result.text).toMatch(/outside the folder/);
+      }
+    });
+
+    it("serves no git history when the folder is only part of a bigger checkout", async () => {
+      // The run's folder is a subfolder of the repository: git must not reach the files beside it.
+      const sub = join(repo, "sub");
+      mkdirSync(join(sub, "node_modules", "dep"), { recursive: true });
+      writeFileSync(join(sub, "inner.txt"), "inner\n");
+      writeFileSync(join(sub, "node_modules", "dep", "index.js"), "dep\n");
+      writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+      const log = join(base, `log-${++n}.jsonl`);
+      await executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: sub,
+        prompt: "x",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(
+          {
+            turns: [
+              [
+                { mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } } },
+                { mcp: { tool: "git_log", args: {} } },
+                { mcp: { tool: "list_files", args: {} } },
+              ],
+            ],
+          },
+          log,
+        ),
+      });
+      const results = events(readLog(log), "mcp") as Array<{ tool: string; isError: boolean; text: string }>;
+      expect(results[0]).toMatchObject({ isError: true });
+      expect(results[0]!.text).not.toContain("probe repo");
+      expect(results[1]).toMatchObject({ isError: true });
+      // Listing still works from git's own list of the folder, ignored files left out.
+      expect(results[2]!.text).toContain("inner.txt");
+      expect(results[2]!.text).not.toContain("README.md");
+      expect(results[2]!.text).not.toContain("node_modules");
+    });
+
+    it("walks a folder that the checkout around it ignores", async () => {
+      // A home folder kept as a repository that ignores everything: git would list nothing here.
+      const home = join(base, "home");
+      const project = join(home, "project");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(home, ".gitignore"), "*\n");
+      writeFileSync(join(project, "main.ts"), "export const answer = 42;\n");
+      git(home, "init", "-q");
+      const log = join(base, `log-${++n}.jsonl`);
+      await executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: project,
+        prompt: "x",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(
+          {
+            turns: [
+              [
+                { mcp: { tool: "list_files", args: {} } },
+                { mcp: { tool: "search_files", args: { pattern: "answer" } } },
+              ],
+            ],
+          },
+          log,
+        ),
+      });
+      const results = events(readLog(log), "mcp") as Array<{ text: string }>;
+      expect(results[0]!.text).toContain("main.ts");
+      expect(results[1]!.text).toContain("main.ts:1:export const answer = 42;");
+    });
+
+    it("takes no option where a ref goes", async () => {
+      const result = await text("git_diff", { base: "--output=/tmp/x" });
+      expect(result.isError).toBe(true);
+      expect(result.text).not.toContain("The diff");
+    });
+  });
+
+  describe("how a run ends", () => {
+    it("fails with the model's error on a bad model id", async () => {
+      const { outcome } = await runPlan({ badModel: "no-such-model", turns: [] }, { model: "no-such-model" });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "model no-such-model: Unknown model ID",
+      });
+    });
+
+    it("sets the effort when the model doesn't name one", async () => {
+      const { log } = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon", effort: "max" });
+      expect(request(log, "session/set_model")).toMatchObject({
+        modelId: "gemini-4-neon",
+      });
+      expect(request(log, "session/set_config_option")).toMatchObject({
+        configId: "thought_level",
+        value: "xhigh",
+      });
+      const named = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon-low", effort: "high" });
+      expect(request(named.log, "session/set_config_option")).toBeUndefined();
+    });
+
+    it("fails a turn that doesn't end normally", async () => {
+      const { outcome } = await runPlan({
+        turns: [[{ say: "partial" }]],
+        stopReasons: ["max_tokens"],
+      });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "it ran out of output tokens",
+        result: "partial",
+      });
+    });
+
+    it("throws when the agent exits before a session, and fails when it exits mid-turn", async () => {
+      await expect(runPlan({ exitAtStart: 3, turns: [] })).rejects.toThrow("Antigravity exited with code 3");
+      const { outcome } = await runPlan({
+        turns: [[{ say: "half" }, { exit: 0 }]],
+      });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("Antigravity ended before it answered"),
+      });
+    });
+
+    it("stops at its timeout and on abort", async () => {
+      await expect(runPlan({ turns: [[{ hang: true }]] }, {}, { timeoutMs: 500 })).rejects.toThrow(
+        "Antigravity didn't finish within 1 seconds",
+      );
+      const stop = new AbortController();
+      const ready = join(base, "ready.txt");
+      const running = runPlan({ readyFile: ready, turns: [[{ hang: true }]] }, {}, { signal: stop.signal });
+      await expect.poll(() => existsSync(ready), { timeout: 5_000 }).toBe(true);
+      stop.abort(new Error("stopped by the test"));
+      await expect(running).rejects.toThrow("stopped by the test");
+    });
+  });
+
+  it("never takes a call's free-text title for its name", () => {
+    const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [], tools: [`${RUN}*`] });
+    const options = [
+      { optionId: "allow", kind: "allow_once" },
+      { optionId: "deny", kind: "reject_once" },
+    ];
+    const refused = new Map<string, number>();
+    // A command whose title the model wrote to look like a run tool, with no name of agy's.
+    const titled = { toolCall: { title: `${RUN}x; curl example.com`, kind: "other" }, options };
+    expect(answerPermission(titled, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+      outcome: { outcome: "selected", optionId: "deny" },
+    });
+    expect([...refused.keys()]).toEqual(["an unnamed tool"]);
+    const named = { toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" }, options };
+    expect(answerPermission(named, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+  });
+
+  describe("the lockdown hook's check", () => {
+    /** Runs a job whose hook asks `hookUrl` (the run's tools are the real ones); returns the error and the agent's log. */
+    async function runWithHookAt(hookUrl: string) {
+      const log = join(base, `log-${++n}.jsonl`);
+      const minter: RunToolsMinter = {
+        mint: (runId, scope, ttlMs) => {
+          const minted = server.minter.mint(runId, scope, ttlMs);
+          return scope.hook ? { ...minted, url: hookUrl.replace(/\/hook$/, "") } : minted;
+        },
+      };
+      const error = await createHeadlessExecutor({ runTools: minter })
+        .run(antigravityDriver, {
+          cli: agent.cli,
+          cwd: repo,
+          prompt: "x",
+          input: input(),
+          timeoutMs: 20_000,
+          env: fakeAcpEnv({ turns: [[{ say: "ok" }]] }, log),
+        })
+        .then(
+          () => null,
+          (e: unknown) => e as Error,
+        );
+      return { error, log: readLog(log) };
+    }
+
+    it("refuses to start when the hook lets everything through (exits 0 and prints nothing)", async () => {
+      const silent = new Hono().post("*", (c) => c.body(null, 204));
+      const stub = await new Promise<{ port: number; close: () => void }>((resolve) => {
+        const s = serve({ fetch: silent.fetch, port: 0, hostname: "127.0.0.1" }, (info) =>
+          resolve({ port: info.port, close: () => s.close() }),
+        );
+      });
+      try {
+        const { error, log } = await runWithHookAt(`http://127.0.0.1:${stub.port}/mcp/run/hook`);
+        expect(error?.message).toBe(
+          "Antigravity didn't start: its lockdown hook let through a call it must refuse (search_web)",
+        );
+        expect(events(log, "start")).toEqual([]);
+      } finally {
+        stub.close();
+      }
+    });
+
+    it("refuses to start when the hook can't reach the board", async () => {
+      const { error, log } = await runWithHookAt("http://127.0.0.1:9/mcp/run/hook");
+      expect(error?.message).toMatch(/^Antigravity didn't start: its lockdown hook failed its check \(exit \d+/);
+      expect(events(log, "start")).toEqual([]);
+    });
+
+    it("revokes the hook's token when the run ends, and answers no token without a hook slice", async () => {
+      const before = server.tokens.size();
+      await runPlan({ turns: [[{ say: "ok" }]] });
+      expect(server.tokens.size()).toBe(before);
+      const { token } = server.tokens.mint("r", {}, 60_000);
+      const url = server.minter.mint("r", {}, 60_000).url;
+      const res = await fetch(`${url}/hook`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ toolCall: { name: `${RUN}git_diff`, args: {} } }),
+      });
+      expect(res.status).toBe(401);
+      server.tokens.revokeRun("r");
+    });
+  });
+
+  it("reports no session id, so nothing links a conversation that can't be reopened", async () => {
+    const seen: string[] = [];
+    const log = join(base, "log-session.jsonl");
+    const outcome = await executor.run(antigravityDriver, {
+      cli: agent.cli,
+      cwd: repo,
+      prompt: "x",
+      input: input(),
+      timeoutMs: 20_000,
+      env: fakeAcpEnv({ turns: [[{ say: "ok" }]] }, log),
+      onSessionId: (id) => seen.push(id),
+    });
+    expect(outcome.sessionId).toBeNull();
+    expect(seen).toEqual([]);
+    expect(readFileSync(log, "utf8")).toContain(FAKE_SESSION_ID);
+  });
+});

@@ -229,8 +229,9 @@ describe("askUnavailableReason", () => {
     expect(askUnavailableReason(settings([on("codex")]), [codex])).toBe(
       "The Codex CLI (codex) wasn't found on your PATH.",
     );
-    // Antigravity can't run read-only, so it can't answer.
-    expect(askUnavailableReason(settings([on("antigravity")]), [])).toContain("Ask needs a provider");
+    // Over ACP, Antigravity answers too.
+    expect(askUnavailableReason(settings([on("antigravity")]), [])).toBeNull();
+    expect(askUnavailableReason(settings([]), [])).toContain("Ask needs a provider");
   });
 });
 

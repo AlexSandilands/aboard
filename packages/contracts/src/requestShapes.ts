@@ -172,23 +172,6 @@ const USER_TOOL_SHAPES = [
  * The pairs an offered provider can't run yet, each with the task that removes it. A developer's list, not something a
  * user accepts: it must be empty when epic #282 ends, and an entry whose pair now runs fails the proof test.
  */
-export const NOT_YET: readonly NotYet[] = [
-  ...USER_TOOL_SHAPES.flatMap((shape) =>
-    (["codex", "antigravity"] as const).map((harness) => ({ harness, shape, task: "#285" })),
-  ),
-  // agy's file tools write whatever mode it runs in, and it can't be given the run's tools yet: #283 drives it over ACP.
-  ...(
-    [
-      "prReview",
-      "repoPrReview",
-      "orchestrate",
-      "improve",
-      "digest",
-      "customItem",
-      "githubImport",
-      "ask",
-      "boardReviewer",
-      "projectChecklist",
-    ] as const
-  ).map((shape) => ({ harness: "antigravity" as const, shape, task: "#283" })),
-];
+export const NOT_YET: readonly NotYet[] = USER_TOOL_SHAPES.flatMap((shape) =>
+  (["codex", "antigravity"] as const).map((harness) => ({ harness, shape, task: "#285" })),
+);

@@ -11,15 +11,17 @@ import {
 } from "@repo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { fakeAcpEnv, startRunToolsServer, writeFakeAcpAgent, type FakeAcpPlan } from "../test/fakeAcpAgent.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import type { AgentArgsInput, HeadlessDriver } from "./headlessAgent.ts";
 import { HEADLESS_DRIVERS, headlessDriverFor } from "./headlessDrivers.ts";
-import { createHeadlessExecutor } from "./headlessExecutor.ts";
+import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
 
 // Outcome-level conformance suite for every headless driver in HEADLESS_DRIVERS.
 // Runs real fake CLI processes through the headless executor seam (never mocks `runAgent` and never asserts argv,
-// which per-driver tests already pin). #283 adds the ACP driver to this matrix, and any future provider has to pass it.
+// which per-driver tests already pin), and any future provider has to pass it. A driver that also runs some jobs as a
+// conversation (Antigravity over ACP) passes it on that path too, against a fake ACP agent and a real run endpoint.
 
 const SESSION_ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
 const BAD_MODEL = "nonexistent-conformance-model";
@@ -264,7 +266,12 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
   });
 
   afterAll(() => {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
   });
 
   it("covers every registered driver in HEADLESS_DRIVERS", () => {
@@ -316,7 +323,9 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
 
     it("reports the session id (and streams it via onSessionId when not preset)", async () => {
       const streamed: string[] = [];
-      const outcome = await runScenario("ok", { onSessionId: (id) => streamed.push(id) });
+      const outcome = await runScenario("ok", {
+        onSessionId: (id) => streamed.push(id),
+      });
       expect(outcome.ok).toBe(true);
       expect(outcome.sessionId).toBe(SESSION_ID);
       expect(streamed).toEqual(driver.capabilities.presetSessionId ? [] : [SESSION_ID]);
@@ -346,7 +355,9 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       // Non-JSON / unparseable structured output: either fails in outcome or throws.
       let nonJsonFailed = false;
       try {
-        const outcome = await runScenario("structured-invalid-json", { input: { outputSchema: OUTPUT_SCHEMA } });
+        const outcome = await runScenario("structured-invalid-json", {
+          input: { outputSchema: OUTPUT_SCHEMA },
+        });
         nonJsonFailed = !outcome.ok && Boolean(outcome.error);
       } catch {
         nonJsonFailed = true;
@@ -375,7 +386,9 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     });
 
     it.runIf(driver.capabilities.outputSchema)("structured output: missing fails", async () => {
-      const outcome = await runScenario("structured-missing", { input: { outputSchema: OUTPUT_SCHEMA } });
+      const outcome = await runScenario("structured-missing", {
+        input: { outputSchema: OUTPUT_SCHEMA },
+      });
       expect(outcome.ok).toBe(false);
       expect(outcome.error).toBeTruthy();
     });
@@ -383,7 +396,9 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     it.runIf(driver.capabilities.outputSchema)(
       "structured output: duplicate resolves to the last valid output",
       async () => {
-        const outcome = await runScenario("structured-duplicate", { input: { outputSchema: OUTPUT_SCHEMA } });
+        const outcome = await runScenario("structured-duplicate", {
+          input: { outputSchema: OUTPUT_SCHEMA },
+        });
         expect(outcome.ok).toBe(true);
         expect(outcome.output).toEqual({ answer: "second" });
       },
@@ -397,7 +412,11 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     it("abort stops a running CLI and rejects with the signal's reason", async () => {
       const readyFile = join(dir, `ready-${harness}-${Date.now()}.txt`);
       const stop = new AbortController();
-      const running = runScenario("hang", { signal: stop.signal, readyFile, timeoutMs: 30_000 });
+      const running = runScenario("hang", {
+        signal: stop.signal,
+        readyFile,
+        timeoutMs: 30_000,
+      });
       await expect.poll(() => existsSync(readyFile), { timeout: 5_000 }).toBe(true);
       stop.abort(new Error("aborted by conformance suite"));
       await expect(running).rejects.toThrow("aborted by conformance suite");
@@ -415,7 +434,9 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     });
 
     it("bad model fails with the model's error", async () => {
-      const outcome = await runScenario("bad-model", { input: { model: BAD_MODEL } });
+      const outcome = await runScenario("bad-model", {
+        input: { model: BAD_MODEL },
+      });
       expect(outcome.ok).toBe(false);
       expect(outcome.error).toContain(BAD_MODEL);
     });
@@ -429,12 +450,173 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       expect(results).toEqual(missing.map((need) => ({ need, ok: false })));
     });
 
-    it.runIf(!driver.capabilities.readOnly && harness === "antigravity")(
-      "refuses read-only and no-tools runs directly in the driver",
-      () => {
-        expect(() => driver.args?.(baseInput({ access: "read-only" }))).toThrow("read-only");
-        expect(() => driver.args?.(baseInput({ access: "none" }))).toThrow("no-tools");
+    it.runIf(driver.runs !== undefined)("print mode refuses the runs its conversation path takes", () => {
+      const taken = (["read-only", "none"] as const).filter((access) => driver.runs?.(baseInput({ access })));
+      expect(taken.length).toBeGreaterThan(0);
+      for (const access of taken) expect(() => driver.args?.(baseInput({ access }))).toThrow("over ACP");
+    });
+  });
+});
+
+/** The same outcomes on the conversation path: read-only runs of a driver whose `run` takes them. */
+const CONVERSATION_MATRIX = (Object.entries(HEADLESS_DRIVERS) as Array<[AgentHarness, HeadlessDriver | null]>).flatMap(
+  ([harness, driver]) =>
+    driver?.run && driver.runs?.({ access: "read-only" } as AgentArgsInput) !== false ? [harness] : [],
+);
+
+describe("headless driver conformance suite: conversation drivers", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  let agent: ReturnType<typeof writeFakeAcpAgent>;
+  let server: Awaited<ReturnType<typeof startRunToolsServer>>;
+  let executor: HeadlessExecutor;
+  let dir = "";
+
+  beforeAll(async () => {
+    agent = writeFakeAcpAgent();
+    server = await startRunToolsServer();
+    executor = createHeadlessExecutor({ runTools: server.minter });
+    dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-conformance-acp-`));
+  });
+
+  afterAll(async () => {
+    agent.cleanup();
+    await server.close();
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
+  });
+
+  it("covers Antigravity's read-only and no-tools runs", () => {
+    expect(CONVERSATION_MATRIX).toEqual(["antigravity"]);
+  });
+
+  describe.each(CONVERSATION_MATRIX)("%s", (harness) => {
+    const driver = headlessDriverFor(harness);
+    const submit = (answer: unknown) => ({
+      mcp: { tool: "submit_result", args: answer as Record<string, unknown> },
+    });
+    const job = (
+      plan: FakeAcpPlan,
+      input: Partial<AgentArgsInput> = {},
+      opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+    ) => ({
+      cli: agent.cli,
+      cwd: dir,
+      prompt: "conformance prompt",
+      timeoutMs: opts.timeoutMs ?? 10_000,
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      env: fakeAcpEnv(plan, join(dir, "log.jsonl")),
+      input: {
+        access: "read-only" as const,
+        isolated: true,
+        budgetUsd: 1,
+        sessionId: SESSION_ID,
+        model: null,
+        defaultBranch: "main",
+        ...input,
       },
-    );
+    });
+    const structured = (plan: FakeAcpPlan) =>
+      runStructured({
+        executor,
+        driver,
+        ...job(plan, { outputSchema: OUTPUT_SCHEMA }),
+        input: { ...job(plan).input, outputSchema: OUTPUT_SCHEMA },
+        schema: OutputShape,
+        what: "conformance",
+      });
+
+    it("answers, and keeps no session to link", async () => {
+      const streamed: string[] = [];
+      const outcome = await executor.run(driver, {
+        ...job({ turns: [[{ say: "done" }]] }),
+        onSessionId: (id) => streamed.push(id),
+      });
+      expect(outcome).toMatchObject({
+        ok: true,
+        result: "done",
+        sessionId: null,
+      });
+      expect(streamed).toEqual([]);
+    });
+
+    it("structured output: valid", async () => {
+      expect((await structured({ turns: [[submit({ answer: "ok" })]] })).output).toEqual({ answer: "ok" });
+    });
+
+    it("structured output: invalid or wrong shape fails", async () => {
+      // The board refuses the call, so nothing is handed in, even after the second chance.
+      await expect(
+        structured({
+          turns: [[submit({ answer: 42 })], [submit("not json")]],
+        }),
+      ).rejects.toThrow("handing in its answer");
+    });
+
+    it("structured output: missing fails", async () => {
+      const outcome = await executor.run(
+        driver,
+        job({ turns: [[{ say: "plain text only" }]] }, { outputSchema: OUTPUT_SCHEMA }),
+      );
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toBeTruthy();
+    });
+
+    it("structured output: duplicate resolves to the last valid output", async () => {
+      const outcome = await executor.run(
+        driver,
+        job(
+          {
+            turns: [[submit({ answer: "first" }), submit({ answer: "second" })]],
+          },
+          { outputSchema: OUTPUT_SCHEMA },
+        ),
+      );
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { answer: "second" },
+      });
+    });
+
+    it("no tools: answers with nothing to read", async () => {
+      const outcome = await executor.run(
+        driver,
+        job({ turns: [[{ say: "digest" }]] }, { access: "none", isolated: false }),
+      );
+      expect(outcome).toMatchObject({ ok: true, result: "digest" });
+    });
+
+    it("abort stops a running agent and rejects with the signal's reason", async () => {
+      const readyFile = join(dir, `ready-${Date.now()}.txt`);
+      const stop = new AbortController();
+      const running = executor.run(
+        driver,
+        job({ readyFile, turns: [[{ hang: true }]] }, {}, { signal: stop.signal, timeoutMs: 30_000 }),
+      );
+      await expect.poll(() => existsSync(readyFile), { timeout: 5_000 }).toBe(true);
+      stop.abort(new Error("aborted by conformance suite"));
+      await expect(running).rejects.toThrow("aborted by conformance suite");
+    });
+
+    it("timeout stops a hung agent and rejects naming the driver", async () => {
+      await expect(executor.run(driver, job({ turns: [[{ hang: true }]] }, {}, { timeoutMs: 300 }))).rejects.toThrow(
+        `${driver.label} didn't finish within`,
+      );
+    });
+
+    it("early exit (non-zero, or mid-turn) never succeeds", async () => {
+      await expect(executor.run(driver, job({ exitAtStart: 1, turns: [] }))).rejects.toThrow("exited with code 1");
+      const partial = await executor.run(driver, job({ turns: [[{ say: "half" }, { exit: 0 }]] }));
+      expect(partial.ok).toBe(false);
+      expect(partial.error).toBeTruthy();
+    });
+
+    it("bad model fails with the model's error", async () => {
+      const outcome = await executor.run(driver, job({ badModel: BAD_MODEL, turns: [] }, { model: BAD_MODEL }));
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toContain(BAD_MODEL);
+    });
   });
 });

@@ -31,7 +31,8 @@ end.
   board's, tracked as tasks, not the user's. The epic that brings the board there (#282) ends with a proof test whose
   list of operations not yet running on each provider names, per entry, the task that removes it; that list is the
   transition and must be empty when the epic ends. Until then the principle holds for Claude Code; Codex reaches it
-  with #289 and #290, Antigravity with #283.
+  with #289 and #290, Antigravity with #283 (over `agy acp`, every lockdown full); the requests with the user's own
+  tools, which only Claude Code's tool rules hold, are #285.
 - **A weaker lockdown is a note, not a gate.** Each capability a CLI has is graded yes, relaxed or no. Relaxed means
   it keeps the guarantee in part, and the cell carries the sentence a user reads about what could go wrong. A relaxed
   provider counts like any other: typed models, preferred tiers, defaults and fallbacks, in the user's Providers

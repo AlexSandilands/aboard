@@ -343,9 +343,12 @@ describe("the Antigravity driver", () => {
       "--model",
       "gemini-4-neon-high",
     ]);
-    // Its file tools write in every mode, so a run that mustn't edit is refused rather than run unguarded.
-    expect(() => antigravityArgs(input({ access: "read-only" }))).toThrow("can't be held to a read-only run");
-    expect(() => antigravityArgs(input({ access: "none" }))).toThrow("can't be held to a no-tools run");
+    // Its file tools write in every mode, so print mode refuses a run that mustn't edit: those go over ACP.
+    expect(() => antigravityArgs(input({ access: "read-only" }))).toThrow("a read-only run goes over ACP");
+    expect(() => antigravityArgs(input({ access: "none" }))).toThrow("a no-tools run goes over ACP");
+    expect(antigravityDriver.runs?.(input({ access: "edit" }))).toBe(false);
+    expect(antigravityDriver.runs?.(input({ access: "read-only" }))).toBe(true);
+    expect(antigravityDriver.runs?.(input({ access: "none" }))).toBe(true);
     expect(driverStdin(antigravityDriver, 'Fix "it"\nthen push')).toBe(
       '{"event":"user","message":{"content":"Fix \\"it\\"\\nthen push"}}\n',
     );
@@ -445,13 +448,13 @@ describe("choosing a driver", () => {
     });
     expect(antigravityDriver.capabilities).toEqual({
       outputSchema: true,
-      readOnly: false,
-      untrusted: false,
-      noTools: false,
+      readOnly: true,
+      untrusted: true,
+      noTools: true,
       toolRules: false,
       budget: false,
       presetSessionId: false,
-      runTools: false,
+      runTools: true,
     });
     expect(copilotDriver.capabilities.presetSessionId).toBe(true);
     expect(copilotDriver.capabilities.runTools).toBe(false);

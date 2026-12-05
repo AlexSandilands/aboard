@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, type AgentHarness } from "@repo/contracts";
-import { RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
+import { RUN_TOKEN_ENV, type HookSlice, type RunToolScope } from "../mcp/runTokens.ts";
 import {
   mcpWaitEnv,
   runHeadlessAgent,
@@ -141,9 +141,11 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
 
   async function runJob(driver: HeadlessDriver, job: HeadlessRunJob): Promise<AgentOutcome> {
     const readDirs = job.readDirs ?? job.input.readDirs ?? [];
-    const tools = job.runTools
-      ? await mintRunTools(job.runTools.runId ?? randomUUID(), job.runTools.scope, job.timeoutMs)
-      : null;
+    const conversation = driver.run !== undefined && (driver.runs?.(job.input) ?? true);
+    const scope = conversation ? withServedTools(driver, job, readDirs) : (job.runTools?.scope ?? null);
+    const runId = job.runTools?.runId ?? randomUUID();
+    const tools = scope ? await mintRunTools(runId, scope, job.timeoutMs) : null;
+    const { runTools: minter } = deps;
     let reportedSessionId = false;
     const reportSessionId = job.onSessionId
       ? (id: string) => {
@@ -169,7 +171,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
       };
 
-      if (driver.run) {
+      if (conversation && driver.run) {
         const outcome = await driver.run({
           cli: job.cli,
           cwd: job.cwd,
@@ -180,7 +182,26 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           env,
           ...(job.signal ? { signal: job.signal } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
-          ...(tools ? { runTools: { url: tools.url, token: tools.token, configPath: tools.configPath } } : {}),
+          ...(minter
+            ? {
+                mintHook: (slice: HookSlice) => {
+                  const minted = minter.mint(runId, { hook: slice }, job.timeoutMs + RUN_TOOLS_GRACE_MS);
+                  // RUN_HOOK_PATH, beside the run's tools.
+                  return { ...minted, url: `${minted.url}/hook` };
+                },
+              }
+            : {}),
+          ...(tools
+            ? {
+                runTools: {
+                  url: tools.url,
+                  token: tools.token,
+                  configPath: tools.configPath,
+                  ...(scope?.workspace ? { workspace: true } : {}),
+                  ...(scope?.result ? { result: scope.result.box } : {}),
+                },
+              }
+            : {}),
         });
         if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
         return outcome;
@@ -224,6 +245,25 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       await tools?.release();
     }
   }
+}
+
+/**
+ * The run tools of a job its driver runs as a conversation: what the job asked for, plus what the driver has the board
+ * serve in place of its CLI's own (`HeadlessDriver.serves`): the run's folder for a read-only run, and the result tool
+ * for a run with an output schema. A no-tools run gets the result tool alone, nothing it asked for beyond it. Null when
+ * that leaves nothing to serve.
+ */
+export function withServedTools(
+  driver: Pick<HeadlessDriver, "serves">,
+  job: Pick<HeadlessRunJob, "cwd" | "input" | "runTools">,
+  readDirs: readonly string[],
+): RunToolScope | null {
+  const scope: RunToolScope = job.input.access === "none" ? {} : { ...job.runTools?.scope };
+  if (driver.serves?.workspace && job.input.access === "read-only") scope.workspace = { root: job.cwd, readDirs };
+  if (driver.serves?.result && job.input.outputSchema) {
+    scope.result = { schema: job.input.outputSchema, box: { value: undefined, calls: 0 } };
+  }
+  return Object.keys(scope).length > 0 ? scope : null;
 }
 
 /** Whether a no-tools request on this driver takes the fallback: its CLI can't be started with no tools at all. */

@@ -572,6 +572,8 @@ export function createAutopilotRunner(deps: {
         ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
       });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
+      // How the driver ran it (a conversation that can't be reopened, tool calls it refused), after the model's note.
+      if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
         deps.services().usage.recordRun({

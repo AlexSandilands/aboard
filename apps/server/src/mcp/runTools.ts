@@ -9,9 +9,12 @@ import { packPages, pickPage, type GitHost, type GitHostCi, type GitHostReads } 
 import type { Services } from "../services/types.ts";
 import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/taskSessions.ts";
 import { registerHostSlice } from "./hostTools.ts";
+import { registerResultTool } from "./resultTool.ts";
+import { registerWorkspaceTools } from "./workspaceTools.ts";
 import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
+import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
 
@@ -32,6 +35,12 @@ export const START_TASK_SESSION = "start_task_session";
  * command line, access log or error message.
  */
 export const RUN_TOOLS_PATH = "/mcp/run";
+
+/**
+ * Where a conversation driver's lockdown hook asks whether a call may go ahead (integrations/acp/): the agent's hook
+ * posts the call to it with a token that has a hook slice, and gets nothing back (go on) or a deny decision.
+ */
+export const RUN_HOOK_PATH = `${RUN_TOOLS_PATH}/hook`;
 
 /**
  * What the run tools read: a git host's reads; the PR in full for the threads of another person's PR; and for the
@@ -348,6 +357,8 @@ function describeGrant(grant: RunGrant, app: AppContext): string {
     const project = app.services.projects.get(grant.host.projectId).title;
     parts.push(`read the pull requests and CI of ${JSON.stringify(project)}'s tasks`);
   }
+  if (grant.workspace) parts.push(`read the folder ${grant.workspace.root} (list, search and git history)`);
+  if (grant.result) parts.push("take your answer (submit_result)");
   if (grant.board) {
     const project = grant.board.projectId ? app.services.projects.get(grant.board.projectId).title : null;
     parts.push(
@@ -369,6 +380,8 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
     else registerPrReviewTools(server, grant, grant.pr, prHost);
   }
   if (grant.host) registerHostSlice(server, grant, grant.host, app.services, app.integrations.runTools.gitHost);
+  if (grant.workspace) registerWorkspaceTools(server, grant.workspace);
+  if (grant.result) registerResultTool(server, grant.result);
   // Last: the board slice wraps registerTool, which must not reach the slices above.
   if (grant.board) registerBoardSlice(server, grant, app);
   return server;
@@ -413,6 +426,20 @@ export function registerRunMcp(app: Hono, ctx: AppContext): void {
     } finally {
       await server.close();
     }
+  });
+  // Answered here rather than by a script of the hook's own, so it needs no interpreter on the agent's side (the
+  // desktop app's binary can't run one). Anything it can't read is a call with no name, which is refused.
+  app.post(RUN_HOOK_PATH, async (c) => {
+    const token = bearer(c.req.header("authorization"));
+    const hook = (token ? ctx.integrations.runTools.tokens.resolve(token) : null)?.hook;
+    if (!hook) return c.text("This run's hook is not available: its token is missing, unknown or expired.", 401);
+    const body: unknown = await c.req.json().catch(() => null);
+    const call = (body as { toolCall?: { name?: unknown; args?: unknown } } | null)?.toolCall;
+    const reason = hookVerdict(hook.policy, hook.readTools, {
+      name: typeof call?.name === "string" ? call.name : "",
+      args: call?.args && typeof call.args === "object" ? (call.args as Record<string, unknown>) : {},
+    });
+    return reason ? c.json({ decision: "deny", reason: `Refused: ${reason}.` }) : c.body(null, 204);
   });
   const notAllowed = () => rpcError(405, "Method not allowed. This MCP server is stateless; use POST.");
   app.get(RUN_TOOLS_PATH, notAllowed);

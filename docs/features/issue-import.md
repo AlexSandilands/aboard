@@ -38,7 +38,9 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   GitHub's reads REST `repos/{o}/{r}/issues/{n}` with the token `gh` holds), and its state is stored as the `issue`
   link's snapshot. Without `gh`, or without a login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
   default, see [Settings](#settings)) then turns it into a concise title, a summary and labels. The issue text goes in
-  the prompt, so it is a no-tools run on every provider: on Claude Code it has no tools and no MCP servers. Codex can't
+  the prompt, so it is a no-tools run on every provider: on Claude Code it has no tools and no MCP servers; on
+  Antigravity it runs over ACP with every tool refused but the result tool it answers through
+  ([The ACP driver](autopilot.md#the-acp-driver)). Codex can't
   be started with no tools, so the headless executor runs it read-only and isolated (`codex exec --sandbox read-only
   --ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
   [No-tools runs](autopilot.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
@@ -219,8 +221,8 @@ import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 
 The import is the `issueImport` operation ([Autopilot's Models](autopilot.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
-lock a run down to read untrusted input: Claude Code, or Codex with its note. A ticket also
-needs tool rules (`IMPORT_TICKET_NEEDS`), which only Claude Code follows. With no such provider, a GitHub issue imports
+lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with its note. A ticket also
+needs tool rules (`IMPORT_TICKET_NEEDS`), which only Claude Code follows (#285). With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
 its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents → Operations, whose line says
 which model it resolves to; the Issue import card in Tasks shows that line with a **Change** link. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one

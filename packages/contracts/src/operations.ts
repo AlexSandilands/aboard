@@ -89,8 +89,8 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
  * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
- * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's
- * `agy` returns structured output from work in a folder; the Copilot CLI only does work in a folder. Each claim was
+ * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's `agy` does everything but tool
+ * rules and a budget, over ACP for anything but an edit; the Copilot CLI only does work in a folder. Each claim was
  * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
@@ -126,11 +126,20 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   },
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
-  // `--json-schema` only. Neither `--mode plan` nor `--sandbox` stops its file tools writing, `--settings` can't add an
-  // MCP server for one run, and it picks its own conversation id. `agy acp` can be given the run's server, made to ask
-  // before each file, shell and MCP call and have its unasked tools denied by a hook (seen for `search_web`,
-  // `schedule`, `invoke_subagent`), but a workspace's own hooks still run unasked; no driver uses it yet.
-  antigravity: { ...LIMITED, outputSchema: true, presetSessionId: false, runTools: false },
+  // An edit runs in print mode (`agy`, `--json-schema`); every other run over ACP (`agy acp`): a config folder of its
+  // own with strict permissions, so it asks the board before each file, shell and MCP call, and a hook that applies
+  // the run's policy first and turns off the tools that never ask (search_web among them); its workspace an empty
+  // folder, so a checkout's own hooks don't run; its folder and its answer served as run tools (checked on agy 1.5.21).
+  // It picks its own conversation id, and has no tool rules of Claude Code's syntax or budget.
+  antigravity: {
+    ...LIMITED,
+    outputSchema: true,
+    readOnly: true,
+    untrusted: true,
+    noTools: true,
+    presetSessionId: false,
+    runTools: true,
+  },
 };
 
 /** What an operation can ask of the provider that runs it. */

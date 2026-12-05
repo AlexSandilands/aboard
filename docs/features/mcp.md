@@ -229,7 +229,14 @@ session on a stalled task In Progress or in Review and is refused, with the reas
 busy tasks, tasks in other projects, and a second ask within the hour; the board's Task sessions automation runs it,
 or, on a task a connected machine holds, that machine's ([autopilot.md](autopilot.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). The run
 tools of the PR and host slices and `start_task_session` are not in the board's `/mcp` server, so no other agent sees
-them, and a run gets no board tool its board slice doesn't name.
+them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a driver whose CLI
+refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
+`git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
+`mcp/workspaceTools.ts`) and the result slice (`submit_result`, whose input schema is the run's output schema;
+`mcp/resultTool.ts`). A hook slice answers nothing over MCP: it is the run's policy, which `POST /mcp/run/hook` answers
+an ACP agent's lockdown hook by ([autopilot.md](autopilot.md#the-permission-policy)). See
+[autopilot.md](autopilot.md#folder-tools). A run tool's schema has no regex pattern with a
+lookaround or backreference: agy compiles patterns with Go's RE2 and refuses the whole server over one it can't.
 Their descriptions follow the rules below, and the prompts that use them (`reviewPrompt`, `repoPrPrompt` for other
 people's PRs, `orchestratePrompt`) are the places that tell agents about them. See
 [autopilot.md](autopilot.md#run-tools).
@@ -358,6 +365,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `autopilotFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
+| `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |
 | `apps/server/src/mcp/mcp.test.ts`, `reviews.mcp.test.ts` | End-to-end tests through the MCP SDK client           |
 | `skills/aboard/`                      | The skill and `AGENTS.md` snippet shipped to agents                  |
 | `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |

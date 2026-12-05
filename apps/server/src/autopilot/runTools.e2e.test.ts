@@ -275,11 +275,12 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
     expect(h.integrations.runTools.tokens.size()).toBe(0);
   });
 
-  it("never hands run tools to a provider that can't use them", async () => {
+  it("mints no run tools when no provider can use them", async () => {
     const { h, runner, run } = setup(async () => {
       throw new Error("the agent must not start");
     });
-    h.services.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
+    // Every offered provider serves run tools now, so only switching them all off leaves none.
+    h.services.settings.update({ providers: [{ id: "claude-code", enabled: false }] });
     await expect(
       runner.start(
         {
