@@ -43,7 +43,8 @@ describe("searchSettings", () => {
   });
 
   it("finds a setting by an alternative name", () => {
-    expect(ids("copilot")).toContain("agents.providers.copilot-cli.mcp");
+    // The Copilot CLI isn't offered (ADR 0022), so its settings aren't found.
+    expect(ids("copilot").filter((id) => id.startsWith("agents.providers.copilot-cli"))).toEqual([]);
     expect(ids("dark mode")).toContain("board.appearance.theme");
     expect(ids("do not disturb")).toContain("board.notifications.mute-quiet-hours");
   });

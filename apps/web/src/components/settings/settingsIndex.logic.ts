@@ -14,6 +14,8 @@ import {
   MODEL_TIERS,
   NOTIFICATION_KINDS,
   OPERATIONS,
+  ProviderId,
+  providerOffered,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "./keybindings.logic";
@@ -829,7 +831,7 @@ function generated(): Draft[] {
         "suggested model",
         "t3 code model",
         "claude code model",
-        "copilot model",
+        "codex model",
         "--model",
         "--effort",
         "session model",
@@ -918,6 +920,15 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "autopilot.limits.variables",
 ]);
 
+/**
+ * A row of a provider the board doesn't offer (the Copilot CLI, ADR 0022): its settings aren't on the page, so search
+ * and the settings Ask never list them.
+ */
+export function ofHiddenProvider(id: string): boolean {
+  const provider = ProviderId.safeParse(/^agents\.providers\.([^.]+)\./.exec(id)?.[1]);
+  return provider.success && !providerOffered(provider.data);
+}
+
 /** Every sub-section, card and row of the settings page, in page order. */
 export function settingsIndex(): SettingsIndexEntry[] {
   const sections: SettingsIndexEntry[] = SETTINGS_GROUPS.flatMap((group) =>
@@ -934,9 +945,9 @@ export function settingsIndex(): SettingsIndexEntry[] {
       foldedIn: null,
     })),
   );
-  const rows = [...WRITTEN, ...generated()].map((entry) =>
-    resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry),
-  );
+  const rows = [...WRITTEN, ...generated()]
+    .filter((entry) => !ofHiddenProvider(entry.id))
+    .map((entry) => resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry));
   const order = new Map(SETTINGS_GROUPS.flatMap((g) => g.sections).map((s, i) => [s.id, i] as const));
   // A stable sort: within a sub-section, the section itself first, then its entries as written above.
   return [...sections, ...rows].sort(

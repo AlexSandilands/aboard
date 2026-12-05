@@ -187,7 +187,7 @@ export function createIssueImporter(deps: {
       log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${resolved.reason}`);
       return raw();
     }
-    // Only a provider the user chose carries one (resolveOperationModel never falls back to it).
+    // A provider that keeps the untrusted lockdown only in part (ADR 0022) runs it like any other; the log says so.
     if (resolved.warning) log.warn(`[import] ${record.sourceUrl}: ${resolved.warning}`);
     try {
       const outcome = await runImport({
