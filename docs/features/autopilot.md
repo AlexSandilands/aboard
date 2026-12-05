@@ -2424,7 +2424,19 @@ executor sends the rest through `args` and `parse`.
   turns off the tools agy never asks about (`search_web`, `schedule`, `send_message`, `ask_question`, the subagent
   tools). What it lets through still asks (`session/request_permission`), and the board's answer (`answerPermission`,
   allow once or reject once) is the boundary. A refused request ends agy's turn, so refusals are counted by tool and
-  named in the run's detail (`refusalsLine`).
+  named in the run's detail (`refusalsLine`), with the calls the hook refused (agy's failed updates that say "tool
+  call denied by pre-tool hook", `AcpProfile.hookRefused`).
+- **The hook fails closed.** On agy 1.5.21 (2026-12-05, `acp-hook-failures.jsonl`), a hook that exits 1, one killed at
+  its timeout and one that prints something that isn't JSON each failed the call (`search_web`), and the turn carried
+  on. In the desktop app the hook runs on Electron's binary with `ELECTRON_RUN_AS_NODE=1`, which agy passes on: run
+  that way through agy, it let a `read_file` inside the folder through and refused `search_web`.
+- **A backstop.** The driver watches every call's updates. One the policy refuses that completes anyway (a hook that
+  let it through, a tool that never asked) stops the agent and fails the run, saying which tool ran, so nothing it
+  wrote is handed on.
+- **The tool's name** comes from the field the agent fills (`AcpProfile.toolNameOf`: agy's `name`), never from the
+  call's `title`, which is free text (a command line, for `run_command`); a call with none is refused. A run tool's
+  name passes only on a call of kind `other` (an MCP call): one filed under a kind that reads, writes or runs is
+  judged by its kind.
 
 Because every call goes through it and the unasked tools are off, Antigravity's `readOnly`, `untrusted` and `noTools`
 are full grades, with no note.
@@ -2438,8 +2450,10 @@ the working tree or between two commits, or `stat`), `git_show` and `git_merge_b
 never a command line: `git diff`, `show` and `log` accept any path and `--output=`, so a raw command could read or
 write any file. Every path is resolved and must stay inside the run's folder (git paths) or its `readDirs` (listing
 and searching); git runs only in the run's folder, with `--literal-pathspecs`, `-c core.fsmonitor=false`,
-`--no-ext-diff --no-textconv`, refs that can't read as options, and no shell. Provider-neutral: any driver with
-`serves.workspace` gets them.
+`--no-ext-diff --no-textconv`, refs that can't read as options, and no shell. git looks for no repository above the
+run's folder (`GIT_CEILING_DIRECTORIES`, and none of the `GIT_DIR`-like variables), so a folder that is only part of a
+bigger checkout has no git history here (listing and searching walk it instead): otherwise `HEAD:../…` or a
+whole-repository diff would read the files beside it. Provider-neutral: any driver with `serves.workspace` gets them.
 
 #### The result tool
 
