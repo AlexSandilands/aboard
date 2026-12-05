@@ -42,6 +42,8 @@ export interface AcpProfile {
   ): Array<{ method: string; params: Record<string, unknown> }>;
   /** Extra environment variables the agent needs. */
   env?(): Record<string, string>;
+  /** The error a turn's text reports, for an agent that says it failed in its reply rather than as an error. */
+  failureIn?(text: string): string | null;
 }
 
 /** Why a turn that didn't end normally ended, by ACP's StopReason. */
@@ -116,7 +118,12 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
     const toolName = (tool: string) => profile.mcpToolName(RUN_SERVER_NAME, tool);
     const tools = !job.runTools ? [] : access === "none" ? [toolName(RESULT_TOOL)] : [toolName("*")];
-    const policy = runPolicy({ access, cwd: job.cwd, readDirs: job.readDirs, tools });
+    const policy = runPolicy({
+      access,
+      cwd: job.cwd,
+      readDirs: job.readDirs,
+      tools,
+    });
     const refused = new Map<string, number>();
 
     const configDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-`));
@@ -132,7 +139,11 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       let turnText = "";
       conn = startAcp(exe, profile.args(configDir), {
         cwd: workDir,
-        env: childEnvironment({ ...job.env, GIT_TERMINAL_PROMPT: "0", ...profile.env?.() }),
+        env: childEnvironment({
+          ...job.env,
+          GIT_TERMINAL_PROMPT: "0",
+          ...profile.env?.(),
+        }),
         onNotification: (method, params) => {
           if (method !== "session/update" || field(params, "sessionId") !== sessionId) return;
           const update = field(params, "update");
@@ -150,7 +161,10 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       const work = async (): Promise<AgentOutcome> => {
         await connection.request("initialize", {
           protocolVersion: 1,
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
           clientInfo: { name: BRAND.id, version: "1" },
         });
         const session = await connection.request("session/new", {
@@ -162,7 +176,12 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
                   name: RUN_SERVER_NAME,
                   url: job.runTools.url,
                   // In a header, never in the URL, the argv or the environment.
-                  headers: [{ name: "Authorization", value: `Bearer ${job.runTools.token}` }],
+                  headers: [
+                    {
+                      name: "Authorization",
+                      value: `Bearer ${job.runTools.token}`,
+                    },
+                  ],
                 },
               ]
             : [],
@@ -174,7 +193,10 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
         for (const step of profile.modelRequests(job.input.model, job.input.effort ?? null)) {
           try {
-            await connection.request(step.method, { sessionId: id, ...step.params });
+            await connection.request(step.method, {
+              sessionId: id,
+              ...step.params,
+            });
           } catch (error) {
             if (!(error instanceof AcpError)) throw error;
             const what = step.method === "session/set_model" ? `model ${job.input.model ?? ""}` : "effort";
@@ -189,7 +211,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
             prompt: [{ type: "text", text }],
           });
           const stop = field(answer, "stopReason");
-          return stop === "end_turn" ? null : (STOP_REASONS[String(stop)] ?? `its turn ended early (${String(stop)})`);
+          if (stop !== "end_turn") return STOP_REASONS[String(stop)] ?? `its turn ended early (${String(stop)})`;
+          return profile.failureIn?.(turnText) ?? null;
         };
 
         let stopped = await prompt(job.prompt);
@@ -287,7 +310,11 @@ export function answerPermission(params: unknown, policy: RunPolicy, refused: Ma
         return typeof path === "string" && path ? [resolvePath(path)] : [];
       })
     : [];
-  const verdict = judge(policy, { tool, kind: typeof kind === "string" ? kind : null, paths });
+  const verdict = judge(policy, {
+    tool,
+    kind: typeof kind === "string" ? kind : null,
+    paths,
+  });
   if (!verdict.allow) refused.set(tool, (refused.get(tool) ?? 0) + 1);
   const options = field(params, "options");
   // Once, not always: each call is judged on its own (the config folder that would keep an "always" is removed anyway).

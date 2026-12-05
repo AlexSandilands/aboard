@@ -66,12 +66,22 @@ export interface AcpStartOptions {
 
 /** Starts the agent and connects to it. Throws when it can't be started. */
 export function startAcp(exe: string, args: readonly string[], opts: AcpStartOptions): AcpConnection {
-  const { child, group } = spawnCli(exe, args, { cwd: opts.cwd, env: opts.env });
+  const { child, group } = spawnCli(exe, args, {
+    cwd: opts.cwd,
+    env: opts.env,
+  });
   let stderr = "";
   let exited = false;
   let forceKill: NodeJS.Timeout | undefined;
   let nextId = 1;
-  const pending = new Map<number, { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  const pending = new Map<
+    number,
+    {
+      method: string;
+      resolve: (v: unknown) => void;
+      reject: (e: Error) => void;
+    }
+  >();
 
   const exitedPromise = new Promise<{ code: number | null; stderr: string }>((resolve) => {
     const done = (code: number | null) => {
@@ -105,7 +115,10 @@ export function startAcp(exe: string, args: readonly string[], opts: AcpStartOpt
       write({
         jsonrpc: "2.0",
         id: message.id ?? null,
-        error: { code, message: error instanceof Error ? error.message : "internal error" },
+        error: {
+          code,
+          message: error instanceof Error ? error.message : "internal error",
+        },
       });
     }
   };
@@ -150,7 +163,11 @@ export function startAcp(exe: string, args: readonly string[], opts: AcpStartOpt
       if (exited) return Promise.reject(new AcpExitError(null, stderr.trim(), method));
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
-        pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject });
+        pending.set(id, {
+          method,
+          resolve: resolve as (v: unknown) => void,
+          reject,
+        });
         write({ jsonrpc: "2.0", id, method, params });
       });
     },

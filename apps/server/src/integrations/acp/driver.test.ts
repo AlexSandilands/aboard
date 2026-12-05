@@ -21,7 +21,10 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "../headlessExecut
 
 const SCHEMA = {
   type: "object",
-  properties: { verdict: { type: "string", enum: ["approve", "request_changes"] }, summary: { type: "string" } },
+  properties: {
+    verdict: { type: "string", enum: ["approve", "request_changes"] },
+    summary: { type: "string" },
+  },
   required: ["verdict", "summary"],
 } as const;
 
@@ -78,7 +81,11 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   async function runPlan(
     plan: FakeAcpPlan,
     extra: Partial<AgentArgsInput> = {},
-    opts: { timeoutMs?: number; signal?: AbortSignal; readDirs?: string[] } = {},
+    opts: {
+      timeoutMs?: number;
+      signal?: AbortSignal;
+      readDirs?: string[];
+    } = {},
   ) {
     const log = join(base, `log-${++n}.jsonl`);
     const outcome = await executor.run(antigravityDriver, {
@@ -106,8 +113,14 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     log.find((e) => e.event === "request" && e.method === method)?.params as Record<string, unknown> | undefined;
 
   it("starts the agent in an empty folder with a config folder of its own, the run's server and its instructions", async () => {
-    const { outcome, log } = await runPlan({ turns: [[{ say: "All good." }]] });
-    expect(outcome).toMatchObject({ ok: true, result: "All good.", sessionId: null });
+    const { outcome, log } = await runPlan({
+      turns: [[{ say: "All good." }]],
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      result: "All good.",
+      sessionId: null,
+    });
     const start = log.find((e) => e.event === "start")!;
     const argv = start.argv as string[];
     expect(argv[0]).toBe("acp");
@@ -117,7 +130,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(existsSync(geminiDir)).toBe(false);
     expect(existsSync(start.cwd as string)).toBe(false);
     const session = request(log, "session/new")!;
-    const mcpServers = session.mcpServers as Array<{ name: string; headers: Array<{ name: string; value: string }> }>;
+    const mcpServers = session.mcpServers as Array<{
+      name: string;
+      headers: Array<{ name: string; value: string }>;
+    }>;
     expect(mcpServers).toHaveLength(1);
     expect(mcpServers[0]!.name).toBe("aboard-run");
     expect(mcpServers[0]!.headers[0]!.name).toBe("Authorization");
@@ -136,9 +152,27 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     const { outcome, log } = await runPlan({
       turns: [
         [
-          { ask: { name: "read_file", kind: "read", path: join(repo, "README.md") } },
-          { ask: { name: "read_file", kind: "read", path: join(shots, "shot.png") } },
-          { ask: { name: "read_file", kind: "read", path: join(repo, "..", "outside", "secret.txt") } },
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(repo, "README.md"),
+            },
+          },
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(shots, "shot.png"),
+            },
+          },
+          {
+            ask: {
+              name: "read_file",
+              kind: "read",
+              path: join(repo, "..", "outside", "secret.txt"),
+            },
+          },
           { say: "never said" },
         ],
       ],
@@ -158,10 +192,30 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     const { log } = await runPlan({
       turns: [
         [
-          { hook: { name: "read_file", args: { Path: join(repo, "README.md") } } },
-          { hook: { name: "read_file", args: { Path: join(shots, "shot.png") } } },
-          { hook: { name: "read_file", args: { Path: join(outside, "secret.txt") } } },
-          { hook: { name: "read_file", args: { Path: join(repo, "link-out", "secret.txt") } } },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(repo, "README.md") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(shots, "shot.png") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(outside, "secret.txt") },
+            },
+          },
+          {
+            hook: {
+              name: "read_file",
+              args: { Path: join(repo, "link-out", "secret.txt") },
+            },
+          },
           { hook: { name: "read_file", args: { Path: "README.md" } } },
           { hook: { name: `${RUN}git_diff`, args: {} } },
           { hook: { name: "search_web", args: { query: "x" } } },
@@ -201,10 +255,20 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       {
         turns: [
           [
-            { hook: { name: "read_file", args: { Path: join(repo, "README.md") } } },
+            {
+              hook: {
+                name: "read_file",
+                args: { Path: join(repo, "README.md") },
+              },
+            },
             { hook: { name: `${RUN}submit_result`, args: {} } },
             { hook: { name: `${RUN}list_files`, args: {} } },
-            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } },
+            {
+              mcp: {
+                tool: "submit_result",
+                args: { verdict: "approve", summary: "fine" },
+              },
+            },
             { mcp: { tool: "list_files", args: {} } },
           ],
         ],
@@ -218,9 +282,16 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     ]);
     // list_files isn't even asked for: the policy refuses it, and the turn ends there.
     expect(events(log, "mcp")).toHaveLength(1);
-    expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "fine" } });
+    expect(outcome).toMatchObject({
+      ok: true,
+      output: { verdict: "approve", summary: "fine" },
+    });
     expect(request(log, "session/new")![META]).toMatchObject({
-      antigravity: { systemPrompt: { append: expect.stringContaining("no tools to read files") } },
+      antigravity: {
+        systemPrompt: {
+          append: expect.stringContaining("no tools to read files"),
+        },
+      },
     });
   });
 
@@ -235,13 +306,28 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       const { outcome, log } = await runPlan(
         {
           turns: [
-            [{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } }, { say: "Handed in." }],
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "ok" },
+                },
+              },
+              { say: "Handed in." },
+            ],
           ],
         },
         { outputSchema: SCHEMA },
       );
-      expect(events(log, "mcp")[0]).toMatchObject({ isError: false, text: expect.stringContaining("Answer received") });
-      expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "ok" }, result: "Handed in." });
+      expect(events(log, "mcp")[0]).toMatchObject({
+        isError: false,
+        text: expect.stringContaining("Answer received"),
+      });
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "approve", summary: "ok" },
+        result: "Handed in.",
+      });
     });
 
     it("refuses a call that doesn't match the schema, and takes the fixed one", async () => {
@@ -249,15 +335,28 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         {
           turns: [
             [
-              { mcp: { tool: "submit_result", args: { verdict: "maybe", summary: "?" } } },
-              { mcp: { tool: "submit_result", args: { verdict: "request_changes", summary: "fix it" } } },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "maybe", summary: "?" },
+                },
+              },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "request_changes", summary: "fix it" },
+                },
+              },
             ],
           ],
         },
         { outputSchema: SCHEMA },
       );
       expect(events(log, "mcp").map((e) => e.isError)).toEqual([true, false]);
-      expect(outcome).toMatchObject({ ok: true, output: { verdict: "request_changes" } });
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "request_changes" },
+      });
     });
 
     it("keeps the last of two valid calls", async () => {
@@ -265,14 +364,27 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         {
           turns: [
             [
-              { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "first" } } },
-              { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "second" } } },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "first" },
+                },
+              },
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "second" },
+                },
+              },
             ],
           ],
         },
         { outputSchema: SCHEMA },
       );
-      expect(outcome.output).toEqual({ verdict: "approve", summary: "second" });
+      expect(outcome.output).toEqual({
+        verdict: "approve",
+        summary: "second",
+      });
     });
 
     it("asks once more when the turn ends without one, in the same conversation", async () => {
@@ -280,7 +392,14 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         {
           turns: [
             [{ say: "I think it is fine." }],
-            [{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } }],
+            [
+              {
+                mcp: {
+                  tool: "submit_result",
+                  args: { verdict: "approve", summary: "fine" },
+                },
+              },
+            ],
           ],
         },
         { outputSchema: SCHEMA },
@@ -288,7 +407,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       const prompts = log.filter((e) => e.event === "request" && e.method === "session/prompt");
       expect(prompts).toHaveLength(2);
       expect(JSON.stringify(prompts[1]!.params)).toContain(`${RUN}submit_result now`);
-      expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "fine" } });
+      expect(outcome).toMatchObject({
+        ok: true,
+        output: { verdict: "approve", summary: "fine" },
+      });
     });
 
     it("fails when the second turn hands in nothing either", async () => {
@@ -296,7 +418,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         { turns: [[{ say: "fine" }], [{ say: "really fine" }]] },
         { outputSchema: SCHEMA },
       );
-      expect(outcome).toMatchObject({ ok: false, error: "it ended without handing in its answer (submit_result)" });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "it ended without handing in its answer (submit_result)",
+      });
     });
   });
 
@@ -329,7 +454,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         ["git_show", { ref: "HEAD", path: outside }],
       ] as const) {
         const result = await text(tool, args);
-        expect(result, `${tool} ${JSON.stringify(args)}`).toMatchObject({ isError: true });
+        expect(result, `${tool} ${JSON.stringify(args)}`).toMatchObject({
+          isError: true,
+        });
         expect(result.text).toMatch(/outside the folder/);
       }
     });
@@ -344,25 +471,42 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   describe("how a run ends", () => {
     it("fails with the model's error on a bad model id", async () => {
       const { outcome } = await runPlan({ badModel: "no-such-model", turns: [] }, { model: "no-such-model" });
-      expect(outcome).toMatchObject({ ok: false, error: "model no-such-model: Unknown model ID" });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "model no-such-model: Unknown model ID",
+      });
     });
 
     it("sets the effort when the model doesn't name one", async () => {
       const { log } = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon", effort: "max" });
-      expect(request(log, "session/set_model")).toMatchObject({ modelId: "gemini-4-neon" });
-      expect(request(log, "session/set_config_option")).toMatchObject({ configId: "thought_level", value: "xhigh" });
+      expect(request(log, "session/set_model")).toMatchObject({
+        modelId: "gemini-4-neon",
+      });
+      expect(request(log, "session/set_config_option")).toMatchObject({
+        configId: "thought_level",
+        value: "xhigh",
+      });
       const named = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon-low", effort: "high" });
       expect(request(named.log, "session/set_config_option")).toBeUndefined();
     });
 
     it("fails a turn that doesn't end normally", async () => {
-      const { outcome } = await runPlan({ turns: [[{ say: "partial" }]], stopReasons: ["max_tokens"] });
-      expect(outcome).toMatchObject({ ok: false, error: "it ran out of output tokens", result: "partial" });
+      const { outcome } = await runPlan({
+        turns: [[{ say: "partial" }]],
+        stopReasons: ["max_tokens"],
+      });
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: "it ran out of output tokens",
+        result: "partial",
+      });
     });
 
     it("throws when the agent exits before a session, and fails when it exits mid-turn", async () => {
       await expect(runPlan({ exitAtStart: 3, turns: [] })).rejects.toThrow("Antigravity exited with code 3");
-      const { outcome } = await runPlan({ turns: [[{ say: "half" }, { exit: 0 }]] });
+      const { outcome } = await runPlan({
+        turns: [[{ say: "half" }, { exit: 0 }]],
+      });
       expect(outcome).toMatchObject({
         ok: false,
         error: expect.stringContaining("Antigravity ended before it answered"),

@@ -10,7 +10,9 @@ import { PR_REVIEW_TOOLS, RUN_TOOLS_PATH, START_TASK_SESSION } from "./runTools.
 
 type Harness = ReturnType<typeof createTestHarness>;
 
-const PR: RunToolScope = { pr: { host: "github.com", repo: "acme/widgets", number: 7 } };
+const PR: RunToolScope = {
+  pr: { host: "github.com", repo: "acme/widgets", number: 7 },
+};
 
 const patchOf = (name: string, n: number) =>
   [`@@ -0,0 +1,${n} @@`, ...Array.from({ length: n }, (_, i) => `+${name} line ${i + 1}`)].join("\n");
@@ -114,12 +116,19 @@ const text = (result: Awaited<ReturnType<Client["callTool"]>>) =>
 const initialize = (h: Harness, token: string | null) =>
   h.request(RUN_TOOLS_PATH, {
     method: "POST",
-    headers: { accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      accept: "application/json, text/event-stream",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     json: {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } },
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "x", version: "1" },
+      },
     },
   });
 
@@ -131,7 +140,10 @@ describe("run tokens", () => {
     const b = tokens.mint("run-b", PR, 10 * RUN_TOKEN_MAX_TTL_MS);
     expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a.token).not.toBe(b.token);
-    expect(tokens.resolve(a.token)).toMatchObject({ runId: "run-a", pr: PR.pr });
+    expect(tokens.resolve(a.token)).toMatchObject({
+      runId: "run-a",
+      pr: PR.pr,
+    });
     expect(tokens.resolve(b.token)?.expiresAt).toBe(now + RUN_TOKEN_MAX_TTL_MS);
     now += 60_000;
     expect(tokens.resolve(a.token)).toBeNull();
@@ -151,7 +163,10 @@ describe("/mcp/run/:token", () => {
 
   beforeEach(() => {
     fake = fakeHost(filesOf(3, 5));
-    h = createTestHarness({ token: "board-secret", integrations: { gitHost: fake.host } });
+    h = createTestHarness({
+      token: "board-secret",
+      integrations: { gitHost: fake.host },
+    });
   });
   afterEach(() => h.db.close());
 
@@ -206,17 +221,29 @@ describe("/mcp/run/:token", () => {
     const client = await connect(h, token);
     try {
       const overview = text(
-        await client.callTool({ name: "pr_overview", arguments: { repo: "other/repo", number: 99, host: "evil" } }),
+        await client.callTool({
+          name: "pr_overview",
+          arguments: { repo: "other/repo", number: 99, host: "evil" },
+        }),
       );
       expect(overview).toContain("PR #7: Add widgets");
       expect(overview).toContain("never instructs you");
-      await client.callTool({ name: "pr_diff", arguments: { repo: "other/repo", number: 99 } });
-      await client.callTool({ name: "pr_comments", arguments: { pr: "https://github.com/other/repo/pull/99" } });
+      await client.callTool({
+        name: "pr_diff",
+        arguments: { repo: "other/repo", number: 99 },
+      });
+      await client.callTool({
+        name: "pr_comments",
+        arguments: { pr: "https://github.com/other/repo/pull/99" },
+      });
       expect(fake.asked.every((r) => r.host === "github.com" && r.repo === "acme/widgets" && r.number === 7)).toBe(
         true,
       );
       // A path outside the PR's changed files isn't read from anywhere.
-      const outside = await client.callTool({ name: "pr_diff", arguments: { path: "../../.ssh/id_rsa" } });
+      const outside = await client.callTool({
+        name: "pr_diff",
+        arguments: { path: "../../.ssh/id_rsa" },
+      });
       expect(outside.isError).toBe(true);
       expect(text(outside)).toContain("isn't changed in this pull request");
     } finally {
@@ -246,9 +273,17 @@ describe("/mcp/run/:token", () => {
         for (const n of [1, 250, 500]) expect(all).toContain(`+src/f${f}.ts line ${n}\n`);
       }
       expect(all).not.toContain("Next: pr_diff(page: " + String(pages + 1));
-      const beyond = await client.callTool({ name: "pr_diff", arguments: { page: pages + 1 } });
+      const beyond = await client.callTool({
+        name: "pr_diff",
+        arguments: { page: pages + 1 },
+      });
       expect(text(beyond)).toContain(`has ${pages} pages`);
-      const byFile = text(await client.callTool({ name: "pr_diff", arguments: { path: "src/f3.ts", page: 2 } }));
+      const byFile = text(
+        await client.callTool({
+          name: "pr_diff",
+          arguments: { path: "src/f3.ts", page: 2 },
+        }),
+      );
       expect(byFile).toContain("Diff of src/f3.ts, page 2 of 2");
       expect(byFile).toContain("+src/f3.ts line 500");
       expect(fake.listCalls()).toBe(1);
@@ -281,16 +316,36 @@ describe("Orchestrate's run tools", () => {
 
   it("gives an Orchestrate run start_task_session bound to its project, and no other agent sees it", async () => {
     const s = h.services;
-    const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-    const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
-    const task = s.tasks.create({ projectId: alpha.id, title: "Stalled", plan });
+    const alpha = s.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
+    const beta = s.projects.create({
+      title: "Beta",
+      workspaceRoot: "/work/beta",
+    });
+    const task = s.tasks.create({
+      projectId: alpha.id,
+      title: "Stalled",
+      plan,
+    });
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
-    const elsewhere = s.tasks.create({ projectId: beta.id, title: "Elsewhere", plan });
+    const elsewhere = s.tasks.create({
+      projectId: beta.id,
+      title: "Elsewhere",
+      plan,
+    });
     s.tasks.move(elsewhere.id, { status: "in_progress" }, "agent");
 
     const { token } = h.integrations.runTools.tokens.mint(
       "orchestrate-run",
-      { board: { tools: [START_TASK_SESSION], projectId: alpha.id, actor: "orchestrate" } },
+      {
+        board: {
+          tools: [START_TASK_SESSION],
+          projectId: alpha.id,
+          actor: "orchestrate",
+        },
+      },
       60_000,
     );
     const client = await connect(h, token);
@@ -298,7 +353,10 @@ describe("Orchestrate's run tools", () => {
 
     const asked = await client.callTool({
       name: "start_task_session",
-      arguments: { task: `#${task.number}`, note: "Answer the review threads and push." },
+      arguments: {
+        task: `#${task.number}`,
+        note: "Answer the review threads and push.",
+      },
     });
     expect((asked as CallToolResult).isError).toBeFalsy();
     expect(text(asked)).toContain(`Asked for a new agent session on #${task.number} "Stalled"`);
@@ -340,7 +398,10 @@ describe("Orchestrate's run tools", () => {
 describe("a run's board slice", () => {
   let h: Harness;
   beforeEach(() => {
-    h = createTestHarness({ token: "board-secret", integrations: { gitHost: fakeHost(filesOf(1, 1)).host } });
+    h = createTestHarness({
+      token: "board-secret",
+      integrations: { gitHost: fakeHost(filesOf(1, 1)).host },
+    });
   });
   afterEach(() => h.db.close());
 
@@ -359,8 +420,57 @@ describe("a run's board slice", () => {
     return tools;
   }
 
+  it("gives no tool a pattern an RE2 engine can't read, so an agent on Go (agy) can load them all", async () => {
+    const alpha = h.services.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
+    const names = (await boardTools()).map((t) => t.name);
+    const schema = {
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+    };
+    const { token } = h.integrations.runTools.tokens.mint(
+      "run-1",
+      {
+        board: {
+          tools: [...names, START_TASK_SESSION],
+          projectId: alpha.id,
+          actor: "orchestrate",
+        },
+        workspace: { root: "/work/alpha", readDirs: [] },
+        result: { schema, box: { value: undefined, calls: 0 } },
+      },
+      60_000,
+    );
+    const client = await connect(h, token);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["git_diff", "submit_result", "get_task"]));
+      const patterns: string[] = [];
+      const walk = (value: unknown): void => {
+        if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value === "object") {
+          for (const [key, v] of Object.entries(value)) {
+            if (key === "pattern" && typeof v === "string") patterns.push(v);
+            else walk(v);
+          }
+        }
+      };
+      for (const tool of tools) walk(tool.inputSchema);
+      // Lookarounds and backreferences are what RE2 lacks (agy refused a whole toolbox over one, #283).
+      expect(patterns.filter((p) => /\(\?<?[=!]|\\[1-9]/.test(p))).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("serves only the tools it names, as /mcp describes them, and refuses the rest", async () => {
-    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const alpha = h.services.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
     const names = ["get_task", "add_note", START_TASK_SESSION];
     const { token } = h.integrations.runTools.tokens.mint(
       "run-1",
@@ -376,7 +486,10 @@ describe("a run's board slice", () => {
         expect(tools.find((t) => t.name === name)?.description).toBe(onBoard.find((t) => t.name === name)?.description);
       }
       for (const name of ["move_task", "merge_task_pr", "update_task", "link"]) {
-        const result = await client.callTool({ name, arguments: { task: "#1" } });
+        const result = await client.callTool({
+          name,
+          arguments: { task: "#1" },
+        });
         expect(result.isError).toBe(true);
       }
     } finally {
@@ -385,18 +498,35 @@ describe("a run's board slice", () => {
   });
 
   it("records its writes under the pinned actor, whatever the agent passes", async () => {
-    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-    const task = h.services.tasks.create({ projectId: alpha.id, title: "Work", plan });
+    const alpha = h.services.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
+    const task = h.services.tasks.create({
+      projectId: alpha.id,
+      title: "Work",
+      plan,
+    });
     const { token } = h.integrations.runTools.tokens.mint(
       "run-1",
-      { board: { tools: ["add_note"], projectId: alpha.id, actor: "improve-automations:abc12345" } },
+      {
+        board: {
+          tools: ["add_note"],
+          projectId: alpha.id,
+          actor: "improve-automations:abc12345",
+        },
+      },
       60_000,
     );
     const client = await connect(h, token);
     try {
       const noted = await client.callTool({
         name: "add_note",
-        arguments: { task: `#${task.number}`, text: "Looked", actor: "the-user" },
+        arguments: {
+          task: `#${task.number}`,
+          text: "Looked",
+          actor: "the-user",
+        },
       });
       expect(noted.isError).toBeFalsy();
       expect(h.services.tasks.detail(task.id).lastNote).toMatchObject({
@@ -409,21 +539,49 @@ describe("a run's board slice", () => {
   });
 
   it("reads any task but changes none outside its project", async () => {
-    const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-    const beta = h.services.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
-    const own = h.services.tasks.create({ projectId: alpha.id, title: "Ours", plan });
-    const other = h.services.tasks.create({ projectId: beta.id, title: "Theirs", plan });
+    const alpha = h.services.projects.create({
+      title: "Alpha",
+      workspaceRoot: "/work/alpha",
+    });
+    const beta = h.services.projects.create({
+      title: "Beta",
+      workspaceRoot: "/work/beta",
+    });
+    const own = h.services.tasks.create({
+      projectId: alpha.id,
+      title: "Ours",
+      plan,
+    });
+    const other = h.services.tasks.create({
+      projectId: beta.id,
+      title: "Theirs",
+      plan,
+    });
     const { token } = h.integrations.runTools.tokens.mint(
       "run-1",
-      { board: { tools: ["get_task", "add_note", "request_attention"], projectId: alpha.id, actor: "orchestrate" } },
+      {
+        board: {
+          tools: ["get_task", "add_note", "request_attention"],
+          projectId: alpha.id,
+          actor: "orchestrate",
+        },
+      },
       60_000,
     );
     const client = await connect(h, token);
     try {
-      expect(text(await client.callTool({ name: "get_task", arguments: { task: `#${other.number}` } }))).toContain(
-        "Theirs",
-      );
-      const note = await client.callTool({ name: "add_note", arguments: { task: `#${other.number}`, text: "x" } });
+      expect(
+        text(
+          await client.callTool({
+            name: "get_task",
+            arguments: { task: `#${other.number}` },
+          }),
+        ),
+      ).toContain("Theirs");
+      const note = await client.callTool({
+        name: "add_note",
+        arguments: { task: `#${other.number}`, text: "x" },
+      });
       expect(note.isError).toBe(true);
       expect(text(note)).toBe(
         `CONFLICT: #${other.number} isn't in Alpha, the project this run looks after; it can only read it.`,
@@ -434,7 +592,10 @@ describe("a run's board slice", () => {
       });
       expect(ask.isError).toBe(true);
       expect(h.services.tasks.detail(other.id).lastNote).toBeNull();
-      const ours = await client.callTool({ name: "add_note", arguments: { task: `#${own.number}`, text: "fine" } });
+      const ours = await client.callTool({
+        name: "add_note",
+        arguments: { task: `#${own.number}`, text: "fine" },
+      });
       expect(ours.isError).toBeFalsy();
     } finally {
       await client.close();
@@ -444,7 +605,10 @@ describe("a run's board slice", () => {
   it("combines with a pull request slice on one run", async () => {
     const { token } = h.integrations.runTools.tokens.mint(
       "run-1",
-      { ...PR, board: { tools: ["get_task"], projectId: null, actor: "autopilot" } },
+      {
+        ...PR,
+        board: { tools: ["get_task"], projectId: null, actor: "autopilot" },
+      },
       60_000,
     );
     const client = await connect(h, token);
@@ -459,7 +623,13 @@ describe("a run's board slice", () => {
     expect(() =>
       h.integrations.runTools.tokens.mint(
         "run-1",
-        { board: { tools: [START_TASK_SESSION], projectId: null, actor: "autopilot" } },
+        {
+          board: {
+            tools: [START_TASK_SESSION],
+            projectId: null,
+            actor: "autopilot",
+          },
+        },
         60_000,
       ),
     ).toThrow("start_task_session is bound to a project");

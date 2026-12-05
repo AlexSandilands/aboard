@@ -23,7 +23,11 @@ const READ_TOOLS: Record<string, string> = { read_file: "Path" };
  * with paths resolved the same way.
  */
 export function hookScript(policy: RunPolicy): string {
-  const rules = { roots: policy.readRoots, tools: policy.tools, readTools: READ_TOOLS };
+  const rules = {
+    roots: policy.readRoots,
+    tools: policy.tools,
+    readTools: READ_TOOLS,
+  };
   return `// Written by ${BRAND.name} for one headless run; removed with it.
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -81,22 +85,34 @@ export const antigravityAcpProfile: AcpProfile = {
       join(configDir, "config", "hooks.json"),
       JSON.stringify({
         [`${BRAND.id}-lockdown`]: {
-          PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: nodeCommand(script), timeout: 10 }] }],
+          PreToolUse: [
+            {
+              matcher: "*",
+              hooks: [{ type: "command", command: nodeCommand(script), timeout: 10 }],
+            },
+          ],
         },
       }),
     );
   },
   mcpToolName: (server, tool) => `mcp_${server}_${tool}`,
-  sessionMeta: (instructions) => ({ antigravity: { systemPrompt: { append: instructions } } }),
+  sessionMeta: (instructions) => ({
+    antigravity: { systemPrompt: { append: instructions } },
+  }),
   modelRequests(model, effort) {
     const out: Array<{ method: string; params: Record<string, unknown> }> = [];
     if (model) out.push({ method: "session/set_model", params: { modelId: model } });
     const level = effort ? THOUGHT_LEVEL[effort] : undefined;
     if (level && !modelNamesItsEffort("antigravity", model)) {
-      out.push({ method: "session/set_config_option", params: { configId: "thought_level", value: level } });
+      out.push({
+        method: "session/set_config_option",
+        params: { configId: "thought_level", value: level },
+      });
     }
     return out;
   },
+  // agy reports a turn it couldn't run (a tool whose schema it can't read, say) as the reply, then ends the turn.
+  failureIn: (text) => /agent executor error:\s*([\s\S]+)/.exec(text)?.[1]?.trim() ?? null,
   // In the desktop app the server runs inside Electron, whose binary runs the hook script as Node only with this set.
   env: (): Record<string, string> => (process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
 };

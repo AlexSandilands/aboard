@@ -115,7 +115,9 @@ export const registerThreadTools: ToolRegistrar = (server, { services, ctx, acto
           ),
         baseRef: z
           .string()
-          .regex(BRANCH, "Not a branch name")
+          // A refine, not .regex(): a pattern goes into the tool's schema, and this one's lookarounds would make an
+          // agent on Go's RE2 (agy) refuse every tool of the server.
+          .refine((ref) => BRANCH.test(ref), "Not a branch name")
           .optional()
           .describe("Branch to start the worktree from, e.g. another task's branch when one builds on it."),
         startFromOrigin: z

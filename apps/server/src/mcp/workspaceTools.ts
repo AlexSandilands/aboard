@@ -29,12 +29,19 @@ const GIT_MAX_BUFFER = 32 * 1024 * 1024;
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 
-/** A ref or revision as the git tools take it: no option, no whitespace, no control character. */
+/**
+ * A ref or revision as the git tools take it: no option, no whitespace, no control character. Checked in a refine, not
+ * a regex: a pattern goes into the tool's JSON schema, and an agent whose regex engine can't read it (agy's is Go's
+ * RE2, which has no lookahead) refuses every tool of the server.
+ */
 const refField = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^(?!-)[^\s\p{Cc}]+$/u, "a ref, branch, commit or revision, never an option");
+  // oxlint-disable-next-line eslint/no-control-regex -- git refuses control characters in refs, so must we
+  .refine((ref) => !ref.startsWith("-") && !/[\s\x00-\x1f\x7f]/.test(ref), {
+    message: "a ref, branch, commit or revision, never an option",
+  });
 
 const pathField = z
   .string()
@@ -81,7 +88,10 @@ function git(root: string, args: readonly string[], quiet: readonly number[] = [
       ["-c", "core.fsmonitor=false", "--literal-pathspecs", "--no-pager", ...args],
       {
         cwd: root,
-        env: childEnvironment({ GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" }),
+        env: childEnvironment({
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_TERMINAL_PROMPT: "0",
+        }),
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER,
         windowsHide: true,
@@ -179,7 +189,10 @@ const call = (name: string, args: Record<string, unknown>): string => {
 /** Registers the workspace slice's tools. */
 export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice): void {
   const root = resolvePath(slice.root);
-  const folders: Folders = { root, roots: [root, ...slice.readDirs.map(resolvePath)] };
+  const folders: Folders = {
+    root,
+    roots: [root, ...slice.readDirs.map(resolvePath)],
+  };
   const extra = folders.roots.slice(1);
   const extraLine = extra.length > 0 ? ` You may also read these folders by absolute path: ${extra.join(", ")}.` : "";
 
@@ -408,7 +421,11 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
       description:
         "One commit: its message and its diff, paged by file (`git show <ref>`). path limits the diff to one file " +
         "or folder.",
-      inputSchema: { ref: refField.describe("The commit to show."), path: pathField, page: pageField },
+      inputSchema: {
+        ref: refField.describe("The commit to show."),
+        path: pathField,
+        page: pageField,
+      },
       annotations: readOnly,
     },
     ({ ref, path, page = 1 }) =>
