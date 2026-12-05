@@ -451,7 +451,7 @@ describe("choosing a driver", () => {
       readOnly: true,
       untrusted: true,
       noTools: true,
-      userMcp: true,
+      userMcp: { relaxed: expect.stringMatching(/an automation's agent edits in print mode/) },
       budget: false,
       presetSessionId: false,
       runTools: true,

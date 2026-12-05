@@ -1758,8 +1758,9 @@ user may want a server in one provider only so it doesn't add to the others' con
   (its relaxed grade); a read-only run switches off every other server it lists (`codexUserMcpArgs`, and it refuses to
   start without that list). Antigravity over ACP is given each named server's entry from the user's
   `~/.gemini/config/mcp_config.json` in `session/new`, and its policy lets through `mcp_<server>_<tool>` for each rule
-  (`*` matches anything) and refuses the deny rules; an edit (print mode) loads the user's servers itself. What was
-  checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
+  (`*` matches anything) and refuses the deny rules. An edit runs in print mode, which loads every server in the user's
+  agy config and asks before no call, so an automation's agent there isn't held to the tools it names (its relaxed
+  grade). What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
 - **A server that isn't there.** `listUserMcpServers` reads `claude mcp list`, `codex mcp list --json` or agy's
   `mcp_config.json` (`GET /api/providers/:id/mcp-servers` for the web). A ticket import whose tools name a server the
   provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"); Antigravity's driver
@@ -2176,7 +2177,7 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 | Isolated read-only run (`readOnly`)               | yes         | yes     | no          | yes         |
 | Untrusted-input lockdown (`untrusted`)            | yes         | relaxed | no          | yes         |
 | No tools (`access: "none"`)                       | yes         | relaxed | no          | yes         |
-| The user's own MCP servers (`userMcp`)            | yes         | relaxed | no          | yes         |
+| The user's own MCP servers (`userMcp`)            | yes         | relaxed | no          | relaxed     |
 | Board-served [run tools](#run-tools) (`runTools`) | yes         | yes     | no          | yes         |
 | Spending cap (`budgetUsd`) and cost               | yes         | no      | no          | no          |
 | Session id given up front                         | yes         | no      | yes         | no          |
@@ -2187,7 +2188,9 @@ user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked
 1.5.21; the findings are below. "Relaxed": Codex has every other part of
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
 could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
-empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its driver's: the board doesn't offer it
+empty folder ([No-tools runs](#no-tools-runs)). Both providers' `userMcp` is relaxed: Codex can't match a pattern of
+tool names, and Antigravity's edits (an automation's agent) run in print mode, held to none of the user's tools
+([Your own MCP servers](#your-own-mcp-servers)). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred

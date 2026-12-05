@@ -147,8 +147,12 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     untrusted: true,
     noTools: true,
     // Over ACP, the server's entry from the user's mcp_config.json in session/new, and each call answered by the run's
-    // policy, which names the rules' tools; an edit (print mode) loads the user's servers itself.
-    userMcp: true,
+    // policy, which names the rules' tools. An edit runs in print mode, which loads every server of the user's itself
+    // and asks before no call, so an automation's agent isn't held to the tools it names.
+    userMcp: {
+      relaxed:
+        "Antigravity holds a read-only run, such as a ticket import, to the MCP tools it names, but an automation's agent edits in print mode, where every server in your Antigravity config loads and any of their tools can run.",
+    },
     presetSessionId: false,
     runTools: true,
   },

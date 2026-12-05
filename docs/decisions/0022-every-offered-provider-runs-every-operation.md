@@ -72,7 +72,9 @@ end.
   offered provider is held to the tools the rules name: Claude Code by its tool rules; Codex by keeping the user's
   `config.toml` with every other server switched off and only the named tools enabled and approved; Antigravity over
   ACP by passing the server's entry from the user's `mcp_config.json` in `session/new` and answering each call from the
-  run's policy. None needs bypass mode. Codex can't match a pattern of tool names, so its grade is relaxed.
+  run's policy. None needs bypass mode for a read-only run, such as a ticket import. Both grades are relaxed: Codex
+  can't match a pattern of tool names, and Antigravity edits in print mode, which loads every server of the user's and
+  asks before no call, so an automation's agent there isn't held to the tools it names.
 - **Remote machines get no compatibility work.** A machine runs the same server, so it follows by being updated.
 
 ## Consequences

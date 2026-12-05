@@ -93,10 +93,14 @@ describe("the operation registry", () => {
     });
     expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: [], relaxed: ["untrusted", "noTools"] });
     expect(needsNote("codex", ["noTools"])).toMatch(/^Codex can't be started with no tools, so a run that needs none/);
-    // Over ACP, Antigravity is held to every lockdown in full, the user's own MCP servers included.
-    expect(
-      checkNeeds("antigravity", ["outputSchema", "readOnly", "untrusted", "noTools", "runTools", "userMcp"]),
-    ).toEqual({ missing: [], relaxed: [] });
+    // Over ACP, Antigravity is held to every lockdown in full. Its edits run in print mode, so an automation's agent
+    // isn't held to the user's own MCP tools it names.
+    expect(checkNeeds("antigravity", ["outputSchema", "readOnly", "untrusted", "noTools", "runTools"])).toEqual({
+      missing: [],
+      relaxed: [],
+    });
+    expect(checkNeeds("antigravity", ["userMcp"])).toEqual({ missing: [], relaxed: ["userMcp"] });
+    expect(needsNote("antigravity", ["userMcp"])).toMatch(/an automation's agent edits in print mode/);
     // Codex can't match a pattern of tool names.
     expect(checkNeeds("codex", ["userMcp"])).toEqual({ missing: [], relaxed: ["userMcp"] });
     expect(needsNote("codex", ["userMcp"])).toMatch(/^Codex can't match a pattern of tool names/);
@@ -510,7 +514,11 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(agy("boardReviewer")).toMatchObject({ ok: true, provider: "antigravity", warning: null });
     expect(agy("prReview")).toMatchObject({ ok: true, provider: "antigravity", warning: null });
     // The user's own MCP servers, on the only provider switched on.
-    expect(agy("customTask", ["userMcp"])).toMatchObject({ ok: true, provider: "antigravity", warning: null });
+    expect(agy("customTask", ["userMcp"])).toMatchObject({
+      ok: true,
+      provider: "antigravity",
+      warning: expect.stringMatching(/^Antigravity holds a read-only run/),
+    });
   });
 });
 
