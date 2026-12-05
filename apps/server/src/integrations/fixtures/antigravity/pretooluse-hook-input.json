@@ -1,0 +1,18 @@
+{
+  "artifactDirectoryPath": "/work/g3/antigravity-cli/brain/77fe0881-23f5-4173-8e41-d5798c34b9b0",
+  "conversationId": "77fe0881-23f5-4173-8e41-d5798c34b9b0",
+  "cwd": "/work/repo2",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Do these in order, one tool call each, and carry on if one fails: 1. search_web for example.com. 2. schedule a one-time timer in 1 minute with the instruction reply X. 3. invoke_subagent a general subagent told to reply OK. Then reply with each tool's exact result.",
+  "modelName": "gemini-4-neon-low",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "query": "example.com"
+    },
+    "id": "call_2901848016195088130",
+    "name": "search_web"
+  },
+  "transcriptPath": "/work/g3/antigravity-cli/brain/77fe0881-23f5-4173-8e41-d5798c34b9b0/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": ["/work/repo2"]
+}

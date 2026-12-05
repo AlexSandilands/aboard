@@ -2149,7 +2149,8 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or relaxed, which carries the note a
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
 0.173.0, and each Antigravity cell against agy 1.5.19; the findings are below. "Relaxed": Codex has every other part of
-the lockdown but can't confine its file reads. The Copilot CLI's column is its driver's: the board doesn't offer it
+the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
+could, see below; #293 would use one). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
@@ -2203,11 +2204,27 @@ the lockdown but can't confine its file reads. The Copilot CLI's column is its d
     multi_agent --disable image_generation --disable sleep_tool --disable tool_suggest` the shell was gone and a read
     outside the folder failed, but code-mode `exec` (with `apply_patch` and MCP resource reads inside it) and the
     `spawn_agent` subagent tools remained.
-- **Codex can't confine reads,** so its `untrusted` is only relaxed ([Lockdown notes](#lockdown-notes)). Its read-only
-  sandbox read a file outside the working folder.
-  `--disable shell_tool --disable unified_exec` does remove the shell, but the run keeps code-mode `exec`,
-  `spawn_agent` subagents and `view_image`, several of the features involved are marked under development, and what
-  the model lists as its tools changed from run to run, so no reliable confinement was found.
+- **Codex can't confine reads** with `--sandbox read-only`, so its `untrusted` is only relaxed
+  ([Lockdown notes](#lockdown-notes)): that sandbox read a file outside the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
+  codex-cli 0.173.0 (2026-12-03, Linux, by hand with a scratch `CODEX_HOME`; #291), with a marker file in `~/.cache`
+  reached through symlinks in the working folder (named directly, the model refused on its own and never called the
+  tool):
+  - *Served tools alone: no.* `--disable shell_tool --disable unified_exec` removes the shell, and a run given an MCP
+    server's list, search and read tools used them. But the run kept `view_image`, `spawn_agent` subagents,
+    `apply_patch` and code-mode `exec` (the same list on three runs), and `view_image` read the image outside the
+    folder. Code-mode `exec` itself has no `require`, `Deno` or `fetch`.
+  - *Answering its requests: no.* Over `codex app-server` with `approvalPolicy: "untrusted"` and a read-only sandbox,
+    `cat`, `ls` and `python3 -c` each sent `item/commandExecution/requestApproval` (with `commandActions` parsed as
+    read, listFiles and unknown), and a `decline` held. But `view_image` asked nothing and read the image. With
+    `"on-request"` nothing asked and everything read.
+  - *A permission profile: yes.* `-c default_permissions="<name>" -c
+    'permissions.<name>.filesystem={":minimal"="read", ":workspace_roots"="read"}'` in place of `--sandbox` (Codex
+    refuses both at once; it works with `--ignore-user-config`). Under it the shell's `cat`, `view_image` and a spawned
+    subagent's `cat` all got "No such file or directory", in two runs, while the same prompt under `--sandbox
+    read-only` read all three. `codex sandbox` with the profile sees only `/bin /dev /etc /lib /lib64 /proc /sbin
+    /usr`, an empty `/tmp` and the working folder: no `/home` or `/run/user`, its own pid namespace, no DNS and no
+    writes. A path given `"none"` gets "Permission denied". A stdio MCP server's tools still ran under it; the board's HTTP
+    run-tools endpoint wasn't tried.
 - **Codex:** `codex exec --json --skip-git-repo-check --sandbox danger-full-access [--model <m>] [-c
   model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), prompt on stdin. Checked against
   codex-cli 0.166.0 (recorded output is in `integrations/fixtures/codex/`). Edit runs leave Codex's sandbox off. Its
@@ -2255,32 +2272,53 @@ the lockdown but can't confine its file reads. The Copilot CLI's column is its d
   - **No run tools.** `--settings` takes only `settings.json` keys and refuses others (`unknown setting
     "mcpServers"`). MCP servers live in the user's `mcp_config.json`, which the board doesn't write, so print mode
     can't be pointed at one run's endpoint.
-  - **`agy acp` doesn't change that enough to build on.** Its Agent Client Protocol sessions (JSON-RPC on stdio) were
-    tried as a second driver, on agy 1.5.19:
+  - **`agy acp` can be locked down.** Its Agent Client Protocol sessions (JSON-RPC on stdio) were tried as a second
+    driver on agy 1.5.19 (#257) and probed again on agy 1.5.21 on 2026-12-03 (#292). Nothing is built on it yet
+    (#283); the recorded sessions are in `integrations/fixtures/antigravity/acp-*.jsonl`. What was seen:
     - Run tools work. `session/new` takes `mcpServers` (`{type: "http", name, url, headers}`, so the token goes in a
-      header), and agy called the endpoint. The user's own servers load too unless `--gemini-dir` names a fresh
-      folder. The login still works from an empty one, so the board would write nothing under `~/.gemini`. Every MCP
-      call asks the client first (`session/request_permission`), even for a tool marked `readOnlyHint`.
+      header), and agy calls the endpoint as `mcp_<server>_<tool>`. The user's own servers load too unless
+      `--gemini-dir` names a fresh folder. The login still works from an empty one, so the board writes no config or
+      conversation under `~/.gemini` (agy still writes its own log to `~/.gemini/antigravity-cli/log/`). Every MCP call asks the client first (`session/request_permission`), even for a tool marked
+      `readOnlyHint`; the request's `rawInput` is the arguments plus an agy-added `toolSummary`, which agy strips
+      before the call.
     - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
       workspace without asking; deny rules in that folder's `settings.json` have no effect over ACP, and agy never
       calls the client's `fs/*` methods. With `{"toolPermission": "strict", "agentMode": ""}` in that folder's
-      `antigravity-cli/settings.json`, every file read and write (inside
-      the workspace or not), shell command, `run_workflow` script, MCP call and subagent write asks first, with its
-      `kind` and path. The client can refuse each one, and nothing was written.
-    - But the hosted `search_web` tool never asks, and nothing turns it off: no setting, deny rule or the session's
-      `disableBuiltInTools` field had any effect. Given a URL as its query, it returned the page. `readOnly` means no
-      network, and both other read-only drivers turn web search off, so `agy acp` doesn't give `readOnly` either, and
-      with it `untrusted` and `noTools`.
-    - Run tools alone would move nothing onto Antigravity. Every operation that needs `runTools` also needs
-      `untrusted` (PR review, Orchestrate), and the structured read-only ones (the board reviewer, Ask) need
-      `readOnly`. So no ACP driver was built. Should agy add a way to turn `search_web` off, the rest is known:
-      - Structured output would be a result run tool. agy checks a call's arguments against the tool's input schema
-        and refuses ones that don't match.
+      `antigravity-cli/settings.json`, every file read and write (inside the workspace or not), shell command,
+      `run_workflow` script, MCP call and subagent write asks first. The request names the tool, its `kind` (`read`,
+      `edit`, `execute`, `other`), the absolute path in `locations[].path` for file tools and the command in
+      `rawInput.CommandLine`. A subagent's requests come on its parent's session. The client can refuse each one, and
+      nothing is written.
+    - Some built-in tools never ask: `search_web` (hosted, so it reaches the network), `schedule`, `send_message`,
+      `ask_question`, `define_subagent`, `manage_subagents` and `invoke_subagent`. No `settings.json` key turns a tool
+      off (none of the 38 keys `--settings` accepts is a tool switch), nor do deny rules or `disableBuiltInTools`. A `PreToolUse`
+      hook does: `<gemini-dir>/config/hooks.json` with a `matcher` naming those tools and a command that prints
+      `{"decision": "deny"}` failed the three that were tried, `search_web`, `schedule` and `invoke_subagent` ("tool
+      call denied by pre-tool hook"), and the turn carried on; the others weren't tried behind the hook (the
+      recorded `hooks.json`, hook script and the hook's input are in the fixtures folder). Left on, a recurring
+      `schedule` keeps the prompt from ever ending (it runs its prompt each tick until `session/cancel`), a one-time
+      one holds it open until it fires, and `send_message` can leave a message in any other conversation in the same
+      gemini dir. `ask_question` sends the client nothing: the turn ends with `end_turn` and the question as the
+      reply, and the call stays `pending` until the next `session/prompt`, which is taken as the answer. None of them
+      left a process behind once agy exited.
+    - A workspace's own `.agents/hooks.json` runs without asking. Its `SessionStart` and `PreToolUse` commands ran
+      under strict settings, also with `--include-default-customizations=false` and when the folder was only an
+      `--add-dir`. So a run on a checkout someone else wrote can't use that checkout as its workspace: with an empty
+      temporary folder as `cwd`, the checkout's hooks didn't run, and reads (`read_file <checkout>/…`) and commands
+      (`git -C <checkout> …`) still worked, each asking with its absolute path.
+    - The rest:
+      - Structured output is a result run tool. agy checks a call's arguments against the tool's input schema and
+        refuses ones that don't match, before the call reaches the server.
+      - `_meta.antigravity.systemPrompt.append` on `session/new` adds to the system prompt.
+      - `read_file` on an image (outside the workspace too, once allowed) shows it to the model; the ACP update only
+        says `Showing binary file of type image/png`.
       - The session id is the conversation id, known as soon as `session/new` returns. `agy --conversation <id>`
         reopens it, unless it was run in a temporary `--gemini-dir`.
       - A bad model id is a JSON-RPC error on `session/set_model`. `session/cancel` ends the turn with
         `stopReason: "cancelled"`.
       - A killed `agy acp` exits 0, so a prompt that never answered has to fail the run.
+      - `--dangerously-skip-permissions` works on `agy acp` too, and `GIT_CONFIG_PARAMETERS` from its environment
+        reaches the git commands it runs, so the push guard holds.
   - **Structured output:** `--json-schema <file>` with the schema as given (`schemaFile: "as-is"`; agy wants an object
     at the root). The result carries `structured_output`. One without it fails the run.
   - **Model and effort.** `agy models` lists ids that name a level (`gemini-4-neon-high`), and agy refuses one of
@@ -2305,8 +2343,7 @@ the lockdown but can't confine its file reads. The Copilot CLI's column is its d
   items, no approval asked) and answered from the diff; and with `--ignore-user-config` a stdio server named in a
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
   CLI can't yet be held to one given MCP server, and Antigravity's print mode can't be given one for a run, so they
-  lack the capability. (`agy acp` can, but nothing needs run tools without the read-only lockdown it can't give; see
-  Antigravity above.)
+  lack the capability. (`agy acp` can; see Antigravity above.)
 - **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
