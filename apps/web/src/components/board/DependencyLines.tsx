@@ -1,6 +1,6 @@
 import { taskLabel } from "@repo/contracts";
 import type { Project, TaskSummary } from "@repo/contracts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onBoardTransitionEnd } from "~/lib/boardMotion";
 import { useAppearance } from "~/state/ui";
@@ -15,6 +15,7 @@ import {
   type Box,
   type DependencyEdge,
   type StubDirection,
+  shouldRemeasure,
 } from "./dependencies.logic";
 
 /** How far a stub reaches from the card toward where the hidden one is. */
@@ -40,7 +41,7 @@ interface Layout {
  * rather than the cards, so the lines are hidden while it runs (index.css) and fade in once it is over.
  */
 export function DependencyLines({
-  containerRef,
+  container,
   tasks,
   projects,
   priorityLane,
@@ -48,8 +49,8 @@ export function DependencyLines({
   selectedTaskId,
   suspended,
 }: {
-  /** The positioned, scrolling content the lines are drawn over. */
-  containerRef: RefObject<HTMLElement | null>;
+  /** The positioned, scrolling content the lines are drawn over; null until it has mounted. */
+  container: HTMLElement | null;
   tasks: ReadonlyArray<TaskSummary>;
   projects: ReadonlyArray<Project>;
   /** The priority lane is shown, above every project: its cards sit before the first lane. */
@@ -68,7 +69,7 @@ export function DependencyLines({
   const measureRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const root = containerRef.current;
+    const root = container;
     if (!root) return;
     const onOver = (event: PointerEvent) => {
       const card = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-task-card]") : null;
@@ -92,14 +93,14 @@ export function DependencyLines({
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", onBlur);
     };
-  }, [containerRef]);
+  }, [container]);
 
   const focusId = suspended ? null : (hoverId ?? selectedTaskId);
   const hovering = hoverId !== null && !suspended;
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const edges = useMemo(() => (focusId ? dependencyEdges(byId, focusId, shift) : []), [byId, focusId, shift]);
 
-  // Every card a line touches, by id, so each is measured once.
+  // Every card a line touches, by id, so each is measured once. The focus comes first.
   const wanted = useMemo(
     () =>
       focusId && edges.length > 0 ? [...new Set([focusId, ...edges.flatMap((e) => [e.blockerId, e.blockedId])])] : [],
@@ -107,11 +108,12 @@ export function DependencyLines({
   );
 
   useLayoutEffect(() => {
-    const root = containerRef.current;
-    if (!root || wanted.length === 0) {
-      setLayout((current) => (current.boxes.size === 0 ? current : { boxes: new Map() }));
-      return;
-    }
+    const root = container;
+    // Nothing to draw then (render returns early without edges), and the next focus measures before it paints, so
+    // the boxes left from the last one are never shown.
+    if (!root || wanted.length === 0) return;
+    const startedAt = performance.now();
+    let retryFrame = 0;
     const measure = () => {
       const origin = root.getBoundingClientRect();
       const boxes = new Map<string, Box>();
@@ -122,6 +124,14 @@ export function DependencyLines({
         boxes.set(id, { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height });
       }
       setLayout({ boxes });
+      // A backstop: if the card in focus isn't on the page yet, look again next frame, for a moment at most. A related
+      // card that is missing is normal (it gets a stub), so only the focus card counts.
+      if (!retryFrame && shouldRemeasure(boxes.has(wanted[0]!), performance.now() - startedAt)) {
+        retryFrame = requestAnimationFrame(() => {
+          retryFrame = 0;
+          measure();
+        });
+      }
     };
     measure();
     measureRef.current = measure;
@@ -165,10 +175,11 @@ export function DependencyLines({
       mutations.disconnect();
       cancelAnimationFrame(frame);
       cancelAnimationFrame(scrollFrame);
+      cancelAnimationFrame(retryFrame);
       window.clearTimeout(settle);
       measureRef.current = null;
     };
-  }, [containerRef, wanted, pinnedLane]);
+  }, [container, wanted, pinnedLane]);
 
   // Drawn where the cards now are before the first frame shows them, then faded in.
   useEffect(

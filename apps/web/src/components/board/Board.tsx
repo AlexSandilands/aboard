@@ -447,7 +447,9 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     : null;
 
   const suppressClickRef = useRef(false);
-  const contentRef = useRef<HTMLDivElement>(null);
+  // State rather than a ref: the relation lines inside it run their layout effects before React attaches a parent's
+  // ref, so on the first render a ref would still be empty and they'd never measure.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
   const context = useMemo<BoardContextValue>(
     () => ({
       openTask: (id, click) => {
@@ -827,7 +829,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         data-board-scroll
         className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
       >
-        <div ref={contentRef} className="relative w-full min-w-min pb-10">
+        <div ref={setContent} className="relative w-full min-w-min pb-10">
           {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
           <div
             ref={columnHeaderRef}
@@ -942,7 +944,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
             </p>
           ) : null}
           <DependencyLines
-            containerRef={contentRef}
+            container={content}
             tasks={lineTasks}
             projects={board.projects}
             priorityLane={lanes.some((lane) => lane.priority)}
