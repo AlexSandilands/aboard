@@ -17,7 +17,7 @@ is a strip of icons, one per page; its search button shows the full list.
 
 The box above the list searches every setting. Press **/** or **Ctrl/Cmd F** to jump to it while the list is showing
 (on a narrow window, open the list first), then type: the results take the list's place, each with the page and section it is in beneath its name.
-It matches names first, then other names people know a setting by ("dark mode", "Copilot", "budget") and its
+It matches names first, then other names people know a setting by ("dark mode", "agy", "budget") and its
 description, and every word you type has to match. **↑ ↓** move through the results, **Enter** opens one, and
 **Esc** clears the box. Opening a result goes to its page, opens the folded section it is in (one automation under
 Autopilot, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the issue import's model while

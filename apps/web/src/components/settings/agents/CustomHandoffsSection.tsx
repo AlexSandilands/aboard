@@ -23,6 +23,7 @@ import { ChevronDownIcon, GripVerticalIcon, PlusIcon, StarIcon, ZapIcon } from "
 import { useRef, useState } from "react";
 import { HandoffTargetIcon } from "~/components/handoff/CustomHandoffMenu";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
+import { offeredHandoffTargets } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { useSortableSensors } from "~/components/task/ManagedSections";
 import { Button } from "~/components/ui/button";
@@ -317,7 +318,10 @@ function HandoffEditor({
           }
           control={
             <Select
-              items={HandoffTarget.options.map((value) => ({ value, label: handoffTargetLabel(value) }))}
+              items={offeredHandoffTargets(handoff.target).map((value) => ({
+                value,
+                label: handoffTargetLabel(value),
+              }))}
               value={handoff.target}
               onValueChange={(value) => {
                 const next = HandoffTarget.safeParse(value);
@@ -328,7 +332,7 @@ function HandoffEditor({
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup alignItemWithTrigger={false}>
-                {HandoffTarget.options.map((value) => (
+                {offeredHandoffTargets(handoff.target).map((value) => (
                   <SelectItem key={value} value={value}>
                     <span className="flex items-center gap-2">
                       <HandoffTargetIcon target={value} className="size-4 sm:size-4" />

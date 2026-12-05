@@ -9,6 +9,7 @@ import {
   providerOffered,
   type AgentCliStatus,
   type AppSettings,
+  HandoffTarget,
   type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
@@ -121,6 +122,14 @@ export function addableProviders(providers: readonly Pick<ProviderSetting, "id">
  */
 export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers: readonly T[]): T[] =>
   providers.filter((p) => providerOffered(p.id));
+
+/**
+ * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
+ * provider the board has since hidden, so the picker still shows what is saved.
+ */
+export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
+  return HandoffTarget.options.filter((target) => providerOffered(target) || target === current);
+}
 
 /** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
 export function withProvider(providers: readonly ProviderSetting[], id: ProviderId): ProviderSetting[] {

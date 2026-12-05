@@ -11,6 +11,7 @@ import {
   addableProviders,
   agentClisOf,
   askUnavailableReason,
+  offeredHandoffTargets,
   cliDot,
   detectionLabel,
   patchProvider,
@@ -165,6 +166,19 @@ describe("a provider's notes", () => {
     expect(providerNotes("codex")).toEqual([expect.stringMatching(/^Codex can't confine its file reads/)]);
     expect(providerNotes("claude-code")).toEqual([]);
     expect(providerNotes("t3-code")).toEqual([]);
+  });
+});
+
+describe("a custom hand-off's targets", () => {
+  it("leaves out a provider the board doesn't offer, unless it is the one saved", () => {
+    expect(offeredHandoffTargets("codex")).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
+    expect(offeredHandoffTargets("copilot-cli")).toEqual([
+      "t3-code",
+      "claude-code",
+      "codex",
+      "copilot-cli",
+      "antigravity",
+    ]);
   });
 });
 
