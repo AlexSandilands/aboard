@@ -7,6 +7,7 @@ import {
   emptyFormSlots,
   formFromCustom,
   formSampleTask,
+  formUserMcpServers,
   previewAction,
   PREVIEW_REPO_URL,
   sampleTask,
@@ -33,7 +34,12 @@ const task = (id: string, overrides: Partial<TaskSummary> = {}) =>
     ...overrides,
   }) as TaskSummary;
 
-const project = { id: "p", title: "Alpha", workspaceRoot: "/work/alpha", archivedAt: null } as Project;
+const project = {
+  id: "p",
+  title: "Alpha",
+  workspaceRoot: "/work/alpha",
+  archivedAt: null,
+} as Project;
 
 const custom = (over: Partial<CustomAutomation>): CustomAutomation => ({
   id: "c1",
@@ -85,35 +91,80 @@ describe("custom automation form", () => {
   });
 
   it("says what to fix", () => {
-    expect(customFormToInput({ ...emptyCustomForm(), prompt: "Go" })).toEqual({ ok: false, error: "Give it a name" });
-    expect(customFormToInput({ ...emptyCustomForm(), name: "A", triggerKind: "stale", staleHours: "x" })).toMatchObject(
-      {
-        ok: false,
-        error: expect.stringMatching(/hours/),
-      },
-    );
+    expect(customFormToInput({ ...emptyCustomForm(), prompt: "Go" })).toEqual({
+      ok: false,
+      error: "Give it a name",
+    });
     expect(
-      customFormToInput({ ...emptyCustomForm(), name: "A", actionKind: "shell", command: "echo {{task.title}}" }),
-    ).toMatchObject({ ok: false, error: expect.stringContaining(brandEnv("TASK_TITLE")) });
+      customFormToInput({
+        ...emptyCustomForm(),
+        name: "A",
+        triggerKind: "stale",
+        staleHours: "x",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/hours/),
+    });
+    expect(
+      customFormToInput({
+        ...emptyCustomForm(),
+        name: "A",
+        actionKind: "shell",
+        command: "echo {{task.title}}",
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(brandEnv("TASK_TITLE")),
+    });
     const interval = {
       ...emptyCustomForm(),
       name: "A",
       triggerKind: "schedule" as const,
       scheduleKind: "interval" as const,
     };
-    expect(customFormToInput({ ...interval, prompt: "Go", unit: "minutes", every: "4" })).toMatchObject({
+    expect(
+      customFormToInput({
+        ...interval,
+        prompt: "Go",
+        unit: "minutes",
+        every: "4",
+      }),
+    ).toMatchObject({
       ok: false,
       error: "Run every 5 to 1440 minutes",
     });
-    expect(customFormToInput({ ...interval, prompt: "Go", unit: "minutes", every: "1441" })).toMatchObject({
+    expect(
+      customFormToInput({
+        ...interval,
+        prompt: "Go",
+        unit: "minutes",
+        every: "1441",
+      }),
+    ).toMatchObject({
       ok: false,
     });
-    expect(customFormToInput({ ...interval, prompt: "Go", unit: "hours", every: "25" })).toMatchObject({
+    expect(
+      customFormToInput({
+        ...interval,
+        prompt: "Go",
+        unit: "hours",
+        every: "25",
+      }),
+    ).toMatchObject({
       ok: false,
       error: "Run every 1 to 24 hours",
     });
     // Labels left from a task trigger don't stop a schedule: it has no task, so they aren't saved.
-    expect(customFormToInput({ ...interval, prompt: "Go", unit: "minutes", every: "15", labels: "ui" })).toMatchObject({
+    expect(
+      customFormToInput({
+        ...interval,
+        prompt: "Go",
+        unit: "minutes",
+        every: "15",
+        labels: "ui",
+      }),
+    ).toMatchObject({
       ok: true,
       input: { filters: { labels: [] } },
     });
@@ -130,13 +181,21 @@ describe("custom automation form", () => {
     expect(customFormToInput({ ...interval, unit: "minutes", every: "15" })).toMatchObject({
       ok: true,
       input: {
-        trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } },
+        trigger: {
+          kind: "schedule",
+          schedule: { kind: "minutes", everyMinutes: 15 },
+        },
         action: { kind: "agent", prompt: "Go" },
       },
     });
     expect(customFormToInput({ ...interval, unit: "hours", every: "2" })).toMatchObject({
       ok: true,
-      input: { trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 2 } } },
+      input: {
+        trigger: {
+          kind: "schedule",
+          schedule: { kind: "hourly", everyHours: 2 },
+        },
+      },
     });
   });
 
@@ -151,12 +210,18 @@ describe("custom automation form", () => {
       unit: "minutes" as const,
       every: "15",
     };
-    expect(customFormToInput(form)).toMatchObject({ ok: true, input: { action: { onPrBranch: false } } });
+    expect(customFormToInput(form)).toMatchObject({
+      ok: true,
+      input: { action: { onPrBranch: false } },
+    });
   });
 
   it("round-trips a scheduled agent every few minutes", () => {
     const saved = custom({
-      trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } },
+      trigger: {
+        kind: "schedule",
+        schedule: { kind: "minutes", everyMinutes: 15 },
+      },
       action: {
         kind: "agent",
         prompt: "Go",
@@ -172,13 +237,22 @@ describe("custom automation form", () => {
     });
     expect(customFormToInput(formFromCustom(saved))).toEqual({
       ok: true,
-      input: { name: saved.name, trigger: saved.trigger, filters: saved.filters, action: saved.action, projectIds: [] },
+      input: {
+        name: saved.name,
+        trigger: saved.trigger,
+        filters: saved.filters,
+        action: saved.action,
+        projectIds: [],
+      },
     });
   });
 
   it("round-trips an agent's check script through the editor's fields", () => {
     const saved = custom({
-      trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } },
+      trigger: {
+        kind: "schedule",
+        schedule: { kind: "minutes", everyMinutes: 15 },
+      },
       action: {
         kind: "agent",
         prompt: "Look at {{item.title}}",
@@ -234,7 +308,10 @@ describe("custom automation form", () => {
       },
     });
     expect(formFromCustom(saved).allowedTools).toBe(["mcp__a", "mcp__b__c"].join(NL));
-    expect(customFormToInput(formFromCustom(saved))).toMatchObject({ ok: true, input: { action: saved.action } });
+    expect(customFormToInput(formFromCustom(saved))).toMatchObject({
+      ok: true,
+      input: { action: saved.action },
+    });
   });
 
   it("round-trips inputs and slots, with a slot's tools one per line, and numbers the one that is wrong", () => {
@@ -246,21 +323,52 @@ describe("custom automation form", () => {
         model: "inherit",
         onPrBranch: false,
         allowedTools: [],
-        inputs: [{ name: "jql", label: "JQL", type: "text", default: "type = Bug", value: "project = X" }],
-        slots: [{ name: "jira", label: "Jira tools", description: "search", tools: ["mcp__a__b", "mcp__a__c"] }],
+        inputs: [
+          {
+            name: "jql",
+            label: "JQL",
+            type: "text",
+            default: "type = Bug",
+            value: "project = X",
+          },
+        ],
+        slots: [
+          {
+            name: "jira",
+            label: "Jira tools",
+            description: "search",
+            tools: ["mcp__a__b", "mcp__a__c"],
+          },
+        ],
         check: null,
         untrustedItems: true,
       },
     });
     const form = formFromCustom(saved);
     expect(form.slots[0]!.tools).toBe(["mcp__a__b", "mcp__a__c"].join(NL));
-    expect(form.inputs[0]).toMatchObject({ value: "project = X", default: "type = Bug" });
-    expect(customFormToInput(form)).toMatchObject({ ok: true, input: { action: saved.action } });
-    expect(customFormToInput({ ...form, slots: [{ ...form.slots[0]!, tools: "Bash" }] })).toEqual({
+    expect(form.inputs[0]).toMatchObject({
+      value: "project = X",
+      default: "type = Bug",
+    });
+    expect(customFormToInput(form)).toMatchObject({
+      ok: true,
+      input: { action: saved.action },
+    });
+    expect(
+      customFormToInput({
+        ...form,
+        slots: [{ ...form.slots[0]!, tools: "Bash" }],
+      }),
+    ).toEqual({
       ok: false,
       error: expect.stringMatching(/^Tool slot 1:/),
     });
-    expect(customFormToInput({ ...form, inputs: [{ ...form.inputs[0]!, name: "Bad Name" }] })).toEqual({
+    expect(
+      customFormToInput({
+        ...form,
+        inputs: [{ ...form.inputs[0]!, name: "Bad Name" }],
+      }),
+    ).toEqual({
       ok: false,
       error: expect.stringMatching(/^Input 1:/),
     });
@@ -268,7 +376,11 @@ describe("custom automation form", () => {
       ok: false,
       error: expect.stringContaining("no input is called nope"),
     });
-    expect(emptyFormSlots({ slots: [{ ...form.slots[0]!, tools: " " }, form.slots[0]!] })).toHaveLength(1);
+    expect(
+      emptyFormSlots({
+        slots: [{ ...form.slots[0]!, tools: " " }, form.slots[0]!],
+      }),
+    ).toHaveLength(1);
   });
 
   it("names the allowed tool that isn't one", () => {
@@ -287,18 +399,30 @@ describe("custom automation form", () => {
         prompt: "Go",
         allowedTools: Array.from({ length: 21 }, (_, i) => `mcp__s${i}`).join(NL),
       }),
-    ).toMatchObject({ ok: false, error: expect.stringMatching(/^Allowed tools:/) });
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^Allowed tools:/),
+    });
   });
 
   it("round-trips a saved automation", () => {
     const saved = custom({
-      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
+      trigger: {
+        kind: "schedule",
+        schedule: { kind: "hourly", everyHours: 6 },
+      },
       filters: { labels: [], epicTasks: true },
     });
     const result = customFormToInput(formFromCustom(saved));
     expect(result).toEqual({
       ok: true,
-      input: { name: saved.name, trigger: saved.trigger, filters: saved.filters, action: saved.action, projectIds: [] },
+      input: {
+        name: saved.name,
+        trigger: saved.trigger,
+        filters: saved.filters,
+        action: saved.action,
+        projectIds: [],
+      },
     });
   });
 });
@@ -316,12 +440,19 @@ describe("a script automation in the form", () => {
     const saved = custom({ action });
     const form = formFromCustom(saved);
     expect(form.actionKind).toBe("script");
-    expect(customFormToInput(form)).toMatchObject({ ok: true, input: { action } });
+    expect(customFormToInput(form)).toMatchObject({
+      ok: true,
+      input: { action },
+    });
   });
 
   it("previews the script with the sample task's variables", () => {
     const preview = previewAction(
-      { name: "Ping", trigger: { kind: "status_change", to: "review" }, action },
+      {
+        name: "Ping",
+        trigger: { kind: "status_change", to: "review" },
+        action,
+      },
       task("t"),
       [project],
     );
@@ -346,7 +477,15 @@ describe("the check script in the form", () => {
   it("is read from what was typed, with its own timeout", () => {
     expect(customFormToInput(scheduled())).toMatchObject({
       ok: true,
-      input: { action: { check: { language: "python", body: "print('{}')", timeoutSeconds: 60 } } },
+      input: {
+        action: {
+          check: {
+            language: "python",
+            body: "print('{}')",
+            timeoutSeconds: 60,
+          },
+        },
+      },
     });
   });
 
@@ -381,9 +520,15 @@ describe("the check script in the form", () => {
 
   it("starts from the starter when switched on with nothing written, and keeps what was written", () => {
     const form = { ...emptyCustomForm(), checkLanguage: "powershell" as const };
-    expect(withCheck(form, true)).toMatchObject({ checkOn: true, checkBody: scriptStarter("powershell", "check") });
+    expect(withCheck(form, true)).toMatchObject({
+      checkOn: true,
+      checkBody: scriptStarter("powershell", "check"),
+    });
     expect(withCheck({ ...form, checkBody: "mine" }, true).checkBody).toBe("mine");
-    expect(withCheck({ ...form, checkBody: "mine" }, false)).toMatchObject({ checkOn: false, checkBody: "mine" });
+    expect(withCheck({ ...form, checkBody: "mine" }, false)).toMatchObject({
+      checkOn: false,
+      checkBody: "mine",
+    });
   });
 });
 
@@ -394,7 +539,9 @@ describe("a script action's editor", () => {
     expect(form.body).toBe(scriptStarter("node", "action"));
     expect(customFormToInput({ ...form, name: "Ping" })).toMatchObject({
       ok: true,
-      input: { action: { kind: "script", language: "node", timeoutSeconds: 300 } },
+      input: {
+        action: { kind: "script", language: "node", timeoutSeconds: 300 },
+      },
     });
   });
 
@@ -405,13 +552,23 @@ describe("a script action's editor", () => {
       body: scriptStarter("python", "action"),
     });
     const written = { ...starter, body: "console.log('mine')" };
-    expect(withLanguage(written, "action", "python")).toMatchObject({ language: "python", body: written.body });
+    expect(withLanguage(written, "action", "python")).toMatchObject({
+      language: "python",
+      body: written.body,
+    });
     const check = { ...starter, checkBody: scriptStarter("node", "check") };
     expect(withLanguage(check, "check", "sh").checkBody).toBe(scriptStarter("sh", "check"));
   });
 
   it("asks for a script before saving", () => {
-    expect(customFormToInput({ ...emptyCustomForm(), name: "Ping", actionKind: "script", body: " " })).toEqual({
+    expect(
+      customFormToInput({
+        ...emptyCustomForm(),
+        name: "Ping",
+        actionKind: "script",
+        body: " ",
+      }),
+    ).toEqual({
       ok: false,
       error: "Write the script to run",
     });
@@ -424,7 +581,15 @@ describe("a test run's request", () => {
     name: "Triage",
     prompt: "Look at {{item.title}}",
     skill: "triage",
-    inputs: [{ name: "depth", label: "Depth", type: "number" as const, value: "3", default: "1" }],
+    inputs: [
+      {
+        name: "depth",
+        label: "Depth",
+        type: "number" as const,
+        value: "3",
+        default: "1",
+      },
+    ],
     actionKind: "script" as const,
     language: "sh" as const,
     body: "echo hi",
@@ -467,10 +632,22 @@ describe("a test run's request", () => {
   it("says a script is too long rather than empty", () => {
     const body = "x".repeat(CUSTOM_SCRIPT_MAX + 1);
     const long = `The script is over ${CUSTOM_SCRIPT_MAX} characters`;
-    expect(testScriptRequest({ ...form, body }, "action", "p")).toEqual({ ok: false, error: long });
-    expect(customFormToInput({ ...form, body })).toEqual({ ok: false, error: long });
+    expect(testScriptRequest({ ...form, body }, "action", "p")).toEqual({
+      ok: false,
+      error: long,
+    });
+    expect(customFormToInput({ ...form, body })).toEqual({
+      ok: false,
+      error: long,
+    });
     expect(
-      customFormToInput({ ...form, actionKind: "agent", triggerKind: "schedule", checkOn: true, checkBody: body }),
+      customFormToInput({
+        ...form,
+        actionKind: "agent",
+        triggerKind: "schedule",
+        checkOn: true,
+        checkBody: body,
+      }),
     ).toEqual({ ok: false, error: long });
   });
 
@@ -493,7 +670,12 @@ describe("the task a test run is given", () => {
       task("a", { labels: ["ui"] }),
       task("b", { labels: ["api"], updatedAt: "2026-10-09T00:00:00.000Z" }),
     ];
-    const form = { ...emptyCustomForm(), actionKind: "script" as const, body: "", labels: "ui" };
+    const form = {
+      ...emptyCustomForm(),
+      actionKind: "script" as const,
+      body: "",
+      labels: "ui",
+    };
     expect(formSampleTask(form, tasks)?.id).toBe("a");
     expect(formSampleTask({ ...form, labels: "" }, tasks)?.id).toBe("b");
     expect(formSampleTask({ ...form, triggerKind: "schedule" }, tasks)).toBeNull();
@@ -506,8 +688,16 @@ describe("preview", () => {
       task("old", { labels: ["ui"], updatedAt: "2026-10-01T00:00:00.000Z" }),
       task("new", { labels: ["ui"], updatedAt: "2026-10-05T00:00:00.000Z" }),
       task("unlabelled", { updatedAt: "2026-10-09T00:00:00.000Z" }),
-      task("epic", { kind: "epic", labels: ["ui"], updatedAt: "2026-10-09T00:00:00.000Z" }),
-      task("elsewhere", { projectId: "q", labels: ["ui"], updatedAt: "2026-10-09T00:00:00.000Z" }),
+      task("epic", {
+        kind: "epic",
+        labels: ["ui"],
+        updatedAt: "2026-10-09T00:00:00.000Z",
+      }),
+      task("elsewhere", {
+        projectId: "q",
+        labels: ["ui"],
+        updatedAt: "2026-10-09T00:00:00.000Z",
+      }),
     ];
     expect(sampleTask({ filters: { labels: ["ui"], epicTasks: true }, projectIds: ["p"] }, tasks)?.id).toBe("new");
   });
@@ -529,7 +719,10 @@ describe("preview", () => {
       {
         name: "Ping",
         trigger: { kind: "status_change", to: "review" },
-        action: { kind: "agent", prompt: "Look at #{{task.number}} {{task.title}}" },
+        action: {
+          kind: "agent",
+          prompt: "Look at #{{task.number}} {{task.title}}",
+        },
       },
       task("t"),
       [project],
@@ -541,7 +734,11 @@ describe("preview", () => {
       {
         name: "Ping",
         trigger: { kind: "status_change", to: "review" },
-        action: { kind: "agent", prompt: "Go", allowedTools: ["mcp__issue-tracker__search_jira"] },
+        action: {
+          kind: "agent",
+          prompt: "Go",
+          allowedTools: ["mcp__issue-tracker__search_jira"],
+        },
       },
       task("t"),
       [project],
@@ -555,7 +752,10 @@ describe("preview", () => {
     const scheduled = previewAction(
       {
         name: "Watch",
-        trigger: { kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } },
+        trigger: {
+          kind: "schedule",
+          schedule: { kind: "minutes", everyMinutes: 15 },
+        },
         action: { kind: "agent", prompt: "Check on {{project.name}}" },
       },
       null,
@@ -577,8 +777,14 @@ describe("the preview with variables", () => {
     } as Project;
     const input = {
       name: "Hello",
-      trigger: { kind: "schedule" as const, schedule: { kind: "hourly" as const, everyHours: 1 } },
-      action: { kind: "agent" as const, prompt: "{{vars.jira_key}} {{vars.team}} {{project.repo_url}}" },
+      trigger: {
+        kind: "schedule" as const,
+        schedule: { kind: "hourly" as const, everyHours: 1 },
+      },
+      action: {
+        kind: "agent" as const,
+        prompt: "{{vars.jira_key}} {{vars.team}} {{project.repo_url}}",
+      },
     };
     expect(previewAction(input, null, [billing], [{ name: "team", value: "core" }])).toContain(
       `BILL core ${PREVIEW_REPO_URL}`,
@@ -596,5 +802,34 @@ describe("actionModelLabel", () => {
       "gpt-5.5 on Codex, high effort",
     );
     expect(actionModelLabel("inherit", profiles, true)).toBe("the board's for scheduled agents");
+  });
+});
+
+describe("the provider for an automation's own MCP servers", () => {
+  const form = (over: Partial<ReturnType<typeof emptyCustomForm>>) => ({
+    ...emptyCustomForm(),
+    name: "Sync",
+    prompt: "Go",
+    ...over,
+  });
+
+  it("finds the servers its allowed tools and slots name, never the board's or a built-in tool's", () => {
+    expect(
+      formUserMcpServers({
+        allowedTools: "mcp__jira__search\nWebFetch",
+        slots: [{ name: "t", label: "T", description: "", tools: "mcp__linear" }],
+      }),
+    ).toEqual(["jira", "linear"]);
+    expect(formUserMcpServers({ allowedTools: "WebFetch", slots: [] })).toEqual([]);
+  });
+
+  it("keeps the choice only while its tools name a server of the user's, and reads it back", () => {
+    const kept = customFormToInput(form({ allowedTools: "mcp__jira__search", mcpProvider: "codex" }));
+    expect(kept).toMatchObject({
+      ok: true,
+      input: { action: { mcpProvider: "codex" } },
+    });
+    const dropped = customFormToInput(form({ allowedTools: "WebFetch", mcpProvider: "codex" }));
+    expect(dropped.ok && "mcpProvider" in dropped.input.action).toBe(false);
   });
 });

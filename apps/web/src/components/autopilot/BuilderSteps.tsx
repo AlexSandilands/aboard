@@ -1,4 +1,7 @@
 import {
+  AgentHarness,
+  mcpProviderOf,
+  PROVIDERS,
   taskLabel,
   CUSTOM_COMMAND_MAX,
   CUSTOM_MINUTES_MAX,
@@ -42,7 +45,9 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
-import { useSettings } from "~/state/queries";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { useSettings, useSettingsSelect, useUserMcpServers } from "~/state/queries";
+import { mcpProviderItems, serversMissing } from "~/components/settings/providers.logic";
 import {
   BUILDER_STEPS,
   formProjects,
@@ -57,6 +62,8 @@ import {
   emptyFormSlots,
   formAgentNeeds,
   formSampleTask,
+  formToolRules,
+  formUserMcpServers,
   parseAllowedTools,
   previewAction,
   PR_EVENTS,
@@ -184,7 +191,13 @@ function ChoiceCards<T extends string>({
 }: {
   label: string;
   value: T;
-  items: ReadonlyArray<{ value: T; title: string; description: string; icon: LucideIcon; tint: string }>;
+  items: ReadonlyArray<{
+    value: T;
+    title: string;
+    description: string;
+    icon: LucideIcon;
+    tint: string;
+  }>;
   onChange: (value: T) => void;
 }) {
   return (
@@ -616,6 +629,7 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
                 value={form.model}
                 isSchedule={isSchedule}
                 needs={formAgentNeeds(form)}
+                mcpProvider={form.mcpProvider}
                 onChange={(model) => patch({ model })}
               />
             </Field>
@@ -688,8 +702,8 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
             info={
               <>
                 A server (<code className="font-mono">mcp__issue-tracker</code>) or one tool (
-                <code className="font-mono">mcp__issue-tracker__search_jira</code>). The board&apos;s own tools are
-                always allowed.
+                <code className="font-mono">mcp__issue-tracker__search_jira</code>
+                ). The board&apos;s own tools are always allowed.
               </>
             }
           >
@@ -707,14 +721,21 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
               <AlertDescription>
                 These tools run unattended: nobody is asked to approve a call, so the agent can use everything they
                 offer, including anything that writes. Allow a single tool rather than a whole server when you can. The
-                server must be one of your own (<code className="font-mono">claude mcp add --scope user</code>, a plugin
-                or a connector): a server from a project&apos;s <code className="font-mono">.mcp.json</code> needs an
-                approval nobody can give in an unattended run. An agent with extra tools runs headless, not in a T3 Code
-                thread.
+                server must be one you set up yourself in the provider that runs it (
+                <code className="font-mono">claude mcp add --scope user</code>,{" "}
+                <code className="font-mono">codex mcp add</code> or <code className="font-mono">agy mcp add</code>): the
+                board never installs one, and a server from a project&apos;s{" "}
+                <code className="font-mono">.mcp.json</code> needs an approval nobody can give in an unattended run. An
+                agent with extra tools runs headless, not in a T3 Code thread.
               </AlertDescription>
             </Alert>
           ) : null}
         </Block>
+        {formUserMcpServers(form).length > 0 ? (
+          <Block>
+            <McpProviderField form={form} onChange={(mcpProvider) => patch({ mcpProvider })} />
+          </Block>
+        ) : null}
         <Block>
           <Field
             label="Inputs"
@@ -740,6 +761,82 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
           </p>
         </Block>
       </MoreOptions>
+    </>
+  );
+}
+
+/** The select's value for "follow the board's choice". */
+const BOARD_MCP = "board";
+
+/**
+ * Which provider's MCP servers the agent's tools name (ADR 0022): the board's choice unless this automation picks
+ * another, with a warning when that provider doesn't list a server the tools name.
+ */
+function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (provider: AgentHarness | null) => void }) {
+  const settings = useSettingsSelect((s) => ({
+    providers: s.providers,
+    mcpProvider: s.mcpProvider,
+  }));
+  const board = settings ? mcpProviderOf({}, settings)?.provider : undefined;
+  const runsOn = form.mcpProvider ?? board ?? null;
+  const listed = useUserMcpServers(runsOn).data?.servers;
+  const missing = serversMissing(formToolRules(form), listed);
+  const items = [
+    {
+      value: BOARD_MCP,
+      label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice",
+    },
+    ...(settings ? mcpProviderItems(settings) : []),
+  ];
+  if (form.mcpProvider && !items.some((item) => item.value === form.mcpProvider)) {
+    items.push({
+      value: form.mcpProvider,
+      label: `${PROVIDERS[form.mcpProvider].label} (off)`,
+    });
+  }
+  return (
+    <>
+      <Field
+        label="Provider for your MCP servers"
+        hint="Its tools name a server of yours: the agent runs on the provider that has it."
+        info="The board never installs a server. Set it up yourself in that provider's CLI; the board's choice is in Settings → Agents → Providers."
+      >
+        <Select
+          items={items}
+          value={form.mcpProvider ?? BOARD_MCP}
+          onValueChange={(value) => {
+            const parsed = AgentHarness.safeParse(value);
+            onChange(parsed.success ? parsed.data : null);
+          }}
+        >
+          <SelectTrigger size="sm" className="sm:w-72" aria-label="Provider for your MCP servers">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Field>
+      {missing.length > 0 && runsOn ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            {missing.map((server) => `"${server}"`).join(", ")} {missing.length === 1 ? "isn't" : "aren't"} installed in{" "}
+            {PROVIDERS[runsOn].label}: set {missing.length === 1 ? "it" : "them"} up there, or pick the provider that
+            has {missing.length === 1 ? "it" : "them"}.
+          </AlertDescription>
+        </Alert>
+      ) : !runsOn ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            No provider runs your own MCP servers yet: choose one here or in Settings → Agents → Providers, or its runs
+            refuse.
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </>
   );
 }
@@ -1147,10 +1244,13 @@ function ActionModelPicker({
   value,
   isSchedule,
   needs,
+  mcpProvider,
   onChange,
 }: {
   value: ModelChoice;
   isSchedule: boolean;
+  /** The provider the action chose for its own MCP servers, over the board's. */
+  mcpProvider: AgentHarness | null;
   /** What its runs ask beyond the operation (a schema, tools, untrusted items), so providers that can't grey out. */
   needs: readonly OperationNeed[];
   onChange: (model: ModelChoice) => void;
@@ -1162,8 +1262,26 @@ function ActionModelPicker({
     <ModelChoicePicker
       op={op}
       needs={needs}
+      mcpProvider={mcpProvider}
       value={value}
-      inherit={{ label: "Inherit", detail: inheritDetail(op, { needs }, settings) }}
+      inherit={{
+        label: "Inherit",
+        detail: inheritDetail(
+          op,
+          {
+            needs,
+            ...(mcpProvider
+              ? {
+                  mcpProvider: {
+                    provider: mcpProvider,
+                    set: "on this automation",
+                  },
+                }
+              : {}),
+          },
+          settings,
+        ),
+      }}
       ariaLabel="Model"
       size="sm"
       className="w-full justify-between"

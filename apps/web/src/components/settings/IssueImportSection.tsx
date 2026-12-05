@@ -6,8 +6,8 @@ import { OperationModelLink } from "./OperationModelLink";
 import { SettingsLink, SettingsRow, SettingsSection } from "./settingsLayout";
 
 /**
- * Importing a task from a ticket or a GitHub issue URL: Claude Code headless fills in its title, description and
- * labels. It runs the Claude Code CLI set under Integrations, as the board reviewer does.
+ * Importing a task from a ticket or a GitHub issue URL: a headless run fills in its title, description and labels. A
+ * GitHub issue runs on Issue import's model; a ticket on the provider chosen for the user's own MCP servers.
  */
 export function IssueImportSection({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
@@ -22,8 +22,9 @@ export function IssueImportSection({ settings }: { settings: AppSettings }) {
             Paste a ticket key or URL of a <SettingsLink to="integrations.tickets.status">ticket system</SettingsLink>,
             or a GitHub issue or milestone URL, as a new task&apos;s title. A milestone becomes an epic of its open
             issues. It runs on the provider set for Issue import under{" "}
-            <SettingsLink to="agents.operations">Agents › Operations</SettingsLink>. Without this, a GitHub issue or
-            milestone is imported as written and a ticket can&apos;t be imported.
+            <SettingsLink to="agents.operations">Agents › Operations</SettingsLink>; a ticket, read through your own MCP
+            server, on the provider for <SettingsLink to="agents.providers.own-mcp">your own MCP servers</SettingsLink>.
+            Without this, a GitHub issue or milestone is imported as written and a ticket can&apos;t be imported.
           </>
         }
         control={

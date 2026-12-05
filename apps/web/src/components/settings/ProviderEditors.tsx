@@ -52,7 +52,7 @@ function EditorSection({ title, children }: { title: string; children: ReactNode
 /** What the provider editors read: their switches and fields, so a change elsewhere doesn't re-render them. */
 export type ProviderEditorSettings = Pick<
   AppSettings,
-  "providers" | "handoffMenus" | "t3TokenSet" | "t3LinkTarget" | "agentT3Threads"
+  "providers" | "handoffMenus" | "t3TokenSet" | "t3LinkTarget" | "agentT3Threads" | "mcpProvider"
 >;
 
 /** Picks ProviderEditorSettings for useSettingsSelect. */
@@ -62,7 +62,15 @@ export const selectProviderEditorSettings = ({
   t3TokenSet,
   t3LinkTarget,
   agentT3Threads,
-}: AppSettings): ProviderEditorSettings => ({ providers, handoffMenus, t3TokenSet, t3LinkTarget, agentT3Threads });
+  mcpProvider,
+}: AppSettings): ProviderEditorSettings => ({
+  providers,
+  handoffMenus,
+  t3TokenSet,
+  t3LinkTarget,
+  agentT3Threads,
+  mcpProvider,
+});
 
 export interface ProviderEditorProps {
   id: ProviderId;
@@ -124,7 +132,11 @@ function T3Editor({ settings, t3: status }: ProviderEditorProps) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.providers });
   };
   const test = useMutation({
-    mutationFn: () => api<T3IntegrationStatus>("/api/integrations/t3/test", { method: "POST", body: {} }),
+    mutationFn: () =>
+      api<T3IntegrationStatus>("/api/integrations/t3/test", {
+        method: "POST",
+        body: {},
+      }),
     onSuccess: (t3) => {
       connect.reset();
       settle(t3);
@@ -133,7 +145,10 @@ function T3Editor({ settings, t3: status }: ProviderEditorProps) {
   // The server exchanges a pairing link for a token (or saves a CLI token as is), then checks it.
   const connect = useMutation({
     mutationFn: (value: string) =>
-      api<ConnectT3Result>("/api/integrations/t3/connect", { method: "POST", body: { value } }),
+      api<ConnectT3Result>("/api/integrations/t3/connect", {
+        method: "POST",
+        body: { value },
+      }),
     onSuccess: ({ settings: saved, t3 }) => {
       setToken("");
       test.reset();
@@ -624,7 +639,11 @@ function T3LinksRow({ links }: { links: T3AntigravityBrokenLink[] | undefined })
       );
     },
     // Refused because the file changed meanwhile (gone already, say): ask again, so the row shows what is there now.
-    onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.providers, exact: true }),
+    onError: () =>
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.providers,
+        exact: true,
+      }),
   });
   const broken = links ?? [];
   if (broken.length === 0 && repaired.length === 0) return null;

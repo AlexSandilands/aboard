@@ -9,6 +9,9 @@ import {
   providerOffered,
   type AgentCliStatus,
   type AppSettings,
+  mcpProviderOf,
+  BRAND,
+  userMcpServers,
   HandoffTarget,
   type OperationSettings,
   type ProviderSetting,
@@ -21,7 +24,10 @@ import {
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
-const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({ tone, label });
+const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({
+  tone,
+  label,
+});
 
 /** T3 Code: green once a saved token connects, amber when something is wrong, grey when it isn't set up. */
 export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
@@ -257,3 +263,55 @@ export function askUnavailableReason(
     ? `The ${label} CLI wasn't found at ${path}.`
     : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`;
 }
+
+/** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
+export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {
+  return OFFERED_HARNESSES.filter((id) => settings.providers.some((p) => p.id === id && p.enabled)).map((id) => ({
+    value: id,
+    label: PROVIDERS[id].label,
+  }));
+}
+
+/**
+ * What runs the user's own MCP servers now, in words, and whether that needs the user: unset with one provider on is
+ * that one; unset with several is nobody, so ticket imports and automations with such tools refuse until one is chosen.
+ * A choice that isn't switched on refuses too.
+ */
+export function mcpProviderState(settings: Pick<AppSettings, "providers" | "mcpProvider">): {
+  provider: AgentHarness | null;
+  detail: string;
+  tone: IntegrationTone;
+} {
+  const on = mcpProviderItems(settings).map((item) => item.value);
+  const choice = mcpProviderOf({}, settings);
+  if (!choice) {
+    return {
+      provider: null,
+      detail:
+        on.length === 0
+          ? "No provider is switched on."
+          : "Not chosen: ticket imports and automations that use your own MCP servers refuse until you choose one.",
+      tone: on.length === 0 ? "muted" : "warning",
+    };
+  }
+  const label = PROVIDERS[choice.provider].label;
+  if (!on.includes(choice.provider)) {
+    return {
+      provider: choice.provider,
+      detail: `${label} isn't switched on, so they refuse.`,
+      tone: "warning",
+    };
+  }
+  return {
+    provider: choice.provider,
+    detail: choice.from === "only" ? `${label}, the only provider switched on.` : `${label}.`,
+    tone: "success",
+  };
+}
+
+/**
+ * The servers tool rules name that a provider's CLI doesn't list, for the warning under a ticket system or an
+ * automation. None when the list is unknown (null), so a check that couldn't run never warns.
+ */
+export const serversMissing = (rules: readonly string[], installed: readonly string[] | null | undefined): string[] =>
+  installed ? userMcpServers(rules, BRAND.id).filter((server) => !installed.includes(server)) : [];

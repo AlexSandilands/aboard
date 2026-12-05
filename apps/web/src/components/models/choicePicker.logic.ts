@@ -7,11 +7,11 @@ import {
   CliModel,
   HEADLESS_HARNESSES,
   INHERIT,
+  mcpProviderOf,
   MODEL_TIERS,
   ModelTier,
   modelEffortLevels,
   modelTierDescription,
-  IMPORT_TICKET_NEEDS,
   missingNeeds,
   NEED_WORDS,
   needsNote,
@@ -52,6 +52,8 @@ export interface ChoicePickerInput {
   op: OperationId | null;
   /** What the run asks beyond the operation's needs. */
   needs?: readonly OperationNeed[];
+  /** The provider chosen for the run's own MCP servers over the board's (an automation's); only read with `userMcp`. */
+  mcpProvider?: AgentHarness | null;
   /** List inherit, the tiers and the custom models in a tab of their own. */
   choices: boolean;
   /** The inherit row: its name and what it comes down to now. Null leaves inherit out. */
@@ -130,7 +132,7 @@ export const findScanned = (
  */
 export function providerDisabledReason(
   harness: AgentHarness,
-  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider">,
+  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider">,
 ): string | null {
   const label = harnessLabel(harness);
   if (input.lockedProvider && input.lockedProvider !== harness) {
@@ -142,6 +144,16 @@ export function providerDisabledReason(
   if (!input.op) return null;
   if (!HEADLESS_HARNESSES.includes(harness)) return `${label} can't run the board's operations yet.`;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
+  // A run that uses the user's own MCP servers runs only on the provider chosen for them (ADR 0022).
+  if (needs.includes("userMcp")) {
+    const mcp = mcpProviderOf(mcpContext(input), input.settings);
+    if (!mcp) {
+      return `${OPERATIONS[input.op].label} uses your own MCP servers: choose the provider that runs them in Settings → Agents → Providers.`;
+    }
+    if (mcp.provider !== harness) {
+      return `It uses your own MCP servers, which run on ${harnessLabel(mcp.provider)} (${mcp.where}).`;
+    }
+  }
   const missing = missingNeeds(harness, needs);
   return missing.length > 0
     ? `${label} can't ${listWords(missing.map((need) => NEED_WORDS[need]))}, which ${OPERATIONS[input.op].label} needs.`
@@ -154,19 +166,28 @@ export function providerDisabledReason(
  */
 export function providerWarning(
   harness: AgentHarness,
-  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider">,
+  input: Pick<ChoicePickerInput, "settings" | "op" | "needs" | "lockedProvider" | "mcpProvider">,
 ): string | null {
   if (!input.op || providerDisabledReason(harness, input)) return null;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
   const note = needsNote(harness, needs);
   if (!note) return null;
-  // It summarises GitHub issues, but a ticket also needs tool rules it may not follow.
+  // It summarises GitHub issues; a ticket is read through the user's own MCP servers, on the provider chosen for them.
+  const mcp = input.op === "issueImport" ? mcpProviderOf({}, input.settings) : null;
   const tickets =
-    input.op === "issueImport" && missingNeeds(harness, [...needs, ...IMPORT_TICKET_NEEDS]).length > 0
-      ? ` Ticket imports need tool rules, which ${harnessLabel(harness)} can't follow, so they don't run on it.`
+    mcp && mcp.provider !== harness
+      ? ` A ticket import runs on ${harnessLabel(mcp.provider)} instead, the provider for your own MCP servers.`
       : "";
   return `${note}${tickets}`;
 }
+
+/** The picker's override for the user's own MCP servers, as the resolver takes it. */
+const mcpContext = (input: Pick<ChoicePickerInput, "mcpProvider">) =>
+  input.mcpProvider
+    ? {
+        mcpProvider: { provider: input.mcpProvider, set: "on this automation" },
+      }
+    : {};
 
 /**
  * The provider tabs: the providers the user added, in their order (switched-off ones greyed out), plus the saved
@@ -195,7 +216,9 @@ const isTaskOwnModel = (resolution: ResolvedModel) =>
 /** What a tier or custom model comes down to for the operation, run as if this picker chose it. */
 function choiceDetail(input: ChoicePickerInput, choice: ModelChoice, fallback: string | null): string | null {
   if (!input.op) return fallback;
-  return shortResolution(resolveOperationModel(input.op, { automation: [choice], needs: input.needs }, input.settings));
+  return shortResolution(
+    resolveOperationModel(input.op, { automation: [choice], needs: input.needs, ...mcpContext(input) }, input.settings),
+  );
 }
 
 function choiceRows(input: ChoicePickerInput): PickerRow[] {
@@ -375,7 +398,11 @@ export function choicePickerModel(input: ChoicePickerInput): PickerModel {
         ? defaultRowKey(harnesses[0])
         : null
       : choiceRowKey(value, !!input.unset, !!input.inherit);
-  return { tabs, rows, selectedKey: rows.some((row) => row.key === selectedKey) ? selectedKey : null };
+  return {
+    tabs,
+    rows,
+    selectedKey: rows.some((row) => row.key === selectedKey) ? selectedKey : null,
+  };
 }
 
 /** What the search offers to use as typed, or why the text can't be a model. */
@@ -399,7 +426,10 @@ export function typedRows(model: PickerModel, query: string, openTab: string): T
   );
   if (tabs.length === 0) return { rows: [], error: null };
   if (!CliModel.safeParse(text).success) {
-    return { rows: [], error: "A model name has only letters, digits and . : @ / [ ] -" };
+    return {
+      rows: [],
+      error: "A model name has only letters, digits and . : @ / [ ] -",
+    };
   }
   const rows = tabs.flatMap((tab): PickerRow[] => {
     const harness = AgentHarness.parse(tab.id);
@@ -451,7 +481,11 @@ export function choiceForPick(
           ? current.effort
           : undefined;
       const keep = effort && modelLevels(scanned, pick.provider, pick.model).includes(effort);
-      return { provider: pick.provider, model: pick.model, ...(keep ? { effort } : {}) };
+      return {
+        provider: pick.provider,
+        model: pick.model,
+        ...(keep ? { effort } : {}),
+      };
     }
   }
 }
@@ -477,7 +511,12 @@ export function choiceEffortColumn(
   scanned: AgentModels | undefined,
   modelLabel: string,
 ): EffortColumnModel {
-  const empty = (note: string): EffortColumnModel => ({ modelLabel, groups: [], toggles: [], note });
+  const empty = (note: string): EffortColumnModel => ({
+    modelLabel,
+    groups: [],
+    toggles: [],
+    note,
+  });
   if (!pick) return empty("Pick a model to set its effort.");
   if (pick.kind === "inherit" || pick.kind === "unset") return empty("The setting it comes down to sets the effort.");
   if (pick.kind !== "model") return empty("A tier or custom model sets its own effort under Models.");
@@ -494,7 +533,10 @@ export function choiceEffortColumn(
         id: "effort",
         label: "Effort",
         options: [
-          { id: null, label: fallback ? `Default (${effortLabel(fallback)})` : "Default" },
+          {
+            id: null,
+            label: fallback ? `Default (${effortLabel(fallback)})` : "Default",
+          },
           ...shown.map((level) => ({ id: level, label: effortLabel(level) })),
         ],
         value: effort,
@@ -549,7 +591,11 @@ export function resolvesTo(op: OperationId, ctx: OperationContext, settings: Ope
         ? `custom model ${profile.name}`
         : null;
   const why = named ? `from ${named} (${SOURCE_WORDS[resolution.source]})` : SOURCE_WORDS[resolution.source];
-  return { ok: true, text: `Resolves to ${shortResolution(resolution)}, ${why}.`, note: resolution.note };
+  return {
+    ok: true,
+    text: `Resolves to ${shortResolution(resolution)}, ${why}.`,
+    note: resolution.note,
+  };
 }
 
 /** The inherit row's detail: what the operation runs on when this level sets nothing. */
