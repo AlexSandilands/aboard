@@ -79,7 +79,11 @@ export function resolvePath(path: string): string {
 
 /** Decides one request. Pure: paths come resolved. */
 export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
-  if (namesTool(policy.tools, request.tool)) return { allow: true, reason: "one of this run's own tools" };
+  // A run tool is an MCP call, which no agent files under a kind that acts on files or runs a command: one that does
+  // is judged by its kind, whatever it is named.
+  if ((request.kind === "other" || request.kind === null) && namesTool(policy.tools, request.tool)) {
+    return { allow: true, reason: "one of this run's own tools" };
+  }
   if (request.kind === "read") {
     if (request.paths.length === 0) return { allow: false, reason: "a read that names no file is refused" };
     if (policy.readRoots.length === 0) return { allow: false, reason: "this run reads no files" };

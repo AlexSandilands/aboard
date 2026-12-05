@@ -23,6 +23,8 @@ export type FakeAcpAction =
   | { mcp: { tool: string; args: Record<string, unknown> } }
   /** The hook in <gemini-dir>/config/hooks.json, run with a PreToolUse input for this call. */
   | { hook: { name: string; args: Record<string, unknown> } }
+  /** A `session/update` as agy sends one (a tool call's status, say), sent as given. */
+  | { update: Record<string, unknown> }
   | { exit: number }
   | { hang: true };
 
@@ -89,6 +91,7 @@ async function runTurn(actions) {
       if (answer?.outcome?.optionId !== "allow") { log({ event: "permission", name: toolName, allowed: false }); return "end_turn"; }
       log({ event: "mcp", tool: a.mcp.tool, ...(await mcp(a.mcp.tool, a.mcp.args)) });
     } else if ("hook" in a) log({ event: "hook", name: a.hook.name, decision: hook(a.hook.name, a.hook.args) });
+    else if ("update" in a) update(a.update);
     else if ("exit" in a) process.exit(a.exit);
     else if ("hang" in a) return new Promise(() => {});
   }

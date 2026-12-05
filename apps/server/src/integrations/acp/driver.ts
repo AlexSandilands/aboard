@@ -33,6 +33,13 @@ export interface AcpProfile {
   prepare(configDir: string, policy: RunPolicy): Promise<void>;
   /** The name the agent gives a tool of an MCP server; `*` for the tool gives a prefix that covers all of them. */
   mcpToolName(server: string, tool: string): string;
+  /**
+   * The tool's name in a permission request's or update's `toolCall`, from the field the agent fills with it; null
+   * when it has none, which the policy refuses. Never the call's `title`: that is free text (a command line, say).
+   */
+  toolNameOf: (toolCall: unknown) => string | null;
+  /** Whether a `tool_call_update` is the agent saying its hook refused the call (the turn carries on). */
+  hookRefused?: (update: unknown) => boolean;
   /** session/new's `_meta`, carrying the driver's own instructions on top of the agent's system prompt. */
   sessionMeta(instructions: string): Record<string, unknown>;
   /** The requests that set the session's model and effort, in order. */
@@ -137,6 +144,31 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
       let sessionId: string | null = null;
       let turnText = "";
+      /** Set when a call the policy refuses ran anyway: the run's answer can't be trusted. */
+      let breach: string | null = null;
+      /**
+       * What became of each call: one the hook refused (the turn carries on) counts with the permission refusals; one
+       * the policy refuses that completed all the same means the lockdown failed (a hook that didn't run, say), so the
+       * agent is stopped and the run fails rather than hand on what it wrote.
+       */
+      const watchCall = (update: unknown) => {
+        const status = field(update, "status");
+        const tool = profile.toolNameOf(update) ?? "an unnamed tool";
+        if (status === "failed" && profile.hookRefused?.(update)) {
+          refused.set(tool, (refused.get(tool) ?? 0) + 1);
+        } else if (status === "completed" && !breach) {
+          const kind = field(update, "kind");
+          const verdict = judge(policy, {
+            tool,
+            kind: typeof kind === "string" ? kind : null,
+            paths: pathsOf(update),
+          });
+          if (!verdict.allow) {
+            breach = `${profile.label} ran ${tool} although this run refuses it (${verdict.reason}), so its answer was thrown away`;
+            conn?.close();
+          }
+        }
+      };
       conn = startAcp(exe, profile.args(configDir), {
         cwd: workDir,
         env: childEnvironment({
@@ -147,13 +179,15 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         onNotification: (method, params) => {
           if (method !== "session/update" || field(params, "sessionId") !== sessionId) return;
           const update = field(params, "update");
-          if (field(update, "sessionUpdate") !== "agent_message_chunk") return;
-          const text = field(field(update, "content"), "text");
-          if (typeof text === "string") turnText += text;
+          const kind = field(update, "sessionUpdate");
+          if (kind === "agent_message_chunk") {
+            const text = field(field(update, "content"), "text");
+            if (typeof text === "string") turnText += text;
+          } else if (kind === "tool_call" || kind === "tool_call_update") watchCall(update);
         },
         onRequest: (method, params) => {
           if (method !== "session/request_permission") throw new AcpError(-32601, `${method} isn't offered`, method);
-          return answerPermission(params, policy, refused);
+          return answerPermission(params, policy, refused, profile.toolNameOf);
         },
       });
       const connection = conn;
@@ -212,7 +246,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
           });
           const stop = field(answer, "stopReason");
           if (stop !== "end_turn") return STOP_REASONS[String(stop)] ?? `its turn ended early (${String(stop)})`;
-          return profile.failureIn?.(turnText) ?? null;
+          // An answer handed in stands, whatever the reply says.
+          return job.runTools?.result?.calls ? null : (profile.failureIn?.(turnText) ?? null);
         };
 
         let stopped = await prompt(job.prompt);
@@ -247,8 +282,10 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
       return await bounded(job, profile.label, async () => {
         try {
-          return await work();
+          const done = await work();
+          return breach ? failed(breach) : done;
         } catch (error) {
+          if (breach) return failed(breach);
           if (!(error instanceof AcpExitError)) throw error;
           // Before a session it never started, which is the CLI failing to run; after, it stopped mid-run (a killed
           // agent exits 0), so the prompt never answered.
@@ -294,27 +331,32 @@ function bounded<T>(job: DriverRunJob, label: string, run: () => Promise<T>): Pr
 const abortReason = (signal: AbortSignal): Error =>
   signal.reason instanceof Error ? signal.reason : new Error("The run was stopped");
 
-/**
- * The answer to a `session/request_permission`: the option of the kind the policy picks (allow once, or reject once),
- * or a cancelled outcome when the agent offers none of that kind. Refusals are counted by tool.
- */
-export function answerPermission(params: unknown, policy: RunPolicy, refused: Map<string, number>): unknown {
-  const call = field(params, "toolCall");
-  const named = field(call, "name") ?? field(call, "title");
-  const tool = typeof named === "string" && named ? named : "an unnamed tool";
-  const kind = field(call, "kind");
+/** The files a tool call names (`locations[].path`), resolved. */
+function pathsOf(call: unknown): string[] {
   const locations = field(call, "locations");
-  const paths = Array.isArray(locations)
+  return Array.isArray(locations)
     ? locations.flatMap((l) => {
         const path = field(l, "path");
         return typeof path === "string" && path ? [resolvePath(path)] : [];
       })
     : [];
-  const verdict = judge(policy, {
-    tool,
-    kind: typeof kind === "string" ? kind : null,
-    paths,
-  });
+}
+
+/**
+ * The answer to a `session/request_permission`: the option of the kind the policy picks (allow once, or reject once),
+ * or a cancelled outcome when the agent offers none of that kind. Refusals are counted by tool.
+ */
+export function answerPermission(
+  params: unknown,
+  policy: RunPolicy,
+  refused: Map<string, number>,
+  nameOf: (toolCall: unknown) => string | null,
+): unknown {
+  const call = field(params, "toolCall");
+  // A call with no name the agent vouches for is no tool the run has: it is refused.
+  const tool = nameOf(call) ?? "an unnamed tool";
+  const kind = field(call, "kind");
+  const verdict = judge(policy, { tool, kind: typeof kind === "string" ? kind : null, paths: pathsOf(call) });
   if (!verdict.allow) refused.set(tool, (refused.get(tool) ?? 0) + 1);
   const options = field(params, "options");
   // Once, not always: each call is judged on its own (the config folder that would keep an "always" is removed anyway).

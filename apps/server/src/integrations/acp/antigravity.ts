@@ -14,6 +14,9 @@ import type { AcpProfile } from "./driver.ts";
 //   it is the only way to turn off the tools that never ask (search_web, schedule, send_message, ask_question, the
 //   subagent tools). What it lets through still asks, and the board's answer is the boundary.
 
+/** How agy says its PreToolUse hook refused a call, in the call's failed update. */
+const HOOK_REFUSAL = /tool call denied by pre-tool hook/;
+
 /** agy's tools that read one file, and the argument naming it. */
 const READ_TOOLS: Record<string, string> = { read_file: "Path" };
 
@@ -96,6 +99,12 @@ export const antigravityAcpProfile: AcpProfile = {
     );
   },
   mcpToolName: (server, tool) => `mcp_${server}_${tool}`,
+  // agy adds the tool's name to ACP's toolCall (`name`, beside its free-text `title`).
+  toolNameOf: (toolCall) => {
+    const name = toolCall && typeof toolCall === "object" ? (toolCall as { name?: unknown }).name : undefined;
+    return typeof name === "string" && name ? name : null;
+  },
+  hookRefused: (update) => HOOK_REFUSAL.test(JSON.stringify(update)),
   sessionMeta: (instructions) => ({
     antigravity: { systemPrompt: { append: instructions } },
   }),
@@ -112,7 +121,8 @@ export const antigravityAcpProfile: AcpProfile = {
     return out;
   },
   // agy reports a turn it couldn't run (a tool whose schema it can't read, say) as the reply, then ends the turn.
-  failureIn: (text) => /agent executor error:\s*([\s\S]+)/.exec(text)?.[1]?.trim() ?? null,
+  // Only a reply that opens with agy's marker: a reply that quotes it (from a file it read) is no failure.
+  failureIn: (text) => /^\s*⚠ agent executor error:\s*([\s\S]+)/.exec(text)?.[1]?.trim() ?? null,
   // In the desktop app the server runs inside Electron, whose binary runs the hook script as Node only with this set.
   env: (): Record<string, string> => (process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
 };

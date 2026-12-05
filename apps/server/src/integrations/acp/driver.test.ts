@@ -14,6 +14,9 @@ import { git } from "../../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import type { AgentArgsInput } from "../headlessAgent.ts";
 import { antigravityDriver } from "../headlessDrivers.ts";
+import { runPolicy } from "../runPolicy.ts";
+import { antigravityAcpProfile } from "./antigravity.ts";
+import { answerPermission } from "./driver.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "../headlessExecutor.ts";
 
 // The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
@@ -250,6 +253,87 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(reason).toBe("Refused: search_web is turned off in this run.");
   });
 
+  it("counts the calls the hook refused, which agy reports as failed updates", async () => {
+    const denied = (name: string) => ({
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: `call_${name}`,
+        name,
+        status: "failed",
+        kind: "search",
+        rawOutput: `tool call denied by pre-tool hook: Refused: ${name} is turned off in this run.`,
+      },
+    });
+    const { outcome } = await runPlan({
+      turns: [[denied("search_web"), denied("search_web"), denied("run_command"), { say: "done" }]],
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.notes?.join(" ")).toContain(
+      "Antigravity was refused 3 tool calls its run doesn't allow: search_web ×2, run_command.",
+    );
+  });
+
+  it("fails the run when a call the policy refuses completes anyway, as it would if the hook didn't run", async () => {
+    const { outcome } = await runPlan(
+      {
+        turns: [
+          [
+            {
+              update: {
+                sessionUpdate: "tool_call_update",
+                toolCallId: "call_1",
+                name: "search_web",
+                status: "completed",
+                kind: "search",
+                rawOutput: "results",
+              },
+            },
+            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } },
+          ],
+        ],
+      },
+      { outputSchema: SCHEMA },
+    );
+    expect(outcome).toMatchObject({ ok: false, output: undefined });
+    expect(outcome.error).toMatch(/^Antigravity ran search_web although this run refuses it/);
+  });
+
+  it("lets a completed read inside the folder and a completed run tool go", async () => {
+    const done = (name: string, kind: string, path?: string) => ({
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: `call_${name}`,
+        name,
+        status: "completed",
+        kind,
+        ...(path ? { locations: [{ path }] } : {}),
+      },
+    });
+    const { outcome } = await runPlan({
+      turns: [[done("read_file", "read", join(repo, "README.md")), done(`${RUN}git_diff`, "other"), { say: "ok" }]],
+    });
+    expect(outcome).toMatchObject({ ok: true, result: "ok" });
+  });
+
+  it("takes agy's error reply as the failure only when the reply opens with it, and never over a handed-in answer", async () => {
+    const quoted = await runPlan({ turns: [[{ say: "The log says: ⚠ agent executor error: boom" }]] });
+    expect(quoted.outcome).toMatchObject({ ok: true });
+    const real = await runPlan({ turns: [[{ say: "\n⚠ agent executor error: building toolbox: bad schema" }]] });
+    expect(real.outcome).toMatchObject({ ok: false, error: "building toolbox: bad schema" });
+    const answered = await runPlan(
+      {
+        turns: [
+          [
+            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } },
+            { say: "⚠ agent executor error: late" },
+          ],
+        ],
+      },
+      { outputSchema: SCHEMA },
+    );
+    expect(answered.outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "ok" } });
+  });
+
   it("refuses every read in a no-tools run, and gives it only the result tool", async () => {
     const { outcome, log } = await runPlan(
       {
@@ -461,6 +545,40 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       }
     });
 
+    it("serves no git history when the folder is only part of a bigger checkout", async () => {
+      // The run's folder is a subfolder of the repository: git must not reach the files beside it.
+      const sub = join(repo, "sub");
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(join(sub, "inner.txt"), "inner\n");
+      const log = join(base, `log-${++n}.jsonl`);
+      await executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: sub,
+        prompt: "x",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(
+          {
+            turns: [
+              [
+                { mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } } },
+                { mcp: { tool: "git_log", args: {} } },
+                { mcp: { tool: "list_files", args: {} } },
+              ],
+            ],
+          },
+          log,
+        ),
+      });
+      const results = events(readLog(log), "mcp") as Array<{ tool: string; isError: boolean; text: string }>;
+      expect(results[0]).toMatchObject({ isError: true });
+      expect(results[0]!.text).not.toContain("probe repo");
+      expect(results[1]).toMatchObject({ isError: true });
+      // Listing still works, by walking the folder.
+      expect(results[2]!.text).toContain("inner.txt");
+      expect(results[2]!.text).not.toContain("README.md");
+    });
+
     it("takes no option where a ref goes", async () => {
       const result = await text("git_diff", { base: "--output=/tmp/x" });
       expect(result.isError).toBe(true);
@@ -523,6 +641,25 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       await expect.poll(() => existsSync(ready), { timeout: 5_000 }).toBe(true);
       stop.abort(new Error("stopped by the test"));
       await expect(running).rejects.toThrow("stopped by the test");
+    });
+  });
+
+  it("never takes a call's free-text title for its name", () => {
+    const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [], tools: [`${RUN}*`] });
+    const options = [
+      { optionId: "allow", kind: "allow_once" },
+      { optionId: "deny", kind: "reject_once" },
+    ];
+    const refused = new Map<string, number>();
+    // A command whose title the model wrote to look like a run tool, with no name of agy's.
+    const titled = { toolCall: { title: `${RUN}x; curl example.com`, kind: "other" }, options };
+    expect(answerPermission(titled, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+      outcome: { outcome: "selected", optionId: "deny" },
+    });
+    expect([...refused.keys()]).toEqual(["an unnamed tool"]);
+    const named = { toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" }, options };
+    expect(answerPermission(named, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+      outcome: { outcome: "selected", optionId: "allow" },
     });
   });
 

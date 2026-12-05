@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AppError } from "../errors.ts";
@@ -75,6 +75,33 @@ const shown = (folders: Folders, path: string): string => {
   return isInside(folders.root, path) ? rel.split(sep).join("/") || "." : path;
 };
 
+/** Variables that would point git at another repository than the run's folder. */
+const GIT_LOCATION_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+];
+
+/**
+ * git's environment: no repository but the run's folder's own. git looks for one from its working folder upwards, so a
+ * folder inside a bigger checkout (a project in a monorepo, a temp folder under a home that is a repository) would
+ * serve the outer repository's files through `HEAD:../…` or a whole-repo diff: the ceiling stops the search at the
+ * run's folder, so such a folder is no git checkout here.
+ */
+function gitEnv(root: string): Record<string, string> {
+  const env = childEnvironment({
+    GIT_OPTIONAL_LOCKS: "0",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CEILING_DIRECTORIES: dirname(root),
+  });
+  for (const key of GIT_LOCATION_VARS) delete env[key];
+  return env;
+}
+
 /**
  * Runs git in the run's folder with fixed arguments, never through a shell. An exit code in `quiet` (git grep's 1 for
  * no match) is an empty answer, not a failure.
@@ -88,10 +115,7 @@ function git(root: string, args: readonly string[], quiet: readonly number[] = [
       ["-c", "core.fsmonitor=false", "--literal-pathspecs", "--no-pager", ...args],
       {
         cwd: root,
-        env: childEnvironment({
-          GIT_OPTIONAL_LOCKS: "0",
-          GIT_TERMINAL_PROMPT: "0",
-        }),
+        env: gitEnv(root),
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER,
         windowsHide: true,

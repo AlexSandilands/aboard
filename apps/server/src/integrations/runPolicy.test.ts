@@ -66,6 +66,10 @@ describe("the run permission policy", () => {
       ["a run tool", req(`${RUN}pr_diff`, "other"), true, false],
       ["the result tool", req(`${RUN}submit_result`, "other"), true, true],
       ["another server's tool", req("mcp_github_create_issue", "other"), false, false],
+      ["a run tool's name on a command", req(`${RUN}git_diff`, "execute"), false, false],
+      ["a run tool's name on a write", req(`${RUN}submit_result`, "edit", join(repo, "a")), false, false],
+      ["a run tool's name on a read outside", req(`${RUN}x`, "read", join(outside, "secret.txt")), false, false],
+      ["a call with no name", req("an unnamed tool", "other"), false, false],
     ];
     for (const [what, request, readOnlyAllows, noneAllows] of table) {
       expect(judge(readOnly, request).allow, `read-only: ${what}`).toBe(readOnlyAllows);

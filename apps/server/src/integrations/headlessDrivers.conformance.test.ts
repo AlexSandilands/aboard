@@ -450,13 +450,11 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       expect(results).toEqual(missing.map((need) => ({ need, ok: false })));
     });
 
-    it.runIf(!driver.capabilities.readOnly && harness === "antigravity")(
-      "refuses read-only and no-tools runs directly in the driver",
-      () => {
-        expect(() => driver.args?.(baseInput({ access: "read-only" }))).toThrow("read-only");
-        expect(() => driver.args?.(baseInput({ access: "none" }))).toThrow("no-tools");
-      },
-    );
+    it.runIf(driver.runs !== undefined)("print mode refuses the runs its conversation path takes", () => {
+      const taken = (["read-only", "none"] as const).filter((access) => driver.runs?.(baseInput({ access })));
+      expect(taken.length).toBeGreaterThan(0);
+      for (const access of taken) expect(() => driver.args?.(baseInput({ access }))).toThrow("over ACP");
+    });
   });
 });
 
