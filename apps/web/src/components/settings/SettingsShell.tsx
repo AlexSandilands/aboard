@@ -37,6 +37,7 @@ import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
 import { SettingsScopeSentence } from "./SettingsScope";
 import { SettingsSearch } from "./SettingsSearch";
+import { shownProviders } from "./providers.logic";
 import type { SettingsIndexEntry } from "./settingsIndex.logic";
 import {
   isEditorPath,
@@ -167,28 +168,30 @@ function SettingsRail() {
                       <span className={cn("truncate", !expanded && "max-md:sr-only")}>{group.label}</span>
                     </SidebarMenuButton>
                     <SidebarMenuSub className={cn("mt-0.5 mb-1.5", !expanded && "max-md:hidden")}>
-                      {visibleSections(group, providers, desktopBridge() !== null).map((section) => (
-                        <SidebarMenuSubItem key={section.id}>
-                          <SidebarMenuSubButton
-                            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the label is the children useRender merges in
-                            render={<button type="button" />}
-                            size="sm"
-                            className="w-full text-sidebar-muted-foreground data-[active=true]:text-sidebar-foreground"
-                            isActive={here && !inEditor && active === section.id}
-                            onClick={() => go(section.id, group.id)}
-                          >
-                            <span>{section.label}</span>
-                            {countOf(section.id) > 0 ? (
-                              <span
-                                aria-label={`${countOf(section.id)} open`}
-                                className="ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums"
-                              >
-                                {countOf(section.id)}
-                              </span>
-                            ) : null}
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                      ))}
+                      {visibleSections(group, providers && shownProviders(providers), desktopBridge() !== null).map(
+                        (section) => (
+                          <SidebarMenuSubItem key={section.id}>
+                            <SidebarMenuSubButton
+                              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the label is the children useRender merges in
+                              render={<button type="button" />}
+                              size="sm"
+                              className="w-full text-sidebar-muted-foreground data-[active=true]:text-sidebar-foreground"
+                              isActive={here && !inEditor && active === section.id}
+                              onClick={() => go(section.id, group.id)}
+                            >
+                              <span>{section.label}</span>
+                              {countOf(section.id) > 0 ? (
+                                <span
+                                  aria-label={`${countOf(section.id)} open`}
+                                  className="ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums"
+                                >
+                                  {countOf(section.id)}
+                                </span>
+                              ) : null}
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ),
+                      )}
                     </SidebarMenuSub>
                   </SidebarMenuItem>
                 );

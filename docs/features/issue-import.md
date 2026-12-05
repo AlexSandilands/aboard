@@ -42,9 +42,9 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   read-only and isolated (`codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
   --disable apps --ephemeral --output-schema <file>`, [Headless drivers](autopilot.md#headless-drivers)), in an empty
   folder of its own (Codex reads an `AGENTS.md` from where it runs, so not the shared temp folder). Its sandbox can
-  still read local files, so it runs only when the user chose Codex. The [warning](autopilot.md#capability-warnings)
-  is in the picker, where it also says ticket imports then fail, and in the server log: an import has no run note to
-  carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
+  still read local files, so its untrusted lockdown is relaxed: it runs like any other provider, and its
+  [note](autopilot.md#lockdown-notes) is on its Providers entry, in the picker (which also says ticket imports don't
+  run on it) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
 - **Ticket.** Only the model can read it, through the user's own MCP server for its system, so the run keeps the user's
   MCP configuration (no `--strict-mcp-config`). It runs in the temp folder, not the project's: the project's
@@ -218,7 +218,7 @@ import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 
 The import is the `issueImport` operation ([Autopilot's Models](autopilot.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
-lock a run down to read untrusted input: Claude Code, or Codex with a warning when the user chose it. A ticket also
+lock a run down to read untrusted input: Claude Code, or Codex with its note. A ticket also
 needs tool rules (`IMPORT_TICKET_NEEDS`), which only Claude Code follows. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
 its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents → Operations, whose line says

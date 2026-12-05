@@ -14,6 +14,8 @@ import {
   MODEL_TIERS,
   NOTIFICATION_KINDS,
   OPERATIONS,
+  ProviderId,
+  providerOffered,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "./keybindings.logic";
@@ -340,7 +342,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "tasks.new-tasks.import-enabled",
     "Fill in imported tasks",
-    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and Claude Code fills in its description.",
+    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills in its description.",
     ["issue import", "ticket", "github issue", "claude", "autofill"],
   ),
   draft(
@@ -378,8 +380,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "tasks.review.board-reviewer",
     "Board reviewer",
-    "When no agent reviews a round, the board runs Claude Code headless to review it.",
-    ["local review", "headless", "claude", "fallback", "automatic"],
+    "When no agent reviews a round, the board runs an agent headless to review it.",
+    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
   ),
   draft(
     "tasks.review.budget",
@@ -829,7 +831,7 @@ function generated(): Draft[] {
         "suggested model",
         "t3 code model",
         "claude code model",
-        "copilot model",
+        "codex model",
         "--model",
         "--effort",
         "session model",
@@ -918,6 +920,15 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "autopilot.limits.variables",
 ]);
 
+/**
+ * A row of a provider the board doesn't offer (the Copilot CLI, ADR 0022): its settings aren't on the page, so search
+ * and the settings Ask never list them.
+ */
+export function ofHiddenProvider(id: string): boolean {
+  const provider = ProviderId.safeParse(/^agents\.providers\.([^.]+)\./.exec(id)?.[1]);
+  return provider.success && !providerOffered(provider.data);
+}
+
 /** Every sub-section, card and row of the settings page, in page order. */
 export function settingsIndex(): SettingsIndexEntry[] {
   const sections: SettingsIndexEntry[] = SETTINGS_GROUPS.flatMap((group) =>
@@ -934,9 +945,9 @@ export function settingsIndex(): SettingsIndexEntry[] {
       foldedIn: null,
     })),
   );
-  const rows = [...WRITTEN, ...generated()].map((entry) =>
-    resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry),
-  );
+  const rows = [...WRITTEN, ...generated()]
+    .filter((entry) => !ofHiddenProvider(entry.id))
+    .map((entry) => resolve(CARD_IDS.has(entry.id) ? { ...entry, kind: "card" } : entry));
   const order = new Map(SETTINGS_GROUPS.flatMap((g) => g.sections).map((s, i) => [s.id, i] as const));
   // A stable sort: within a sub-section, the section itself first, then its entries as written above.
   return [...sections, ...rows].sort(

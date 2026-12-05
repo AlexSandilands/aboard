@@ -13,7 +13,7 @@ import { runStructured } from "./structuredRun.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
 // GitHub issues are fetched by the board and put in the prompt, so the run needs no tools at all: Claude Code gets none,
-// Codex runs read-only and held apart from the user's setup, with a warning (it can still read local files). A ticket
+// Codex runs read-only and held apart from the user's setup, with its lockdown note (it can still read local files). A ticket
 // is read by the run itself, through the user's own MCP server and the tools its ticket system lists, which only
 // Claude Code's tool rules can hold it to.
 

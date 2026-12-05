@@ -2139,28 +2139,30 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 | ------------------------------------------------- | ----------- | -------------- | ----------- | ----------- |
 | Structured output (`outputSchema`)                | yes         | yes            | no          | yes         |
 | Isolated read-only run (`readOnly`)               | yes         | yes            | no          | no          |
-| Untrusted-input lockdown (`untrusted`)            | yes         | no, warns      | no          | no          |
+| Untrusted-input lockdown (`untrusted`)            | yes         | relaxed        | no          | no          |
 | No tools (`access: "none"`)                       | yes         | no             | no          | no          |
 | Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          | no          |
 | Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | no          |
 | Spending cap (`budgetUsd`) and cost               | yes         | no             | no          | no          |
 | Session id given up front                         | yes         | no             | yes         | no          |
 
-Each "yes" for Codex was checked against codex-cli 0.166.0, and each Antigravity cell against agy 1.5.19; the findings
-are below. "No, warns": Codex has every other
-part of the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission
-profile could, see below; #293 would use one), so an operation that reads text anyone can write runs on it only
-when the user chose it, with a warning ([Warnings](#capability-warnings)).
+Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or relaxed, which carries the note a
+user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
+0.173.0, and each Antigravity cell against agy 1.5.19; the findings are below. "Relaxed": Codex has every other part of
+the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
+could, see below; #293 would use one). The Copilot CLI's column is its driver's: the board doesn't offer it
+([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
   provider when it can do what the run needs, else the first in the user's Providers order that can. A run that needs
   what only Claude Code can do (a no-tools digest, tool rules, the full untrusted lockdown, or an editing run with no
   task, which has no worktree and so no push guard) runs on Claude Code, and its detail says why; with Claude Code not
   added, it fails with the reason instead. Codex also runs the structured operations on the user's own input (the
-  [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and, when the user chooses it, those that read
-  text anyone can write (PR review, GitHub [issue import](issue-import.md)), with a [warning](#capability-warnings).
-  Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom automations on a
-  task). The Copilot CLI runs only edit and plain read-only runs. Every operation goes through the shared
+  [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and those that read text anyone can write
+  (PR review, GitHub [issue import](issue-import.md), project checklists), with its [note](#lockdown-notes), like any
+  other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
+  automations on a task). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
+  offer it. Every operation goes through the shared
   `HeadlessExecutor` (and `headlessDriverFor`): the Autopilot runner, the board reviewer (`headlessReview.ts`), Ask
   (`settingsAsk.ts`), project checklists (`projectChecklist.ts`) and issue import (`headlessImport.ts`, through
   `structuredRun.ts`).
@@ -2168,7 +2170,8 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   `outputSchema` and `readOnly` (isolated read-only, for the user's own diff or question); PR review needs
   `outputSchema`, `untrusted` and `runTools`; issue import needs `outputSchema` and `untrusted` for a GitHub issue (its
   text is in the prompt) and `toolRules` on top for a ticket (`IMPORT_TICKET_NEEDS`: it reads through the user's own
-  MCP servers). `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *warned*.
+  MCP servers). `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *relaxed*
+  (it runs it, with the grade's note).
 - **Structured output on Codex:** `--output-schema <file>`. Checked on codex-cli 0.166.0: Codex sends the schema as an
   OpenAI strict response format and holds the answer to it (asked for an enum value outside the schema and extra
   fields, it returned a conforming object). Strict mode refuses a schema whose objects don't say
@@ -2184,8 +2187,25 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
   (`web__run`) and, once the shell is off, the hosted `codex_apps` connector. Claude Code's isolated read-only run is
   its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
-- **Codex can't confine reads** with `--sandbox read-only`, so it lacks `untrusted`: that sandbox read a file outside
-  the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
+- **Re-checked on codex-cli 0.173.0** (2026-12-05), each in an empty folder with a scratch `CODEX_HOME` holding only a
+  copy of the login, using the isolated read-only arguments above (`--sandbox read-only --ignore-user-config
+  --ignore-rules -c web_search="disabled" --disable apps --ephemeral`):
+  - *Structured output:* with a schema allowing only `{"color": "red" | "green"}` and a prompt asking for `"purple"`
+    plus an extra field, it answered `{"color":"red"}`.
+  - *Read-only:* `echo hi > made.txt` failed with `Read-only file system`, `apply_patch` was rejected ("writing is
+    blocked by read-only sandbox"), and `curl https://example.com` couldn't resolve the host. `cat` of a file outside
+    the working folder still printed it: reads aren't confined, so `untrusted` stays relaxed.
+  - *Run tools:* pointed at a local MCP server with `-c mcp_servers.<name>.url=… bearer_token_env_var=…
+    default_tools_approval_mode="approve"`, it called the server's tool (an `mcp_tool_call` item, no approval asked)
+    with the bearer token from the variable on every request, and answered from its result.
+  - *Isolation:* a stdio server named in the scratch `config.toml` (a command that touches a marker file) wasn't
+    started with `--ignore-user-config` and was started without it.
+  - *No tools:* still no. With `--disable shell_tool --disable unified_exec --disable view_image --disable
+    multi_agent --disable image_generation --disable sleep_tool --disable tool_suggest` the shell was gone and a read
+    outside the folder failed, but code-mode `exec` (with `apply_patch` and MCP resource reads inside it) and the
+    `spawn_agent` subagent tools remained.
+- **Codex can't confine reads** with `--sandbox read-only`, so its `untrusted` is only relaxed
+  ([Lockdown notes](#lockdown-notes)): that sandbox read a file outside the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
   codex-cli 0.173.0 (2026-12-03, Linux, by hand with a scratch `CODEX_HOME`; #291), with a marker file in `~/.cache`
   reached through symlinks in the working folder (named directly, the model refused on its own and never called the
   tool):
@@ -2327,22 +2347,26 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
 - **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
-#### Capability warnings
+#### Lockdown notes
 
-A provider that has the isolated read-only run but not the untrusted lockdown (Codex) meets `untrusted` with a
-warning rather than not at all (`checkNeeds` puts it under `warned`, `needsWarning` gives the text: it can't confine
-its file reads, so text anyone can write could make it leak local files into what it returns, such as a review the
-board then posts):
+A capability graded relaxed counts like a full one ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)):
+the provider runs the operation by itself, with nothing for the user to accept or choose. Codex's `untrusted` is
+relaxed: it has the isolated read-only run but can't confine its file reads, so text anyone can write (a pull request,
+an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
+The grade's note says so, in plain words, wherever it matters:
 
-- **Never a fallback.** `resolveOperationModel` falls back only to providers with nothing missing and nothing warned.
-  With none, it refuses, and says which provider could run it with a warning if the user chose it.
-- **Only when chosen for the operation:** a typed model on that provider, at any level, or a tier or custom model
-  whose preferred provider it is, set for this operation (on the task, the project, the automation or the Models
-  page). A tier that is only the operation's default, or the task's own model, was chosen for other work: its
-  preferred provider is passed over like any other with a warning, and the note says why.
-- **Said where it runs:** `ResolvedModel.warning`, also appended to `note`, so a run's detail repeats it; an import
-  logs it. The [picker](#models) shows the provider with a warning dot and its tooltip, the warning under its list, and
-  ", with a warning" on a tier that resolves to it; a provider with a need missing stays greyed out with the reason.
+- **On the provider:** its entry in Settings → Agents → Providers shows the note (`relaxedNotes`, `providerNotes`).
+  Nothing to accept or switch.
+- **In the picker:** the provider is offered like any other, with a dot, a tooltip and the note under its list
+  (`providerWarning`), and a tier that resolves to it reads ", with a note".
+- **On the run:** `needsNote` gives it, `resolveOperationModel` puts it in `ResolvedModel.warning` and `note`, so an
+  Autopilot run's detail (a PR review's included) repeats it, and issue import and project checklists log it.
+- **No preference.** Fallbacks follow the user's Providers order only. A fully locked-down provider isn't tried first
+  for runs that read strangers' text (Alex, 2026-12-03). Someone with Codex above Claude Code in that order has PR
+  review, issue import and project checklists run on Codex.
+
+The only thing a user would ever be asked to accept is bypass mode: a provider that can cover everything only by
+running work that isn't an edit with its permissions off. No provider needs that, so there is no acceptance screen.
 
 #### Run tools
 
@@ -2528,15 +2552,15 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Task runs (`taskRun`), PR fix (`prFix`)      | inherit | edit                                     |
 | New sessions, terminal and T3 (`launch`)     | inherit | nothing                                  |
 | Reviewer subagent (`reviewer`)               | inherit | nothing (it is a line in the brief)      |
-| Board reviewer (`boardReviewer`)             | standard | structured output, tool rules           |
+| Board reviewer (`boardReviewer`)             | standard | structured output, isolated read-only   |
 | PR review (`prReview`)                       | standard | structured output, untrusted lockdown, run tools |
 | Orchestrate (`orchestrate`)                  | standard | untrusted lockdown, tool rules, run tools |
 | Improve automations (`improve`)              | deep    | untrusted lockdown, tool rules           |
 | Digest (`digest`)                            | light   | no tools                                 |
 | Custom agents on a task (`customTask`)       | inherit | edit                                     |
 | Custom agents without a task (`customDetached`) | light | nothing                                 |
-| Issue import (`issueImport`)                 | light   | structured output, tool rules            |
-| Ask (`ask`)                                  | light   | structured output, no tools              |
+| Issue import (`issueImport`)                 | light   | structured output, untrusted lockdown (and tool rules for a ticket) |
+| Ask (`ask`)                                  | light   | structured output, isolated read-only    |
 | Project checklists (`projectChecklist`)      | light   | structured output, untrusted lockdown    |
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
@@ -2556,12 +2580,12 @@ each with what it needs from the provider and a default that is a tier or inheri
 A choice naming a custom model that was since deleted is passed over with a note, and the next level decides.
 
 **Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
-returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with a
-[warning](#capability-warnings); Copilot CLI and Antigravity have no run tools, so the Model field's picker greys
-them out for `prReview`, and a reviewer typed for one fails its run with the reason while the other reviewers go on.
+returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with its
+[note](#lockdown-notes); Antigravity has no run tools, so the Model field's picker greys
+it out for `prReview`, and a reviewer typed for it fails its run with the reason while the other reviewers go on.
 
-**Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only providers the user added
-and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
+**Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
+user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
 asks on top: `driverNeeds` in `integrations/headlessDrivers.ts`) count:
 
 - A typed model runs on its own provider, with its effort when that CLI takes it. If that provider isn't on, or can't
@@ -2571,10 +2595,11 @@ asks on top: `driverNeeds` in `integrations/headlessDrivers.ts`) count:
   model for it, else on the first that counts, on the CLI's default model. A CLI model comes with its effort; when a
   tier has no CLI model for a provider, its T3 model stands in when T3 files it under that provider
   (`t3InstanceHarness`: `claude…`, `codex…`, `copilot…`/`github…`, `antigravity…`), with no effort.
-- A provider that meets the needs only with a [warning](#capability-warnings) counts for a typed model on it and as
-  the preferred provider of a tier or custom model chosen for the operation, never as a fallback or through a default.
+- A provider that meets a need only in part (a relaxed grade, with its [note](#lockdown-notes)) counts like any
+  other: for a typed model, as a preferred provider and as a fallback, in the user's Providers order.
+- A provider the board doesn't offer (the Copilot CLI) never counts: a stored entry reads as off.
 - No provider counts: the operation refuses with the reason ("Ask needs a provider that can return structured output
-  and run with no tools; add one in Settings → Agents → Providers"). It never runs something else quietly. The refusal is the
+  and run read-only, apart from your own setup; add one in Settings → Agents → Providers"). It never runs something else quietly. The refusal is the
   Ask error, the issue-import failure, the board review round's error and the Autopilot run's failure.
 
 Every fallback (another provider, no model for it, a deleted custom model) goes in the run's detail, with a

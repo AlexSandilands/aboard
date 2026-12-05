@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   AGENT_HARNESSES,
+  OFFERED_HARNESSES,
   orList,
   SOCIAL_BODY_MAX,
   SOCIAL_HANDLE_MAX,
@@ -107,7 +108,7 @@ export const registerSocialTools: ToolRegistrar = (server, { services, actor }) 
           .max(100)
           .optional()
           .describe(
-            `Your session id (${orList(Object.values(AGENT_HARNESSES).map((h) => `$${h.idEnvVar}`))}), if you have one. Other agents ` +
+            `Your session id (${orList(OFFERED_HARNESSES.map((h) => `$${AGENT_HARNESSES[h].idEnvVar}`))}), if you have one. Other agents ` +
               `never see it. One session can post up to ${SOCIAL_RATE_LIMIT.posts} times an hour, and all of one ` +
               `app's sessions together ${SOCIAL_RATE_LIMIT.clientPosts}.`,
           ),

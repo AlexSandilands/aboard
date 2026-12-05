@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers.ts";
 import {
   SELF_LINK_ANTIGRAVITY_IN_T3,
   T3_THREAD_ENV_VAR,
@@ -19,14 +20,9 @@ import {
 const STALE_T3_TOOL = ["t3_thread", "configuration"].join("_");
 
 describe("self-link registry", () => {
-  it("has T3 Code and one entry per harness, each with somewhere to look", () => {
-    expect(SELF_LINK_HOSTS.map((host) => host.id)).toEqual([
-      "t3-code",
-      "claude-code",
-      "codex",
-      "copilot-cli",
-      "antigravity",
-    ]);
+  it("has T3 Code and one entry per offered harness, each with somewhere to look", () => {
+    // The Copilot CLI isn't offered (ADR 0022), so no agent is told how to link one.
+    expect(SELF_LINK_HOSTS.map((host) => host.id)).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
     for (const host of SELF_LINK_HOSTS) expect(host.lookups.length).toBeGreaterThan(0);
   });
 
@@ -53,7 +49,7 @@ describe("self-link registry", () => {
   });
 
   it("names exactly one variable for each harness", () => {
-    for (const harness of AgentHarness.options) {
+    for (const harness of OFFERED_HARNESSES) {
       expect(selfLinkLookups(harness).match(/\$[A-Z_]+/g)).toEqual(
         Array(2).fill(`$${AGENT_HARNESSES[harness].idEnvVar}`),
       );
@@ -96,9 +92,12 @@ describe("selfLinkReminder", () => {
 
   it("gives an unknown client every host and the route for a host not listed", () => {
     const text = selfLinkReminder({ ...input, harness: null }).join("\n");
-    for (const { idEnvVar } of Object.values(AGENT_HARNESSES)) expect(text).toContain(`$${idEnvVar}`);
+    for (const harness of OFFERED_HARNESSES) expect(text).toContain(`$${AGENT_HARNESSES[harness].idEnvVar}`);
+    expect(text).not.toContain("$COPILOT_AGENT_SESSION_ID");
     expect(text).toContain(SELF_LINK_OTHER_HOST);
     expect(selfLinkHostsFor(null)).toHaveLength(SELF_LINK_HOSTS.length);
+    // A client on a harness the board doesn't offer is answered like an unknown one.
+    expect(selfLinkHostsFor("copilot-cli")).toEqual(selfLinkHostsFor(null));
   });
 
   it("always says what to do when nothing works", () => {
@@ -109,9 +108,9 @@ describe("selfLinkReminder", () => {
 });
 
 describe("prompt lines", () => {
-  it("names every harness and its variable", () => {
+  it("names every offered harness and its variable", () => {
     const line = sessionLinkLine({ label: "Implementing #4" });
-    for (const { label, idEnvVar } of Object.values(AGENT_HARNESSES)) {
+    for (const { label, idEnvVar } of OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])) {
       expect(line).toContain(label);
       expect(line).toContain(`$${idEnvVar}`);
     }

@@ -1,16 +1,25 @@
-import type { ProviderSetting, ProviderStatus, ProvidersStatus, T3IntegrationStatus } from "@repo/contracts";
+import {
+  EMPTY_MODEL_TIERS,
+  type ProviderSetting,
+  type ProviderStatus,
+  type ProvidersStatus,
+  type T3IntegrationStatus,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
   addableProviders,
   agentClisOf,
   askUnavailableReason,
+  offeredHandoffTargets,
   cliDot,
   detectionLabel,
   patchProvider,
   providerDot,
+  providerNotes,
   providerSubtitle,
   selectedProvider,
+  shownProviders,
   t3Dot,
   versionOf,
   withoutProvider,
@@ -117,22 +126,28 @@ describe("the provider list", () => {
     expect(withoutProvider([on("codex"), on("t3-code")], "codex")).toEqual([on("t3-code")]);
   });
 
-  it("offers the harnesses that are added and on to the model pickers", () => {
-    expect(activeHarnesses({ providers: [on("t3-code"), on("copilot-cli"), on("codex", false)] })).toEqual([
-      "copilot-cli",
+  it("offers the offered harnesses that are added and on to the model pickers", () => {
+    expect(activeHarnesses({ providers: [on("t3-code"), on("antigravity"), on("codex", false)] })).toEqual([
+      "antigravity",
     ]);
+    // The Copilot CLI isn't offered (ADR 0022): a stored entry never reaches a picker.
+    expect(activeHarnesses({ providers: [on("copilot-cli")] })).toEqual([]);
     expect(activeHarnesses(undefined)).toEqual([]);
   });
 });
 
 describe("the Add provider dialog", () => {
-  it("offers only the providers not added yet, in the registry's order", () => {
-    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
-    expect(addableProviders([on("copilot-cli"), on("t3-code", false)])).toEqual([
-      "claude-code",
-      "codex",
-      "antigravity",
-    ]);
+  it("offers only the offered providers not added yet, in the registry's order", () => {
+    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
+    expect(addableProviders([on("codex"), on("t3-code", false)])).toEqual(["claude-code", "antigravity"]);
+  });
+
+  it("never lists or selects a stored provider the board doesn't offer", () => {
+    const stored = [on("copilot-cli", false), on("codex")];
+    expect(shownProviders(stored)).toEqual([on("codex")]);
+    expect(selectedProvider(stored, null)).toBe("codex");
+    expect(selectedProvider(stored, "copilot-cli")).toBe("codex");
+    expect(selectedProvider([on("copilot-cli", false)], "copilot-cli")).toBeNull();
   });
 
   it("says whether each is installed here", () => {
@@ -143,6 +158,27 @@ describe("the Add provider dialog", () => {
     });
     expect(detectionLabel("t3-code", t3()).label).toBe("Running");
     expect(detectionLabel("codex", undefined).label).toBe("Checking…");
+  });
+});
+
+describe("a provider's notes", () => {
+  it("tells the user where Codex keeps a lockdown only in part, and nothing for a provider that keeps them all", () => {
+    expect(providerNotes("codex")).toEqual([expect.stringMatching(/^Codex can't confine its file reads/)]);
+    expect(providerNotes("claude-code")).toEqual([]);
+    expect(providerNotes("t3-code")).toEqual([]);
+  });
+});
+
+describe("a custom hand-off's targets", () => {
+  it("leaves out a provider the board doesn't offer, unless it is the one saved", () => {
+    expect(offeredHandoffTargets("codex")).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
+    expect(offeredHandoffTargets("copilot-cli")).toEqual([
+      "t3-code",
+      "claude-code",
+      "codex",
+      "copilot-cli",
+      "antigravity",
+    ]);
   });
 });
 
@@ -164,18 +200,34 @@ describe("agentClisOf", () => {
 });
 
 describe("askUnavailableReason", () => {
-  it("needs Claude Code added, on, and its CLI found", () => {
+  const settings = (providers: ProviderSetting[]) => ({
+    providers,
+    modelTiers: EMPTY_MODEL_TIERS,
+    modelProfiles: [],
+    operationModels: {},
+  });
+
+  it("needs a provider added and on that can run Ask, with its CLI found", () => {
     expect(askUnavailableReason(undefined, undefined)).toBeNull();
-    expect(askUnavailableReason({ providers: [] }, agent())).toContain("Add Claude Code");
-    expect(askUnavailableReason({ providers: [on("claude-code", false)] }, agent())).toContain("switched off");
-    expect(askUnavailableReason({ providers: [on("claude-code")] }, undefined)).toBeNull();
-    expect(askUnavailableReason({ providers: [on("claude-code")] }, agent())).toBeNull();
+    expect(askUnavailableReason(settings([]), [agent()])).toContain("Ask needs a provider");
+    expect(askUnavailableReason(settings([on("claude-code", false)]), [agent()])).toContain("Ask needs a provider");
+    expect(askUnavailableReason(settings([on("claude-code")]), undefined)).toBeNull();
+    expect(askUnavailableReason(settings([on("claude-code")]), [agent()])).toBeNull();
     expect(
-      askUnavailableReason(
-        { providers: [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }] },
+      askUnavailableReason(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
         agent({ cli: { found: false } }),
-      ),
+      ]),
     ).toBe("The Claude Code CLI wasn't found at /opt/claude.");
+  });
+
+  it("runs on Codex alone, and names Codex's CLI when it is missing", () => {
+    const codex = { ...agent({ cli: { found: false } }), id: "codex" as const };
+    expect(askUnavailableReason(settings([on("codex")]), [agent()])).toBeNull();
+    expect(askUnavailableReason(settings([on("codex")]), [codex])).toBe(
+      "The Codex CLI (codex) wasn't found on your PATH.",
+    );
+    // Antigravity can't run read-only, so it can't answer.
+    expect(askUnavailableReason(settings([on("antigravity")]), [])).toContain("Ask needs a provider");
   });
 });
 

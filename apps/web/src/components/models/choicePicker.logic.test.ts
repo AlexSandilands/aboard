@@ -89,20 +89,20 @@ describe("choicePickerModel", () => {
     expect(choicePickerModel(input({ op: "taskRun" })).tabs.find((t) => t.id === "codex")!.disabledReason).toBeNull();
   });
 
-  it("offers a provider that only partly locks down, marked with its warning", () => {
+  it("offers a provider that only partly locks down like any other, marked with its note", () => {
     const pr = choicePickerModel(input({ op: "prReview" }));
     const codex = pr.tabs.find((t) => t.id === "codex")!;
     expect(codex.disabledReason).toBeNull();
     expect(codex.warning).toBe(
-      "Codex can't confine its file reads, so text anyone can write (a pull request, an issue) could make it leak local files into what it returns. It runs PR review only when you choose it.",
+      "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     );
     expect(pr.tabs.find((t) => t.id === "claude-code")!.warning).toBeNull();
-    // Chosen for issue import, Codex can't read tickets, and the warning says so.
+    // For issue import, Codex can't read tickets, and the note says so.
     expect(choicePickerModel(input({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
       /Ticket imports need tool rules, which Codex can't follow/,
     );
-    // The deep tier prefers Codex, so choosing it runs there, with the warning.
-    expect(pr.rows.find((r) => r.key === "tier:deep")?.detail).toMatch(/^Codex · .*, with a warning$/);
+    // The deep tier prefers Codex, so it runs there, with the note.
+    expect(pr.rows.find((r) => r.key === "tier:deep")?.detail).toMatch(/^Codex · .*, with a note$/);
     // The user's own task diff: Codex runs the board reviewer without one.
     expect(choicePickerModel(input()).tabs.find((t) => t.id === "codex")).toMatchObject({
       disabledReason: null,

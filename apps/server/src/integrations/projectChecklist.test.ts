@@ -65,6 +65,31 @@ const generated = async (h: ReturnType<typeof setup>["h"], id: string) => {
 };
 
 describe("a project's checklist from its repository", () => {
+  it("runs on Codex alone, with its note in the log", async () => {
+    const jobs: AgentJob[] = [];
+    const warnings: string[] = [];
+    const answer = JSON.stringify({ checks: [row()] });
+    const runAgent: RunAgent = (job) => {
+      jobs.push(job);
+      return Promise.resolve(
+        [
+          JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+          JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: answer } }),
+          JSON.stringify({ type: "turn.completed" }),
+        ].join("\n"),
+      );
+    };
+    const log = { info: () => {}, warn: (m: string) => warnings.push(m), error: () => {} };
+    const h = createTestHarness({ integrations: { runAgent, log } });
+    h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+    const project = h.services.projects.create({ title: "App", workspaceRoot: folder });
+    const done = await generated(h, project.id);
+    expect(done.generation).toMatchObject({ state: "idle", error: null });
+    expect(jobs[0]).toMatchObject({ command: "codex" });
+    expect(jobs[0]!.args).toEqual(expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config"]));
+    expect(warnings.some((w) => w.includes("[checklist] App: Codex can't confine its file reads"))).toBe(true);
+  });
+
   it("keeps what the agent proposed as drafts, dropping checks that break the rules", async () => {
     const { h, project, jobs } = setup({
       checks: [

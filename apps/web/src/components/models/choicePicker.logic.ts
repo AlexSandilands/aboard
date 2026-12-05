@@ -14,7 +14,7 @@ import {
   IMPORT_TICKET_NEEDS,
   missingNeeds,
   NEED_WORDS,
-  needsWarning,
+  needsNote,
   OPERATIONS,
   resolveOperationModel,
   type AgentModel,
@@ -149,8 +149,8 @@ export function providerDisabledReason(
 }
 
 /**
- * What could go wrong when a provider that can be picked runs the operation, or null: it meets the operation's needs
- * only with a warning (Codex reading untrusted text). It is never fallen back to, so this only matters when chosen.
+ * What could go wrong when a provider that can be picked runs the operation, or null: it keeps the operation's
+ * lockdown only in part (Codex reading untrusted text). It is offered like any other provider; this is its note.
  */
 export function providerWarning(
   harness: AgentHarness,
@@ -158,14 +158,14 @@ export function providerWarning(
 ): string | null {
   if (!input.op || providerDisabledReason(harness, input)) return null;
   const needs = [...new Set([...OPERATIONS[input.op].needs, ...(input.needs ?? [])])];
-  const warning = needsWarning(harness, needs);
-  if (!warning) return null;
-  // Picked for issue import, it summarises GitHub issues, but a ticket also needs tool rules it may not follow.
+  const note = needsNote(harness, needs);
+  if (!note) return null;
+  // It summarises GitHub issues, but a ticket also needs tool rules it may not follow.
   const tickets =
     input.op === "issueImport" && missingNeeds(harness, [...needs, ...IMPORT_TICKET_NEEDS]).length > 0
-      ? ` Ticket imports need tool rules, which ${harnessLabel(harness)} can't follow, so they fail while it is chosen.`
+      ? ` Ticket imports need tool rules, which ${harnessLabel(harness)} can't follow, so they don't run on it.`
       : "";
-  return `${warning} It runs ${OPERATIONS[input.op].label} only when you choose it.${tickets}`;
+  return `${note}${tickets}`;
 }
 
 /**
@@ -176,7 +176,7 @@ function providerTabs(input: ChoicePickerInput): AgentHarness[] {
   if (input.lockedProvider) return [input.lockedProvider];
   const added = input.settings.providers.flatMap((p) => {
     const harness = AgentHarness.safeParse(p.id);
-    return harness.success ? [harness.data] : [];
+    return harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
   });
   const saved = input.value && input.value !== INHERIT && "provider" in input.value ? input.value.provider : null;
   return saved && !added.includes(saved) ? [...added, saved] : added;
@@ -186,7 +186,7 @@ function providerTabs(input: ChoicePickerInput): AgentHarness[] {
 export function shortResolution(resolution: OperationResolution, taskScopedWithoutTask = false): string {
   if (!resolution.ok) return "Nothing can run it";
   if (taskScopedWithoutTask && isTaskOwnModel(resolution)) return "The task's own model";
-  return `${harnessLabel(resolution.provider)} · ${resolution.model ?? "default model"}${resolution.effort ? ` (${resolution.effort})` : ""}${resolution.warning ? ", with a warning" : ""}`;
+  return `${harnessLabel(resolution.provider)} · ${resolution.model ?? "default model"}${resolution.effort ? ` (${resolution.effort})` : ""}${resolution.warning ? ", with a note" : ""}`;
 }
 
 const isTaskOwnModel = (resolution: ResolvedModel) =>

@@ -1,4 +1,5 @@
 import {
+  OFFERED_HARNESSES,
   INHERIT,
   type ModelChoice,
   readsSessionStatus,
@@ -72,9 +73,15 @@ export interface SelfLinkAsk {
 /**
  * The harness an MCP client is, when it can link its own session: Claude Code says `claude-code`; Copilot CLI's name
  * has `copilot` in it, which VS Code's ("Visual Studio Code") doesn't; Codex says `codex-mcp-client` (codex-cli 0.166.0);
- * Antigravity's agy says `antigravity-client` (agy 1.5.19), in T3 Code too.
+ * Antigravity's agy says `antigravity-client` (agy 1.5.19), in T3 Code too. Null for a harness the board doesn't offer
+ * (the Copilot CLI, ADR 0022): it is answered like an unknown client, since the self-link texts name only offered ones.
  */
 export function harnessOfClient(client: string | undefined): AgentHarness | null {
+  const harness = clientHarness(client);
+  return harness && OFFERED_HARNESSES.includes(harness) ? harness : null;
+}
+
+function clientHarness(client: string | undefined): AgentHarness | null {
   if (!client) return null;
   if (/claude[-_ ]?code/i.test(client)) return "claude-code";
   if (/copilot/i.test(client)) return "copilot-cli";

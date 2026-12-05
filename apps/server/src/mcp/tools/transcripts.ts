@@ -14,7 +14,7 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
         "(name and target), tool errors, permission denials, retries and interruptions, with the turn count and " +
         "duration on top. Token-shaped strings are redacted. Long text is cut and the transcript is paged: when more " +
         "follows, call again with the offset it names. Only sessions linked to the task can be read, and only Claude " +
-        "Code sessions, not T3 Code threads or Copilot CLI sessions. Without session the newest linked " +
+        "Code sessions, not T3 Code threads or other CLIs' sessions. Without session the newest linked " +
         "session is read, and the header names the others; pass session (its id, from get_task's links) to read " +
         "another.",
       inputSchema: {

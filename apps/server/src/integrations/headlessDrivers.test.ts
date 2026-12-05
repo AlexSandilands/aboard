@@ -437,7 +437,7 @@ describe("choosing a driver", () => {
     expect(codexDriver.capabilities).toEqual({
       outputSchema: true,
       readOnly: true,
-      untrusted: false,
+      untrusted: { relaxed: expect.stringMatching(/^Codex can't confine its file reads/) },
       noTools: false,
       toolRules: false,
       budget: false,

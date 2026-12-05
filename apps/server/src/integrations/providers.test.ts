@@ -542,7 +542,7 @@ describe("providers: T3 Code and models", () => {
 });
 
 describe("providers: seeding from detection", () => {
-  it("adds, once, the providers whose MCP server is registered or whose hand-off entry showed", async () => {
+  it("adds, once, the offered providers whose MCP server is registered or whose hand-off entry showed", async () => {
     const { svc, settings, pendSeed, seedPending } = service({
       // Claude Code's and Copilot's CLIs run; Codex's doesn't, but its config has the board.
       resolve: (command) => (command === "codex" ? null : `/bin/${command}`),
@@ -555,11 +555,11 @@ describe("providers: seeding from detection", () => {
     settings.handoffMenus["copilot-cli"] = true;
     expect(await svc.seedFromDetection()).toEqual([]);
     pendSeed();
-    expect(await svc.seedFromDetection()).toEqual(["codex", "copilot-cli"]);
+    // Copilot's hand-off entry showed, but the board doesn't offer it (ADR 0022).
+    expect(await svc.seedFromDetection()).toEqual(["codex"]);
     expect(settings.providers).toEqual([
       { id: "claude-code", enabled: false, cliPath: "/opt/claude" },
       { id: "codex", enabled: true, cliPath: null },
-      { id: "copilot-cli", enabled: true, cliPath: null },
     ]);
     expect(seedPending()).toBe(false);
   });

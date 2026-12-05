@@ -23,7 +23,9 @@ import {
   type NotificationKind,
   type NotificationSettings,
   readOperationModels,
+  PROVIDERS,
   ProviderSetting,
+  providerOffered,
   type SavedViews,
   sanitizeKeybindingOverrides,
   TicketSystem,
@@ -250,16 +252,32 @@ const normalizeProvider = (provider: ProviderSetting): ProviderSetting => ({
 
 /**
  * The stored providers, each read on its own like custom models: one that no longer parses (a hand edit, a provider
- * since dropped) is skipped rather than the whole list, and a repeated id keeps its first.
+ * since dropped) is skipped rather than the whole list, and a repeated id keeps its first. One the board doesn't offer
+ * (`ProviderInfo.offered`) is kept, so its CLI path survives until it is offered again, but reads as off.
  */
 export function storedProviderList(stored: unknown): ProviderSetting[] {
   const providers: ProviderSetting[] = [];
   for (const entry of Array.isArray(stored) ? stored : []) {
     const parsed = ProviderSetting.safeParse(entry);
-    if (parsed.success && !providers.some((p) => p.id === parsed.data.id))
-      providers.push(normalizeProvider(parsed.data));
+    if (parsed.success && !providers.some((p) => p.id === parsed.data.id)) {
+      const provider = normalizeProvider(parsed.data);
+      providers.push(providerOffered(provider.id) ? provider : { ...provider, enabled: false });
+    }
   }
   return providers;
+}
+
+/**
+ * The list to store: a provider the board doesn't offer can't be switched on, and is kept only when it is already
+ * stored (with its CLI path, for when it is offered again). The web sends the whole list back with it off, and a board
+ * pushes its own list to its machines (MACHINE_SETTING_KEYS), so an off entry new to this list is dropped, not refused.
+ */
+function offeredProviderList(next: readonly ProviderSetting[], current: readonly ProviderSetting[]): ProviderSetting[] {
+  return next.filter((provider) => {
+    if (providerOffered(provider.id)) return true;
+    if (provider.enabled) throw new AppError("VALIDATION", `${PROVIDERS[provider.id].label} can't be added yet`);
+    return current.some((p) => p.id === provider.id);
+  });
 }
 
 /** Notification settings as stored: only what the user set. */
@@ -379,7 +397,10 @@ export function createSettingsService(core: Core): SettingsService {
           repos.settings.set("headlessReviewEnabled", input.headlessReviewEnabled);
         }
         if (input.providers !== undefined) {
-          repos.settings.set("providers", input.providers.map(normalizeProvider));
+          repos.settings.set(
+            "providers",
+            offeredProviderList(input.providers, load().providers).map(normalizeProvider),
+          );
           fx.providers();
         }
         if (input.handoffMenus !== undefined) {

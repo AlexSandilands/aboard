@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OFFERED_HARNESSES } from "./providers.ts";
 
 // An agent session is a Claude Code, Codex, Copilot CLI or Antigravity conversation linked to a task, so the board can show whether it
 // is still running and reopen it in a terminal. See docs/features/agent-sessions.md.
@@ -194,10 +195,10 @@ export function resumeArgv(
 }
 
 /**
- * The harnesses the board can start a new terminal session in: every one. One without `presetSessionId` can't be linked
- * by the board, so its prompt tells it to link itself (selfLinkLine).
+ * The harnesses the board can start a new terminal session in: every offered one. One without `presetSessionId` can't
+ * be linked by the board, so its prompt tells it to link itself (selfLinkLine).
  */
-export const LAUNCHABLE_HARNESSES: readonly AgentHarness[] = AgentHarness.options;
+export const LAUNCHABLE_HARNESSES: readonly AgentHarness[] = OFFERED_HARNESSES;
 
 /**
  * What a session the board started is told about its link when the harness picks its own session id (Codex): the

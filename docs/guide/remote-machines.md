@@ -250,7 +250,7 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   user the runner runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on
   devbox" in Usage) and, for agents, its transcript.
-- **New Claude Code, Codex or Copilot CLI sessions** from the hand-off menu run on the machine, and so does **Open in
+- **New Claude Code, Codex or Antigravity sessions** from the hand-off menu run on the machine, and so does **Open in
   terminal** for a session there, Autopilot's included. Your terminal connects with `ssh` and the session runs in
   `tmux` on the machine, so it keeps going when you close the terminal; opening it again picks it up where it is. This
   needs an SSH route to the machine (or Tailscale, where `ssh <its tailnet name>` works for you), key login without

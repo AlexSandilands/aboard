@@ -7,6 +7,7 @@ import {
   type AppSettings,
   harnessCliSetting,
   PROVIDERS,
+  providerOffered,
   ProviderId,
   type ProviderCliStatus,
   type ProviderMcpStatus,
@@ -545,7 +546,7 @@ export function createProviders(deps: {
       const found = await status(true);
       const settings = deps.services().settings.get();
       const added = found.providers.flatMap((provider) => {
-        if (settings.providers.some((p) => p.id === provider.id)) return [];
+        if (!providerOffered(provider.id) || settings.providers.some((p) => p.id === provider.id)) return [];
         const handoff = PROVIDERS[provider.id].handoff;
         // What the hand-off menus offered before providers were opt-in: the entry on, and the CLI or T3 there. They
         // had no Codex entry then.

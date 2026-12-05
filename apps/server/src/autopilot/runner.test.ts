@@ -31,7 +31,6 @@ const SESSION = "11111111-2222-4333-8444-555555555555";
 const ALL_PROVIDERS: ProviderSetting[] = [
   { id: "claude-code", enabled: true },
   { id: "codex", enabled: true },
-  { id: "copilot-cli", enabled: true },
 ];
 const plan = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
 
@@ -591,7 +590,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(run({}, {}, tier("standard")).resolved).toMatchObject({ model: "sonnet", effort: "medium" });
     // The effort goes with the CLI model; a T3 model standing in for it carries none.
     expect(run({}, {}, tier("deep")).resolved.effort).toBeNull();
-    // A model that prefers Copilot CLI runs there, with its Copilot effort.
+    // A model that prefers the Copilot CLI, which the board doesn't offer (ADR 0022), runs elsewhere, and says why.
     const copilot = {
       ...settings,
       modelTiers: {
@@ -605,16 +604,12 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         },
       },
     };
-    const onCopilot = run({}, {}, tier("standard"), copilot);
-    expect(onCopilot.driver.harness).toBe("copilot-cli");
-    expect(onCopilot.resolved).toMatchObject({ model: "gpt-5.4", effort: "none" });
-    // A run that needs what Copilot can't do runs elsewhere, and says why.
-    const structured = headlessRun({ operation: "taskRun" }, options(), tier("standard"), copilot, {
-      ...edit,
-      outputSchema: {},
+    const onCopilot = run({}, {}, tier("standard"), {
+      ...copilot,
+      providers: [...ALL_PROVIDERS, { id: "copilot-cli", enabled: true }],
     });
-    expect(structured.driver.harness).toBe("claude-code");
-    expect(structured.note).toContain("prefers Copilot CLI, which can't return structured output");
+    expect(onCopilot.driver.harness).toBe("claude-code");
+    expect(onCopilot.note).toContain("prefers Copilot CLI, which isn't added and switched on");
     const light = run({}, {}, tier("light"));
     expect(light.resolved.model).toBeNull();
     expect(light.note).toContain("no Claude Code model");
@@ -806,21 +801,15 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(await effortOf({ ...codexProfile("codex"), cliEffort: { codex: "high" } }, "gpt-5.4")).toBeUndefined();
     });
 
-    it("runs Copilot CLI with a session id given up front", async () => {
-      const { h, task, jobs, start, patches } = setup({
-        agent: async () =>
-          [
-            JSON.stringify({ type: "session.start", data: { sessionId: SESSION } }),
-            JSON.stringify({ type: "assistant.message", data: { content: "Done" } }),
-          ].join("\n"),
+    it("never runs the Copilot CLI, which the board doesn't offer, even for a model that prefers it", async () => {
+      const { h, task, jobs, start } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
       });
       h.services.settings.update({ modelProfiles: [codexProfile("copilot-cli")] });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      await start({ options: { runner: "headless" } });
-      expect(jobs[0]).toMatchObject({ command: "copilot", label: "Copilot CLI" });
-      expect(jobs[0]!.args[jobs[0]!.args.indexOf("--session-id") + 1]).toBe(SESSION);
-      expect(patches[0]).toMatchObject({ runner: "headless", sessionId: SESSION });
-      expect(h.services.links.listByKind("agent_session")[0]).toMatchObject({ ref: { harness: "copilot-cli" } });
+      // The fake answers as Claude Code would, so the Codex run it falls back to fails; what ran is the point.
+      await start({ options: { runner: "headless" } }).catch(() => {});
+      expect(jobs[0]!.command).toBe("codex");
     });
 
     it("runs on Claude Code, saying why, when the action needs tool rules", async () => {
@@ -906,7 +895,27 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       await expect(readFile(schemaPath, "utf8")).rejects.toThrow("ENOENT");
     });
 
-    it("runs a PR review on Codex only when chosen, with the warning in the run's detail", async () => {
+    it("runs a PR review on Codex alone with nothing chosen, with its note in the run's detail", async () => {
+      const { h, jobs, start, patches } = setup({
+        agent: async () =>
+          [
+            JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
+            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
+            JSON.stringify({ type: "turn.completed" }),
+          ].join("\n"),
+      });
+      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+      await start({
+        options: { runner: "headless" },
+        access: "read-only",
+        untrustedInput: true,
+        outputSchema: { type: "object", properties: {} },
+      });
+      expect(jobs[0]!.command).toBe("codex");
+      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+    });
+
+    it("runs a PR review on a Codex model typed for it, with the note in the run's detail", async () => {
       const { h, task, jobs, start, patches } = setup({
         agent: async () =>
           [

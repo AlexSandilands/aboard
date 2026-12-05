@@ -73,7 +73,8 @@ describe("harness table", () => {
   it("refuses to fork a Codex session, but starts one from the board that links itself", () => {
     expect(canFork("codex")).toBe(false);
     expect(() => resumeArgv({ harness: "codex", sessionId: ID }, "fork")).toThrow(/can't be forked/);
-    expect(LAUNCHABLE_HARNESSES).toEqual(["claude-code", "codex", "copilot-cli", "antigravity"]);
+    // The Copilot CLI isn't offered (ADR 0022), so the board starts no session of it.
+    expect(LAUNCHABLE_HARNESSES).toEqual(["claude-code", "codex", "antigravity"]);
   });
 
   it("resumes an Antigravity conversation with --conversation, never forks it, and has it link itself", () => {

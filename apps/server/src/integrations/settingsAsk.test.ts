@@ -173,7 +173,7 @@ describe("settings Ask", () => {
       jobs.push(job);
       return Promise.resolve(cliResult({ settingId: null, answer: "x" }));
     });
-    h.services.settings.update({ providers: [{ id: "copilot-cli", enabled: true }] });
+    h.services.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
     expect(await ask(h)).toEqual({
       ok: false,
       error:

@@ -654,7 +654,7 @@ export const reviewPrs = defineAutomation({
       kind: "model",
       operation: "prReview",
       help: "From Agents → Operations unless set here.",
-      info: "Inherit: the board's model for PR review, by default the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it only when you choose it, with a warning that it can read local files.",
+      info: "Inherit: the board's model for PR review, by default the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it too, with a note that it can read local files.",
     },
     {
       key: "budgetUsd",
@@ -665,7 +665,7 @@ export const reviewPrs = defineAutomation({
       step: 0.5,
       unit: "USD",
       help: "Claude Code only.",
-      info: "Codex, Copilot CLI and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
+      info: "Codex and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
     },
     {
       key: "timeoutMinutes",

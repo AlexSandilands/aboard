@@ -151,7 +151,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
   reorder, **Add reviewer** for another (5 at most). Until you change it, the table shows the one reviewer on the
   **Model** setting, as before. A model whose
-  provider can't run a PR review (Copilot CLI, Antigravity) can't review: that reviewer's run fails and says why,
+  provider can't run a PR review (Antigravity, for now) can't review: that reviewer's run fails and says why,
   and the others go on.
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
 - A task can ask for its own, under **PR reviewers** in its panel's Autopilot section: **Follow Review PRs**, **A
@@ -295,12 +295,12 @@ local files into what it writes. Autopilot never picks Codex for them on its own
 for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
 automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
 Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
-out. Codex, Copilot and Antigravity have no budget and report no
+out. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
 Headless agents can't force-push, delete a branch or push to the default branch: their worktree's `pre-push` hook
-refuses it, whatever the CLI (your repository's own hooks still run). Claude Code and Copilot CLI are also refused
+refuses it, whatever the CLI (your repository's own hooks still run). Claude Code is also refused
 `gh pr merge`; Codex and Antigravity are only told not to merge. A worktree is removed
 once the task's PR merges, or after **Worktree retention** days (7 by default). One with uncommitted changes is
 kept.

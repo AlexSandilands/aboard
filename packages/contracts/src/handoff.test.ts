@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_HARNESSES } from "./agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers.ts";
 import { BRAND } from "./brand.ts";
 import {
   customHandoffWritesCode,
@@ -133,7 +134,7 @@ describe("taskHandoffPrompt", () => {
     const work = taskHandoffPrompt({ task, boardUrl: "http://x", mode: "work" });
     expect(work).toContain(`link(agentSession: {harness, sessionId, cwd}, label: "Implementing #9")`);
     // Every harness whose agents can link themselves, with the variable its id is in.
-    for (const { idEnvVar } of Object.values(AGENT_HARNESSES)) expect(work).toContain(`$${idEnvVar}`);
+    for (const { idEnvVar } of OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])) expect(work).toContain(`$${idEnvVar}`);
     const plan = taskHandoffPrompt({ task, boardUrl: "http://x", mode: "plan" });
     expect(plan).toContain(`label: "Planning #9"`);
   });
@@ -192,7 +193,7 @@ describe("orchestrate prompt", () => {
     expect(t3).toBeGreaterThan(0);
     expect(subagents).toBeGreaterThan(t3);
     expect(manual).toBeGreaterThan(subagents);
-    expect(prompt).toContain("Claude Code's Agent tool, Copilot CLI's subagents, or your harness's equivalent");
+    expect(prompt).toContain("Claude Code's Agent tool, or your harness's equivalent");
     expect(prompt).toContain("own git worktree");
     expect(prompt).toContain("use message_task_thread for a T3 thread");
   });

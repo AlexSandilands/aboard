@@ -1,4 +1,4 @@
-import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
+import { AGENT_HARNESSES, type AgentHarness } from "./agentSessions.ts";
 import type { RunnerChoice } from "./autopilot.ts";
 import {
   fixPlan,
@@ -21,7 +21,7 @@ import { MACHINE_PUSH_CHECKING } from "./machines.ts";
 import type { ModelChoice } from "./modelProfiles.ts";
 import { MODEL_TIERS } from "./modelTiers.ts";
 import { OPERATIONS, resolveOperationModel, type OperationId, type OperationNeed } from "./operations.ts";
-import { PROVIDERS, type ProviderId } from "./providers.ts";
+import { OFFERED_HARNESSES, PROVIDERS, type ProviderId } from "./providers.ts";
 import type { AppSettings } from "./schemas.ts";
 
 // What a connected machine is ready for (docs/features/remote-machines.md#ready-for): which providers are worth
@@ -197,7 +197,7 @@ function headlessRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>)
   const shown = logins.filter((login) => {
     if (login.name === "git") return !tried;
     if (login.name === "gh") return true;
-    return AgentHarness.options.some((h) => HARNESS_LOGINS[h] === login.name && inUse.has(h));
+    return OFFERED_HARNESSES.some((h) => HARNESS_LOGINS[h] === login.name && inUse.has(h));
   });
   const rows: ReadinessRow[] = shown.map((login) => {
     const [state, words] = LOGIN_STATES[login.state];
@@ -247,7 +247,7 @@ function headlessState(rows: readonly ReadinessRow[], inUse: ReadonlySet<Provide
   if (!rows.some(bad)) return "ready";
   // No provider in use can log in: nothing can run there at all.
   const providerRows = rows.filter((r) =>
-    AgentHarness.options.some((h) => inUse.has(h) && r.id === `login:${HARNESS_LOGINS[h]}`),
+    OFFERED_HARNESSES.some((h) => inUse.has(h) && r.id === `login:${HARNESS_LOGINS[h]}`),
   );
   return providerRows.length > 0 && providerRows.every(bad) ? "unavailable" : "partial";
 }
@@ -349,7 +349,7 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
   return [
     sshRow,
     fromRunner("tmux", "tmux", "tmux"),
-    ...AgentHarness.options.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli, h)),
+    ...OFFERED_HARNESSES.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli, h)),
   ];
 }
 

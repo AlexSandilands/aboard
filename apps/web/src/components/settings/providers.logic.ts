@@ -2,14 +2,21 @@
 // show, and the CLI checks the menus read. Detection comes from `GET /api/providers` (useProviders).
 import {
   AgentHarness,
+  OFFERED_HARNESSES,
+  OFFERED_PROVIDERS,
   PROVIDERS,
   ProviderId,
+  providerOffered,
   type AgentCliStatus,
   type AppSettings,
+  HandoffTarget,
+  type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
   type ProvidersStatus,
   type T3IntegrationStatus,
+  relaxedNotes,
+  resolveOperationModel,
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
@@ -104,9 +111,24 @@ export function detectionLabel(
   return { tone: "muted", label: "Not found" };
 }
 
-/** The providers the Add provider dialog offers: every one not added yet, in the registry's order. */
+/** The providers the Add provider dialog offers: every offered one not added yet, in the registry's order. */
 export function addableProviders(providers: readonly Pick<ProviderSetting, "id">[]): ProviderId[] {
-  return ProviderId.options.filter((id) => !providers.some((p) => p.id === id));
+  return OFFERED_PROVIDERS.filter((id) => !providers.some((p) => p.id === id));
+}
+
+/**
+ * The added providers the list shows: a stored entry for one the board doesn't offer (the Copilot CLI) is kept, so
+ * its CLI path survives, but never shown.
+ */
+export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers: readonly T[]): T[] =>
+  providers.filter((p) => providerOffered(p.id));
+
+/**
+ * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
+ * provider the board has since hidden, so the picker still shows what is saved.
+ */
+export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
+  return HandoffTarget.options.filter((target) => providerOffered(target) || target === current);
 }
 
 /** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
@@ -137,7 +159,17 @@ export function selectedProvider(
   requested: string | null | undefined,
 ): ProviderId | null {
   const parsed = ProviderId.safeParse(requested);
-  return parsed.success ? parsed.data : (providers[0]?.id ?? null);
+  if (parsed.success && providerOffered(parsed.data)) return parsed.data;
+  return shownProviders(providers)[0]?.id ?? null;
+}
+
+/**
+ * What the provider's entry tells the user about the lockdowns its headless CLI keeps only in part (ADR 0022): plain
+ * notes, nothing to accept or switch. Empty for a provider that keeps them all, or that runs nothing headless.
+ */
+export function providerNotes(id: ProviderId): string[] {
+  const harness = PROVIDERS[id].harness;
+  return harness ? relaxedNotes(harness) : [];
 }
 
 /**
@@ -201,24 +233,27 @@ export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus
   });
 }
 
-/** The harnesses the user added and switched on: what the tier and custom-model pickers offer. */
+/** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
 export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
-  AgentHarness.options.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
+  OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
 
 /**
- * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs
- * Claude Code headless, so it needs that provider added, on, and its CLI found.
+ * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs on
+ * whichever provider the Ask operation resolves to (resolveOperationModel), so it needs one added and on that can run
+ * it, with its CLI found.
  */
 export function askUnavailableReason(
-  settings: Pick<AppSettings, "providers"> | undefined,
-  claude: ProviderStatus | undefined,
+  settings: OperationSettings | undefined,
+  statuses: readonly ProviderStatus[] | undefined,
 ): string | null {
   if (!settings) return null;
-  const setting = settings.providers.find((p) => p.id === "claude-code");
-  if (!setting) return "Add Claude Code in Settings → Agents → Providers to ask in your own words.";
-  if (!setting.enabled) return "Claude Code is switched off in Settings → Agents → Providers.";
-  if (!claude?.cli || claude.cli.found) return null;
-  return setting.cliPath
-    ? `The Claude Code CLI wasn't found at ${setting.cliPath}.`
-    : "The Claude Code CLI (claude) wasn't found on your PATH.";
+  const resolved = resolveOperationModel("ask", {}, settings);
+  if (!resolved.ok) return resolved.reason;
+  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
+  if (!cli || cli.found) return null;
+  const label = PROVIDERS[resolved.provider].label;
+  const path = settings.providers.find((p) => p.id === resolved.provider)?.cliPath;
+  return path
+    ? `The ${label} CLI wasn't found at ${path}.`
+    : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`;
 }

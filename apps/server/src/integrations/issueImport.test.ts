@@ -218,7 +218,7 @@ describe("issue import", () => {
 
   it("fails a ticket import, and keeps a GitHub issue as written, when no provider can run it", async () => {
     const { s, create, run, jobs, warnings } = setup();
-    s.settings.update({ providers: [{ id: "codex", enabled: true }] });
+    s.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
     const ticket = await run(create("PROJ-9").id);
     expect(ticket.import).toMatchObject({
       status: "failed",
@@ -230,7 +230,16 @@ describe("issue import", () => {
     expect(warnings.some((w) => w.includes("Settings → Agents → Providers"))).toBe(true);
   });
 
-  it("summarises a GitHub issue on Codex when it is chosen, with the warning, but reads no ticket there", async () => {
+  it("summarises a GitHub issue on Codex alone, with its note, and with nothing chosen", async () => {
+    const { s, create, run, jobs, warnings } = setup();
+    s.settings.update({ providers: [{ id: "codex", enabled: true }] });
+    const done = await run(create(GH_URL).id);
+    expect(done).toMatchObject({ title: outcome.title, import: { status: "done" } });
+    expect(jobs[0]).toMatchObject({ provider: "codex" });
+    expect(warnings.some((w) => w.includes("Codex can't confine its file reads"))).toBe(true);
+  });
+
+  it("summarises a GitHub issue on a Codex model typed for it, but reads no ticket there", async () => {
     const { s, create, run, jobs, warnings } = setup();
     s.settings.update({
       providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }],

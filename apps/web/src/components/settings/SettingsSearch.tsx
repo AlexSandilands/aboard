@@ -19,7 +19,8 @@ import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
 const ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
 const ASK_ENTRIES = askEntries(ENTRIES);
-const CLI_SETTING = ENTRIES.find((entry) => entry.id === "agents.providers.claude-code.cli-path");
+// Ask runs on whichever provider its operation resolves to, so setting it up starts at the Providers list.
+const CLI_SETTING = ENTRIES.find((entry) => entry.id === "agents.providers");
 
 /**
  * The settings list with a search box above it. While something is typed the results take the list's place: the
@@ -52,7 +53,7 @@ export function SettingsSearch({
   // The options are the Ask row, then the results: `active` counts both.
   const optionCount = results.length + 1;
   const settings = useSettings();
-  const claude = useProviders().data?.providers.find((p) => p.id === "claude-code");
+  const statuses = useProviders().data?.providers;
   const askMutation = useAskSettings();
   const askState: AskState = askMutation.isPending
     ? { kind: "pending" }
@@ -64,7 +65,7 @@ export function SettingsSearch({
   const answered = askMutation.data?.ok ? askMutation.data : null;
   const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
   // Until the check comes back the row is shown as available: a miss only shows when the question is asked.
-  const askUnavailable = askUnavailableReason(settings.data, claude);
+  const askUnavailable = askUnavailableReason(settings.data, statuses);
 
   const focusBox = () => {
     onExpandedChange(true);
