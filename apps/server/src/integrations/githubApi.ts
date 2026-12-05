@@ -138,10 +138,11 @@ const AuthStatusJson = z.object({
 const RATE_LIMIT_TEXT = /rate limit/i;
 
 /**
- * How a failed check starts when GitHub answered it (`HTTP 401: Bad credentials`, `HTTP 403: API rate limit …`). Any
- * other error, such as `dial tcp …: connection refused` or a DNS failure, means gh never reached the host.
+ * How a failed check starts when the host judged the login (`HTTP 401: Bad credentials`, `HTTP 403: API rate limit …`).
+ * Any other error means the host couldn't: gh never reached it (`dial tcp …: connection refused`, a DNS failure), or it
+ * answered with a 5xx (an outage), which says nothing about the token.
  */
-const HTTP_ANSWER = /^HTTP \d{3}\b/;
+const HTTP_VERDICT = /^HTTP 4\d\d\b/;
 
 /**
  * One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit;
@@ -155,7 +156,7 @@ function isUnreachable(a: AuthEntry): boolean {
   if (a.state === "success") return false;
   if (a.state === "timeout") return true;
   const error = a.error?.trim() ?? "";
-  return error !== "" && !HTTP_ANSWER.test(error);
+  return error !== "" && !HTTP_VERDICT.test(error);
 }
 
 /**

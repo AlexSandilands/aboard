@@ -135,16 +135,18 @@ describe("parseGhAuthStatus", () => {
     ]);
   });
 
-  it("treats a timed-out check as unreachable, and an error with no text as signed out", () => {
+  it("treats a timed-out check or a 5xx as unreachable, and an error with no text as signed out", () => {
     const stdout = JSON.stringify({
       hosts: {
         "github.com": [{ state: "timeout", active: true, login: "me" }],
         "ghe.example.com": [{ state: "error", active: true, login: "work" }],
+        "down.ghe.com": [{ state: "error", active: true, login: "ops", error: "HTTP 502: Bad Gateway" }],
       },
     });
     expect(parseGhAuthStatus(stdout)).toEqual([
       { host: "github.com", login: "me", authenticated: true, rateLimited: false, unreachable: true },
       { host: "ghe.example.com", login: "work", authenticated: false, rateLimited: false },
+      { host: "down.ghe.com", login: "ops", authenticated: true, rateLimited: false, unreachable: true },
     ]);
   });
 

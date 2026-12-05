@@ -49,12 +49,12 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
 - **A network error isn't being signed out.** With no network (the first seconds after a resume from sleep, say),
   `gh auth status` can't check a login either, and reports `state: "error"` with the connection error
   (`dial tcp …: connection refused`, a DNS failure) or `state: "timeout"`. An error that doesn't start with
-  `HTTP <status>` means GitHub never answered, so `parseGhAuthStatus` keeps that host signed in with
+  `HTTP 4xx` means the host never judged the login (no answer, or a 5xx during an outage), so `parseGhAuthStatus` keeps that host signed in with
   `GitHostAccount.unreachable: true`: gh still holds the login, so its token may still go there (ADR 0006), and an
   action fails with the real network error rather than "run `gh auth login`". A bad token (`HTTP 401`) still signs the
   host out. A working login wins over a rate-limited one, which wins over an unreachable one. While any host is
   unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
-  `requireSignedIn` refuses a host gh could serve, it reads the status once more, so one bad check can't lock GitHub
+  `requireSignedIn` refuses a host gh could serve on a cached status, it reads the status once more, so one bad check can't lock GitHub
   out until the next. Settings shows the host as signed in with a **Can't reach `<host>`** badge and a warning dot.
 
 ### Rate limits

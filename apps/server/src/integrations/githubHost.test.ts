@@ -369,6 +369,13 @@ describe("github poller", () => {
     expect(await github.refresh(link)).toBe(true);
     expect(authChecks).toBe(3);
     expect(snapshots.get("l1")).toMatchObject({ title: "PR 7" });
+
+    // A status read for this very action isn't read a second time.
+    signedOut = true;
+    authChecks = 0;
+    const fresh = createGithubStack({ services: () => services, runGh, fetch: gh.fetch, log: silentLog().log });
+    await expect(fresh.refresh(link)).rejects.toThrow(/not signed in to github\.com/);
+    expect(authChecks).toBe(1);
   });
 
   /** gh signed in, but `gh auth status` can't check the login because `resource`'s limit is used up. */
