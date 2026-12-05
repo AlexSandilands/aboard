@@ -62,7 +62,7 @@ rules), so only Claude Code could run them. They move onto run tools:
   (a run's folder, its result) plug in beside them.
 - **Board tools are the board's own, filtered by name.** The board slice registers `/mcp`'s tools through the same
   registration and wraps them, so descriptions, held tasks and a runner's refusals are those of `/mcp`. Its writes are
-  recorded under the slice's actor, whatever the agent passes, and with a project a tool that changes the board
+  recorded under the slice's actor, whatever the agent passes (a `start_task_session` request is Autopilot's), and with a project a tool that changes the board
   refuses a task outside it. A tool the board adds is served to no run until it is placed.
 - **The host slice reads through the `GitHost`** like the PR slice, each tool taking a pull request that must be
   linked to a task in the project. Its one write, rerunning a failed CI run, is the board's to check and make

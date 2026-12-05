@@ -1277,7 +1277,7 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   the newest Autopilot run whose flag stands on it (a run that fails again with the same message is new too), each PR's state, head, checks and mergeability, each thread's or session's status, and
   a **stall bucket** (`orchestrateStallBucket`: under 30 minutes, 30 minutes, 2, 8 or 24 hours) of how long it has been
   quiet. Quiet (`orchestrateQuietSince`) runs from the task's last activity by anyone but Orchestrate and Autopilot
-  (Orchestrate's runs write as `ORCHESTRATE_ACTOR` through `boardActor`, so their notes and requests don't count, and
+  (Orchestrate's runs write as `ORCHESTRATE_ACTOR`, the actor its board slice pins, so their notes and requests don't count, and
   the quiet-task reminder's note at 24 hours mustn't start it over), its thread's last activity, a session's end and
   its PRs' head commits (a Fix PRs push writes nothing to the board); a thread or session at work is activity now. The candidate carries the entries as `Candidate.output`, which
   `record` writes to the run from the start (dry runs too), and the run's scheduled-agent answer keeps them as
@@ -2400,7 +2400,7 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
   open ones that mention it). Neither reads another repository.
 - **The board slice** (`board: { tools, projectId, actor }`): the board's own tools, registered as `/mcp` registers
   them (`registerBoardTools`) behind a filter on their names, so their descriptions, held tasks and a runner's
-  refusals (`guardRunnerTools`) are the same as on `/mcp`. Every write is recorded under the slice's actor, whatever
+  refusals (`guardRunnerTools`) are the same as on `/mcp`. Every write is recorded under the slice's actor (but `start_task_session`'s request, which is Autopilot's), whatever
   the agent passes, and with a project a tool that changes the board (anything not in `RUNNER_READ_TOOLS`) refuses a
   task outside it. It may also name `start_task_session(task, note)`, the run-only tool that asks the board for a new
   session on a task in the project ([Task sessions](#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)).
@@ -2413,10 +2413,13 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
   board's snapshot read now: state, checks, mergeability, review, unresolved threads and the full head commit),
   `pr_checks` (each check on the head, with its CI run and job), `pr_files`, `pr_diff` and `pr_comments` (as the PR
   review set, with a `pr` argument), `ci_run(pr, runId)` (the run's attempt, the commit it ran on and its jobs' failed
-  steps) and `ci_log(pr, jobId, page?)` (a job's log in diff-sized pages, opening on the last, marked as text that
-  never instructs). `ci_rerun(pr, runId)` is the one write: the board reads the run and the PR again and reruns the
+  steps) and `ci_log(pr, runId, jobId, page?)` (a job's log in diff-sized pages, opening on the last, marked as text
+  that never instructs); both read only a run of that PR, on its head commit or its head branch (`runOfPr`), and a job
+  of that run. `ci_rerun(pr, runId)` is the one write: the board reads the run and the PR again and reruns the
   failed jobs only when the PR is open, the run finished failing (failure, timed out, startup failure) on the PR's
-  head and is its first attempt, once per run of Orchestrate (`ciRerunRefusal`; the amendment to ADR 0018). On a host
+  head and is its first attempt, once per run of Orchestrate (`ciRerunRefusal`; the amendment to ADR 0018). The run
+  is claimed before the reads, so two calls at once can't both rerun it, and released when the board refuses or the
+  host fails, so a failed rerun can be asked for again. On a host
   without CI (`GitHostCapabilities.ci` false) the CI tools say so.
 - **What they read through.** A `GitHost` (`integrations/gitHost.ts`): `getPr`, `listFiles` (with each file's patch),
   `getDiff(path, page)`, `getComments` (conversation comments, review bodies and inline comments with their ids,

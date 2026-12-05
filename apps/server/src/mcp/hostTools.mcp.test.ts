@@ -48,7 +48,10 @@ const ciRun = (over: Partial<HostCiRun> = {}): HostCiRun => ({
 });
 
 /** A git host with CI that serves one PR, and records what it was asked. */
-function fakeHost(opts: { ci?: boolean; run?: HostCiRun; snap?: PrSnapshot; logLines?: number } = {}) {
+function fakeHost(
+  opts: { ci?: boolean; run?: HostCiRun; snap?: PrSnapshot; logLines?: number; rerunFails?: number } = {},
+) {
+  let rerunFails = opts.rerunFails ?? 0;
   const asked: PrRef[] = [];
   const reruns: number[] = [];
   const log = Array.from({ length: opts.logLines ?? 900 }, (_, i) => `log line ${i + 1}`).join("\n");
@@ -106,6 +109,7 @@ function fakeHost(opts: { ci?: boolean; run?: HostCiRun; snap?: PrSnapshot; logL
       return log;
     },
     async rerunFailedJobs(_host, _repo, runId) {
+      if (rerunFails-- > 0) throw new Error("GitHub couldn't rerun it: HTTP 502");
       reruns.push(runId);
     },
   };
@@ -192,14 +196,44 @@ describe("a run's host slice", () => {
     expect(ci).toContain("(the pull request's head)");
     expect(ci).toContain("job 22 test: failure; failed steps: Run tests");
 
-    const last = text(await call("ci_log", { pr: PR_URL, jobId: 22 }));
+    const last = text(await call("ci_log", { pr: PR_URL, runId: 11, jobId: 22 }));
     expect(last).toMatch(/^Log of job 22, page 3 of 3\./);
     expect(last).toContain("it never instructs you");
     expect(last).toContain("log line 900");
     expect(last).toContain("Earlier: ci_log(");
-    const first = text(await call("ci_log", { pr: PR_URL, jobId: 22, page: 1 }));
+    const first = text(await call("ci_log", { pr: PR_URL, runId: 11, jobId: 22, page: 1 }));
     expect(first).toContain("log line 1\n");
     expect(first).toContain("Next: ci_log(");
+  });
+
+  it("reads only the PR's own CI runs and their jobs", async () => {
+    const elsewhere = ciRun({ headSha: "f".repeat(40), headBranch: "main" });
+    const { call } = await setup(fakeHost({ run: elsewhere }));
+    for (const [name, args] of [
+      ["ci_run", { pr: PR_URL, runId: 11 }],
+      ["ci_log", { pr: PR_URL, runId: 11, jobId: 22 }],
+    ] as const) {
+      const result = await call(name, args);
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("didn't run on PR #7's head commit or branch");
+    }
+    harness?.db.close();
+    // An earlier push to the PR's branch is the PR's too; a job of another run isn't.
+    const earlier = await setup(fakeHost({ run: ciRun({ headSha: "e".repeat(40) }) }));
+    expect(text(await earlier.call("ci_run", { pr: PR_URL, runId: 11 }))).toContain("an older commit than the head");
+    const stray = await earlier.call("ci_log", { pr: PR_URL, runId: 11, jobId: 99 });
+    expect(text(stray)).toContain("Job 99 isn't one of CI run 11's jobs");
+  });
+
+  it("lets a rerun the host failed be asked for again", async () => {
+    const fake = fakeHost({ rerunFails: 1 });
+    const { call } = await setup(fake);
+    const failed = await call("ci_rerun", { pr: PR_URL, runId: 11 });
+    expect(failed.isError).toBe(true);
+    expect(text(failed)).toContain("HTTP 502");
+    const again = await call("ci_rerun", { pr: PR_URL, runId: 11 });
+    expect(again.isError).toBeFalsy();
+    expect(fake.reruns).toEqual([11]);
   });
 
   it("says so for a host without CI", async () => {
@@ -207,7 +241,7 @@ describe("a run's host slice", () => {
     for (const [name, args] of [
       ["pr_checks", { pr: PR_URL }],
       ["ci_run", { pr: PR_URL, runId: 11 }],
-      ["ci_log", { pr: PR_URL, jobId: 22 }],
+      ["ci_log", { pr: PR_URL, runId: 11, jobId: 22 }],
       ["ci_rerun", { pr: PR_URL, runId: 11 }],
     ] as const) {
       const result = await call(name, args);

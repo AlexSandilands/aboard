@@ -289,11 +289,11 @@ with its CLI path if it isn't on your PATH, and register the board's MCP server 
 digest with no tools, a run held to tool rules, reading untrusted text fully locked down. Those runs go to Claude Code,
 on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
 added they fail and say what is missing, rather than running somewhere else. Codex can also run the board reviewer and
-the settings Ask, Orchestrate, Improve automations and a custom automation's untrusted check items (the board serves
-those their tools), and, if you choose it, PR review and GitHub issue import. For those two the model picker shows a
-warning: Codex can't keep its file reads inside the checkout, so text in a pull request or issue could make it leak
-local files into what it writes. Autopilot never picks Codex for them on its own, not even through a tier that prefers Codex unless you set that tier
-for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
+the settings Ask, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+untrusted check items (the board serves those their tools), PR review and GitHub issue import. For those the model
+picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
+an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
+for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity runs task runs, PR fixes and custom
 automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
 Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
 out. Codex and Antigravity have no budget and report no

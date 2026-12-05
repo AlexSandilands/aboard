@@ -21,7 +21,8 @@ export interface PrSlice extends PrRef {
 
 /**
  * Some of the board's own tools, as `/mcp` serves them (descriptions, held tasks, a runner's refusals), filtered by
- * name: the run gets these and no others. Its writes are recorded under `actor`, whatever the agent passes. With a
+ * name: the run gets these and no others. Its writes to the board are recorded under `actor`, whatever the agent
+ * passes (a start_task_session request is Autopilot's, as Task sessions runs it). With a
  * project, a tool that changes a task refuses one outside it, and the run-only `start_task_session` may be named.
  */
 export interface BoardSlice {
