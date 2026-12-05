@@ -49,9 +49,8 @@ export const DriverCapability = z.enum([
   /** A run with no tools at all (`access: "none"`). */
   "noTools",
   /**
-   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools, a
-   * ticket import's, and the push rules of a task-less editing run. A run that reads untrusted text is held by the
-   * tools it is served (`runTools`) instead.
+   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools and a
+   * ticket import's. A run that reads untrusted text is held by the tools it is served (`runTools`) instead.
    */
   "toolRules",
   /** A spending cap per run. */
@@ -180,11 +179,6 @@ export interface RunShape {
   tools?: readonly string[] | undefined;
   /** Deny rules in Claude Code's syntax: a ticket import's. */
   deniedTools?: readonly string[] | undefined;
-  /**
-   * The run works where no push guard is installed (a task-less run, in an empty folder): only Claude Code's own deny
-   * rules keep an editing agent from force-pushing or merging there.
-   */
-  unguarded?: boolean | undefined;
   /** It is served the board's run tools (`/mcp/run`). */
   runTools?: boolean | undefined;
 }
@@ -197,8 +191,7 @@ export function runNeeds(shape: RunShape): OperationNeed[] {
   if (shape.outputSchema) out.push("outputSchema");
   if (shape.untrusted) out.push("untrusted");
   if (shape.runTools) out.push("runTools");
-  const unguardedEdit = shape.unguarded && shape.access === "edit";
-  if (unguardedEdit || (shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
+  if ((shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
   return out;
 }
 

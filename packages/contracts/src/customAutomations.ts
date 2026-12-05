@@ -699,10 +699,9 @@ export function customAllowedTools(action: CustomAction): string[] {
 
 /**
  * What an agent action's runs ask of their provider, as the runner starts them (autopilot/custom.ts), through
- * `runNeeds`: on a task, its extra tools are tool rules; a scheduled agent edits in a folder of its own with no
- * pre-push guard, so only tool rules keep it from force-pushing, and with no check it answers in a schema (its
- * handover); a run per untrusted check item is read-only, locked down and served its board tools, with none of the
- * action's own tools.
+ * `runNeeds`: its extra tools are tool rules; a scheduled agent edits in a folder of its own, held by the task-less
+ * push guard as a task's run is by its worktree's, and with no check it answers in a schema (its handover); a run per
+ * untrusted check item is read-only, locked down and served its board tools, with none of the action's own tools.
  */
 export function customAgentNeeds(
   triggerKind: CustomTrigger["kind"],
@@ -714,7 +713,7 @@ export function customAgentNeeds(
   const tools = [...action.allowedTools, ...action.slots.flatMap((slot) => slot.tools)];
   if (triggerKind !== "schedule") return runNeeds({ access: "edit", tools });
   if (action.check && action.untrustedItems) return runNeeds({ access: "read-only", untrusted: true, runTools: true });
-  return runNeeds({ access: "edit", unguarded: true, tools, outputSchema: !action.check });
+  return runNeeds({ access: "edit", tools, outputSchema: !action.check });
 }
 
 /** The slots of an agent action nobody has filled with tools yet. */

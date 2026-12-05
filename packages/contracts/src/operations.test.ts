@@ -521,9 +521,6 @@ describe("runNeeds", () => {
       "untrusted",
       "toolRules",
     ]);
-    // With no worktree there is no push guard: only Claude Code's deny rules hold an editing agent back.
-    expect(runNeeds({ access: "edit", unguarded: true })).toEqual(["edit", "toolRules"]);
-    expect(runNeeds({ access: "read-only", unguarded: true })).toEqual([]);
     expect(runNeeds({ access: "read-only", untrusted: true, runTools: true, outputSchema: {} })).toEqual([
       "outputSchema",
       "untrusted",

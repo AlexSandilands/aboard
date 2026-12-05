@@ -52,6 +52,7 @@ import {
   checkPushGuard,
   guardLostNote,
   GUARD_REPLACED_NOTE,
+  installTaskLessGuard,
   probeHooksWithGit,
   type ProbeHooks,
   type PushGuard,
@@ -232,14 +233,23 @@ export function createAutopilotRunner(deps: {
    * and checkPushGuard put it back: the run is flagged, and the task says why, since its pushes may not have been
    * guarded meanwhile.
    */
-  const guardReplaced = (task: TaskSummary | null, update: (patch: RunPatch) => void, note = GUARD_REPLACED_NOTE) =>
-    flagRun(task, update, note);
+  const guardReplaced = (
+    task: TaskSummary | null,
+    update: (patch: RunPatch) => void,
+    detail: string,
+    note = GUARD_REPLACED_NOTE,
+  ) => flagRun(task, update, note, detail);
 
-  /** Flags the run (needsAttention) and notes why on its task. The task's Autopilot flag is the user's to change. */
-  const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string) => {
+  /**
+   * Flags the run (needsAttention) and notes why on its task. The task's Autopilot flag is the user's to change. A run
+   * with no task has no card to note on, so the note goes in its detail, after `detail` (what it holds so far).
+   */
+  const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
     log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
-    // A run with no task (a read-only checkout) has no card to flag or note on, and can't push anyway.
-    if (!task) return;
+    if (!task) {
+      update({ needsAttention: true, detail: [detail, note].filter(Boolean).join("\n") });
+      return;
+    }
     update({ needsAttention: true });
     try {
       deps.services().tasks.addNote(task.id, note, AUTOPILOT_ACTOR);
@@ -493,7 +503,6 @@ export function createAutopilotRunner(deps: {
         outputSchema: request.outputSchema,
         untrusted: request.untrustedInput,
         tools: request.tools,
-        unguarded: !where.pushGuard,
         runTools: Boolean(request.runTools),
       },
       (harness) => executor.driverFor(harness),
@@ -513,7 +522,7 @@ export function createAutopilotRunner(deps: {
     const guard = where.pushGuard ?? null;
     // Before the agent starts: the guard as written, and the way the agent's own git will run it.
     const armed = guard ? await armPushGuard(guard, probeHooks) : null;
-    if (armed?.replaced) guardReplaced(task, update);
+    if (armed?.replaced) guardReplaced(task, update, plan.note);
     // The window the push check reads the clone's reflog in: from just before the agent starts to after it ends.
     let pushStart: PushCheckStart | null = null;
     if (task && where.pushTo && access === "edit") {
@@ -575,10 +584,10 @@ export function createAutopilotRunner(deps: {
       // However the run ended: a hook installer the agent ran may have written over the folder guard's pre-push.
       if (guard) {
         try {
-          if (checkPushGuard(guard, armed?.mode) && !armed?.replaced) guardReplaced(task, update);
+          if (checkPushGuard(guard, armed?.mode) && !armed?.replaced) guardReplaced(task, update, plan.note);
         } catch (error) {
           // Something took the guard away and it couldn't be put back: as much a reason to look as a replaced one.
-          guardReplaced(task, update, guardLostNote(messageOf(error)));
+          guardReplaced(task, update, plan.note, guardLostNote(messageOf(error)));
         }
       }
       if (pushStart) await checkPushes(where.cwd, pushStart, task, update, plan.note);
@@ -711,8 +720,9 @@ export function createAutopilotRunner(deps: {
 
   /**
    * A run with no task (a digest, a scheduled agent): headless, in an empty folder of its own that is removed
-   * afterwards. With a `repo` it can use git there, so it gets Claude Code's push deny rules: there is no worktree for
-   * the pre-push guard, so an editing run never goes to a harness that lacks them (RunShape.unguarded).
+   * afterwards. An editing run can clone or `git -C` any repository, so it gets the task-less push guard, in a folder
+   * of the runner's outside that one (installTaskLessGuard), on every provider; Claude Code also gets its push deny
+   * rules, as every run does.
    */
   const startDetached = async (request: RunnerRequest, update: (patch: RunPatch) => void): Promise<RunnerResult> => {
     const options = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
@@ -751,7 +761,13 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
       }
     }
     const cwd = worktree?.path ?? (await mkdtemp(join(tmpdir(), `${BRAND.id}-run-`)));
+    let guardDir: string | null = null;
     try {
+      let guard: PushGuard | null = worktree?.pushGuard ?? null;
+      if (!worktree && (request.access ?? "edit") === "edit") {
+        guardDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-guard-`));
+        guard = await installTaskLessGuard(runGit, guardDir);
+      }
       // No task to link the session to.
       const { outcome, sessionId } = await runOnDriver(
         request,
@@ -762,7 +778,7 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
           cwd,
           prompt: worktree ? `${request.prompt}\n\n${headlessWorkspaceNote(worktree, true, null)}` : prompt,
           defaultBranch: worktree?.defaultBranch ?? defaultBranch,
-          ...(worktree ? { pushGuard: worktree.pushGuard } : {}),
+          ...(guard ? { pushGuard: guard } : {}),
         },
         { runner: "headless" },
         update,
@@ -778,9 +794,10 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
     } finally {
       // A read-only checkout holds nothing of the agent's: it goes with the run.
       if (worktree) await dropCheckout(worktree, request.repo!);
-      if (!worktree) {
-        await rm(cwd, { recursive: true, force: true }).catch((error: unknown) => {
-          log.warn(`[autopilot] couldn't remove ${cwd}: ${messageOf(error)}`);
+      for (const dir of [worktree ? null : cwd, guardDir]) {
+        if (!dir) continue;
+        await rm(dir, { recursive: true, force: true }).catch((error: unknown) => {
+          log.warn(`[autopilot] couldn't remove ${dir}: ${messageOf(error)}`);
         });
       }
     }

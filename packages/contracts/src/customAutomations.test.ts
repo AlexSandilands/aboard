@@ -681,8 +681,8 @@ describe("customAgentNeeds", () => {
     CustomAction.parse({ kind: "agent", prompt: "Do it", ...over }) as Extract<CustomAction, { kind: "agent" }>;
 
   it("asks a schema of a scheduled agent, and tool rules of one with tools", () => {
-    // A scheduled agent edits with no pre-push guard, so it needs tool rules whatever its tools.
-    expect(customAgentNeeds("schedule", agent())).toEqual(["edit", "outputSchema", "toolRules"]);
+    // A scheduled agent edits behind the task-less push guard, so only its own tools need tool rules.
+    expect(customAgentNeeds("schedule", agent())).toEqual(["edit", "outputSchema"]);
     expect(customAgentNeeds("schedule", agent({ allowedTools: ["WebFetch"] }))).toEqual([
       "edit",
       "outputSchema",
@@ -692,16 +692,16 @@ describe("customAgentNeeds", () => {
     expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["edit", "toolRules"]);
   });
 
-  it("serves a check's untrusted items their tools, and holds trusted ones to tool rules", () => {
+  it("serves a check's untrusted items their tools, and runs trusted ones like any scheduled agent", () => {
     const check = { language: "node", body: "console.log('[]')", timeoutSeconds: 30 };
     // No tool rules: the item's agent is served its board tools, so any provider with run tools can run it.
     expect(customAgentNeeds("schedule", agent({ check, allowedTools: ["WebFetch"] } as never))).toEqual([
       "untrusted",
       "runTools",
     ]);
-    expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual([
-      "edit",
-      "toolRules",
-    ]);
+    expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual(["edit"]);
+    expect(
+      customAgentNeeds("schedule", agent({ check, untrustedItems: false, allowedTools: ["WebFetch"] } as never)),
+    ).toEqual(["edit", "toolRules"]);
   });
 });
