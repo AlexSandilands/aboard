@@ -13,7 +13,7 @@ import {
   mcpProviderState,
   serversMissing,
   agentClisOf,
-  askUnavailableReason,
+  askStatus,
   offeredHandoffTargets,
   cliDot,
   detectionLabel,
@@ -206,36 +206,77 @@ describe("agentClisOf", () => {
   });
 });
 
-describe("askUnavailableReason", () => {
+describe("askStatus", () => {
   const settings = (providers: ProviderSetting[]) => ({
     providers,
     modelTiers: EMPTY_MODEL_TIERS,
     modelProfiles: [],
     operationModels: {},
   });
+  const codexStatus = (found = true): ProviderStatus => ({ ...agent({ cli: { found } }), id: "codex" });
+  const PROVIDERS_LIST = { entryId: "agents.providers", label: "Open Providers" };
 
-  it("needs a provider added and on that can run Ask, with its CLI found", () => {
-    expect(askUnavailableReason(undefined, undefined)).toBeNull();
-    expect(askUnavailableReason(settings([]), [agent()])).toContain("Ask needs a provider");
-    expect(askUnavailableReason(settings([on("claude-code", false)]), [agent()])).toContain("Ask needs a provider");
-    expect(askUnavailableReason(settings([on("claude-code")]), undefined)).toBeNull();
-    expect(askUnavailableReason(settings([on("claude-code")]), [agent()])).toBeNull();
-    expect(
-      askUnavailableReason(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
-        agent({ cli: { found: false } }),
-      ]),
-    ).toBe("The Claude Code CLI wasn't found at /opt/claude.");
+  it("isn't known until the settings load", () => {
+    expect(askStatus(undefined, undefined)).toEqual({
+      unavailable: null,
+      provider: null,
+      runsOn: null,
+      warning: null,
+      setUp: PROVIDERS_LIST,
+    });
   });
 
-  it("runs on Codex alone, and names Codex's CLI when it is missing", () => {
-    const codex = { ...agent({ cli: { found: false } }), id: "codex" as const };
-    expect(askUnavailableReason(settings([on("codex")]), [agent()])).toBeNull();
-    expect(askUnavailableReason(settings([on("codex")]), [codex])).toBe(
-      "The Codex CLI (codex) wasn't found on your PATH.",
+  it("names Claude Code when it is the only provider, with no note", () => {
+    const status = askStatus(settings([on("claude-code")]), [agent()]);
+    expect(status).toMatchObject({ unavailable: null, provider: "Claude Code", warning: null, setUp: PROVIDERS_LIST });
+    expect(status.runsOn).toMatch(/^Claude Code/);
+    // The CLI check hasn't come back yet: shown as available.
+    expect(askStatus(settings([on("claude-code")]), undefined).unavailable).toBeNull();
+  });
+
+  it("runs on Codex alone, with its lockdown note", () => {
+    const status = askStatus(settings([on("codex")]), [codexStatus()]);
+    expect(status).toMatchObject({ unavailable: null, provider: "Codex", setUp: PROVIDERS_LIST });
+    expect(status.runsOn).toMatch(/^Codex/);
+    expect(status.warning).toBeTruthy();
+  });
+
+  it("names the model and effort the Ask operation is set to", () => {
+    const status = askStatus(
+      {
+        ...settings([on("codex")]),
+        operationModels: { ask: { provider: "codex", model: "gpt-5.5-mini", effort: "low" } },
+      },
+      [codexStatus()],
     );
-    // Over ACP, Antigravity answers too.
-    expect(askUnavailableReason(settings([on("antigravity")]), [])).toBeNull();
-    expect(askUnavailableReason(settings([]), [])).toContain("Ask needs a provider");
+    expect(status.runsOn).toBe("Codex · gpt-5.5-mini (low)");
+  });
+
+  it("runs on Antigravity over ACP", () => {
+    expect(askStatus(settings([on("antigravity")]), [])).toMatchObject({ unavailable: null, provider: "Antigravity" });
+  });
+
+  it("points the button at the CLI path when the provider's CLI isn't found", () => {
+    expect(
+      askStatus(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
+        agent({ cli: { found: false } }),
+      ]),
+    ).toMatchObject({
+      unavailable: "The Claude Code CLI wasn't found at /opt/claude.",
+      setUp: { entryId: "agents.providers.claude-code.cli-path", label: "Set the Claude Code CLI path" },
+    });
+    expect(askStatus(settings([on("codex")]), [codexStatus(false)])).toMatchObject({
+      unavailable: "The Codex CLI (codex) wasn't found on your PATH.",
+      setUp: { entryId: "agents.providers.codex.cli-path", label: "Set the Codex CLI path" },
+    });
+  });
+
+  it("refuses, and points at Providers, when nothing added can run it", () => {
+    for (const providers of [[], [on("claude-code", false)]]) {
+      const status = askStatus(settings(providers), [agent()]);
+      expect(status.unavailable).toContain("Ask needs a provider");
+      expect(status).toMatchObject({ provider: null, runsOn: null, setUp: PROVIDERS_LIST });
+    }
   });
 });
 

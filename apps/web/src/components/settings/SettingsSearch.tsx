@@ -12,21 +12,19 @@ import { useProviders, useSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 import { settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 import { SettingsAskRow, type AskState } from "./SettingsAskRow";
-import { askUnavailableReason } from "./providers.logic";
+import { askStatus } from "./providers.logic";
 import { DESKTOP_ONLY_SECTIONS } from "./settingsNav.logic";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
 const ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
 const ASK_ENTRIES = askEntries(ENTRIES);
-// Ask runs on whichever provider its operation resolves to, so setting it up starts at the Providers list.
-const CLI_SETTING = ENTRIES.find((entry) => entry.id === "agents.providers");
 
 /**
  * The settings list with a search box above it. While something is typed the results take the list's place: the
  * setting's title with "Group › Sub-section" beneath. Arrows move through them, Enter opens one, Esc clears the box.
  * `/` and Ctrl/Cmd+F focus it from anywhere on the page. The first option is the Ask: the typed question put to
- * Claude Code, which answers and names the setting to go to. It starts highlighted when the text reads as a question.
+ * whichever provider the Ask operation resolves to, which answers and names the setting to go to. It starts highlighted when the text reads as a question.
  *
  * Below `md` the rail around it is a strip of icons with no room for the box: a search button stands in for it, and
  * `expanded` (the rail spread over the page) shows the box, until a pick, Esc in the empty box or its close button.
@@ -65,7 +63,8 @@ export function SettingsSearch({
   const answered = askMutation.data?.ok ? askMutation.data : null;
   const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
   // Until the check comes back the row is shown as available: a miss only shows when the question is asked.
-  const askUnavailable = askUnavailableReason(settings.data, statuses);
+  const ask = askStatus(settings.data, statuses);
+  const askSetUp = ENTRIES.find((entry) => entry.id === ask.setUp.entryId);
 
   const focusBox = () => {
     onExpandedChange(true);
@@ -103,7 +102,7 @@ export function SettingsSearch({
   };
 
   const activateAsk = () => {
-    if (askUnavailable !== null || askMutation.isPending) return;
+    if (ask.unavailable !== null || askMutation.isPending) return;
     if (askTarget) choose(askTarget);
     // An answer that names no setting has nowhere to go; changing the question asks again.
     else if (!askMutation.data?.ok) askMutation.mutate({ question, entries: ASK_ENTRIES });
@@ -207,12 +206,12 @@ export function SettingsSearch({
               id={`${listId}-0`}
               question={question}
               active={active === 0}
-              unavailable={askUnavailable}
+              status={ask}
               state={askState}
               target={askTarget}
               onActivate={activateAsk}
               onHover={() => setActive(0)}
-              onSetUp={() => CLI_SETTING && choose(CLI_SETTING)}
+              onSetUp={() => askSetUp && choose(askSetUp)}
             />
             {results.length === 0 ? (
               <p role="status" className="px-2 py-3 text-sm text-sidebar-muted-foreground">
