@@ -29,7 +29,7 @@ Track work on the user's local task board via the `aboard` MCP server (Backlog â
 - **Handover:** end every session with `add_note`: done, left, gotchas, next action.
 - **Linking yourself:** Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one. Linking again is harmless, even when someone else's is already linked.
 - **T3 Code:** get your thread id from the T3 tool `t3_thread_configure` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then `link(value: "<thread id>")`; when creating a task you will work on, pass that id in `links`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
-- **Your session:** in Claude Code, Codex, Copilot CLI or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when `$T3CODE_THREAD_ID` is set), `link(agentSession: {harness: "claude-code" | "codex" | "copilot-cli" | "antigravity", sessionId, cwd}, label)` with the id from `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID`, `$COPILOT_AGENT_SESSION_ID` or `$ANTIGRAVITY_CONVERSATION_ID` and your working directory. The `label` says what the session does (`Implementing #42`, `Planning #42`, `Orchestrating #42` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
+- **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when `$T3CODE_THREAD_ID` is set), `link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)` with the id from `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID` or `$ANTIGRAVITY_CONVERSATION_ID` and your working directory. The `label` says what the session does (`Implementing #42`, `Planning #42`, `Orchestrating #42` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
 - **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
 - **Transcripts:** to audit how a task went, `get_session_transcript(task)` reads a condensed, redacted transcript of a Claude Code session linked to it, a page at a time.
 
@@ -40,8 +40,6 @@ Register the server (it runs on 127.0.0.1:4317):
 claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
 # Codex
 codex mcp add aboard --url http://127.0.0.1:4317/mcp
-# GitHub Copilot CLI
-copilot mcp add --transport http aboard http://127.0.0.1:4317/mcp
 # Antigravity's agy
 agy mcp add --type http aboard http://127.0.0.1:4317/mcp
 # GitHub Copilot in VS Code (or add to .vscode/mcp.json under "servers")

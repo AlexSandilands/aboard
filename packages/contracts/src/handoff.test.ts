@@ -193,7 +193,7 @@ describe("orchestrate prompt", () => {
     expect(t3).toBeGreaterThan(0);
     expect(subagents).toBeGreaterThan(t3);
     expect(manual).toBeGreaterThan(subagents);
-    expect(prompt).toContain("Claude Code's Agent tool, Copilot CLI's subagents, or your harness's equivalent");
+    expect(prompt).toContain("Claude Code's Agent tool, or your harness's equivalent");
     expect(prompt).toContain("own git worktree");
     expect(prompt).toContain("use message_task_thread for a T3 thread");
   });

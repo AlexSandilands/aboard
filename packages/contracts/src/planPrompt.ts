@@ -200,7 +200,7 @@ export const StartPlanningThreadInput = StartT3ThreadInput.extend({ taskIds: Pla
 export type StartPlanningThreadInput = z.infer<typeof StartPlanningThreadInput>;
 
 /**
- * `POST /api/projects/:id/plan-session`: a Claude Code or Copilot CLI session that plans several tasks. It runs in
+ * `POST /api/projects/:id/plan-session`: a CLI session that plans several tasks. It runs in
  * the project's checkout, as planning writes no code.
  */
 export const StartPlanningSessionInput = z.object({

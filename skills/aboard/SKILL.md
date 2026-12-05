@@ -333,10 +333,10 @@ link(task: "#42", value: "<thread id>")
 The board adds the environment and checks the thread exists. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}). When creating a task you will work
 on, pass the same id in `links` on `create_task`, `add_to_backlog` or `create_epic`.
 
-**Claude Code, Codex, Copilot CLI, Antigravity** (inside T3 Code too, as it lets the user continue in a terminal, except
+**Claude Code, Codex, Antigravity** (inside T3 Code too, as it lets the user continue in a terminal, except
 Antigravity: inside T3 Code, when `$T3CODE_THREAD_ID` is set, it links only its T3 thread, never an agentSession). The
-user can reopen the session in a terminal later and, for Claude Code, Copilot CLI and Antigravity, see from the board
-whether it is still running:
+user can reopen the session in a terminal later and, for Claude Code and Antigravity, see from the board whether it is
+still running:
 
 ```
 link(task: "#42", agentSession: { harness: "claude-code", sessionId: "<uuid>", cwd: "<your cwd>" }, label: "Implementing #42")
@@ -353,13 +353,12 @@ If nothing works, carry on with the work, say in your reply what you tried, and 
   has the same session id as the session that started it: only the main session links, and a subagent must never
   link or relabel it.
 
-- Claude Code puts the id in `$CLAUDE_CODE_SESSION_ID`, Codex in `$CODEX_THREAD_ID` (harness `"codex"`), Copilot
-  CLI in `$COPILOT_AGENT_SESSION_ID` (harness `"copilot-cli"`), Antigravity's agy in `$ANTIGRAVITY_CONVERSATION_ID`
-  (harness `"antigravity"`). Read that one variable with the shell (`echo $CLAUDE_CODE_SESSION_ID`); never guess it.
+- Claude Code puts the id in `$CLAUDE_CODE_SESSION_ID`, Codex in `$CODEX_THREAD_ID` (harness `"codex"`),
+  Antigravity's agy in `$ANTIGRAVITY_CONVERSATION_ID` (harness `"antigravity"`). Read that one variable with the shell
+  (`echo $CLAUDE_CODE_SESSION_ID`); never guess it.
 - `cwd` is the absolute path you are working in.
-- A session the board started from a task's hand-off menu says so in its first message: Claude Code and Copilot CLI
-  sessions are linked already, while a Codex or Antigravity session is asked to link itself (the board can't give
-  either an id).
+- A session the board started from a task's hand-off menu says so in its first message: a Claude Code session is
+  linked already, while a Codex or Antigravity session is asked to link itself (the board can't give either an id).
 - To audit how a task went (what was asked, what ran, where it went wrong), `get_session_transcript(task)` reads a
   condensed, redacted transcript of the newest Claude Code session linked to it, a page at a time (pass `offset`
   for the next page, `session` for another one).
@@ -372,14 +371,12 @@ The server runs locally on port 4317. Register it once:
 claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
 # Codex
 codex mcp add aboard --url http://127.0.0.1:4317/mcp
-# GitHub Copilot CLI
-copilot mcp add --transport http aboard http://127.0.0.1:4317/mcp
 # Antigravity's agy
 agy mcp add --type http aboard http://127.0.0.1:4317/mcp
 # GitHub Copilot in VS Code (or .vscode/mcp.json: servers.aboard = {type: http, url})
 code --add-mcp '{"name":"aboard","type":"http","url":"http://127.0.0.1:4317/mcp"}'
 ```
 
-Install this skill from the board's Settings (Board skills, under Claude Code, Copilot, Codex or Antigravity), which keeps it
+Install this skill from the board's Settings (Board skills, under Claude Code, Codex or Antigravity), which keeps it
 (and `aboard-automations`, for writing custom automations) in step with the app, or copy the folder to
 `~/.claude/skills/aboard/`.

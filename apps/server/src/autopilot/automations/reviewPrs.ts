@@ -665,7 +665,7 @@ export const reviewPrs = defineAutomation({
       step: 0.5,
       unit: "USD",
       help: "Claude Code only.",
-      info: "Codex, Copilot CLI and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
+      info: "Codex and Antigravity runs have no spending cap and report no cost: only the timeout stops them.",
     },
     {
       key: "timeoutMinutes",
