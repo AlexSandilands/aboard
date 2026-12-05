@@ -82,19 +82,21 @@ describe("the operation registry", () => {
   it("grades Codex's untrusted lockdown as relaxed, with the note a user reads", () => {
     expect(gradeName(HEADLESS_CAPABILITIES.codex.untrusted)).toBe("relaxed");
     expect(gradeName(HEADLESS_CAPABILITIES.codex.readOnly)).toBe("yes");
-    expect(gradeName(HEADLESS_CAPABILITIES.codex.noTools)).toBe("no");
+    expect(gradeName(HEADLESS_CAPABILITIES.codex.noTools)).toBe("relaxed");
     expect(checkNeeds("codex", ["outputSchema", "readOnly"])).toEqual({ missing: [], relaxed: [] });
     expect(checkNeeds("codex", ["outputSchema", "untrusted", "runTools"])).toEqual({
       missing: [],
       relaxed: ["untrusted"],
     });
-    expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: ["noTools"], relaxed: ["untrusted"] });
+    expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: [], relaxed: ["untrusted", "noTools"] });
+    expect(needsNote("codex", ["noTools"])).toMatch(/^Codex can't be started with no tools, so a run that needs none/);
+    expect(checkNeeds("antigravity", ["noTools"])).toEqual({ missing: ["noTools"], relaxed: [] });
     expect(checkNeeds("copilot-cli", ["untrusted"])).toEqual({ missing: ["untrusted"], relaxed: [] });
     expect(checkNeeds("claude-code", ["untrusted", "readOnly", "noTools"])).toEqual({ missing: [], relaxed: [] });
     expect(needsNote("codex", ["untrusted"])).toBe(CODEX_NOTE);
     expect(needsNote("codex", ["readOnly"])).toBeNull();
     expect(needsNote("claude-code", ["untrusted"])).toBeNull();
-    expect(relaxedNotes("codex")).toEqual([CODEX_NOTE]);
+    expect(relaxedNotes("codex")).toEqual([CODEX_NOTE, expect.stringMatching(/^Codex can't be started with no tools/)]);
     expect(relaxedNotes("claude-code")).toEqual([]);
   });
 
@@ -341,11 +343,19 @@ describe("resolveOperationModel: picking a provider", () => {
     });
   });
 
-  it("runs the structured operations of the user's own input on Codex, with no note", () => {
+  it("runs the structured operations of the user's own input on Codex, a no-tools one with its note", () => {
     const codexOnly = settings({ providers: on("codex") });
-    for (const op of ["ask", "boardReviewer"] as const) {
-      expect(resolveOperationModel(op, {}, codexOnly)).toMatchObject({ ok: true, provider: "codex", warning: null });
-    }
+    expect(resolveOperationModel("boardReviewer", {}, codexOnly)).toMatchObject({
+      ok: true,
+      provider: "codex",
+      warning: null,
+    });
+    // Ask has no tools, which Codex runs read-only in an empty folder instead.
+    expect(resolveOperationModel("ask", {}, codexOnly)).toMatchObject({
+      ok: true,
+      provider: "codex",
+      warning: expect.stringContaining("Codex can't be started with no tools"),
+    });
     // A ticket import needs tool rules for the user's MCP servers, which only Claude Code follows.
     expect(resolveOperationModel("issueImport", { needs: IMPORT_TICKET_NEEDS }, codexOnly)).toMatchObject({
       ok: false,
@@ -363,9 +373,10 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("runs the first capable provider's default model when no provider has one, and says so", () => {
+    // A ticket import needs tool rules, which only Claude Code follows.
     const r = resolveOperationModel(
-      "digest",
-      {},
+      "issueImport",
+      { needs: IMPORT_TICKET_NEEDS },
       settings({ modelTiers: { ...EMPTY_MODEL_TIERS, light: { description: null, t3: null, cli: { codex: "x" } } } }),
     );
     expect(r).toMatchObject({ ok: true, provider: "claude-code", model: null, effort: null });
@@ -381,8 +392,9 @@ describe("resolveOperationModel: picking a provider", () => {
       {},
       settings({
         providers: [
-          { id: "codex", enabled: true },
+          { id: "codex", enabled: false },
           { id: "t3-code", enabled: true },
+          { id: "antigravity", enabled: true },
           { id: "claude-code", enabled: true },
         ],
       }),
@@ -405,7 +417,7 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("refuses, with the reason, when no provider can run it", () => {
-    expect(resolveOperationModel("digest", {}, settings({ providers: on("codex", "copilot-cli") }))).toEqual({
+    expect(resolveOperationModel("digest", {}, settings({ providers: on("antigravity", "copilot-cli") }))).toEqual({
       ok: false,
       reason: "Digest needs a provider that can run with no tools; add one in Settings → Agents → Providers.",
     });
@@ -509,9 +521,6 @@ describe("runNeeds", () => {
       "untrusted",
       "toolRules",
     ]);
-    // With no worktree there is no push guard: only Claude Code's deny rules hold an editing agent back.
-    expect(runNeeds({ access: "edit", unguarded: true })).toEqual(["edit", "toolRules"]);
-    expect(runNeeds({ access: "read-only", unguarded: true })).toEqual([]);
     expect(runNeeds({ access: "read-only", untrusted: true, runTools: true, outputSchema: {} })).toEqual([
       "outputSchema",
       "untrusted",

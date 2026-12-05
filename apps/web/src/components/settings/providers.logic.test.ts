@@ -163,7 +163,10 @@ describe("the Add provider dialog", () => {
 
 describe("a provider's notes", () => {
   it("tells the user where Codex keeps a lockdown only in part, and nothing for a provider that keeps them all", () => {
-    expect(providerNotes("codex")).toEqual([expect.stringMatching(/^Codex can't confine its file reads/)]);
+    expect(providerNotes("codex")).toEqual([
+      expect.stringMatching(/^Codex can't confine its file reads/),
+      expect.stringMatching(/^Codex can't be started with no tools/),
+    ]);
     expect(providerNotes("claude-code")).toEqual([]);
     expect(providerNotes("t3-code")).toEqual([]);
   });

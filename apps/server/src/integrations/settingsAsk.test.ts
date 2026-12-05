@@ -177,7 +177,7 @@ describe("settings Ask", () => {
     expect(await ask(h)).toEqual({
       ok: false,
       error:
-        "Ask needs a provider that can return structured output and run read-only, apart from your own setup; add one in Settings → Agents → Providers.",
+        "Ask needs a provider that can return structured output and run with no tools; add one in Settings → Agents → Providers.",
     });
     expect(jobs).toHaveLength(0);
   });

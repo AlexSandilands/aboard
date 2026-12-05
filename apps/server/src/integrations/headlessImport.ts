@@ -1,4 +1,4 @@
-import { type AgentHarness, BRAND, type CliEffort, type TicketSystem } from "@repo/contracts";
+import { type AgentHarness, BRAND, type CliEffort, requestLockdown, type TicketSystem } from "@repo/contracts";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,8 +12,9 @@ import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts
 import { runStructured } from "./structuredRun.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
-// GitHub issues are fetched by the board and put in the prompt, so the run needs no tools at all: Claude Code gets none,
-// Codex runs read-only and held apart from the user's setup, with its lockdown note (it can still read local files). A ticket
+// GitHub issues are fetched by the board and put in the prompt, so the run needs no tools at all on every provider: Claude
+// Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup in an
+// empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files). A ticket
 // is read by the run itself, through the user's own MCP server and the tools its ticket system lists, which only
 // Claude Code's tool rules can hold it to.
 
@@ -237,45 +238,27 @@ export function importPrompt(
 }
 
 /**
- * An import on a provider other than Claude Code: a GitHub issue or milestone only, read-only and isolated (with `untrusted`, which
- * on Codex adds nothing its sandbox can enforce, hence the resolver's warning), with no session kept.
+ * An import on a provider other than Claude Code: a GitHub issue or milestone only, as a no-tools run that reads untrusted
+ * text, with no session kept. A CLI that can't be started with no tools runs it in an empty folder the executor makes
+ * (Codex reads an AGENTS.md from where it runs, and anything local could put one in the shared temp folder).
  */
 async function runImportOnDriver(
   job: ImportJob,
   provider: AgentHarness,
   executor: HeadlessExecutor,
 ): Promise<ImportOutcome> {
-  const driver = executor.driverFor(provider);
+  const driver: HeadlessDriver = executor.driverFor(provider);
   const source = job.source;
   if (source.kind === "ticket") throw new Error(`Importing a ticket needs Claude Code, not ${driver.label}`);
-  // A folder of its own, not the shared temp folder: Codex reads an AGENTS.md from where it runs, and anything local
-  // could put one there for a run that reads untrusted text.
-  const cwd = await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`));
-  try {
-    return await runInFolder(job, source, driver, cwd, executor);
-  } finally {
-    await rm(cwd, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-async function runInFolder(
-  job: ImportJob,
-  source: Exclude<IssueSource, { kind: "ticket" }>,
-  driver: HeadlessDriver,
-  cwd: string,
-  executor: HeadlessExecutor,
-): Promise<ImportOutcome> {
   const { output, costUsd, usage } = await runStructured({
     executor,
     driver,
     cli: job.cli,
-    cwd,
+    cwd: job.cwd,
     prompt: importPrompt(source, job.boardLabels),
     timeoutMs: GITHUB_TIMEOUT_MS,
     input: {
-      access: "read-only",
-      isolated: true,
-      untrusted: true,
+      ...requestLockdown("githubImport"),
       ephemeral: true,
       budgetUsd: job.budgetUsd,
       sessionId: "",
@@ -322,9 +305,7 @@ async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Prom
       timeoutMs: job.source.kind === "ticket" ? TICKET_TIMEOUT_MS : GITHUB_TIMEOUT_MS,
       ...(env ? { env } : {}),
       input: {
-        access: job.source.kind === "ticket" ? "read-only" : "none",
-        isolated: job.source.kind !== "ticket",
-        untrusted: true,
+        ...requestLockdown(job.source.kind === "ticket" ? "ticketImport" : "githubImport"),
         ephemeral: true,
         budgetUsd: job.budgetUsd,
         sessionId: "",

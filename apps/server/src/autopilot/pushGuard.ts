@@ -96,6 +96,97 @@ done < "$input"
 ${original === null ? "exit 0\n" : passOn(original, "pre-push", "$input")}`;
 }
 
+/**
+ * The task-less guard's pass-on: the repository's own hook of the same name, found when the hook runs, since a run with
+ * no task can clone or `git -C` any repository. Inside a `core.hooksPath` hook, `git rev-parse --git-path hooks` names
+ * the overridden folder (ours), so the repository's own `core.hooksPath` is read with the guard's command-line config
+ * cleared, else the common dir's `hooks`. A repository whose own hooks folder is ours (a hook installer the agent ran
+ * may have written that into its config) passes on to nothing, never to itself.
+ */
+const passOnAtRunTime = (folder: string, name: string, stdin?: string) =>
+  `own=$(GIT_CONFIG_PARAMETERS= git config --get core.hooksPath 2>/dev/null)
+case "$own" in "~/"*) own="$HOME/\${own#"~/"}" ;; esac
+[ -n "$own" ] || own="$(git rev-parse --git-common-dir 2>/dev/null)/hooks"
+if [ "$(cd "$own" 2>/dev/null && pwd -P)" = "$(cd ${shQuote(folder)} 2>/dev/null && pwd -P)" ]; then exit 0; fi
+hook="$own/${name}"
+if [ -x "$hook" ]; then
+  "$hook" "$@"${stdin ? ` < "${stdin}"` : ""}
+  exit $?
+fi
+exit 0
+`;
+
+/** The branches a push is refused to when the remote's default branch can't be told. */
+export const UNKNOWN_DEFAULT_BRANCHES = ["main", "master"] as const;
+
+/**
+ * The pre-push hook of a run with no task. Like prePushScript it refuses deletes and force-pushes, but it finds the
+ * default branch per push, from the repository and remote being pushed: the remote's `HEAD` as last fetched
+ * (`refs/remotes/<remote>/HEAD`), else the remote itself (`git ls-remote --symref <url> HEAD`, which a push to a URL
+ * needs anyway). When neither tells (an empty remote, one that won't answer), pushes to main and master are refused.
+ * With `folder` (the folder guard, which takes the hooks folder's place) it then runs the repository's own pre-push,
+ * found when it runs (passOnAtRunTime).
+ */
+export function taskLessPrePushScript(folder: string | null): string {
+  const refuse = (why: string) => `echo "Autopilot refused this push: ${why}" >&2; exit 1`;
+  return `#!/bin/sh
+# Installed by Autopilot for a run with no task: refuses force, delete and default-branch pushes from any repository.
+input=$(mktemp)
+trap 'rm -f "$input"' EXIT
+cat > "$input"
+remote=$1
+url=$2
+default=$(git symbolic-ref --quiet "refs/remotes/$remote/HEAD" 2>/dev/null)
+default=\${default#"refs/remotes/$remote/"}
+if [ -z "$default" ] && [ -n "$url" ]; then
+  default=$(git ls-remote --symref "$url" HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\\(.*\\)[[:space:]]HEAD$|\\1|p' | head -n 1)
+fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$remote_ref" ] && continue
+  case "$local_sha" in *[!0]*) ;; *) ${refuse("it deletes $remote_ref")} ;; esac
+  if [ -n "$default" ]; then
+    if [ "$remote_ref" = "refs/heads/$default" ]; then ${refuse("it pushes to the default branch ($default)")}; fi
+  else
+    case "$remote_ref" in ${UNKNOWN_DEFAULT_BRANCHES.map((b) => `refs/heads/${b}`).join("|")}) ${refuse(`$remote doesn't say which branch is its default, so ${UNKNOWN_DEFAULT_BRANCHES.join(" and ")} are refused`)} ;; esac
+  fi
+  case "$remote_sha" in *[!0]*)
+    if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then ${refuse("$remote_ref has commits this repository hasn't fetched, so it may be a force-push")}; fi
+    if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then ${refuse("it rewrites $remote_ref (a force-push)")}; fi
+    ;;
+  esac
+done < "$input"
+${folder === null ? "exit 0\n" : passOnAtRunTime(folder, "pre-push", "$input")}`;
+}
+
+/**
+ * The push guard of a run with no task, in `dir`, a folder of the runner's outside the run's working folder: a config
+ * guard's pre-push, a folder guard whose hooks pass on to each repository's own when they run, and an empty repository
+ * for armPushGuard's probe (`git hook list` lists nothing outside one). Armed and checked like a worktree's
+ * (armPushGuard, checkPushGuard), it guards every repository the agent's git touches, as the environment carries it.
+ */
+export async function installTaskLessGuard(runGit: RunGit, dir: string): Promise<PushGuard> {
+  const probe = join(dir, "probe");
+  const init = await runGit(["init", "--quiet", probe], dir);
+  if (init.code !== 0) {
+    throw new Error(`Couldn't set up the push guard: ${(init.stderr || init.stdout).trim() || "git init failed"}`);
+  }
+  const slashes = (path: string) => path.replace(/\\/g, "/");
+  const folder = slashes(join(dir, "hooks"));
+  const guardDir = join(dir, "guard");
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(guardDir, { recursive: true });
+  const shims = CLIENT_HOOKS.filter((name) => name !== "pre-push").map((name) => ({
+    path: join(folder, name),
+    content: `#!/bin/sh\n${passOnAtRunTime(folder, name)}`,
+  }));
+  const files: GuardFile[] = [
+    { kind: "folder" as const, path: join(folder, "pre-push"), content: taskLessPrePushScript(folder) },
+    { kind: "config" as const, path: join(guardDir, "pre-push"), content: taskLessPrePushScript(null) },
+  ].map((f) => ({ ...f, sha256: sha256(f.content) }));
+  for (const file of [...shims, ...files]) writeHook(file.path, file.content);
+  return { worktree: probe, hook: slashes(files[1]!.path), folder, files, shims };
+}
+
 /** A file the guard relies on, with what it was written with. */
 interface GuardFile {
   /** Which guard it is: the folder guard's pre-push or the config guard's. */
@@ -107,7 +198,7 @@ interface GuardFile {
 
 /** A worktree's push guard, from installPushGuard. */
 export interface PushGuard {
-  /** The worktree, where the probe runs git. */
+  /** Where the probe runs git: the worktree, or a task-less guard's empty repository. */
   worktree: string;
   /** The config guard's pre-push: `<git dir>/<brand>-guard/pre-push`, outside any hooks folder. */
   hook: string;

@@ -49,9 +49,8 @@ export const DriverCapability = z.enum([
   /** A run with no tools at all (`access: "none"`). */
   "noTools",
   /**
-   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools, a
-   * ticket import's, and the push rules of a task-less editing run. A run that reads untrusted text is held by the
-   * tools it is served (`runTools`) instead.
+   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools and a
+   * ticket import's. A run that reads untrusted text is held by the tools it is served (`runTools`) instead.
    */
   "toolRules",
   /** A spending cap per run. */
@@ -89,7 +88,8 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
- * isolated read-only, and keeps the untrusted lockdown only in part, since it can't confine its reads; Antigravity's
+ * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
+ * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's
  * `agy` returns structured output from work in a folder; the Copilot CLI only does work in a folder. Each claim was
  * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
@@ -105,8 +105,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     runTools: true,
   },
   // `--output-schema` (strict), `--sandbox read-only` with `--ignore-user-config`, and `-c mcp_servers.<name>…` for the
-  // board's endpoint as its only server. `untrusted` only in part: its read-only sandbox still reads any file the user
-  // can (checked on codex-cli 0.173.0).
+  // board's endpoint as its only server. `untrusted` and `noTools` only in part: its read-only sandbox still reads any
+  // file the user can (checked on codex-cli 0.173.0).
   codex: {
     ...LIMITED,
     outputSchema: true,
@@ -114,6 +114,12 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     untrusted: {
       relaxed:
         "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+    },
+    // It can't be started with no tools: the headless executor runs such a request read-only and isolated in an empty
+    // folder of its own instead (docs/features/autopilot.md#no-tools-runs).
+    noTools: {
+      relaxed:
+        "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
     },
     presetSessionId: false,
     runTools: true,
@@ -168,16 +174,13 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 export interface RunShape {
   access: "edit" | "read-only" | "none";
   outputSchema?: object | boolean | null | undefined;
+  /** A read-only run held apart from the user's setup (the user's own input: a task's diff). Untrusted implies it. */
+  isolated?: boolean | undefined;
   untrusted?: boolean | undefined;
   /** Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. */
   tools?: readonly string[] | undefined;
   /** Deny rules in Claude Code's syntax: a ticket import's. */
   deniedTools?: readonly string[] | undefined;
-  /**
-   * The run works where no push guard is installed (a task-less run, in an empty folder): only Claude Code's own deny
-   * rules keep an editing agent from force-pushing or merging there.
-   */
-  unguarded?: boolean | undefined;
   /** It is served the board's run tools (`/mcp/run`). */
   runTools?: boolean | undefined;
 }
@@ -188,10 +191,11 @@ export function runNeeds(shape: RunShape): OperationNeed[] {
   if (shape.access === "edit") out.push("edit");
   if (shape.access === "none") out.push("noTools");
   if (shape.outputSchema) out.push("outputSchema");
+  // The untrusted lockdown is an isolated read-only run and more.
+  if (shape.access === "read-only" && shape.isolated && !shape.untrusted) out.push("readOnly");
   if (shape.untrusted) out.push("untrusted");
   if (shape.runTools) out.push("runTools");
-  const unguardedEdit = shape.unguarded && shape.access === "edit";
-  if (unguardedEdit || (shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
+  if ((shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
   return out;
 }
 
@@ -304,15 +308,16 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   orchestrate: {
     label: "Orchestrate",
     // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
-    // its pull requests and CI.
-    needs: ["untrusted", "runTools"],
+    // its pull requests and CI. It answers in a schema (its handover).
+    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "standard" },
   },
   improve: {
     label: "Improve automations",
-    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses.
-    needs: ["untrusted", "runTools"],
+    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses, and answers in a
+    // schema.
+    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "deep" },
   },
@@ -332,8 +337,8 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: false,
     default: { tier: "light" },
   },
-  // The user's own question, answered in an empty folder.
-  ask: { label: "Ask", needs: ["outputSchema", "readOnly"], taskScoped: false, default: { tier: "light" } },
+  // The user's own question, answered with no tools from the settings list in its prompt.
+  ask: { label: "Ask", needs: ["outputSchema", "noTools"], taskScoped: false, default: { tier: "light" } },
   projectChecklist: {
     label: "Project checklists",
     // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.

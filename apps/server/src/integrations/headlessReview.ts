@@ -6,6 +6,7 @@ import {
   FindingSeverity,
   type ReviewFindingInput,
   type ReviewSkillRef,
+  requestLockdown,
 } from "@repo/contracts";
 import { z } from "zod";
 import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
@@ -175,8 +176,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       prompt,
       timeoutMs: RUN_TIMEOUT_MS,
       input: {
-        access: "read-only",
-        isolated: true,
+        ...requestLockdown("boardReviewer"),
         ephemeral: true,
         budgetUsd,
         sessionId: "",

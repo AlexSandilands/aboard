@@ -5,6 +5,7 @@ import {
   CHECK_NEW_ITEMS_MAX,
   customAgentPrompt,
   customAgentNeeds,
+  customAgentShape,
   customAllowedTools,
   customBlockedReason,
   customAgentToolsNote,
@@ -223,6 +224,8 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   // A required tool slot nobody filled: the agent would start without what it needs.
   const blocked = customBlockedReason(action);
   const tools = customAllowedTools(action);
+  // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
+  const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;
   const automationKey = customAutomationKey(custom.id);
   const checkScript = action.kind === "agent" ? action.check : null;
 
@@ -578,6 +581,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             label: `${custom.name} · ${data.item.key}`,
             prompt: customAgentPrompt(custom, values, null, null),
             operation: "customDetached",
+            shape,
             modelChoice: action.model,
             options: { ...ctx.config, runner: "headless" },
             repo: project?.workspaceRoot ?? null,
@@ -606,6 +610,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             label: `${custom.name} · ${where}`,
             prompt: customAgentPrompt(custom, values, null, null, project ? handoverIn(services, project.id) : null),
             operation: "customDetached",
+            shape,
             modelChoice: action.model,
             options: { ...ctx.config, runner: "headless" },
             ...(tools.length > 0 ? { tools } : {}),
@@ -638,6 +643,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           label: custom.name,
           prompt,
           operation: "customTask",
+          shape,
           // The action's model is its author's choice, so a task label doesn't override it; the Model setting does.
           modelChoice: action.model,
           // Extra tools make the run headless: a T3 thread can't be given them. So it runs headless whatever the runner

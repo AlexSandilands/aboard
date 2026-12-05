@@ -437,7 +437,7 @@ describe("choosing a driver", () => {
       outputSchema: true,
       readOnly: true,
       untrusted: { relaxed: expect.stringMatching(/^Codex can't confine its file reads/) },
-      noTools: false,
+      noTools: { relaxed: expect.stringMatching(/^Codex can't be started with no tools/) },
       toolRules: false,
       budget: false,
       presetSessionId: false,

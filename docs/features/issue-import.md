@@ -38,11 +38,12 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   GitHub's reads REST `repos/{o}/{r}/issues/{n}` with the token `gh` holds), and its state is stored as the `issue`
   link's snapshot. Without `gh`, or without a login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
   default, see [Settings](#settings)) then turns it into a concise title, a summary and labels. The issue text goes in
-  the prompt, so on Claude Code the run has no tools and no MCP servers. On Codex, which has no tool-less run, it runs
-  read-only and isolated (`codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
-  --disable apps --ephemeral --output-schema <file>`, [Headless drivers](autopilot.md#headless-drivers)), in an empty
-  folder of its own (Codex reads an `AGENTS.md` from where it runs, so not the shared temp folder). Its sandbox can
-  still read local files, so its untrusted lockdown is relaxed: it runs like any other provider, and its
+  the prompt, so it is a no-tools run on every provider: on Claude Code it has no tools and no MCP servers. Codex can't
+  be started with no tools, so the headless executor runs it read-only and isolated (`codex exec --sandbox read-only
+  --ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
+  [No-tools runs](autopilot.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
+  from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
+  and its no-tools run are relaxed: it runs like any other provider, and its
   [note](autopilot.md#lockdown-notes) is on its Providers entry, in the picker (which also says ticket imports don't
   run on it) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
@@ -128,8 +129,8 @@ issues, through the same path as an issue with sub-issues.
   `repos/{o}/{r}/issues?milestone={n}&state=open&sort=created&direction=asc`, paged, at most 1000, leaving out the
   entries with `pull_request`, which are PRs). Both go through `gitHostIssues` to a host whose `capabilities.milestones`
   is on. Unlike sub-issues, a failed read of the issues fails the import: they are what a milestone is imported for.
-- **Summarising it.** The same run as a GitHub issue (`summarise`): no tools, `--strict-mcp-config`, Codex read-only
-  with its warning, on the issue import operation's model. The prompt asks for an epic's summary of the milestone's
+- **Summarising it.** The same run as a GitHub issue (`summarise`): no tools, `--strict-mcp-config`, Codex read-only in
+  an empty folder with its warning, on the issue import operation's model. The prompt asks for an epic's summary of the milestone's
   title and description, fenced as `<milestone-…>`. When the model can't run, the milestone's title and description
   (cut to 4000 characters) stand, with no labels.
 - **Filling it.** The result always carries `epic` (the first 50 issue URLs and the count of all), and `fillEpic` takes

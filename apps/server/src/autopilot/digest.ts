@@ -10,6 +10,7 @@ import {
   type ReviewSkillRef,
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
+import { NO_TOOLS_LINE } from "../integrations/headlessAgent.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
 import { digestHeadline, digestIsEmpty, renderPlainDigest } from "./digestBuilder.ts";
@@ -53,7 +54,7 @@ export function digestPrompt(plain: string, skill: ReviewSkillRef, skillText?: s
   return [
     "You write the digest of what changed on a kanban board, for the person who owns it. The board has already collected the facts as the plain digest below.",
     "Write the digest as Markdown from the facts in the plain digest only: don't add, guess, infer or count anything that isn't there. Keep every task number written as #N, exactly as it is.",
-    "You have no tools: everything you need is below. Answer with only the Markdown of the digest, with no preamble.",
+    `${NO_TOOLS_LINE} Answer with only the Markdown of the digest, with no preamble.`,
     "",
     skill.source === "builtin"
       ? BUILTIN_DIGEST_SKILL_BODY
@@ -129,6 +130,7 @@ export async function produceDigest(input: ProduceDigestInput): Promise<Produced
           label: "Digest",
           prompt: digestPrompt(plain, config.skill, skillText),
           operation: "digest",
+          shape: "digest",
           // A run with no task is headless whatever the board's runner is.
           options: { ...config, runner: "headless" },
           // The plain digest has everything, and an agent with any tool could be steered by a task title.

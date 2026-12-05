@@ -243,6 +243,7 @@ export const taskSessions = defineAutomation({
         label: TITLE,
         prompt: taskSessionPrompt({ task, boardUrl, note: request.note }),
         operation: "taskRun",
+        shape: "taskRun",
         // Only the runner choice: budget, timeout and T3 access are the board's agent defaults, and the model is the
         // board's for task runs (Orchestrate's own budget, timeout and model are for its look-over).
         options,

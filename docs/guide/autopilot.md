@@ -285,12 +285,13 @@ A headless run runs on a provider you added in Settings → Agents → Providers
 under a provider's column for each tier and custom model in Settings → Agents → Models) when it can do the job, else the first in your Providers list
 that can and has a model for it. So a `codex61` label can mean Codex in T3 Code and headless alike. Add the provider
 with its CLI path if it isn't on your PATH, and register the board's MCP server with it
-([connecting agents](connect-agents.md)) so the agent can move its task. Some things only Claude Code can do: a
-digest with no tools and a run held to tool rules (a custom automation with tools of its own, a ticket import). Those
-runs go to Claude Code,
+([connecting agents](connect-agents.md)) so the agent can move its task. One thing only Claude Code can do for now: a
+run held to tool rules (a custom automation with tools of its own, a ticket import). Those runs go to Claude Code,
 on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
-added they fail and say what is missing, rather than running somewhere else. Codex can also run the board reviewer and
-the settings Ask, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+added they fail and say what is missing, rather than running somewhere else. Codex runs everything else: a scheduled
+custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, the digest and the
+settings Ask (with no tools, which on Codex means read-only in an empty folder, with a warning that it could still read
+your files), and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
 untrusted check items (the board serves those their tools), PR review and GitHub issue import. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider

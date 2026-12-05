@@ -5,6 +5,8 @@ import {
   PROJECT_CHECKS_MAX,
   PROJECT_PROPOSAL_MAX,
   ProjectCheckFields,
+  requestLockdown,
+  requestNeeds,
   resolveOperationModel,
   type ChecklistGeneration,
 } from "@repo/contracts";
@@ -149,7 +151,7 @@ export function createChecklistGenerator(deps: {
     const services = deps.services();
     const project = services.projects.get(projectId);
     const settings = services.settings.get();
-    const resolved = resolveOperationModel("projectChecklist", {}, settings);
+    const resolved = resolveOperationModel("projectChecklist", { needs: requestNeeds("projectChecklist") }, settings);
     if (!resolved.ok) throw new Error(resolved.reason);
     // The provider keeps the untrusted lockdown only in part (ADR 0022): the log says so, as an import's does.
     if (resolved.warning) log.warn(`[checklist] ${project.title}: ${resolved.warning}`);
@@ -171,9 +173,7 @@ export function createChecklistGenerator(deps: {
       prompt: checklistPrompt(project.title),
       timeoutMs: CHECKLIST_TIMEOUT_MS,
       input: {
-        access: "read-only",
-        isolated: true,
-        untrusted: true,
+        ...requestLockdown("projectChecklist"),
         ephemeral: true,
         budgetUsd: CHECKLIST_BUDGET_USD,
         sessionId: "",

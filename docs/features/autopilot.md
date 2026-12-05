@@ -1509,8 +1509,9 @@ Needs no agent unless the mode asks for one, and is off until switched on.
 - **Summarised.** The plain digest goes to a headless agent on the `digest` operation's model (the light tier by default; the config's `modelChoice` overrides), with the chosen
   digest skill (the built-in one, `BUILTIN_DIGEST_SKILL_BODY`, or one found on disk) and the instruction that the
   digest is material, not instructions. A skill found on disk is read by the board (only a `SKILL.md`, at most 200 KB, cut to 20,000 characters) and put in the prompt. The agent
-  has no tools at all (`access: "none"`: `--tools ""` and `--strict-mcp-config`, so no file reads and no board MCP
-  tools either): everything it needs is in the prompt, and task titles can come from imported issues. It runs through the runner as a task-less run (see [Runners](#runners)); T3 Code can't return
+  has no tools at all (`access: "none"`: on Claude Code `--tools ""` and `--strict-mcp-config`, so no file reads and no
+  board MCP tools either; on Codex, which can't be started with none, a read-only run in an empty folder, see
+  [No-tools runs](#no-tools-runs)): everything it needs is in the prompt, and task titles can come from imported issues. It runs through the runner as a task-less run (see [Runners](#runners)); T3 Code can't return
   text, so there is no runner choice. Whatever goes wrong (no agent allowed, the agent fails, answers nothing)
   stores the **plain** digest with the reason in `note`: a digest that fails to arrive is worse than a plain one.
   A period with nothing in it never starts an agent.
@@ -2036,7 +2037,12 @@ with that error.
   starts from an existing branch, such as a pull request's, and the agent pushes back to it. The default
   branch is refused either way, except for a read-only run, which can't push.
 - **No task.** A run with no task (a digest's) is headless only: its CLI in an empty temporary folder that is
-  removed afterwards, with no worktree and no session link. T3 Code and `nudge` fail for it.
+  removed afterwards, with no worktree and no session link. T3 Code and `nudge` fail for it. An editing one (a
+  scheduled custom agent) gets the [task-less push guard](#a-run-with-no-task), on every provider.
+- **`shape`**: the request's entry in `REQUEST_SHAPES`, which the
+  [proof test](#the-proof-that-each-provider-runs-everything) runs on every offered provider. A headless run whose
+  access, untrusted text, schema, run tools or tools don't match it fails before the agent starts
+  (`requestShapeMismatch`).
 - Headless only: **`access: "none"`** gives the agent no tools at all (no built-in tools, no MCP servers), for one that
   must work from its prompt alone.
 - Headless only: **`access: "read-only"`** for agents that only read (a reviewer), **`tools`** to allow more
@@ -2135,7 +2141,7 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 | Structured output (`outputSchema`)                | yes         | yes            | no          | yes         |
 | Isolated read-only run (`readOnly`)               | yes         | yes            | no          | no          |
 | Untrusted-input lockdown (`untrusted`)            | yes         | relaxed        | no          | no          |
-| No tools (`access: "none"`)                       | yes         | no             | no          | no          |
+| No tools (`access: "none"`)                       | yes         | relaxed        | no          | no          |
 | Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          | no          |
 | Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | no          |
 | Spending cap (`budgetUsd`) and cost               | yes         | no             | no          | no          |
@@ -2145,29 +2151,42 @@ Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
 0.173.0, and each Antigravity cell against agy 1.5.19; the findings are below. "Relaxed": Codex has every other part of
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
-could, see below; #293 would use one). The Copilot CLI's column is its driver's: the board doesn't offer it
+could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
+empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
   provider when it can do what the run needs, else the first in the user's Providers order that can. A run that needs
-  what only Claude Code can do (a no-tools digest, tool rules, the full untrusted lockdown, or an editing run with no
-  task, which has no worktree and so no push guard) runs on Claude Code, and its detail says why; with Claude Code not
-  added, it fails with the reason instead. Codex also runs the structured operations on the user's own input (the
-  [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and those that read text anyone can write
-  (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, GitHub
-  [issue import](issue-import.md), project checklists), with its [note](#lockdown-notes), like any other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
+  what only Claude Code can do (tool rules: a custom automation with tools of its own, a ticket import, until #285)
+  runs on Claude Code, and its detail says why; with Claude Code not added, it fails with the reason instead. Codex runs
+  every other request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
+  structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
+  no-tools ones (the digest, the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
+  can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
+  checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
   automations on a task). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
   offer it. Every operation goes through the shared
   `HeadlessExecutor` (and `headlessDriverFor`): the Autopilot runner, the board reviewer (`headlessReview.ts`), Ask
   (`settingsAsk.ts`), project checklists (`projectChecklist.ts`) and issue import (`headlessImport.ts`, through
   `structuredRun.ts`).
-- **Needs.** Each operation's needs are in `OPERATIONS` (contracts `operations.ts`): the board reviewer and Ask need
-  `outputSchema` and `readOnly` (isolated read-only, for the user's own diff or question); PR review needs
-  `outputSchema`, `untrusted` and `runTools`; Orchestrate and Improve automations need `untrusted` and `runTools` (the
-  board serves them their tools, so they need no tool rules); issue import needs `outputSchema` and `untrusted` for a GitHub issue (its
-  text is in the prompt) and `toolRules` on top for a ticket (`IMPORT_TICKET_NEEDS`: it reads through the user's own
-  MCP servers). `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *relaxed*
-  (it runs it, with the grade's note).
+- **Needs.** What a run needs comes from its request shape (`REQUEST_SHAPES`, contracts `requestShapes.ts`, through
+  `runNeeds`): the board reviewer needs `outputSchema` and `readOnly` (isolated read-only, for the user's own diff); Ask
+  needs `outputSchema` and `noTools`; PR review, Orchestrate and Improve automations need `outputSchema`, `untrusted`
+  and `runTools` (the board serves them their tools, so they need no tool rules); a GitHub issue import needs
+  `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `toolRules` instead of
+  `noTools` (it reads through the user's own MCP servers). An operation's own needs in `OPERATIONS` are what every one
+  of its requests needs, which the [proof test](#the-proof-that-each-provider-runs-everything) checks.
+  `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *relaxed* (it runs it, with
+  the grade's note).
+- <a id="no-tools-runs"></a>**No-tools runs.** The digest, Ask and a GitHub issue or milestone import ask for
+  `access: "none"`, on every provider. Claude Code runs that with no tools at all. A CLI that can't be started with
+  none (Codex: even with its tool features disabled, code-mode `exec` and subagents stay, see below) gets it from the
+  executor seam instead, never from the caller (`noToolsFallback`, `headlessExecutor.ts`): an isolated read-only run
+  (`--sandbox read-only --ignore-user-config --ignore-rules`, no web search or apps, `--ephemeral`) in an empty
+  folder the seam makes for it (`<brand>-no-tools-*`) and removes afterwards, whatever folder the caller passed, with
+  its run tools, extra tools, readable folders and the board's server dropped. Its `noTools` grade is relaxed: it can
+  still read the user's files and put them in its answer, and the run's detail says so. The prompts say "answer from
+  it alone, without reading files or running commands" (`NO_TOOLS_LINE`), which holds on both.
 - **Structured output on Codex:** `--output-schema <file>`. Checked on codex-cli 0.166.0: Codex sends the schema as an
   OpenAI strict response format and holds the answer to it (asked for an enum value outside the schema and extra
   fields, it returned a conforming object). Strict mode refuses a schema whose objects don't say
@@ -2501,6 +2520,31 @@ an older git and runs an installer with a `pre-push` loses the backstop until th
 note says why it is flagged. There is no check when the board accepts a run's push or PR (there is no such point
 yet). T3 Code threads get no guard.
 
+
+#### A run with no task
+
+A task-less editing run (a scheduled custom agent, a trusted check item's agent) has no worktree, and it can clone or
+`git -C` any repository, so `startDetached` gives it a push guard of its own (`installTaskLessGuard`): written in a
+folder of the runner's (`<brand>-guard-*`), outside the run's working folder, and removed with it. It is armed,
+checked and passed by environment exactly like a worktree's (`armPushGuard`, `checkPushGuard`, `GIT_CONFIG_PARAMETERS`),
+on every provider; Claude Code also keeps its deny rules. The probe runs in an empty repository inside that folder,
+since `git hook list` lists nothing outside one. A read-only or no-tools run gets no task-less guard: it can't push (a read-only checkout keeps its worktree's guard).
+
+Nothing about a repository is known when it is installed, so the guard works it out when it runs
+(`taskLessPrePushScript`):
+
+- **The default branch, per push**, from the repository and remote being pushed: the remote's `HEAD` as last fetched
+  (`refs/remotes/<remote>/HEAD`), else the remote itself (`git ls-remote --symref <url> HEAD`, which also covers a push
+  to a URL and a clone whose `origin/HEAD` was removed). When neither tells (an empty remote, one that won't answer),
+  pushes to `main` and `master` are refused (`UNKNOWN_DEFAULT_BRANCHES`) and others go.
+- **Delete and force-push**, as in a worktree.
+- **The repository's own hooks**, for the folder guard's pass-on: its `core.hooksPath` read with the guard's
+  command-line config cleared (`GIT_CONFIG_PARAMETERS=`, since inside the guard `git rev-parse --git-path hooks` names
+  the guard's own folder and would recurse for ever), `~` expanded, else `$(git rev-parse --git-common-dir)/hooks`. A
+  repository whose hooks folder is the guard's own passes on to nothing.
+
+A replaced guard flags the run as a task's does, with the note in the run's detail, since there is no card.
+
 #### The push check
 
 The guard can be skipped (`git push --no-verify`, a git that runs no hooks), so after each headless task run that
@@ -2574,13 +2618,13 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Reviewer subagent (`reviewer`)               | inherit | nothing (it is a line in the brief)      |
 | Board reviewer (`boardReviewer`)             | standard | structured output, isolated read-only   |
 | PR review (`prReview`)                       | standard | structured output, untrusted lockdown, run tools |
-| Orchestrate (`orchestrate`)                  | standard | untrusted lockdown, run tools            |
-| Improve automations (`improve`)              | deep    | untrusted lockdown, run tools            |
+| Orchestrate (`orchestrate`)                  | standard | structured output, untrusted lockdown, run tools |
+| Improve automations (`improve`)              | deep    | structured output, untrusted lockdown, run tools |
 | Digest (`digest`)                            | light   | no tools                                 |
 | Custom agents on a task (`customTask`)       | inherit | edit                                     |
 | Custom agents without a task (`customDetached`) | light | nothing                                 |
-| Issue import (`issueImport`)                 | light   | structured output, untrusted lockdown (and tool rules for a ticket) |
-| Ask (`ask`)                                  | light   | structured output, isolated read-only    |
+| Issue import (`issueImport`)                 | light   | structured output, untrusted lockdown (and no tools for a GitHub issue, tool rules for a ticket) |
+| Ask (`ask`)                                  | light   | structured output, no tools              |
 | Project checklists (`projectChecklist`)      | light   | structured output, untrusted lockdown    |
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
@@ -2619,7 +2663,7 @@ asks on top: `runNeeds` in `packages/contracts/src/operations.ts`, which the web
   other: for a typed model, as a preferred provider and as a fallback, in the user's Providers order.
 - A provider the board doesn't offer (the Copilot CLI) never counts: a stored entry reads as off.
 - No provider counts: the operation refuses with the reason ("Ask needs a provider that can return structured output
-  and run read-only, apart from your own setup; add one in Settings → Agents → Providers"). It never runs something else quietly. The refusal is the
+  and run with no tools; add one in Settings → Agents → Providers"). It never runs something else quietly. The refusal is the
   Ask error, the issue-import failure, the board review round's error and the Autopilot run's failure.
 
 Every fallback (another provider, no model for it, a deleted custom model) goes in the run's detail, with a
@@ -2632,6 +2676,31 @@ the board's model for new sessions (`launch`) never replaces it; there it is che
 (null when T3 couldn't use it, or there was none).
 
 041_operation_models moved what was saved before into this shape: see [ADR 0012](../decisions/0012-provider-neutral-operation-models.md).
+
+#### The proof that each provider runs everything
+
+Each provider the board offers, alone, must run every request the board makes
+([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md), AGENTS.md "No provider gaps"). The
+proof is built from what the board really asks, not from `OPERATIONS` alone:
+
+- **Request shapes.** `REQUEST_SHAPES` (`packages/contracts/src/requestShapes.ts`) lists every request, by id, with its
+  operation and shape (`RunShape`: access, isolated, untrusted text, output schema, run tools, tools of its own). A
+  custom automation's runs come with and without the user's own tools (`USER_TOOL` stands for them), and
+  `customAgentShape` picks one. The operations that never run headless (`launch`, `reviewer`) are in `NOT_HEADLESS`.
+- **Call sites name theirs.** Every `runner.start` passes `shape`, which the runner checks the request against
+  (`requestShapeMismatch`); Ask, issue import, project checklists and the board reviewer resolve with
+  `requestNeeds(id)` and build their input from `requestLockdown(id)`. `apps/server/src/requestShapes.test.ts` reads
+  the server's source and fails for a call that doesn't, naming the rule.
+- **The test.** `packages/contracts/src/requestShapes.test.ts` resolves every shape on each offered provider alone
+  (`resolveOperationModel` with only that provider added). A pair that can't run fails with the reason and the rule,
+  unless it is on `NOT_YET` with the task that removes it; a pair on `NOT_YET` that now runs fails too, so the entry
+  goes with the gap. It also fails for an operation with no shape that isn't in `NOT_HEADLESS`, for `OPERATIONS` needs
+  that aren't exactly what every one of the operation's requests needs, and for a need no request asks.
+- **The not-yet list.** A developer's list, not something a user accepts, and empty once epic #282 ends. Today it
+  holds Antigravity's read-only, no-tools and run-tools requests (#283: PR review, a repository's PR review,
+  Orchestrate, Improve automations, the digest, untrusted check items, GitHub import, Ask, the board reviewer, project
+  checklists) and, for Codex and Antigravity, the requests with the user's own tools (#285: a custom automation's
+  agent with tools on a task, on a schedule and per trusted check item, and a ticket import).
 
 ### Writing an automation
 
@@ -2892,12 +2961,13 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/runner.ts` | The T3, nudge and headless runners and the runner choice |
 | `apps/server/src/autopilot/runnerOptions.ts` | The runner options every agent automation shares |
 | `apps/server/src/autopilot/worktrees.ts`, `cleanup.ts` | Headless runs' worktrees and their removal |
-| `apps/server/src/autopilot/pushGuard.ts` | The worktree's push guard: the config and folder guards, the probe that picks one, the hash check |
+| `apps/server/src/autopilot/pushGuard.ts` | The push guard of a worktree and of a run with no task: the config and folder guards, the probe that picks one, the hash check |
 | `apps/server/src/autopilot/pushCheck.ts` | The push check after a run: the clone's reflog, pushes to the default branch and rewrites of the run's branch |
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
 | `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob` |
 | `apps/server/src/integrations/headlessDrivers.ts` | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code |
-| `apps/server/src/integrations/headlessExecutor.ts` | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs` |
+| `apps/server/src/integrations/headlessExecutor.ts` | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs`, runs a no-tools request read-only in an empty folder on a CLI that can't run with none |
+| `packages/contracts/src/requestShapes.ts` | Every request the board makes (`REQUEST_SHAPES`), the not-yet list, and the proof test beside it |
 | `apps/server/src/integrations/headlessDrivers.conformance.test.ts` | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver |
 | `apps/server/src/mcp/runTokens.ts`, `mcp/runTools.ts` | Run tools: the tokens, `/mcp/run` and the tool sets |
 | `apps/server/src/integrations/gitHost.ts`, `githubReads.ts` | `GitHost`, the paging helpers, and GitHub's reads |

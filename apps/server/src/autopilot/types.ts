@@ -7,6 +7,7 @@ import type {
   ModelChoice,
   OperationId,
   Project,
+  RequestShapeId,
 } from "@repo/contracts";
 import type { z } from "zod";
 import type { RunGit } from "../integrations/backup.ts";
@@ -274,6 +275,12 @@ export interface RunnerRequest {
    * board's setting for the operation and its default, then the task's own model (its labels, its suggested tier).
    */
   operation: OperationId;
+  /**
+   * The request's entry in REQUEST_SHAPES, which the proof test runs on every offered provider. A headless run whose
+   * access, untrusted text, schema, run tools or tools don't match it fails before it starts (requestShapeMismatch).
+   * Absent only on a request from a board too old to send one (a connected machine's).
+   */
+  shape?: RequestShapeId;
   /** The action's own choice of model (a custom automation's), below the automation's Model setting. */
   modelChoice?: ModelChoice | null;
   /** The automation's config; the runner reads its RunnerOptions fields (runner choice, budget, timeout, access). */

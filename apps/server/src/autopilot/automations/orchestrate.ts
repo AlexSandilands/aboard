@@ -490,6 +490,7 @@ export const orchestrate = defineAutomation({
         label: `${TITLE} · ${project.title}`,
         prompt: promptFor(services, project, config, Boolean(standby)),
         operation: "orchestrate",
+        shape: "orchestrate",
         // Task-less, so always headless in an empty folder; `repo` gives it the default branch's push guard.
         options: { ...config, runner: "headless" },
         repo: project.workspaceRoot ?? null,

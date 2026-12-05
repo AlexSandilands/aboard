@@ -1425,6 +1425,29 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
       });
 
+      it("runs a no-tools digest on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
+        const { h, run, jobs, start, patches } = setup({
+          t3: T3_UP,
+          agent: async () =>
+            [
+              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Digest" } }),
+              JSON.stringify({ type: "turn.completed" }),
+            ].join("\n"),
+        });
+        h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+        const out = await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        expect(out).toMatchObject({ runner: "headless", result: "Digest" });
+        const job = jobs[0]!;
+        expect(job.command).toBe("codex");
+        expect(job.cwd).toContain("-no-tools-");
+        expect(existsSync(job.cwd)).toBe(false);
+        expect(job.args).toEqual(
+          expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ephemeral"]),
+        );
+        expect(patches.some((p) => p.detail?.includes("Codex can't be started with no tools"))).toBe(true);
+      });
+
       it("with a repo, tells the agent not to push to the default branch and denies it", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: repo.checkout });
@@ -1435,20 +1458,90 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(job.args[job.args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
       });
 
-      it("runs an editing agent on Claude Code even when its model runs on Codex: there is no push guard", async () => {
-        const { h, run, jobs, start, patches } = setup({ t3: T3_UP });
+      it("guards an editing agent's pushes on Codex too, in a repository it cloned itself", async () => {
+        const pushes: Record<string, string> = {};
+        let guardDir = "";
+        const { h, run, jobs, start, patches } = setup({
+          t3: T3_UP,
+          agent: async (job) => {
+            // The agent's git, as the CLI starts it: with the guard in its environment.
+            const env = childEnvironment(job.env ?? {});
+            const agentGit = (cwd: string, ...args: string[]) =>
+              execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+            const push = (cwd: string, ...args: string[]) => {
+              try {
+                agentGit(cwd, "push", "--quiet", "origin", ...args);
+                return "pushed";
+              } catch (error) {
+                return String((error as { stderr?: unknown }).stderr ?? error);
+              }
+            };
+            agentGit(job.cwd, "clone", "--quiet", repo.origin, "app");
+            const app = join(job.cwd, "app");
+            agentGit(app, "checkout", "--quiet", "-b", "autopilot/scheduled");
+            writeFileSync(join(app, "one.txt"), "one\n");
+            agentGit(app, "add", "one.txt");
+            agentGit(app, "commit", "--quiet", "-m", "one");
+            pushes.branch = push(app, "autopilot/scheduled");
+            pushes.main = push(app, "HEAD:main");
+            pushes.delete = push(app, ":feature");
+            agentGit(app, "commit", "--quiet", "--amend", "-m", "rewritten");
+            pushes.force = push(app, "--force", "autopilot/scheduled");
+            const params = job.env?.GIT_CONFIG_PARAMETERS ?? "";
+            guardDir = /core\.hooksPath=([^']*)/.exec(params)?.[1] ?? "";
+            return [
+              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Done" } }),
+              JSON.stringify({ type: "turn.completed" }),
+            ].join("\n");
+          },
+        });
         h.services.settings.update({
           modelTiers: { light: { description: null, t3: null, cli: { codex: "gpt-5.5-codex" }, provider: "codex" } },
         });
         await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: repo.checkout });
         const job = jobs[0]!;
-        expect(job.args[0]).toBe("-p");
-        expect(job.args).toContain("Bash(git push * main)");
-        expect(job.env).toBeUndefined();
-        // Only Claude Code's own deny rules hold an editing agent with no push guard back.
-        expect(patches.some((p) => p.detail?.includes("prefers Codex, which can't follow tool rules of its own"))).toBe(
-          true,
+        expect(job.command).toBe("codex");
+        expect(pushes).toEqual({
+          branch: "pushed",
+          main: expect.stringContaining("default branch (main)"),
+          delete: expect.stringContaining("it deletes refs/heads/feature"),
+          force: expect.stringContaining("force-push"),
+        });
+        // The guard lives outside the run's folder, and both are gone afterwards.
+        expect(guardDir).toContain(`${BRAND.id}-guard-`);
+        expect(guardDir.startsWith(job.cwd.replace(/\\/g, "/"))).toBe(false);
+        expect(existsSync(guardDir)).toBe(false);
+        expect(existsSync(job.cwd)).toBe(false);
+        expect(patches.some((p) => p.detail?.includes("prefers Codex"))).toBe(false);
+        expect(patches.some((p) => p.needsAttention)).toBe(false);
+      });
+
+      it("fails a run that doesn't match the request shape it names, before the agent starts", async () => {
+        const { run, jobs, start } = setup({ t3: T3_UP });
+        const detached = { ...run, taskId: null };
+        await expect(
+          start({ run: detached, operation: "digest", shape: "digest", access: "read-only", options: {} }),
+        ).rejects.toThrow(
+          "This request doesn't match its request shape digest in REQUEST_SHAPES: it needs nothing, and digest says noTools",
         );
+        await expect(
+          start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
+        ).rejects.toThrow("it is a ask request, and digest is digest's");
+        // A newer board's shape, on a machine that hasn't updated.
+        await expect(
+          start({ run: detached, operation: "digest", shape: "newShape" as never, access: "none", options: {} }),
+        ).rejects.toThrow(`This version doesn't know the request shape "newShape"; update it`);
+        expect(jobs).toEqual([]);
+        await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
+        expect(jobs).toHaveLength(1);
+      });
+
+      it("gives a read-only or no-tools run with no task no push guard: it can't push", async () => {
+        const { run, jobs, start } = setup({ t3: T3_UP });
+        await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        await start({ run: { ...run, taskId: null }, access: "read-only", operation: "customDetached", options: {} });
+        expect(jobs.map((j) => j.env?.GIT_CONFIG_PARAMETERS)).toEqual([undefined, undefined]);
       });
 
       it("with a null repo, still tells the agent not to push to the default branch", async () => {
