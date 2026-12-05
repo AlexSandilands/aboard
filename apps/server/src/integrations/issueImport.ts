@@ -30,7 +30,7 @@ import {
   type RunImport,
 } from "./headlessImport.ts";
 import type { Logger } from "./util.ts";
-import { listUserMcpServers, notInstalled } from "./userMcp.ts";
+import { listUserMcpServers, mcpServerKey, notInstalled } from "./userMcp.ts";
 
 /** Runs an import may start before it is given up on; each restart mid-import counts as one. */
 export const MAX_IMPORT_ATTEMPTS = 3;
@@ -305,7 +305,13 @@ export function createIssueImporter(deps: {
     // what the deny rules cover and what the run can use. An empty or failed listing says nothing. Elsewhere, the
     // servers the provider's own list has.
     const claude = provider === "claude-code" ? await connectedServers(cli) : null;
-    const installed = claude ? (claude.all.length > 0 ? claude.all : null) : await installedServers(provider, cli);
+    // `claude mcp list` prints a server as it was named ("claude.ai Atlassian"); tool rules name it as a key
+    // (`claude_ai_Atlassian`).
+    const installed = claude
+      ? claude.all.length > 0
+        ? claude.all.map(mcpServerKey)
+        : null
+      : await installedServers(provider, cli);
     const missing = installed ? userMcpServers(system.importTools, BRAND.id).filter((n) => !installed.includes(n)) : [];
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, provider));
     const builtIns = system.importTools.filter((rule) => !mcpRuleOf(rule));

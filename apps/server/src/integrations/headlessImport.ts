@@ -9,6 +9,7 @@ import { claudeOutput } from "./claudeCli.ts";
 import type { RunModelUsage } from "./runUsage.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { globMatches } from "./runPolicy.ts";
 import { runStructured } from "./structuredRun.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
@@ -469,12 +470,6 @@ export function parseConnectedMcpServers(stdout: string): string[] {
     if (split > 0 && /\bConnected\s*$/.test(line)) servers.push(line.slice(0, split));
   }
   return servers;
-}
-
-/** Whether the glob (`*` matches anything) matches the whole text. */
-export function globMatches(glob: string, text: string): boolean {
-  const escaped = glob.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${escaped.join(".*")}$`).test(text);
 }
 
 /**

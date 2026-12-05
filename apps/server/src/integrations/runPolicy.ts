@@ -34,14 +34,11 @@ export interface RunPolicy {
   deniedTools?: readonly string[];
 }
 
-/** Whether the pattern (`*` matches anything) matches the whole name. */
-const globMatches = (pattern: string, name: string): boolean =>
-  new RegExp(
-    `^${pattern
-      .split("*")
-      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-  ).test(name);
+/** Whether the glob (`*` matches anything) matches the whole text. Claude Code's deny rules and Antigravity's policy share it. */
+export function globMatches(glob: string, text: string): boolean {
+  const escaped = glob.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${escaped.join(".*")}$`).test(text);
+}
 
 /** Whether a tool name is one of the policy's tools. */
 export const namesTool = (tools: readonly string[], tool: string): boolean =>

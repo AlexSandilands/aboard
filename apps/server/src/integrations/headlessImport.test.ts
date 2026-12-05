@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentJob } from "./headlessAgent.ts";
+import { globMatches } from "./runPolicy.ts";
 import {
   createIssueImporter,
   importArgs,
@@ -7,7 +8,6 @@ import {
   importSettings,
   importPrompt,
   importOutcome,
-  globMatches,
   IMPORT_OUTPUT_SCHEMA,
   parseConnectedMcpServers,
   writeToolDenyRules,

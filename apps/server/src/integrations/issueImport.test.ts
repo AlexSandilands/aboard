@@ -317,6 +317,15 @@ describe("issue import", () => {
     expect(installedAsked).not.toContain("claude-code");
   });
 
+  it("on Claude Code, matches a server listed by its display name (claude.ai Atlassian) to the rule's key", async () => {
+    const { s, create, run, jobs } = setup({
+      listServers: () => Promise.resolve({ all: ["claude.ai Atlassian"], connected: ["claude.ai Atlassian"] }),
+    });
+    s.settings.update({ ticketSystems: [{ ...JIRA, importTools: ["mcp__claude_ai_Atlassian__getJiraIssue"] }] });
+    expect((await run(create("PROJ-9").id)).import).toMatchObject({ status: "done" });
+    expect(jobs).toHaveLength(1);
+  });
+
   it("refuses nothing on a provider whose list it couldn't read: the run says what it found", async () => {
     const { s, create, run, jobs } = setup({ installed: { codex: null } });
     s.settings.update({ providers: [{ id: "codex", enabled: true }] });
