@@ -1,5 +1,8 @@
 import {
   AGENT_HARNESSES,
+  type AgentHarness,
+  BRAND,
+  userMcpServers,
   customAgentNeeds,
   type OperationNeed,
   INHERIT,
@@ -87,6 +90,8 @@ export interface CustomForm {
   /** The model the agent runs on: inherit takes the board's for the operation, then the task's (a schedule has none). */
   model: ModelChoice;
   onPrBranch: boolean;
+  /** The provider whose MCP servers its tools name, over the board's; null follows the board. */
+  mcpProvider: AgentHarness | null;
   /** One tool or server per line, as typed. */
   allowedTools: string;
   inputs: FormInput[];
@@ -144,6 +149,7 @@ export function emptyCustomForm(): CustomForm {
     skill: "",
     model: INHERIT,
     onPrBranch: false,
+    mcpProvider: null,
     allowedTools: "",
     inputs: [],
     slots: [],
@@ -202,6 +208,7 @@ export function formFromCustom(custom: CustomDefinition & { projectIds?: readonl
       skill: a.skill,
       model: a.model,
       onPrBranch: a.onPrBranch,
+      mcpProvider: a.mcpProvider ?? null,
       allowedTools: a.allowedTools.join("\n"),
       slots: a.slots.map(({ name, label, description, tools }) => ({
         name,
@@ -303,6 +310,8 @@ export function customFormToInput(form: CustomForm): { ok: true; input: CreateIn
             model: form.model,
             // The switch is hidden on a schedule, which has no pull request.
             onPrBranch: form.triggerKind === "schedule" ? false : form.onPrBranch,
+            // Only read when its tools name a server of the user's; otherwise it isn't kept.
+            ...(form.mcpProvider && formUserMcpServers(form).length > 0 ? { mcpProvider: form.mcpProvider } : {}),
             allowedTools: parseAllowedTools(form.allowedTools),
             inputs: form.inputs,
             slots: form.slots.map((slot) => ({ ...slot, tools: parseAllowedTools(slot.tools) })),
@@ -517,3 +526,16 @@ export const formAgentNeeds = (form: CustomForm): OperationNeed[] =>
     check: form.checkOn ? true : null,
     untrustedItems: form.untrustedItems,
   });
+
+/** The user's own MCP servers the form's allowed tools and slots name (not the board's), in order. */
+export const formUserMcpServers = (form: Pick<CustomForm, "allowedTools" | "slots">): string[] =>
+  userMcpServers(
+    [...parseAllowedTools(form.allowedTools), ...form.slots.flatMap((slot) => parseAllowedTools(slot.tools))],
+    BRAND.id,
+  );
+
+/** Every rule the form's allowed tools and slots hold, for the "isn't installed" warning. */
+export const formToolRules = (form: Pick<CustomForm, "allowedTools" | "slots">): string[] => [
+  ...parseAllowedTools(form.allowedTools),
+  ...form.slots.flatMap((slot) => parseAllowedTools(slot.tools)),
+];

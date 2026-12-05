@@ -123,6 +123,12 @@ export interface AgentArgsInput {
   tools?: readonly string[];
   /** Denied on top of the push rules, e.g. a ticket import's tools it may not call. */
   deniedTools?: readonly string[];
+  /**
+   * The user's MCP servers in this CLI that `tools` doesn't name, as its own listing gives them. A read-only Codex run
+   * with tools of the user's keeps their config (where the server and its login are) and switches these off, so it
+   * refuses to run without the list.
+   */
+  otherMcpServers?: readonly string[];
   /** A JSON schema the agent's final answer must match (`--json-schema`). */
   outputSchema?: object | null;
   /**
@@ -358,6 +364,8 @@ export interface DriverRunJob {
   prompt: string;
   /** The run's parameters: access, budget, session id, model, effort, schema, isolation, tool rules, etc. */
   input: AgentArgsInput;
+  /** The user's home folder, where a CLI keeps the MCP servers they set up (absent where nothing gave it). */
+  userHome?: string;
   timeoutMs: number;
   /** Extra environment variables on top of childEnvironment (push guard, MCP wait, RUN_TOKEN_ENV when applicable). */
   env: Record<string, string>;

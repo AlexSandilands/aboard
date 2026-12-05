@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type AgentHarness, type CliEffort } from "@repo/contracts";
+import { BRAND, mcpRuleOf, userMcpServers, type AgentHarness, type CliEffort } from "@repo/contracts";
 import { RESULT_TOOL } from "../../mcp/resultTool.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { childEnvironment } from "../childEnv.ts";
@@ -61,6 +61,12 @@ export interface AcpProfile {
   ): Array<{ method: string; params: Record<string, unknown> }>;
   /** Extra environment variables the agent needs. */
   env?(): Record<string, string>;
+  /**
+   * The entries of the user's own MCP servers by these names, as `session/new` takes them, read (never written) from
+   * the agent's own config under the user's home folder. Throws for a name it doesn't have, saying so. An agent without
+   * it can't run a request that uses the user's servers.
+   */
+  userMcpServers?(userHome: string, servers: readonly string[]): Promise<Array<Record<string, unknown>>>;
   /** The error a turn's text reports, for an agent that says it failed in its reply rather than as an error. */
   failureIn?(text: string): string | null;
 }
@@ -143,11 +149,20 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
     const toolName = (tool: string) => profile.mcpToolName(RUN_SERVER_NAME, tool);
     const tools = !job.runTools ? [] : access === "none" ? [toolName(RESULT_TOOL)] : [toolName("*")];
+    // The user's own MCP servers the run's rules name (a ticket import's): their entries go to session/new, and only the
+    // tools the rules name are let through, write-looking ones refused (ADR 0022).
+    const userServers = userMcpServers(job.input.tools, BRAND.id);
+    const asNames = (rules: readonly string[] | undefined) =>
+      (rules ?? []).flatMap((rule) => {
+        const parts = mcpRuleOf(rule);
+        return parts && parts.server !== BRAND.id ? [profile.mcpToolName(parts.server, parts.tool ?? "*")] : [];
+      });
     const policy = runPolicy({
       access,
       cwd: job.cwd,
       readDirs: job.readDirs,
-      tools,
+      tools: [...tools, ...asNames(job.input.tools)],
+      deniedTools: asNames(job.input.deniedTools),
     });
     const refused = new Map<string, number>();
 
@@ -167,6 +182,13 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       // The agent's own workspace is an empty folder: a checkout's own agent config (hooks that run without asking)
       // is never loaded, and the checkout is reached by absolute path, under the policy.
       workDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-cwd-`));
+      let userEntries: Array<Record<string, unknown>> = [];
+      if (userServers.length > 0) {
+        if (!profile.userMcpServers || !job.userHome) {
+          throw new Error(`${profile.label} can't be given your own MCP servers here`);
+        }
+        userEntries = await profile.userMcpServers(job.userHome, userServers);
+      }
       await profile.prepare(configDir, policy, hook && { url: hook.url, token: hook.token });
 
       let sessionId: string | null = null;
@@ -234,22 +256,20 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         });
         const session = await connection.request("session/new", {
           cwd: workDir,
-          mcpServers: job.runTools
-            ? [
-                {
-                  type: "http",
-                  name: RUN_SERVER_NAME,
-                  url: job.runTools.url,
-                  // In a header, never in the URL, the argv or the environment.
-                  headers: [
-                    {
-                      name: "Authorization",
-                      value: `Bearer ${job.runTools.token}`,
-                    },
-                  ],
-                },
-              ]
-            : [],
+          mcpServers: [
+            ...(job.runTools
+              ? [
+                  {
+                    type: "http",
+                    name: RUN_SERVER_NAME,
+                    url: job.runTools.url,
+                    // In a header, never in the URL, the argv or the environment.
+                    headers: [{ name: "Authorization", value: `Bearer ${job.runTools.token}` }],
+                  },
+                ]
+              : []),
+            ...userEntries,
+          ],
           _meta: profile.sessionMeta(acpInstructions(job, toolName)),
         });
         const id = field(session, "sessionId");

@@ -167,6 +167,14 @@ repository's files) could make it copy a local file into what it returns, such a
 runs PR review, issue import and project checklists, and the note is repeated on each such run. Which provider a job
 falls back to follows the order of this list.
 
+**Your own MCP servers**, under the list, picks the provider that runs work needing an MCP server you set up yourself:
+ticket imports (a Jira server, say) and custom automations whose tools name a server. Set the server up in that one
+CLI (`claude mcp add --scope user`, `codex mcp add` or `agy mcp add`); the board never installs, copies or writes a
+server, so a server you keep in one provider stays out of the others. Left on **Not chosen**, the only provider
+switched on runs them; with several on, such runs refuse until you choose. A ticket system or an automation can pick
+another provider for itself. The row shows which servers that provider's CLI lists, and the ticket system and
+automation editors warn when a server their tools name isn't among them.
+
 The dot is green when the CLI runs and the board's MCP server is registered with it (the board finds the server by its
 address, so it doesn't matter what you named it; `localhost` and `127.0.0.1` count as the same), or for T3 Code once a
 saved token connects. Amber says what to fix (hover it); grey means switched off or not set up.

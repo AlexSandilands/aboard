@@ -13,16 +13,22 @@ its tickets. Ticket keys and URLs become `ticket` links, and a ticket can be pas
 
 `TicketSystem` (`packages/contracts/src/ticketSystems.ts`) is stored in the settings KV as `ticketSystems`, a list:
 
-| Field                | What it is                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `id`                 | A slug (`jira`, `shop-tracker`). Stored in each ticket link's ref, so it never changes          |
-| `name`               | Shown beside keys: "Jira ABC-1"                                                                 |
-| `keyPattern`         | Optional regular expression for a whole key, like `[A-Z][A-Z0-9_]+-\d+`                       |
-| `urlPattern`         | Optional regular expression for a ticket's URL, with the key in its first capture group        |
-| `linkTemplate`       | Optional `http(s)` URL with `{key}` where the key goes: a key's page                            |
-| `autoLink`           | Link keys found in a task's title by themselves                                                 |
-| `importTools`        | The MCP tools an import may call (`CustomToolRule`s, as custom automations take them)          |
-| `importInstructions` | What an import is told about reading this system's tickets and finding an epic's children      |
+| Field                | What it is                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `id`                 | A slug (`jira`, `shop-tracker`). Stored in each ticket link's ref, so it never changes    |
+| `name`               | Shown beside keys: "Jira ABC-1"                                                           |
+| `keyPattern`         | Optional regular expression for a whole key, like `[A-Z][A-Z0-9_]+-\d+`                   |
+| `urlPattern`         | Optional regular expression for a ticket's URL, with the key in its first capture group   |
+| `linkTemplate`       | Optional `http(s)` URL with `{key}` where the key goes: a key's page                      |
+| `autoLink`           | Link keys found in a task's title by themselves                                           |
+| `importTools`        | The MCP tools an import may call (`CustomToolRule`s, as custom automations take them)     |
+| `importInstructions` | What an import is told about reading this system's tickets and finding an epic's children |
+| `mcpProvider`        | Optional: the provider whose MCP servers read its tickets, over the board-wide choice     |
+
+`mcpProvider` is the system's own pick of which provider runs its imports, for a tracker whose server the user set up
+in a different CLI from the rest ([Your own MCP servers](autopilot.md#your-own-mcp-servers)). The editor shows it as
+**Provider**, with "Board's choice" for absent, and warns when the provider that would run the import doesn't list a
+server the import tools name.
 
 The schema refuses a pattern that doesn't compile, a URL pattern without a group, a template without `{key}` or not
 on `http(s)`, and two systems with one id. The settings service stores blank optional fields as absent (an empty

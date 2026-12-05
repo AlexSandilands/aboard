@@ -92,6 +92,7 @@ export const queryKeys = {
   providers: ["providers"] as const,
   providerClis: ["providers", "cli"] as const,
   agentModels: ["agentModels"] as const,
+  userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   templates: ["templates"] as const,
@@ -363,6 +364,7 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
       modelTiers: settings.modelTiers,
       modelProfiles: settings.modelProfiles,
       operationModels: op && settings.operationModels[op] ? { [op]: settings.operationModels[op] } : {},
+      mcpProvider: settings.mcpProvider,
     }),
     [op],
   );
@@ -448,6 +450,19 @@ const agentModelsQuery = {
 
 export function useAgentModels(enabled: boolean) {
   return useQuery({ ...agentModelsQuery, enabled });
+}
+
+/**
+ * The MCP servers the user set up in a provider's CLI, as it lists them (`servers: null` when it can't say), for the
+ * warnings that a server a ticket system or automation names isn't there. Off with no provider.
+ */
+export function useUserMcpServers(provider: AgentHarness | null) {
+  return useQuery({
+    queryKey: queryKeys.userMcpServers(provider ?? ""),
+    queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
+    enabled: provider !== null,
+    staleTime: 60_000,
+  });
 }
 
 /**

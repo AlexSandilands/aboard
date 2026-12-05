@@ -290,9 +290,11 @@ export async function claudeOutput(
     timeoutMs: number;
     cwd?: string;
     /** Names the CLI in a timeout message; Claude Code when absent. */ label?: string;
+    /** The command looked up on PATH when `cli` is null; `claude` when absent. */
+    command?: string;
   },
 ): Promise<string> {
-  const result = await run(cliPath(cli), args, opts);
+  const result = await run(cliPath(cli, opts.command, opts.label), args, opts);
   if (result.code !== 0) {
     throw new Error(
       result.stderr.trim() || `${opts.label ?? "claude"} ${args[0] ?? ""} exited with code ${result.code}`,

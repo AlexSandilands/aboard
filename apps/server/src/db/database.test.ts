@@ -776,4 +776,38 @@ describe("migrations", () => {
       outside.close();
     });
   });
+
+  describe("the provider for the user's own MCP servers (067)", () => {
+    const after = (providers: string | null): DatabaseSync => {
+      dir = mkdtempSync(join(tmpdir(), "board-db-"));
+      const path = join(dir, "board.db");
+      const old = openDatabase(path, { migrateTo: "066_task_pr_reviewers.sql" });
+      old.prepare("DELETE FROM settings WHERE key = 'providers'").run();
+      if (providers !== null)
+        old.prepare("INSERT INTO settings (key, value_json) VALUES ('providers', ?)").run(providers);
+      old.close();
+      return openDatabase(path);
+    };
+    const mcpProvider = (db: DatabaseSync) =>
+      (
+        db.prepare("SELECT value_json FROM settings WHERE key = 'mcpProvider'").get() as
+          | { value_json: string }
+          | undefined
+      )?.value_json;
+
+    it("starts at Claude Code where it is on, which ran them until now", () => {
+      const db = after('[{"id":"codex","enabled":true},{"id":"claude-code","enabled":true}]');
+      expect(mcpProvider(db)).toBe('"claude-code"');
+      db.close();
+    });
+
+    it("stays unset where Claude Code is off or missing, and on a new install", () => {
+      for (const providers of ['[{"id":"claude-code","enabled":false},{"id":"codex","enabled":true}]', "[]", null]) {
+        const db = after(providers);
+        expect(mcpProvider(db)).toBeUndefined();
+        db.close();
+        rmSync(dir!, { recursive: true, force: true });
+      }
+    });
+  });
 });

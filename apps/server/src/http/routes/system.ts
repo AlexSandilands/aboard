@@ -95,6 +95,15 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     }),
   );
 
+  // The MCP servers the user set up in one provider's CLI, read from its own list: `{servers: null}` when it can't say.
+  app.get(
+    "/api/providers/:id/mcp-servers",
+    handle(async (c) => {
+      const provider = AgentHarness.parse(c.req.param("id"));
+      return c.json({ servers: await integrations.userMcpServers(provider) });
+    }),
+  );
+
   // Deletes the stray file blocking one link T3 Code makes in an Antigravity profile (a profile hash and a path from the
   // fixed list, never a free path); answers with the broken links left. See docs/features/agent-sessions.md.
   app.post(

@@ -2,8 +2,11 @@ import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
 import { withMovedT3Branches } from "./sessionLaunch.ts";
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { listUserMcpServers } from "./userMcp.ts";
 import {
   cliSessionAvailability,
+  harnessCliSetting,
   taskLabel,
   epicBranchName,
   planningSessionLabel,
@@ -47,7 +50,7 @@ import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./mergeTaskPr.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
-import type { RunImport } from "./headlessImport.ts";
+import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createMachineClient } from "./machineClient.ts";
@@ -137,7 +140,9 @@ export interface IntegrationOverrides {
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
   runImport?: RunImport;
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[]>;
+  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
+  /** The MCP servers in a provider's CLI, for a ticket import (listUserMcpServers); null when it can't say. */
+  listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
   /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
   runGit?: RunGit;
   /** What provider detection runs: the CLIs and the MCP config files. */
@@ -225,6 +230,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     overrides.headlessExecutor ??
     createHeadlessExecutor({
       ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
+      userHome: deps.config.userHome,
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
@@ -279,12 +285,32 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.runHeadless ? { runHeadless: overrides.runHeadless } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
+  // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
+  // run's worktree, where Claude Code also loads the project's `.mcp.json`, or the temp folder for the settings page.
+  // Kept a minute per provider and folder: `claude mcp list` starts every server to check it.
+  const listUserMcp =
+    overrides.listUserMcpServers ??
+    ((provider: AgentHarness, cli: string | null, cwd = tmpdir()) =>
+      listUserMcpServers(provider, { cli, cwd, userHome: deps.config.userHome }));
+  const userMcpLists = new Map<string, { at: number; list: Promise<string[] | null> }>();
+  const userMcpServersOf = (provider: AgentHarness, cwd: string = tmpdir()): Promise<string[] | null> => {
+    const key = `${provider}\0${cwd}`;
+    const now = Date.now();
+    for (const [k, kept] of userMcpLists) if (now - kept.at >= 60_000) userMcpLists.delete(k);
+    const kept = userMcpLists.get(key);
+    if (kept) return kept.list;
+    const list = listUserMcp(provider, harnessCliSetting(deps.services().settings.get(), provider), cwd);
+    userMcpLists.set(key, { at: now, list });
+    return list;
+  };
   const importer = createIssueImporter({
     services: deps.services,
     issues: gitHostIssues(hosts),
     executor: headless,
     ...(overrides.runImport ? { runImport: overrides.runImport } : {}),
     ...(overrides.listMcpServers ? { listMcpServers: overrides.listMcpServers } : {}),
+    ...(overrides.listUserMcpServers ? { listUserMcpServers: overrides.listUserMcpServers } : {}),
+    userHome: deps.config.userHome,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const settingsAsker = createSettingsAsker({
@@ -452,6 +478,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       gate: repoGate,
       executor: headless,
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
+      userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
       boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       ...(isRunner ? { machine: thisMachine } : {}),
@@ -976,6 +1003,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),
+    userMcpServers: (provider) => userMcpServersOf(provider),
     sessionLaunchOptions: (taskId, handoffId, moveTo) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),

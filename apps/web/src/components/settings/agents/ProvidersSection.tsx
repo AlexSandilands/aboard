@@ -1,6 +1,13 @@
 // Settings → Agents → Providers: the list and editor (after T3 Code's ProviderSettingsPanel, MIT — see NOTICE) on the
 // shared split card, and one calm empty state before any is added.
-import { PROVIDERS, type AppSettings, type ProviderId, type ProviderStatus } from "@repo/contracts";
+import {
+  AgentHarness,
+  BRAND,
+  PROVIDERS,
+  type AppSettings,
+  type ProviderId,
+  type ProviderStatus,
+} from "@repo/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { BotIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
@@ -18,13 +25,16 @@ import {
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
-import { useRecheckProviders, useUpdateProviders } from "~/state/mutations";
-import { useIntegrationsStatus, useProviders } from "~/state/queries";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { useRecheckProviders, useUpdateProviders, useUpdateSettings } from "~/state/mutations";
+import { useIntegrationsStatus, useProviders, useUserMcpServers } from "~/state/queries";
 import { ProviderEditor, type ProviderEditorSettings } from "../ProviderEditors";
 import { ProviderIcon } from "./ProviderIcon";
 import {
   addableProviders,
   detectionLabel,
+  mcpProviderItems,
+  mcpProviderState,
   patchProvider,
   providerDot,
   providerLosses,
@@ -35,7 +45,7 @@ import {
   withoutProvider,
   withProvider,
 } from "../providers.logic";
-import { SettingsGroup, SettingsSectionHeader, SettingsSubsection, StatusDot } from "../settingsLayout";
+import { SettingsGroup, SettingsRow, SettingsSectionHeader, SettingsSubsection, StatusDot } from "../settingsLayout";
 import { DetailBody, DetailHeader, SplitCard, SplitList, SplitListAction, SplitListItem } from "./SplitCard";
 
 export function ProvidersSection({ settings }: { settings: ProviderEditorSettings }) {
@@ -178,6 +188,7 @@ export function ProvidersSection({ settings }: { settings: ProviderEditorSetting
             )}
           </SplitCard>
         )}
+        {added.length > 0 ? <OwnMcpServers settings={settings} /> : null}
       </section>
       <AddProviderDialog
         open={adding}
@@ -219,6 +230,71 @@ export function ProvidersSection({ settings }: { settings: ProviderEditorSetting
         </DialogPopup>
       </Dialog>
     </SettingsSubsection>
+  );
+}
+
+/** "Follows the only provider switched on": the select's value for no board-wide choice. */
+const UNSET = "unset";
+
+/**
+ * The board-wide provider for the user's own MCP servers (ADR 0022): which CLI's servers ticket imports and
+ * automations with such tools run through. The board never installs one; it shows what that CLI lists.
+ */
+function OwnMcpServers({ settings }: { settings: ProviderEditorSettings }) {
+  const updateSettings = useUpdateSettings();
+  const items = mcpProviderItems(settings);
+  const state = mcpProviderState(settings);
+  const listed = useUserMcpServers(state.tone === "success" ? state.provider : null).data?.servers;
+  const options = [{ value: UNSET, label: "Not chosen" }, ...items];
+  // A stored choice that isn't switched on still shows, so the warning names what is chosen.
+  if (settings.mcpProvider && !items.some((item) => item.value === settings.mcpProvider)) {
+    options.push({ value: settings.mcpProvider, label: `${PROVIDERS[settings.mcpProvider].label} (off)` });
+  }
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        id="agents.providers.own-mcp"
+        title="Your own MCP servers"
+        description="Ticket imports, and automations whose tools name an MCP server, run on this provider with the servers you set up in its CLI. A ticket system or an automation can choose another."
+        info={`${BRAND.name} never installs, copies or writes an MCP server: set it up yourself, in the one CLI you want it in, so it doesn't add to the others' context. Not chosen follows the only provider switched on.`}
+        status={
+          <span className="flex items-start gap-1.5">
+            <StatusDot
+              tone={state.tone}
+              label={state.tone === "success" ? "Chosen" : "Needs a choice"}
+              className="mt-1"
+            />
+            <span>
+              {state.detail}
+              {listed && state.provider
+                ? ` Its MCP servers: ${listed.length > 0 ? listed.join(", ") : "none yet"}.`
+                : ""}
+            </span>
+          </span>
+        }
+        control={
+          <Select
+            items={options}
+            value={settings.mcpProvider ?? UNSET}
+            onValueChange={(value) => {
+              const parsed = AgentHarness.safeParse(value);
+              updateSettings.mutate({ mcpProvider: parsed.success ? parsed.data : null });
+            }}
+          >
+            <SelectTrigger size="sm" className="sm:w-56" aria-label="Provider for your own MCP servers">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+    </SettingsGroup>
   );
 }
 

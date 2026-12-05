@@ -46,14 +46,25 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   [No-tools runs](autopilot.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
   from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
   and its no-tools run are relaxed: it runs like any other provider, and its
-  [note](autopilot.md#lockdown-notes) is on its Providers entry, in the picker (which also says ticket imports don't
-  run on it) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
+  [note](autopilot.md#lockdown-notes) is on its Providers entry, in the picker (which also says where ticket imports
+  run when that is another provider) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
-- **Ticket.** Only the model can read it, through the user's own MCP server for its system, so the run keeps the user's
-  MCP configuration (no `--strict-mcp-config`). It runs in the temp folder, not the project's: the project's
-  `.mcp.json` and settings belong to the repo, and a repo shouldn't get to start servers or allow tools in a
-  run that reads text from outside. So the server has to be one of the user's (`claude mcp add --scope
-  user`, or a plugin or connector); a server scoped to one project isn't used. The prompt (`importPrompt`) is the same
+- **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider chosen for
+  the user's own MCP servers: the system's own **Provider**, else the board-wide choice, else the only provider switched
+  on ([Your own MCP servers](autopilot.md#your-own-mcp-servers)). The board never installs a server anywhere: the user
+  sets it up in that CLI. Before the run, the board reads that CLI's own list of servers (`listUserMcpServers`:
+  `claude mcp list`, `codex mcp list --json`, agy's `mcp_config.json`), and an import whose tools name a server it
+  doesn't list fails with "The MCP server "jira" isn't installed in Codex…" (a list it can't read refuses nothing). It
+  runs away from the project: the project's `.mcp.json` and settings belong to the repo, and a repo shouldn't get to
+  start servers or allow tools in a run that reads text from outside, so the server has to be one of the user's
+  (`claude mcp add --scope user`, `codex mcp add`, `agy mcp add`, or a plugin or connector). On Claude Code it keeps the
+  user's MCP configuration (no `--strict-mcp-config`) in the temp folder. On Codex and Antigravity it is the
+  `ticketImport` request shape (read-only, untrusted, schema) in an empty folder of its own: Codex keeps the user's
+  `config.toml` (where the server and its login are) with every other server switched off and only the named tools
+  enabled and approved; Antigravity runs over ACP, given the server's entry from the user's `mcp_config.json` and
+  answered call by call from the run's policy, which lets through only the named tools
+  ([on each CLI](autopilot.md#the-users-own-mcp-servers-on-each-cli)). A built-in tool in the import tools
+  (`WebFetch`) is Claude Code's; another provider reads the ticket without it, and the log says so. The prompt (`importPrompt`) is the same
   for every system: it names the system and the key, says to read only, and puts the system's `importInstructions`
   (how to read its tickets, what an epic is, how to find its children) in a fenced configuration block, written by the
   user and not by anyone who can edit tickets. If the system lists no import tools, the import fails before running
@@ -149,6 +160,11 @@ becomes a band, and each child's upsert puts it in the band.
 
 ### Which tools are allowed
 
+The same rules hold the run on every provider; this section is how Claude Code takes them. Codex holds a rule naming
+one tool exactly (`enabled_tools`), and one naming a whole server or a pattern to the tools that server marks read-only
+(its grade's note); Antigravity holds each rule as a pattern of its own tool names (`mcp_<server>_<tool>`) and refuses
+the write-looking ones by the same list.
+
 Claude Code's allow rules take a glob only after a literal `mcp__<server>__` prefix (a `*` in the server
 part is skipped), so "any read-only tool on any server" can't be written, and the board doesn't guess tool names for a
 tracker it knows nothing about. The run is allowed only the system's **import tools** (`importTools`, rules like
@@ -163,7 +179,7 @@ whole), the tools whose names look like writes: a verb from a list (`create`, `u
 (`set_due_date`, `addCommentToIssue`), so `get_…` is never mistaken for `set`. Deny rules win over allow rules
 in every mode. A tool an import tool allows by name is never denied. This is a best effort by name, not a sandbox.
 
-The connected servers come from `claude mcp list`, which health-checks every server and takes seconds, so imports that
+On Claude Code the connected servers come from `claude mcp list`, which health-checks every server and takes seconds, so imports that
 start together share one listing, kept for five minutes (not when it came back empty or failed). If it fails the import
 still runs, and the servers its tools name are denied as above.
 
@@ -222,7 +238,8 @@ import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 The import is the `issueImport` operation ([Autopilot's Models](autopilot.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
 lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with its note. A ticket also
-needs tool rules (`IMPORT_TICKET_NEEDS`), which only Claude Code follows (#285). With no such provider, a GitHub issue imports
+needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,
+and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
 its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents → Operations, whose line says
 which model it resolves to; the Issue import card in Tasks shows that line with a **Change** link. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
@@ -234,7 +251,8 @@ over as that model on Claude Code; an install that never saved one now runs the 
   nothing but a warning. The cost is a placeholder title for a few seconds.
 - **State in a table, not memory.** A restart mid-import doesn't lose it, and the card can say why one failed.
 - **GitHub through `gh`, tickets through the user's MCP.** The board already depends on `gh` and holds no tracker
-  credentials, so the only way to read a ticket is the access the user's Claude Code already has.
+  credentials, so the only way to read a ticket is the access the user's own CLI already has: the one they chose for
+  their MCP servers (ADR 0022), where they set the server up themselves.
 - **A system says how; the board doesn't know.** The prompt's instructions, the allowed tools and the epic search come
   from the ticket system's own configuration, so Linear or an in-house tracker imports like Jira. The Jira preset
   carries what used to be hard-coded (the `Epic Link` and `parent` searches) as data, and the board no longer guesses

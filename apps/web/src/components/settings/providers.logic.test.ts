@@ -9,6 +9,9 @@ import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
   addableProviders,
+  mcpProviderItems,
+  mcpProviderState,
+  serversMissing,
   agentClisOf,
   askUnavailableReason,
   offeredHandoffTargets,
@@ -166,6 +169,7 @@ describe("a provider's notes", () => {
     expect(providerNotes("codex")).toEqual([
       expect.stringMatching(/^Codex can't confine its file reads/),
       expect.stringMatching(/^Codex can't be started with no tools/),
+      expect.stringMatching(/^Codex holds a read-only run/),
     ]);
     expect(providerNotes("claude-code")).toEqual([]);
     expect(providerNotes("t3-code")).toEqual([]);
@@ -279,5 +283,40 @@ describe("withT3Status", () => {
 
   it("stays undefined when nothing is cached yet", () => {
     expect(withT3Status(undefined, live())).toBeUndefined();
+  });
+});
+
+describe("the provider for the user's own MCP servers", () => {
+  const switchedOn = (...ids: ProviderSetting["id"][]) => ids.map((id) => ({ id, enabled: true }));
+
+  it("offers each provider switched on, never one the board doesn't offer", () => {
+    const providers = [...switchedOn("claude-code", "copilot-cli"), { id: "codex" as const, enabled: false }];
+    expect(mcpProviderItems({ providers }).map((item) => item.value)).toEqual(["claude-code"]);
+  });
+
+  it("says what runs them now, and warns when nothing does", () => {
+    expect(mcpProviderState({ providers: switchedOn("codex"), mcpProvider: null })).toMatchObject({
+      provider: "codex",
+      detail: "Codex, the only provider switched on.",
+      tone: "success",
+    });
+    expect(mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: null })).toMatchObject({
+      provider: null,
+      tone: "warning",
+      detail: expect.stringContaining("refuse until you choose one"),
+    });
+    expect(
+      mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: "claude-code" }),
+    ).toMatchObject({ provider: "claude-code", tone: "success" });
+    expect(mcpProviderState({ providers: switchedOn("codex"), mcpProvider: "antigravity" })).toMatchObject({
+      tone: "warning",
+      detail: "Antigravity isn't switched on, so they refuse.",
+    });
+  });
+
+  it("names the servers a provider doesn't list, and none when its list is unknown", () => {
+    const rules = ["mcp__jira__get_issue", "mcp__jira", "mcp__linear__x", "WebFetch"];
+    expect(serversMissing(rules, ["jira"])).toEqual(["linear"]);
+    expect(serversMissing(rules, null)).toEqual([]);
   });
 });

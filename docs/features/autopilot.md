@@ -1736,6 +1736,43 @@ empty by default, so rows saved before them still parse (#238 added inputs to sh
   finds nothing meanwhile, so emptying a slot of one that is already on stops it rather than starting an agent without
   its tools. Inherit and Off are unaffected.
 
+#### Your own MCP servers
+
+A ticket import and a custom automation whose allowed tools or slots name an MCP server (`mcp__<server>…`, other than
+the board's) read through a server the user set up by hand in one CLI ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)).
+**The user installs, the board chooses:** the board never installs, copies or writes a server into any CLI, since a
+user may want a server in one provider only so it doesn't add to the others' context. It only reads each CLI's own list.
+
+- **Which provider.** `mcpProviderOf` (contracts `operations.ts`): the override (a ticket system's `mcpProvider`, an
+  agent action's `mcpProvider`), then the board-wide `mcpProvider` setting (Settings → Agents → Providers, **Your own
+  MCP servers**), then the only provider switched on. With none of those (several on, nothing chosen) such a run
+  refuses with the reason; it is never routed to "whichever provider has the server". The resolver runs a `userMcp`
+  request only there: a tier that prefers another runs there with a note, and a model typed for another refuses
+  ("…is set to run gpt-5.5 on Codex, but it uses your own MCP servers, which run on Claude Code (set in …)").
+  `067_mcp_provider` started the setting at Claude Code where it was on, since these ran there until then.
+- **Held to the named tools.** Tool names stay as stored, `mcp__<server>__<tool>`; `mcpRuleOf` reads the parts and each
+  driver names them its own way. Claude Code takes them as allow rules (and a ticket's deny rules). Codex keeps the
+  user's `config.toml` (where the server and its login are): each server whose rules all name one tool gets
+  `enabled_tools` (read-only runs) and `tools.<tool>.approval_mode="approve"`; one named whole or by a pattern gets all
+  its tools approved on an edit run and none on a read-only one, where only the tools the server marks read-only run;
+  a read-only run switches off every other server it lists (`codexUserMcpArgs`, and it refuses to start without that
+  list). An edit run (an automation's agent) keeps every server in the config, so any tool a server marks read-only can
+  run there too (its relaxed grade). Antigravity over ACP is given each named server's entry from the user's
+  `~/.gemini/config/mcp_config.json` in `session/new`, and its policy lets through `mcp_<server>_<tool>` for each rule
+  (`*` matches anything) and refuses the deny rules. An edit runs in print mode, which loads every server in the user's
+  agy config and asks before no call, so an automation's agent there isn't held to the tools it names (its relaxed
+  grade). Such automations run on either all the same, with the note: the user decided (2026-12-05) that no provider is
+  held back from them. Holding agy's edits to the named tools would mean running them over ACP. What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
+- **A server that isn't there.** `listUserMcpServers` reads `claude mcp list`, `codex mcp list --json` or agy's
+  `mcp_config.json` (`GET /api/providers/:id/mcp-servers` for the web). A ticket import whose tools name a server the
+  provider doesn't list fails before running ("The MCP server "jira" isn't installed in Codex…"), and so does an
+  automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
+  Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
+  automation editors warn, from a list taken outside any project, so a project's own servers aren't in it. A list that can't be read refuses nothing, though Codex's driver refuses a
+  read-only run it couldn't switch the other servers off for.
+- **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
+  it asks nothing; a ticket import elsewhere reads without it, and the log says so.
+
 #### Variables and the repository URL
 
 Named values an automation reads instead of branching on the project (#238): a Jira key, a team, a board id.
@@ -2139,16 +2176,16 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
   same outcomes on that path too, against a fake ACP agent (`test/fakeAcpAgent.ts`) and a real `/mcp/run` endpoint.
   Any new driver added to `HEADLESS_DRIVERS` has to pass it.
 
-| Capability                                        | Claude Code | Codex          | Copilot CLI | Antigravity |
-| ------------------------------------------------- | ----------- | -------------- | ----------- | ----------- |
-| Structured output (`outputSchema`)                | yes         | yes            | no          | yes         |
-| Isolated read-only run (`readOnly`)               | yes         | yes            | no          | yes         |
-| Untrusted-input lockdown (`untrusted`)            | yes         | relaxed        | no          | yes         |
-| No tools (`access: "none"`)                       | yes         | relaxed        | no          | yes         |
-| Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          | no          |
-| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | yes         |
-| Spending cap (`budgetUsd`) and cost               | yes         | no             | no          | no          |
-| Session id given up front                         | yes         | no             | yes         | no          |
+| Capability                                        | Claude Code | Codex   | Copilot CLI | Antigravity |
+| ------------------------------------------------- | ----------- | ------- | ----------- | ----------- |
+| Structured output (`outputSchema`)                | yes         | yes     | no          | yes         |
+| Isolated read-only run (`readOnly`)               | yes         | yes     | no          | yes         |
+| Untrusted-input lockdown (`untrusted`)            | yes         | relaxed | no          | yes         |
+| No tools (`access: "none"`)                       | yes         | relaxed | no          | yes         |
+| The user's own MCP servers (`userMcp`)            | yes         | relaxed | no          | relaxed     |
+| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes     | no          | yes         |
+| Spending cap (`budgetUsd`) and cost               | yes         | no      | no          | no          |
+| Session id given up front                         | yes         | no      | yes         | no          |
 
 Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or relaxed, which carries the note a
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
@@ -2156,14 +2193,17 @@ user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked
 1.5.21; the findings are below. "Relaxed": Codex has every other part of
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
 could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
-empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its driver's: the board doesn't offer it
+empty folder ([No-tools runs](#no-tools-runs)). Both providers' `userMcp` is relaxed: Codex can't match a pattern of
+tool names and keeps every server on an edit run, and Antigravity's edits (an automation's agent) run in print mode,
+held to none of the user's tools; both run such automations anyway, with the note
+([Your own MCP servers](#your-own-mcp-servers)). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
 
 - **Which one.** The provider the run's operation resolves to ([Models](#models)): the chosen model's preferred
-  provider when it can do what the run needs, else the first in the user's Providers order that can. A run that needs
-  what only Claude Code can do (tool rules: a custom automation with tools of its own, a ticket import, until #285)
-  runs on Claude Code, and its detail says why; with Claude Code not added, it fails with the reason instead. Codex runs
-  every other request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
+  provider when it can do what the run needs, else the first in the user's Providers order that can. A run that uses
+  the user's own MCP servers (a custom automation whose tools name one, a ticket import) runs only on the provider
+  chosen for them ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the model preferred
+  another; with none chosen and several on, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
   no-tools ones (the digest, the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
   can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
@@ -2177,8 +2217,9 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
   `runNeeds`): the board reviewer needs `outputSchema` and `readOnly` (isolated read-only, for the user's own diff); Ask
   needs `outputSchema` and `noTools`; PR review, Orchestrate and Improve automations need `outputSchema`, `untrusted`
   and `runTools` (the board serves them their tools, so they need no tool rules); a GitHub issue import needs
-  `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `toolRules` instead of
-  `noTools` (it reads through the user's own MCP servers). An operation's own needs in `OPERATIONS` are what every one
+  `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `userMcp` instead of
+  `noTools` (it reads through the user's own MCP servers). A run asks `userMcp` when its `tools` name an MCP server
+  other than the board's, or it has deny rules; a built-in tool's rule (`WebFetch`) asks nothing more of an edit run. An operation's own needs in `OPERATIONS` are what every one
   of its requests needs, which the [proof test](#the-proof-that-each-provider-runs-everything) checks.
   `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *relaxed* (it runs it, with
   the grade's note).
@@ -2366,6 +2407,25 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
   CLI can't yet be held to one given MCP server, so it lacks the capability. Antigravity gets the run's server in
   `session/new` over ACP, with its token in a header ([The ACP driver](#the-acp-driver)).
+- <a id="the-users-own-mcp-servers-on-each-cli"></a>**The user's own MCP servers** (a ticket import, a custom
+  automation whose tools name a server; [Your own MCP servers](#your-own-mcp-servers)). Checked on 2026-12-05 (#285)
+  with a stub stdio server that logs every call, with tools `get_ticket` (no hint), `search_tickets` (`readOnlyHint`)
+  and `add_comment` (no hint), and a prompt asking for all three:
+  - _Codex_ (codex-cli 0.173.0, scratch `CODEX_HOME` with a copy of the login and a `config.toml` defining the stub
+    and a second server): a read-only run that keeps the config (`--sandbox read-only --ignore-rules -c
+web_search="disabled" --disable apps --ephemeral`, no `--ignore-user-config`) with `-c
+mcp_servers.other.enabled=false -c mcp_servers.stub.enabled_tools=["get_ticket"] -c
+mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stub__get_ticket`, ran it without
+    asking, and the other two were no tools at all; the second server never started, and the stub's env came from the
+    config, not the command line. `enabled_tools` takes exact names only: `["get_*"]` left no tools. With nothing
+    enabled or approved, only `search_tickets` (the hinted one) ran; the others failed "MCP tool call requires
+    approval, but approval policy is never". `codex mcp list --json` lists each server's `name` and `enabled`.
+  - _Antigravity_ (agy 1.5.21, over ACP with a fresh `--gemini-dir` and strict permissions): the stub passed in
+    `session/new` as a stdio `McpServer` (`command`, `args`, `env`) started with its env, and every call asked first
+    as `mcp_stub_<tool>`, kind `other`, `readOnlyHint` or not; the allowed one ran, the refused one never reached the
+    server. agy keeps its servers in `~/.gemini/config/mcp_config.json` (`mcpServers.<name>`: `command`, `args`,
+    `env`, `disabled` for stdio; `serverUrl`, `headers`, `disabled` for http), and has no MCP login command: a
+    server's credentials are in its entry. A server agy signs into with OAuth by itself wasn't available to try.
 - **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
@@ -2496,7 +2556,7 @@ running work that isn't an edit with its permissions off. No provider needs that
 #### Run tools
 
 A headless run that reads a git host gets that host's reads as tools the board serves for it alone, instead of `gh`
-and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-served-run-tools.md)):
+and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-run-tools.md)):
 
 - **The grant.** `RunnerRequest.runTools` is a set of optional slices (`RunToolScope` in `mcp/runTokens.ts`), each
   bound to its own target, so one run can combine them: `pr` (one pull request: a task's, or with `threadsAndIssues`
@@ -2723,21 +2783,21 @@ Every operation that runs a model has one model choice, `ModelChoice` (`packages
 (`{provider, model, effort?}`). The operations are the `OPERATIONS` registry (`packages/contracts/src/operations.ts`),
 each with what it needs from the provider and a default that is a tier or inherit, never a provider's model:
 
-| Operation (`OperationId`)                    | Default | Needs                                    |
-| -------------------------------------------- | ------- | ---------------------------------------- |
-| Task runs (`taskRun`), PR fix (`prFix`)      | inherit | edit                                     |
-| New sessions, terminal and T3 (`launch`)     | inherit | nothing                                  |
-| Reviewer subagent (`reviewer`)               | inherit | nothing (it is a line in the brief)      |
-| Board reviewer (`boardReviewer`)             | standard | structured output, isolated read-only   |
-| PR review (`prReview`)                       | standard | structured output, untrusted lockdown, run tools |
-| Orchestrate (`orchestrate`)                  | standard | structured output, untrusted lockdown, run tools |
-| Improve automations (`improve`)              | deep    | structured output, untrusted lockdown, run tools |
-| Digest (`digest`)                            | light   | no tools                                 |
-| Custom agents on a task (`customTask`)       | inherit | edit                                     |
-| Custom agents without a task (`customDetached`) | light | nothing                                 |
-| Issue import (`issueImport`)                 | light   | structured output, untrusted lockdown (and no tools for a GitHub issue, tool rules for a ticket) |
-| Ask (`ask`)                                  | light   | structured output, no tools              |
-| Project checklists (`projectChecklist`)      | light   | structured output, untrusted lockdown    |
+| Operation (`OperationId`)                       | Default  | Needs                                                                                                            |
+| ----------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| Task runs (`taskRun`), PR fix (`prFix`)         | inherit  | edit                                                                                                             |
+| New sessions, terminal and T3 (`launch`)        | inherit  | nothing                                                                                                          |
+| Reviewer subagent (`reviewer`)                  | inherit  | nothing (it is a line in the brief)                                                                              |
+| Board reviewer (`boardReviewer`)                | standard | structured output, isolated read-only                                                                            |
+| PR review (`prReview`)                          | standard | structured output, untrusted lockdown, run tools                                                                 |
+| Orchestrate (`orchestrate`)                     | standard | structured output, untrusted lockdown, run tools                                                                 |
+| Improve automations (`improve`)                 | deep     | structured output, untrusted lockdown, run tools                                                                 |
+| Digest (`digest`)                               | light    | no tools                                                                                                         |
+| Custom agents on a task (`customTask`)          | inherit  | edit                                                                                                             |
+| Custom agents without a task (`customDetached`) | light    | nothing                                                                                                          |
+| Issue import (`issueImport`)                    | light    | structured output, untrusted lockdown (and no tools for a GitHub issue, the user's own MCP servers for a ticket) |
+| Ask (`ask`)                                     | light    | structured output, no tools                                                                                      |
+| Project checklists (`projectChecklist`)         | light    | structured output, untrusted lockdown                                                                            |
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
 
@@ -2807,9 +2867,10 @@ proof is built from what the board really asks, not from `OPERATIONS` alone:
   unless it is on `NOT_YET` with the task that removes it; a pair on `NOT_YET` that now runs fails too, so the entry
   goes with the gap. It also fails for an operation with no shape that isn't in `NOT_HEADLESS`, for `OPERATIONS` needs
   that aren't exactly what every one of the operation's requests needs, and for a need no request asks.
-- **The not-yet list.** A developer's list, not something a user accepts, and empty once epic #282 ends. Today it
-  holds, for Codex and Antigravity, the requests with the user's own tools (#285: a custom automation's agent with
-  tools on a task, on a schedule and per trusted check item, and a ticket import).
+- **The not-yet list.** A developer's list, not something a user accepts. #285 emptied it (the requests with the
+  user's own MCP servers were its last entries), and the test keeps it empty. Those requests are also run with every
+  offered provider on and each chosen in turn for the user's own MCP servers: each runs on the chosen one, and a model
+  typed for another refuses.
 
 ### Writing an automation
 

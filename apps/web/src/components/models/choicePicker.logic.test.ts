@@ -107,9 +107,23 @@ describe("choicePickerModel", () => {
       "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     );
     expect(pr.tabs.find((t) => t.id === "claude-code")!.warning).toBeNull();
-    // For issue import, Codex can't read tickets, and the note says so.
-    expect(choicePickerModel(input({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
-      /Ticket imports need tool rules, which Codex can't follow/,
+    // For issue import, a ticket runs on the provider chosen for the user's own MCP servers, and the note says so.
+    const withMcp = (over: Partial<ChoicePickerInput>) =>
+      input({ ...over, settings: { ...input().settings, mcpProvider: "claude-code" } });
+    expect(choicePickerModel(withMcp({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
+      /A ticket import runs on Claude Code instead, the provider for your own MCP servers/,
+    );
+    // A run that uses them greys out every other provider, with the reason.
+    const slot = choicePickerModel(withMcp({ op: "customTask", needs: ["userMcp"] }));
+    expect(slot.tabs.find((t) => t.id === "codex")!.disabledReason).toBe(
+      "It uses your own MCP servers, which run on Claude Code (set in Settings → Agents → Providers).",
+    );
+    expect(slot.tabs.find((t) => t.id === "claude-code")!.disabledReason).toBeNull();
+    // The automation's own choice wins.
+    const own = choicePickerModel(withMcp({ op: "customTask", needs: ["userMcp"], mcpProvider: "codex" }));
+    expect(own.tabs.find((t) => t.id === "codex")!.disabledReason).toBeNull();
+    expect(own.tabs.find((t) => t.id === "claude-code")!.disabledReason).toMatch(
+      /run on Codex \(set on this automation\)/,
     );
     // The deep tier prefers Codex, so it runs there, with the note.
     expect(pr.rows.find((r) => r.key === "tier:deep")?.detail).toMatch(/^Codex · .*, with a note$/);

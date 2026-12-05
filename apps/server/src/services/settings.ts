@@ -3,7 +3,7 @@ import {
   HostedRunnerSetting,
   T3Access,
   AGENT_HARNESSES,
-  type AgentHarness,
+  AgentHarness,
   CliModel,
   cliEffortFor,
   CUSTOM_HANDOFFS_MAX,
@@ -61,6 +61,7 @@ const DEFAULTS: StoredSettings = {
   reviewMaxRounds: DEFAULT_REVIEW_MAX_ROUNDS,
   headlessReviewEnabled: false,
   providers: [],
+  mcpProvider: null,
   handoffMenus: DEFAULT_HANDOFF_MENUS,
   customHandoffs: [],
   headlessReviewBudgetUsd: 2,
@@ -108,6 +109,7 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "reviewMaxRounds",
     "headlessReviewEnabled",
     "providers",
+    "mcpProvider",
     "handoffMenus",
     "customHandoffs",
     "headlessReviewBudgetUsd",
@@ -316,6 +318,12 @@ const storedTicketSystems = (stored: unknown): TicketSystem[] =>
       })
     : [];
 
+/** The stored board-wide provider for the user's own MCP servers, or null for one the board doesn't offer. */
+function storedMcpProvider(value: unknown): AgentHarness | null {
+  const parsed = AgentHarness.safeParse(value);
+  return parsed.success && providerOffered(parsed.data) ? parsed.data : null;
+}
+
 /** Stored settings over their defaults. Also read by summaries, which derive review state from max rounds. */
 export function loadSettings(repos: Repos): StoredSettings {
   const stored = repos.settings.all();
@@ -327,6 +335,8 @@ export function loadSettings(repos: Repos): StoredSettings {
     ) as unknown as StoredSettings),
     ticketSystems: storedTicketSystems(stored.get("ticketSystems")),
     operationModels: readOperationModels(stored.get("operationModels")),
+    // A hand edit that names no provider the board offers follows the only provider switched on, as unset does.
+    mcpProvider: storedMcpProvider(stored.get("mcpProvider")),
     modelProfiles: storedProfileList(stored.get("modelProfiles")),
     providers: storedProviderList(stored.get("providers")),
     customHandoffs: storedHandoffList(stored.get("customHandoffs")),
@@ -402,6 +412,12 @@ export function createSettingsService(core: Core): SettingsService {
             offeredProviderList(input.providers, load().providers).map(normalizeProvider),
           );
           fx.providers();
+        }
+        if (input.mcpProvider !== undefined) {
+          if (input.mcpProvider !== null && !providerOffered(input.mcpProvider)) {
+            throw new AppError("VALIDATION", `${AGENT_HARNESSES[input.mcpProvider].label} can't be added yet`);
+          }
+          repos.settings.set("mcpProvider", input.mcpProvider);
         }
         if (input.handoffMenus !== undefined) {
           repos.settings.set("handoffMenus", { ...load().handoffMenus, ...input.handoffMenus });

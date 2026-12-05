@@ -602,6 +602,19 @@ describe("GET /api/providers", () => {
   });
 });
 
+describe("GET /api/providers/:id/mcp-servers", () => {
+  it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
+    const h = createTestHarness({
+      integrations: {
+        listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
+      },
+    });
+    expect(await (await h.request("/api/providers/codex/mcp-servers")).json()).toEqual({ servers: ["jira", "github"] });
+    expect(await (await h.request("/api/providers/antigravity/mcp-servers")).json()).toEqual({ servers: null });
+    expect((await h.request("/api/providers/nope/mcp-servers")).status).toBe(400);
+  });
+});
+
 describe("GET /api/providers: T3 Code started after the board", () => {
   const homes: string[] = [];
   afterEach(() => {

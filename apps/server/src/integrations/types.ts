@@ -1,6 +1,7 @@
 import type { ModelPriceService } from "./modelPrices.ts";
 import type { T3ThreadUsage } from "./t3Usage.ts";
 import type {
+  AgentHarness,
   AgentModels,
   AskSettingsInput,
   AskSettingsResult,
@@ -218,6 +219,11 @@ export interface Integrations {
   repairT3AntigravityLink(input: RepairT3AntigravityLinkInput): T3AntigravityBrokenLink[];
   /** The models each CLI lists, for the pickers in Settings → Agents → Models. */
   agentModels(refresh?: boolean): Promise<AgentModels>;
+  /**
+   * The MCP servers the user set up in a provider's CLI, by the names tool rules use, or null when it can't say: for the
+   * warning that a ticket system's or automation's server isn't installed in the provider that runs them.
+   */
+  userMcpServers(provider: AgentHarness): Promise<string[] | null>;
   /**
    * What the new-session dialog offers for a task (see SessionLaunchIntegration). With `handoffId`, like
    * t3LaunchOptions, the models follow that custom hand-off's model.

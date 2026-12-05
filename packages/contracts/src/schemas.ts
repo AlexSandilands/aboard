@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentHarness } from "./agentSessions.ts";
 import { GitHostStatus } from "./gitHosts.ts";
 import { AutopilotStatus } from "./autopilot.ts";
 import { KeybindingOverrides } from "./keybindings.ts";
@@ -1178,6 +1179,12 @@ export const AppSettings = z
      */
     providers: ProviderSettings,
     /**
+     * The provider that runs work using the user's own MCP servers (a ticket import, an automation whose tools name a
+     * server), unless a ticket system or automation says otherwise. Null: the only provider switched on, else none
+     * (mcpProviderOf). The board never installs a server: the user sets it up in that CLI.
+     */
+    mcpProvider: AgentHarness.nullable(),
+    /**
      * Whether the hand-off menus offer each target when it can start here; false hides it. Existing sessions still
      * reopen, and agents can still start threads (agentT3Threads).
      */
@@ -1235,6 +1242,8 @@ export const UpdateSettingsInput = z.object({
   headlessReviewEnabled: z.boolean().optional(),
   /** Replaces the whole list of added providers. */
   providers: ProviderSettings.optional(),
+  /** null follows the only provider switched on. */
+  mcpProvider: AgentHarness.nullable().optional(),
   /** Merges into the switches: targets left out keep theirs. */
   handoffMenus: z.partialRecord(HandoffTarget, z.boolean()).optional(),
   /** Replaces the whole list of custom hand-offs. */

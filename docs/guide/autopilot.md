@@ -284,10 +284,12 @@ A headless run runs on a provider you added in Settings → Agents → Providers
 under a provider's column for each tier and custom model in Settings → Agents → Models) when it can do the job, else the first in your Providers list
 that can and has a model for it. So a `codex61` label can mean Codex in T3 Code and headless alike. Add the provider
 with its CLI path if it isn't on your PATH, and register the board's MCP server with it
-([connecting agents](connect-agents.md)) so the agent can move its task. One thing only Claude Code can do for now: a
-run held to tool rules (a custom automation with tools of its own, a ticket import). Those runs go to Claude Code,
-on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
-added they fail and say what is missing, rather than running somewhere else. Codex runs everything else: a scheduled
+([connecting agents](connect-agents.md)) so the agent can move its task. A run that uses an MCP server of your own (a
+custom automation whose tools or slots name one, a ticket import) goes to the provider you chose for your own MCP
+servers in Settings → Agents → Providers, or that the automation chose for itself, on the model's model for that
+provider (or the CLI's default when it has none), and the run says why; with several providers on and none chosen,
+it fails and says what to set, rather than running somewhere else. The board never installs the server: set it up in
+that provider's CLI yourself. Codex runs every kind of run: a scheduled
 custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, the digest and the
 settings Ask (with no tools, which on Codex means read-only in an empty folder, with a warning that it could still read
 your files), and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's

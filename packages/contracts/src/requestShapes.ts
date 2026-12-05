@@ -160,18 +160,9 @@ export interface NotYet {
   task: string;
 }
 
-/** The shapes whose tools are the user's own, which only Claude Code's tool rules hold a run to until #285. */
-const USER_TOOL_SHAPES = [
-  "customTaskTools",
-  "customScheduledTools",
-  "customTrustedItemTools",
-  "ticketImport",
-] as const satisfies readonly RequestShapeId[];
-
 /**
  * The pairs an offered provider can't run yet, each with the task that removes it. A developer's list, not something a
- * user accepts: it must be empty when epic #282 ends, and an entry whose pair now runs fails the proof test.
+ * user accepts: epic #282 emptied it (#285 the last, the requests with the user's own MCP servers), and it stays empty.
+ * An entry whose pair runs fails the proof test.
  */
-export const NOT_YET: readonly NotYet[] = USER_TOOL_SHAPES.flatMap((shape) =>
-  (["codex", "antigravity"] as const).map((harness) => ({ harness, shape, task: "#285" })),
-);
+export const NOT_YET: readonly NotYet[] = [];

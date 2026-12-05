@@ -680,28 +680,32 @@ describe("customAgentNeeds", () => {
   const agent = (over: Partial<Extract<CustomAction, { kind: "agent" }>> = {}) =>
     CustomAction.parse({ kind: "agent", prompt: "Do it", ...over }) as Extract<CustomAction, { kind: "agent" }>;
 
-  it("asks a schema of a scheduled agent, and tool rules of one with tools", () => {
-    // A scheduled agent edits behind the task-less push guard, so only its own tools need tool rules.
+  it("asks a schema of a scheduled agent, and the user's own MCP servers of one whose tools name one", () => {
+    // A scheduled agent edits behind the task-less push guard, so only its own MCP tools ask more of its provider.
     expect(customAgentNeeds("schedule", agent())).toEqual(["edit", "outputSchema"]);
-    expect(customAgentNeeds("schedule", agent({ allowedTools: ["WebFetch"] }))).toEqual([
+    expect(customAgentNeeds("schedule", agent({ allowedTools: ["mcp__jira__search"] }))).toEqual([
       "edit",
       "outputSchema",
-      "toolRules",
+      "userMcp",
     ]);
     expect(customAgentNeeds("status_change", agent())).toEqual(["edit"]);
-    expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["edit", "toolRules"]);
+    expect(customAgentNeeds("status_change", agent({ allowedTools: ["mcp__jira"] }))).toEqual(["edit", "userMcp"]);
+    // A built-in tool's rule is Claude Code's; an edit run elsewhere has its CLI's own tools anyway.
+    expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["edit"]);
+    const slot = { name: "tracker", label: "Tracker", description: "", tools: ["mcp__linear__get_issue"] };
+    expect(customAgentNeeds("status_change", agent({ slots: [slot] }))).toEqual(["edit", "userMcp"]);
   });
 
   it("serves a check's untrusted items their tools, and runs trusted ones like any scheduled agent", () => {
     const check = { language: "node", body: "console.log('[]')", timeoutSeconds: 30 };
-    // No tool rules: the item's agent is served its board tools, so any provider with run tools can run it.
+    // No tools of the user's: the item's agent is served its board tools, so any provider with run tools can run it.
     expect(customAgentNeeds("schedule", agent({ check, allowedTools: ["WebFetch"] } as never))).toEqual([
       "untrusted",
       "runTools",
     ]);
     expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual(["edit"]);
     expect(
-      customAgentNeeds("schedule", agent({ check, untrustedItems: false, allowedTools: ["WebFetch"] } as never)),
-    ).toEqual(["edit", "toolRules"]);
+      customAgentNeeds("schedule", agent({ check, untrustedItems: false, allowedTools: ["mcp__jira"] } as never)),
+    ).toEqual(["edit", "userMcp"]);
   });
 });

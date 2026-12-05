@@ -66,16 +66,44 @@ describe("each offered provider runs every request the board makes", () => {
     }
   });
 
-  it("holds only Antigravity's gaps (#283) and the user's own tools (#285)", () => {
-    expect(NOT_YET.filter((entry) => entry.task === "#283" && entry.harness !== "antigravity")).toEqual([]);
-    expect(NOT_YET.filter((entry) => entry.task !== "#283" && entry.task !== "#285")).toEqual([]);
-    expect(NOT_YET.filter((entry) => entry.harness === "codex").map((entry) => entry.shape)).toEqual([
-      "customTaskTools",
-      "customScheduledTools",
-      "customTrustedItemTools",
-      "ticketImport",
-    ]);
+  it("is empty: every offered provider runs every request", () => {
+    expect(NOT_YET).toEqual([]);
   });
+});
+
+describe("each offered provider, chosen for the user's own MCP servers, runs every request that uses them", () => {
+  const usesThem = ids.filter((id) => requestNeeds(id).includes("userMcp"));
+
+  it("covers the ticket import and the automations with tools of their own", () => {
+    expect(usesThem.sort()).toEqual(
+      ["customScheduledTools", "customTaskTools", "customTrustedItemTools", "ticketImport"].sort(),
+    );
+  });
+
+  for (const harness of HEADLESS_HARNESSES) {
+    it(`runs them on ${AGENT_HARNESSES[harness].label} with every provider on, and refuses them on the others`, () => {
+      const all: OperationSettings = {
+        ...alone(harness),
+        providers: HEADLESS_HARNESSES.map((id) => ({ id, enabled: true })),
+        mcpProvider: harness,
+      };
+      for (const id of usesThem) {
+        const resolved = resolveOperationModel(REQUEST_SHAPES[id].operation, { needs: requestNeeds(id) }, all);
+        expect(resolved, `${harness} and ${id}`).toMatchObject({ ok: true, provider: harness });
+        for (const other of HEADLESS_HARNESSES.filter((h) => h !== harness)) {
+          const typed = resolveOperationModel(
+            REQUEST_SHAPES[id].operation,
+            { needs: requestNeeds(id) },
+            { ...all, operationModels: { [REQUEST_SHAPES[id].operation]: { provider: other, model: "m" } } },
+          );
+          expect(typed, `${id} typed on ${other}`).toMatchObject({
+            ok: false,
+            reason: expect.stringContaining(`your own MCP servers, which run on ${AGENT_HARNESSES[harness].label}`),
+          });
+        }
+      }
+    });
+  }
 });
 
 describe("the request shapes", () => {
@@ -113,7 +141,11 @@ describe("the request shapes", () => {
   it("tell a request that doesn't match the shape it names", () => {
     expect(requestShapeMismatch("digest", "digest", { access: "none" })).toBeNull();
     // A request's own tools stand for its shape's USER_TOOL.
-    expect(requestShapeMismatch("customTaskTools", "customTask", { access: "edit", tools: ["WebFetch"] })).toBeNull();
+    expect(
+      requestShapeMismatch("customTaskTools", "customTask", { access: "edit", tools: ["mcp__jira__get_issue"] }),
+    ).toBeNull();
+    // A built-in tool's rule asks nothing more of an edit run.
+    expect(requestShapeMismatch("customTask", "customTask", { access: "edit", tools: ["WebFetch"] })).toBeNull();
     expect(requestShapeMismatch("digest", "digest", { access: "read-only" })).toBe(
       "it needs nothing, and digest says noTools",
     );

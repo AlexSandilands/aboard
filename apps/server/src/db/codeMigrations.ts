@@ -36,6 +36,7 @@ export const CODE_MIGRATIONS: Readonly<Record<string, (db: Db) => void>> = {
   "047_reminder_notifications": reminderNotifications,
   "048_recurring_without_switch": recurringWithoutSwitch,
   "049_custom_filters_to_scopes": customFiltersToScopes,
+  "067_mcp_provider": mcpProvider,
 };
 
 /**
@@ -593,4 +594,31 @@ function customFiltersToScopes(db: Db): void {
       if (!epic || !projectIds.includes(epic.project_id)) set("epic", row.scope_id, "off");
     }
   }
+}
+
+/**
+ * Ticket imports and automations whose tools name an MCP server of the user's ran on Claude Code only, so where Claude
+ * Code is on it starts as the board-wide provider for them (ADR 0022): adding Codex later doesn't move them. Without
+ * it, the setting stays unset and the only provider switched on runs them.
+ */
+function mcpProvider(db: Db): void {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = 'providers'").get() as
+    | { value_json: string }
+    | undefined;
+  let providers: unknown;
+  try {
+    providers = row ? JSON.parse(row.value_json) : [];
+  } catch {
+    return;
+  }
+  const claudeOn =
+    Array.isArray(providers) &&
+    providers.some(
+      (p: unknown) =>
+        !!p && typeof p === "object" && (p as ProviderSetting).id === "claude-code" && (p as ProviderSetting).enabled,
+    );
+  if (!claudeOn) return;
+  db.prepare("INSERT INTO settings (key, value_json) VALUES ('mcpProvider', ?) ON CONFLICT(key) DO NOTHING").run(
+    JSON.stringify("claude-code"),
+  );
 }

@@ -32,7 +32,7 @@ end.
   list of operations not yet running on each provider names, per entry, the task that removes it; that list is the
   transition and must be empty when the epic ends. Until then the principle holds for Claude Code; Codex reaches it
   with #289 and #290, Antigravity with #283 (over `agy acp`, every lockdown full); the requests with the user's own
-  tools, which only Claude Code's tool rules hold, are #285.
+  tools, which only Claude Code's tool rules held, ran everywhere with #285.
 - **A weaker lockdown is a note, not a gate.** Each capability a CLI has is graded yes, relaxed or no. Relaxed means
   it keeps the guarantee in part, and the cell carries the sentence a user reads about what could go wrong. A relaxed
   provider counts like any other: typed models, preferred tiers, defaults and fallbacks, in the user's Providers
@@ -62,6 +62,22 @@ end.
   running the unmodified CLI headless and wrapping it over ACP, and prohibits using its OAuth tokens outside the
   official runtime. The board runs `agy` as shipped and never reads its tokens. #292 re-reads the terms before #283
   builds on them.
+- **The user's own MCP servers: the user installs, the board chooses** (#285, Alex 2026-12-02). Ticket import and a
+  custom automation whose tools name an MCP server read through a server the user set up by hand, in the one CLI they
+  want it in, so it doesn't add to the others' context. The board never installs, copies or writes an MCP server into
+  any CLI; it only reads each CLI's own list to say when a server is missing. The one choice is which provider runs
+  these requests: a board-wide setting (Settings → Agents → Providers), with an optional override per ticket system and
+  per automation, and with neither set, the only provider that is on. Such a run goes to that provider or refuses with
+  the reason, a typed model on another provider included; it never goes to "whichever provider has the server". Each
+  offered provider is held to the tools the rules name: Claude Code by its tool rules; Codex by keeping the user's
+  `config.toml` with every other server switched off and only the named tools enabled and approved; Antigravity over
+  ACP by passing the server's entry from the user's `mcp_config.json` in `session/new` and answering each call from the
+  run's policy. None needs bypass mode for a read-only run, such as a ticket import. Both grades are relaxed: Codex
+  can't match a pattern of tool names and keeps every server of the user's on an edit run, and Antigravity edits in
+  print mode, which loads every server of the user's and asks before no call, so an automation's agent there isn't held
+  to the tools it names. Alex decided (2026-12-05) that such automations run on both anyway, with the note, rather than
+  refusing: the point is that no provider is held back. Holding agy's edits to the named tools would mean running them
+  over ACP.
 - **Remote machines get no compatibility work.** A machine runs the same server, so it follows by being updated.
 
 ## Consequences

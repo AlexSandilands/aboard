@@ -7,6 +7,7 @@ import {
   emptyFormSlots,
   formFromCustom,
   formSampleTask,
+  formUserMcpServers,
   previewAction,
   PREVIEW_REPO_URL,
   sampleTask,
@@ -596,5 +597,31 @@ describe("actionModelLabel", () => {
       "gpt-5.5 on Codex, high effort",
     );
     expect(actionModelLabel("inherit", profiles, true)).toBe("the board's for scheduled agents");
+  });
+});
+
+describe("the provider for an automation's own MCP servers", () => {
+  const form = (over: Partial<ReturnType<typeof emptyCustomForm>>) => ({
+    ...emptyCustomForm(),
+    name: "Sync",
+    prompt: "Go",
+    ...over,
+  });
+
+  it("finds the servers its allowed tools and slots name, never the board's or a built-in tool's", () => {
+    expect(
+      formUserMcpServers({
+        allowedTools: "mcp__jira__search\nWebFetch",
+        slots: [{ name: "t", label: "T", description: "", tools: "mcp__linear" }],
+      }),
+    ).toEqual(["jira", "linear"]);
+    expect(formUserMcpServers({ allowedTools: "WebFetch", slots: [] })).toEqual([]);
+  });
+
+  it("keeps the choice only while its tools name a server of the user's, and reads it back", () => {
+    const kept = customFormToInput(form({ allowedTools: "mcp__jira__search", mcpProvider: "codex" }));
+    expect(kept).toMatchObject({ ok: true, input: { action: { mcpProvider: "codex" } } });
+    const dropped = customFormToInput(form({ allowedTools: "WebFetch", mcpProvider: "codex" }));
+    expect(dropped.ok && "mcpProvider" in dropped.input.action).toBe(false);
   });
 });

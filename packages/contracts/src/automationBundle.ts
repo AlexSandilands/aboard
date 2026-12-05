@@ -159,6 +159,15 @@ export function parseAutomationBundle(
 }
 
 /**
+ * An agent action without its provider for the user's own MCP servers: that choice is the user's, made for where they
+ * set their servers up, so a shared file or a draft never carries one and an import follows the importer's board.
+ */
+const withoutMcpProvider = <T extends { mcpProvider?: unknown }>({
+  mcpProvider: _mcp,
+  ...rest
+}: T): Omit<T, "mcpProvider"> => rest;
+
+/**
  * The file for an automation: its inputs with their current values as the defaults and its slots without tools.
  * `skill` is the text of the skill the action names, when it is found and should travel with it.
  */
@@ -175,7 +184,8 @@ export function automationBundle(
     trigger: def.trigger,
     filters: { labels: def.filters.labels, epicTasks: def.filters.epicTasks },
     // Variables aren't in the file: their values are the sharer's, and the importer's board says which it needs.
-    action: action.kind === "agent" ? { ...action, inputs: [], slots: [] } : { ...action, inputs: [] },
+    action:
+      action.kind === "agent" ? { ...withoutMcpProvider(action), inputs: [], slots: [] } : { ...action, inputs: [] },
     inputs: action.inputs.map(({ name, label, type, value }) => ({ name, label, type, default: value })),
     slots:
       action.kind === "agent" ? action.slots.map(({ name, label, description }) => ({ name, label, description })) : [],
@@ -217,7 +227,7 @@ export function bundleToDefinition(bundle: AutomationBundle, fill: BundleFill = 
     action:
       action.kind === "agent"
         ? {
-            ...action,
+            ...withoutMcpProvider(action),
             skill: fill.skill !== undefined ? (fill.skill ?? "") : bundle.skill ? "" : action.skill,
             inputs,
             slots: bundle.slots.map((slot) => ({ ...slot, tools: [...(fill.slots?.[slot.name] ?? [])] })),

@@ -1,12 +1,13 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
+import { AgentHarness } from "./agentSessions.ts";
 import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
 import type { OperationNeed } from "./operations.ts";
 import { requestNeeds, type RequestShapeId } from "./requestShapes.ts";
 import { WeeklySchedule } from "./recurring.ts";
-import { CustomToolRule } from "./toolRules.ts";
+import { CustomToolRule, userMcpServers } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
 
 // Custom automations: Autopilot automations the user defines (docs/features/autopilot.md#custom-automations). Each
@@ -169,6 +170,11 @@ export const CustomAction = z.discriminatedUnion("kind", [
     model: ModelChoice.default(INHERIT),
     /** Work on the branch of the task's open pull request when it has one, instead of a new branch. */
     onPrBranch: z.boolean().default(false),
+    /**
+     * The provider whose MCP servers its tools name, over the board-wide choice (mcpProviderOf); absent follows the
+     * board. Only read when its tools name a server of the user's.
+     */
+    mcpProvider: AgentHarness.optional(),
     /**
      * Tools the agent may call besides the board's and the built-in ones, e.g. an MCP server of the user's. They run
      * unattended, with no one to approve them. Passed to the runner as `tools`, so they need a headless run; the push and
@@ -707,10 +713,13 @@ type AgentShapeInput = Pick<AgentAction, "kind" | "allowedTools" | "untrustedIte
  * The request shape of an agent action's runs (REQUEST_SHAPES), as the runner starts them (autopilot/custom.ts): on a
  * task, an edit; on a schedule, an edit in a folder of its own, held by the task-less push guard as a task's run is by
  * its worktree's, that answers in a schema (its handover); per check item, read-only, locked down and served its board
- * tools when the item's text is untrusted, else an edit. Its own tools, outside an untrusted item's run, are tool rules.
+ * tools when the item's text is untrusted, else an edit. Its own tools that name an MCP server of the user's, outside an
+ * untrusted item's run, need the user's own MCP servers (userMcp); a built-in tool's rule (`WebFetch`) needs nothing
+ * more of an edit run.
  */
 export function customAgentShape(triggerKind: CustomTrigger["kind"], action: AgentShapeInput): RequestShapeId {
-  const tools = action.allowedTools.length > 0 || action.slots.some((slot) => slot.tools.length > 0);
+  const tools =
+    userMcpServers([...action.allowedTools, ...action.slots.flatMap((slot) => slot.tools)], BRAND.id).length > 0;
   if (triggerKind !== "schedule") return tools ? "customTaskTools" : "customTask";
   if (action.check && action.untrustedItems) return "customItem";
   if (action.check) return tools ? "customTrustedItemTools" : "customTrustedItem";

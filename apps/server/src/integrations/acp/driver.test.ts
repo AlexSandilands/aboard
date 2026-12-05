@@ -153,6 +153,65 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(server.tokens.size()).toBe(0);
   });
 
+  it("gives a run the user's own MCP servers it names, from agy's own config, and only the tools its rules name", async () => {
+    const home = join(base, "home");
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    writeFileSync(
+      join(home, ".gemini", "config", "mcp_config.json"),
+      JSON.stringify({
+        mcpServers: {
+          jira: { command: "jira-mcp", args: ["--site", "x"], env: { JIRA_TOKEN: "t0ken" } },
+          github: { serverUrl: "https://example.com/mcp", headers: { Authorization: "Bearer g" } },
+        },
+      }),
+    );
+    const withHome = createHeadlessExecutor({ runTools: server.minter, userHome: home });
+    const run = async (tools: string[], plan: FakeAcpPlan) => {
+      const log = join(base, `log-${++n}.jsonl`);
+      const outcome = await withHome.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: repo,
+        prompt: "Read PROJ-1.",
+        input: input({ tools, deniedTools: ["mcp__jira__create*"] }),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(plan, log),
+      });
+      return { outcome, log: readLog(log) };
+    };
+    const { log } = await run(["mcp__jira__get_issue", "mcp__jira__search_*", "WebFetch"], {
+      turns: [
+        [
+          { ask: { name: "mcp_jira_get_issue", kind: "other" } },
+          { ask: { name: "mcp_jira_search_issues", kind: "other" } },
+          { ask: { name: "mcp_github_list_repos", kind: "other" } },
+          { say: "never said" },
+        ],
+      ],
+    });
+    // Only the server the rules name goes to session/new, as agy's config has it; the board writes nothing there.
+    const servers = request(log, "session/new")!.mcpServers as Array<Record<string, unknown>>;
+    expect(servers.map((entry) => entry.name)).toEqual(["aboard-run", "jira"]);
+    expect(servers[1]).toEqual({
+      name: "jira",
+      command: "jira-mcp",
+      args: ["--site", "x"],
+      env: [{ name: "JIRA_TOKEN", value: "t0ken" }],
+    });
+    expect(events(log, "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["mcp_jira_get_issue", true],
+      ["mcp_jira_search_issues", true],
+      ["mcp_github_list_repos", false],
+    ]);
+    // A write-looking tool is refused even where a rule would let it through.
+    const writes = await run(["mcp__jira"], { turns: [[{ ask: { name: "mcp_jira_create_issue", kind: "other" } }]] });
+    expect(events(writes.log, "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["mcp_jira_create_issue", false],
+    ]);
+    // A server agy doesn't have refuses the run before it starts, saying so.
+    const missing = run(["mcp__linear__get_issue"], { turns: [[{ say: "x" }]] });
+    await expect(missing).rejects.toThrow('The MCP server "linear" isn\'t installed in Antigravity');
+  });
+
   it("answers permission requests by the run's policy and counts the refusals", async () => {
     const { outcome, log } = await runPlan({
       turns: [

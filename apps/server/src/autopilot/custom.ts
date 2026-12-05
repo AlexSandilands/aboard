@@ -583,6 +583,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             operation: "customDetached",
             shape,
             modelChoice: action.model,
+            ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             repo: project?.workspaceRoot ?? null,
             // An item often carries text anyone can write: read-only and locked down, served only a few board tools.
@@ -612,6 +613,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             operation: "customDetached",
             shape,
             modelChoice: action.model,
+            ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             ...(tools.length > 0 ? { tools } : {}),
             repo: project?.workspaceRoot ?? null,
@@ -646,6 +648,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           shape,
           // The action's model is its author's choice, so a task label doesn't override it; the Model setting does.
           modelChoice: action.model,
+          ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
           // Extra tools make the run headless: a T3 thread can't be given them. So it runs headless whatever the runner
           // says, or a board default of T3 Code would fail every such automation. The push and merge deny rules still
           // apply.

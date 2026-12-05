@@ -46,6 +46,7 @@ export function ModelChoicePicker({
   onChange,
   op,
   needs,
+  mcpProvider = null,
   inherit,
   unset = null,
   lockedProvider = null,
@@ -58,6 +59,8 @@ export function ModelChoicePicker({
   onChange: (next: ModelChoice | null) => void;
   op: OperationId;
   needs?: readonly OperationNeed[];
+  /** The provider chosen for the run's own MCP servers over the board's (an automation's). */
+  mcpProvider?: AgentHarness | null;
   inherit: { label: string; detail: string | null } | null;
   unset?: { label: string; detail: string | null } | null;
   lockedProvider?: AgentHarness | null;
@@ -75,6 +78,7 @@ export function ModelChoicePicker({
     value,
     op,
     needs,
+    mcpProvider,
     choices: true,
     inherit,
     unset,

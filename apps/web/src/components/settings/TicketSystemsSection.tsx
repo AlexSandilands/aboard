@@ -1,12 +1,22 @@
-import { TICKET_SYSTEM_PRESETS, type AppSettings, type TicketSystem } from "@repo/contracts";
+import {
+  AgentHarness,
+  mcpProviderOf,
+  PROVIDERS,
+  TICKET_SYSTEM_PRESETS,
+  type AppSettings,
+  type TicketSystem,
+} from "@repo/contracts";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { useUpdateSettings } from "~/state/mutations";
+import { useUserMcpServers } from "~/state/queries";
+import { mcpProviderItems, serversMissing } from "./providers.logic";
 import { BlurInput } from "./BlurInput";
 import { parseToolList } from "./issueImport.logic";
 import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
@@ -73,6 +83,7 @@ export function TicketSystemsSection({ settings }: { settings: AppSettings }) {
           <TicketSystemRows
             key={system.id}
             system={system}
+            settings={settings}
             onPatch={(change) => patch(system.id, change)}
             onRemove={() => save(removeTicketSystem(systems, system.id))}
           />
@@ -82,12 +93,17 @@ export function TicketSystemsSection({ settings }: { settings: AppSettings }) {
   );
 }
 
+/** The select's value for "follow the board's choice". */
+const BOARD = "board";
+
 function TicketSystemRows({
   system,
+  settings,
   onPatch,
   onRemove,
 }: {
   system: TicketSystem;
+  settings: Pick<AppSettings, "providers" | "mcpProvider">;
   onPatch: (change: Partial<Omit<TicketSystem, "id">>) => void;
   onRemove: () => void;
 }) {
@@ -108,6 +124,21 @@ function TicketSystemRows({
       onSave={(next) => onPatch({ [field]: next.trim() })}
     />
   );
+  // The provider whose MCP servers read this system's tickets, and the servers its tools name that it doesn't list.
+  const runsOn = mcpProviderOf(
+    system.mcpProvider ? { mcpProvider: { provider: system.mcpProvider, set: "" } } : {},
+    settings,
+  )?.provider;
+  const listed = useUserMcpServers(system.importTools.length > 0 ? (runsOn ?? null) : null).data?.servers;
+  const missing = serversMissing(system.importTools, listed);
+  const board = mcpProviderOf({}, settings)?.provider;
+  const items = [
+    { value: BOARD, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
+    ...mcpProviderItems(settings),
+  ];
+  if (system.mcpProvider && !items.some((item) => item.value === system.mcpProvider)) {
+    items.push({ value: system.mcpProvider, label: `${PROVIDERS[system.mcpProvider].label} (off)` });
+  }
   return (
     <>
       <SettingsRow
@@ -152,7 +183,7 @@ function TicketSystemRows({
       <SettingsRow
         title="Import tools"
         description="The MCP tools an import may call to read a ticket, comma-separated."
-        info="Tickets are read through your own MCP server in Claude Code, with only these tools allowed, for example mcp__atlassian__getJiraIssue, plus a search tool to import an epic's tasks. Tools that look like writes are denied."
+        info="Tickets are read through your own MCP server, in the provider below, with only these tools allowed, for example mcp__atlassian__getJiraIssue, plus a search tool to import an epic's tasks. Tools that look like writes are denied."
         control={
           <BlurInput
             key={system.importTools.join(",")}
@@ -163,6 +194,41 @@ function TicketSystemRows({
             value={system.importTools.join(", ")}
             onSave={(next) => onPatch({ importTools: parseToolList(next) })}
           />
+        }
+      />
+      <SettingsRow
+        title="Provider"
+        description="Whose MCP servers read this system's tickets. The board never installs one: set the server up in that provider's CLI."
+        status={
+          missing.length > 0 && runsOn ? (
+            <span className="flex items-start gap-1.5">
+              <StatusDot tone="warning" label="Not installed" className="mt-1" />
+              <span>
+                {`${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} installed in ${PROVIDERS[runsOn].label}: set ${missing.length === 1 ? "it" : "them"} up there, or pick the provider that has ${missing.length === 1 ? "it" : "them"}.`}
+              </span>
+            </span>
+          ) : null
+        }
+        control={
+          <Select
+            items={items}
+            value={system.mcpProvider ?? BOARD}
+            onValueChange={(value) => {
+              const parsed = AgentHarness.safeParse(value);
+              onPatch({ mcpProvider: parsed.success ? parsed.data : undefined });
+            }}
+          >
+            <SelectTrigger size="sm" className="sm:w-72" aria-label={`${system.name} provider`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         }
       />
       <SettingsRow

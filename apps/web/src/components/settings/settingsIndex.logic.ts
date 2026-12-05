@@ -336,7 +336,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "tasks.new-tasks.issue-import",
     "Issue import",
-    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and Claude Code fills it in.",
+    "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills it in.",
     ["ticket", "github issue", "milestone", "import", "claude"],
   ),
   draft(
@@ -525,6 +525,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
   ),
   // Providers › Claude Code
+  draft(
+    "agents.providers.own-mcp",
+    "Your own MCP servers",
+    "The provider whose MCP servers ticket imports and automations with such tools run through. The board never installs one: set it up in that CLI.",
+    ["mcp", "mcp server", "ticket import", "jira", "tool slot", "own servers", "which provider"],
+  ),
   draft("agents.providers.claude-code.mcp", "Claude Code MCP server", MCP, [
     "add mcp",
     "claude mcp add",

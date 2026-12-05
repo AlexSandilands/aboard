@@ -61,6 +61,8 @@ export interface HeadlessExecutorDeps {
   runAgent?: RunAgent;
   /** Mints a run's board-served tools (`/mcp/run`), paired with the server's URL. */
   runTools?: RunToolsMinter;
+  /** The user's home folder, where a conversation driver reads the MCP servers they set up in its CLI. */
+  userHome?: string;
   /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
   driverFor?: (harness: AgentHarness) => HeadlessDriver;
   log?: Logger;
@@ -180,6 +182,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           input: argsInput,
           timeoutMs: job.timeoutMs,
           env,
+          ...(deps.userHome ? { userHome: deps.userHome } : {}),
           ...(job.signal ? { signal: job.signal } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
           ...(minter

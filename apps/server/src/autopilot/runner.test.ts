@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
+  type AgentHarness,
   type AutopilotRun,
   type ModelProfile,
   type OperationSettings,
@@ -93,6 +95,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       agent?: (job: AgentJob) => Promise<string>;
       /** What the push guard's probe hears from git; the machine's own git when unset. */
       probeHooks?: ProbeHooks;
+      /** The MCP servers each provider lists; none passed when unset. */
+      userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
     } = {},
   ) {
     const h = createTestHarness();
@@ -162,6 +166,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         return opts.agent ? opts.agent(job) : result({ result: "Done", session_id: SESSION, total_cost_usd: 0.75 });
       },
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
+      ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -286,7 +291,9 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   it("makes an agent whose tools name a user MCP server connect it before starting, alongside the push guard", async () => {
-    const { jobs, start } = setup();
+    const { h, jobs, start } = setup();
+    // As an upgraded install has it: Claude Code runs the user's own MCP servers (067_mcp_provider).
+    h.services.settings.update({ mcpProvider: "claude-code" });
     await start({ options: { runner: "headless" }, tools: ["mcp__jira-mcp__get_jira_issue"] });
     const env = jobs[0]!.env;
     expect(env?.MCP_CONNECTION_NONBLOCKING).toBe("false");
@@ -815,22 +822,86 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(jobs[0]!.command).toBe("codex");
     });
 
-    it("runs on Claude Code, saying why, when the action needs tool rules", async () => {
+    it("runs on the provider chosen for the user's own MCP servers, saying why, when the action uses them", async () => {
       const { h, task, jobs, start, patches } = setup({
         agent: async () => result({ result: "ok", structured_output: { ok: true }, session_id: SESSION }),
       });
-      h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
+      h.services.settings.update({ modelProfiles: [codexProfile("codex")], mcpProvider: "claude-code" });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      await start({ options: { runner: "headless" }, access: "read-only", tools: ["Bash(gh pr view *)"] });
+      await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
       expect(jobs[0]!.args[0]).toBe("-p");
       expect(jobs[0]!.args).not.toContain("--model");
       expect(patches).toContainEqual({
         detail: [
-          "Other prefers Codex, which can't follow tool rules of its own, so Claude Code ran it.",
+          "Other prefers Codex, but your own MCP servers run on Claude Code (set in Settings → Agents → Providers), so Claude Code ran it.",
           "Other has no Claude Code model in Settings → Agents → Models, so the CLI's default ran.",
           "Model: Other, from label other: the CLI's default model on Claude Code",
         ].join("\n"),
       });
+    });
+
+    it("runs an automation whose tool slot names the user's MCP server on the provider chosen for them", async () => {
+      const { h, jobs, start } = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
+      h.services.settings.update({ mcpProvider: "codex" });
+      // The fake answers as Claude Code would, so the Codex run fails to parse; what ran, and how, is the point.
+      await start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] }).catch(() => {});
+      expect(jobs[0]!.command).toBe("codex");
+      expect(jobs[0]!.args.join(" ")).toContain('mcp_servers.linear.tools.get_issue.approval_mode="approve"');
+      // An automation's own choice wins over the board's, and the run refuses a typed model on another provider.
+      const own = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
+      own.h.services.settings.update({ mcpProvider: "codex" });
+      await own.start({
+        options: { runner: "headless" },
+        tools: ["mcp__linear__get_issue"],
+        mcpProvider: "claude-code",
+      });
+      expect(own.jobs[0]!.args[0]).toBe("-p");
+      expect(own.jobs[0]!.args.join(" ")).toContain("mcp__linear__get_issue");
+    });
+
+    it("refuses an automation whose tools name a server the chosen provider doesn't list, before it starts", async () => {
+      const listed: AgentHarness[] = [];
+      const lists: Partial<Record<AgentHarness, string[] | null>> = { codex: ["github"], "claude-code": null };
+      const setupOn = (provider: AgentHarness) => {
+        const made = setup({
+          agent: async () => result({ result: "ok", session_id: SESSION }),
+          userMcpServers: async (asked) => {
+            listed.push(asked);
+            return lists[asked] ?? null;
+          },
+        });
+        made.h.services.settings.update({ mcpProvider: provider });
+        return made;
+      };
+      const codex = setupOn("codex");
+      await expect(codex.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] })).rejects.toThrow(
+        `The MCP server "linear" isn't installed in Codex.`,
+      );
+      expect(codex.jobs).toHaveLength(0);
+      // A list it couldn't read refuses nothing, and a run that names none of the user's servers asks for none.
+      const claude = setupOn("claude-code");
+      await claude.start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] });
+      expect(claude.jobs).toHaveLength(1);
+      await setupOn("codex")
+        .start({ options: { runner: "headless" } })
+        .catch(() => {});
+      expect(listed).toEqual(["codex", "claude-code"]);
+    });
+
+    it("lists the servers from the run's own folder, where Claude Code also loads the project's .mcp.json", async () => {
+      const folders: string[] = [];
+      const { h, start, jobs } = setup({
+        agent: async () => result({ result: "ok", session_id: SESSION }),
+        // A project-scoped server: listed only from the project's folder, never from the temp one.
+        userMcpServers: async (_provider, cwd) => {
+          folders.push(cwd);
+          return cwd === tmpdir() ? [] : ["jira"];
+        },
+      });
+      h.services.settings.update({ mcpProvider: "claude-code" });
+      await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
+      expect(jobs).toHaveLength(1);
+      expect(folders).toEqual([jobs[0]!.cwd]);
     });
 
     it("falls back on the model's own Claude Code model; a typed Codex model is refused, never run on claude", async () => {
@@ -839,12 +910,11 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           agent: async () => result({ result: "ok", structured_output: { ok: true }, session_id: SESSION }),
         });
         const profile = { ...codexProfile("codex"), cli: { codex: "gpt-5.5-codex", "claude-code": "opus" } };
-        h.services.settings.update({ modelProfiles: [profile] });
+        h.services.settings.update({ modelProfiles: [profile], mcpProvider: "claude-code" });
         h.services.tasks.update(task.id, { labels: ["other"] }, "test");
         const run = start({
           options: { runner: "headless", ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}) },
-          access: "read-only",
-          tools: ["Bash(gh pr view *)"],
+          tools: ["mcp__jira__get_issue"],
         });
         return { run, jobs, patches };
       };
@@ -857,7 +927,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       );
       const typed = await setupWith("gpt-5.5-codex");
       await expect(typed.run).rejects.toThrow(
-        "Task runs is set to run on Codex, which can't follow tool rules of its own.",
+        "Task runs is set to run gpt-5.5-codex on Codex, but it uses your own MCP servers, which run on Claude Code (set in Settings → Agents → Providers).",
       );
       expect(typed.jobs).toHaveLength(0);
     });

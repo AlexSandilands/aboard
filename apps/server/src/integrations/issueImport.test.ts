@@ -1,10 +1,10 @@
-import { EMPTY_TOKEN_USAGE, type TicketSystem } from "@repo/contracts";
+import { type AgentHarness, EMPTY_TOKEN_USAGE, type TicketSystem } from "@repo/contracts";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 
-import type { ImportJob, ImportOutcome } from "./headlessImport.ts";
+import type { ClaudeMcpListing, ImportJob, ImportOutcome } from "./headlessImport.ts";
 import { createIssueImporter, MAX_IMPORT_ATTEMPTS, type IssueDetails } from "./issueImport.ts";
 
 const GH_URL = "https://github.com/acme/app/issues/45";
@@ -36,7 +36,9 @@ function setup(
     runImport?: (job: ImportJob) => Promise<ImportOutcome>;
     /** The MCP servers the CLI reports as connected. */
     servers?: string[];
-    listServers?: () => Promise<string[]>;
+    listServers?: () => Promise<string[] | ClaudeMcpListing>;
+    /** The MCP servers each provider's CLI lists (listUserMcpServers); unknown (null) by default. */
+    installed?: Partial<Record<AgentHarness, string[] | null>>;
   } = {},
 ) {
   const h = createTestHarness();
@@ -46,6 +48,7 @@ function setup(
   const jobs: ImportJob[] = [];
   const listed: string[] = [];
   const warnings: string[] = [];
+  const installedAsked: AgentHarness[] = [];
   const importer = createIssueImporter({
     services: () => s,
     issues: {
@@ -63,6 +66,10 @@ function setup(
       listed.push(cwd);
       return opts.listServers ? opts.listServers() : Promise.resolve(opts.servers ?? ["jira"]);
     },
+    listUserMcpServers: (provider) => {
+      installedAsked.push(provider);
+      return Promise.resolve(opts.installed?.[provider] ?? null);
+    },
     log: { warn: (message: string) => void warnings.push(message) },
   });
   const create = (sourceUrl: string) => s.tasks.create({ projectId: project.id, sourceUrl });
@@ -71,7 +78,7 @@ function setup(
     await importer.idle();
     return s.tasks.detail(taskId);
   };
-  return { h, s, project, importer, jobs, listed, warnings, create, run };
+  return { h, s, project, importer, jobs, listed, warnings, installedAsked, create, run };
 }
 
 describe("issue import", () => {
@@ -183,7 +190,7 @@ describe("issue import", () => {
   });
 
   it("reads a ticket of another system with that system's own tools", async () => {
-    const { s, create, run, jobs } = setup();
+    const { s, create, run, jobs } = setup({ servers: ["jira", "shop"] });
     const shop: TicketSystem = {
       id: "shop",
       name: "Shop tracker",
@@ -240,8 +247,8 @@ describe("issue import", () => {
     expect(warnings.some((w) => w.includes("Codex can't confine its file reads"))).toBe(true);
   });
 
-  it("summarises a GitHub issue on a Codex model typed for it, but reads no ticket there", async () => {
-    const { s, create, run, jobs, warnings } = setup();
+  it("summarises a GitHub issue on a Codex model typed for it, and reads a ticket there too", async () => {
+    const { s, create, run, jobs, warnings } = setup({ installed: { codex: ["jira", "github"] } });
     s.settings.update({
       providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }],
       operationModels: { issueImport: { provider: "codex", model: "gpt-mini" } },
@@ -250,12 +257,82 @@ describe("issue import", () => {
     expect(done).toMatchObject({ title: outcome.title, import: { status: "done" } });
     expect(jobs[0]).toMatchObject({ provider: "codex", cli: "/opt/codex", model: "gpt-mini" });
     expect(warnings.some((w) => w.includes("Codex can't confine its file reads"))).toBe(true);
+    // Codex is the only provider on, so it runs the user's own MCP servers: the ticket reads there, with its list.
     const ticket = await run(create("PROJ-9").id);
-    expect(ticket.import).toMatchObject({
-      status: "failed",
-      error: "Issue import is set to run on Codex, which can't follow tool rules of its own.",
+    expect(ticket.import).toMatchObject({ status: "done" });
+    expect(jobs[1]).toMatchObject({ provider: "codex", mcpServers: ["jira", "github"] });
+    expect(jobs[1]!.denyTools).toContain("mcp__github__create*");
+  });
+
+  it("reads a ticket on the provider chosen for the user's own MCP servers, or the ticket system's own choice", async () => {
+    const { s, create, run, jobs, warnings } = setup({ installed: { codex: ["jira"], "claude-code": ["jira"] } });
+    s.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+      mcpProvider: "claude-code",
     });
+    expect((await run(create("PROJ-1").id)).import).toMatchObject({ status: "done" });
+    expect(jobs[0]).toMatchObject({ provider: "claude-code" });
+    // The system's own choice wins; a built-in tool's rule is Claude Code's, and the log says Codex goes without it.
+    s.settings.update({ ticketSystems: [{ ...JIRA, importTools: [...JIRA_TOOLS, "WebFetch"], mcpProvider: "codex" }] });
+    expect((await run(create("PROJ-2").id)).import).toMatchObject({ status: "done" });
+    expect(jobs[1]).toMatchObject({ provider: "codex", mcpServers: ["jira"] });
+    expect(warnings.join("\n")).toContain("WebFetch is a Claude Code tool, so Codex reads the ticket without it.");
+  });
+
+  it("refuses a ticket whose server isn't installed in the provider that runs them, and never runs elsewhere", async () => {
+    const { s, create, run, jobs } = setup({ installed: { codex: ["github"], "claude-code": ["jira"] } });
+    s.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+      mcpProvider: "codex",
+    });
+    const done = await run(create("PROJ-3").id);
+    expect(done.import).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining('The MCP server "jira" isn\'t installed in Codex.'),
+    });
+    expect(jobs).toHaveLength(0);
+    // With two providers on and none chosen, it says so rather than pick the one that has the server.
+    s.settings.update({ mcpProvider: null });
+    expect((await run(create("PROJ-4").id)).import).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("more than one provider is switched on"),
+    });
+  });
+
+  it("on Claude Code, reads one `claude mcp list` for both the deny rules and the not-installed check", async () => {
+    const { create, run, jobs, listed, installedAsked } = setup({ servers: ["github"] });
+    const done = await run(create("PROJ-7").id);
+    expect(done.import).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining('The MCP server "jira" isn\'t installed in Claude Code.'),
+    });
+    expect(jobs).toHaveLength(0);
+    expect(listed).toHaveLength(1);
+    expect(installedAsked).not.toContain("claude-code");
+  });
+
+  it("on Claude Code, matches a server listed by its display name (claude.ai Atlassian) to the rule's key", async () => {
+    const { s, create, run, jobs } = setup({
+      listServers: () => Promise.resolve({ all: ["claude.ai Atlassian"], connected: ["claude.ai Atlassian"] }),
+    });
+    s.settings.update({ ticketSystems: [{ ...JIRA, importTools: ["mcp__claude_ai_Atlassian__getJiraIssue"] }] });
+    expect((await run(create("PROJ-9").id)).import).toMatchObject({ status: "done" });
     expect(jobs).toHaveLength(1);
+  });
+
+  // The importer refuses nothing; Codex's driver then refuses a read-only run with no list (headlessImport.test.ts).
+  it("passes no server list to the run when the provider's list couldn't be read", async () => {
+    const { s, create, run, jobs } = setup({ installed: { codex: null } });
+    s.settings.update({ providers: [{ id: "codex", enabled: true }] });
+    expect((await run(create("PROJ-8").id)).import).toMatchObject({ status: "done" });
+    expect(jobs[0]).toMatchObject({ provider: "codex" });
+    expect(jobs[0]).not.toHaveProperty("mcpServers");
   });
 
   it("asks which servers are connected once for several imports", async () => {
@@ -295,7 +372,10 @@ describe("issue import", () => {
   });
 
   it("covers the servers its tools name in the deny rules even when the CLI didn't list them", async () => {
-    const { s, create, run, jobs } = setup({ servers: ["other"] });
+    // Listed but not connected (its health check failed): it is installed, so the run goes ahead with it denied writes.
+    const { s, create, run, jobs } = setup({
+      listServers: () => Promise.resolve({ all: ["other", "corp"], connected: ["other"] }),
+    });
     s.settings.update({ ticketSystems: [{ ...TEST_JIRA, importTools: ["mcp__corp__read_ticket"] }] });
     await run(create("PROJ-7").id);
     expect(jobs[0]!.importTools).toEqual(["mcp__corp__read_ticket"]);

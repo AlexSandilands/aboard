@@ -9,14 +9,16 @@ import { claudeOutput } from "./claudeCli.ts";
 import type { RunModelUsage } from "./runUsage.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { globMatches } from "./runPolicy.ts";
 import { runStructured } from "./structuredRun.ts";
 
 // Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
 // GitHub issues are fetched by the board and put in the prompt, so the run needs no tools at all on every provider: Claude
 // Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup in an
 // empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files). A ticket
-// is read by the run itself, through the user's own MCP server and the tools its ticket system lists, which only
-// Claude Code's tool rules can hold it to.
+// is read by the run itself, through the user's own MCP server and the tools its ticket system lists, on the provider
+// chosen for the user's own MCP servers (ADR 0022): Claude Code held by its tool rules, Codex by its config's
+// enabled and approved tools, Antigravity over ACP by the board's answer to each call.
 
 const GITHUB_TIMEOUT_MS = 2 * 60_000;
 const TICKET_TIMEOUT_MS = 4 * 60_000;
@@ -69,7 +71,7 @@ export type IssueSource =
     };
 
 export interface ImportJob {
-  /** The import's provider, as the resolver picked it; Claude Code when absent. Only Claude Code reads tickets. */
+  /** The import's provider, as the resolver picked it; Claude Code when absent. */
   provider?: AgentHarness;
   /** The provider's CLI; null looks it up on PATH. */
   cli: string | null;
@@ -86,6 +88,11 @@ export interface ImportJob {
   importTools: string[];
   /** Rules denying the write-looking tools of every MCP server, which win over any allow rule. Only used for a ticket. */
   denyTools: string[];
+  /**
+   * The user's MCP servers in the provider's CLI (listUserMcpServers), for a ticket on Codex, which keeps their config
+   * and switches off every server the import tools don't name.
+   */
+  mcpServers?: readonly string[];
 }
 
 export interface ImportOutcome {
@@ -238,9 +245,11 @@ export function importPrompt(
 }
 
 /**
- * An import on a provider other than Claude Code: a GitHub issue or milestone only, as a no-tools run that reads untrusted
- * text, with no session kept. A CLI that can't be started with no tools runs it in an empty folder the executor makes
- * (Codex reads an AGENTS.md from where it runs, and anything local could put one in the shared temp folder).
+ * An import on a provider other than Claude Code, with no session kept. A GitHub issue or milestone is a no-tools run
+ * that reads untrusted text; a CLI that can't be started with no tools runs it in an empty folder the executor makes
+ * (Codex reads an AGENTS.md from where it runs, and anything local could put one in the shared temp folder). A ticket
+ * is a locked-down read-only run in an empty folder of its own, given the ticket system's tools of the user's own MCP
+ * servers and denied their write-looking ones, as the driver holds a run to them.
  */
 async function runImportOnDriver(
   job: ImportJob,
@@ -249,7 +258,7 @@ async function runImportOnDriver(
 ): Promise<ImportOutcome> {
   const driver: HeadlessDriver = executor.driverFor(provider);
   const source = job.source;
-  if (source.kind === "ticket") throw new Error(`Importing a ticket needs Claude Code, not ${driver.label}`);
+  if (source.kind === "ticket") return runTicketOnDriver(job, source, driver, executor);
   const { output, costUsd, usage } = await runStructured({
     executor,
     driver,
@@ -273,6 +282,44 @@ async function runImportOnDriver(
   return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
 }
 
+async function runTicketOnDriver(
+  job: ImportJob,
+  source: Extract<IssueSource, { kind: "ticket" }>,
+  driver: HeadlessDriver,
+  executor: HeadlessExecutor,
+): Promise<ImportOutcome> {
+  // Not the shared temp folder: a read-only run may read its folder, and Codex reads an AGENTS.md from it.
+  const dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`));
+  try {
+    const { output, costUsd, usage } = await runStructured({
+      executor,
+      driver,
+      cli: job.cli,
+      cwd: dir,
+      prompt: importPrompt(source, job.boardLabels),
+      timeoutMs: TICKET_TIMEOUT_MS,
+      input: {
+        ...requestLockdown("ticketImport"),
+        ephemeral: true,
+        budgetUsd: job.budgetUsd,
+        sessionId: "",
+        model: job.model,
+        effort: job.effort ?? null,
+        defaultBranch: null,
+        outputSchema: IMPORT_OUTPUT_SCHEMA,
+        tools: job.importTools,
+        deniedTools: job.denyTools,
+        ...(job.mcpServers ? { otherMcpServers: job.mcpServers } : {}),
+      },
+      schema: ImportOutput,
+      what: "import",
+    });
+    return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /** The import runner on each provider, through the headless executor seam. */
 export function createIssueImporter(executor?: HeadlessExecutor | RunAgent): RunImport {
   const exec = asHeadlessExecutor(executor);
@@ -285,7 +332,7 @@ export function createIssueImporter(executor?: HeadlessExecutor | RunAgent): Run
 /**
  * Runs one import with Claude Code through the headless executor seam. Keeps `importArgs` byte-for-byte (no built-in
  * tools at all for GitHub issues/milestones, `--disable-slash-commands`, `--setting-sources user`, and `--settings`
- * for ticket runs until #285).
+ * holding a ticket run's tool rules).
  */
 async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Promise<ImportOutcome> {
   const dir = job.source.kind === "ticket" ? await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`)) : null;
@@ -425,12 +472,6 @@ export function parseConnectedMcpServers(stdout: string): string[] {
   return servers;
 }
 
-/** Whether the glob (`*` matches anything) matches the whole text. */
-export function globMatches(glob: string, text: string): boolean {
-  const escaped = glob.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${escaped.join(".*")}$`).test(text);
-}
-
 /**
  * Deny rules for the write-looking tools of every server in `servers` and of every server the allowed rules name,
  * except a tool the rules allow by name. A verb counts at the start of a tool name or after a word break, in snake,
@@ -450,7 +491,21 @@ export function writeToolDenyRules(servers: readonly string[], allowed: readonly
   );
 }
 
-/** The MCP servers the user has connected, as `claude mcp list` shows them from `cwd`. */
-export async function listConnectedMcpServers(cli: string | null, cwd: string): Promise<string[]> {
-  return parseConnectedMcpServers(await claudeOutput(cli, ["mcp", "list"], { timeoutMs: MCP_LIST_TIMEOUT_MS, cwd }));
+/** Claude Code's MCP servers from one `claude mcp list`: every one it lists, and the ones that connected. */
+export interface ClaudeMcpListing {
+  all: string[];
+  connected: string[];
+}
+
+/**
+ * The MCP servers the user has, as `claude mcp list` shows them from `cwd`, from one run of it: it starts every server
+ * to check it, which takes seconds.
+ */
+export async function listConnectedMcpServers(cli: string | null, cwd: string): Promise<ClaudeMcpListing> {
+  const stdout = await claudeOutput(cli, ["mcp", "list"], { timeoutMs: MCP_LIST_TIMEOUT_MS, cwd });
+  const all = stdout.split(/\r?\n/).flatMap((line) => {
+    const split = line.indexOf(": ");
+    return split > 0 && / - /.test(line) ? [line.slice(0, split)] : [];
+  });
+  return { all, connected: parseConnectedMcpServers(stdout) };
 }

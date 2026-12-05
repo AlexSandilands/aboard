@@ -1,6 +1,10 @@
 import {
+  AGENT_HARNESSES,
   type AgentHarness,
+  BRAND,
   harnessCliSetting,
+  mcpRuleOf,
+  userMcpServers,
   parseImportSource,
   requestNeeds,
   resolveOperationModel,
@@ -8,7 +12,7 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import type { ImportResult, Services } from "../services/types.ts";
@@ -20,11 +24,13 @@ import {
   listConnectedMcpServers,
   runIssueImport,
   writeToolDenyRules,
+  type ClaudeMcpListing,
   type ImportOutcome,
   type IssueSource,
   type RunImport,
 } from "./headlessImport.ts";
 import type { Logger } from "./util.ts";
+import { listUserMcpServers, mcpServerKey, notInstalled } from "./userMcp.ts";
 
 /** Runs an import may start before it is given up on; each restart mid-import counts as one. */
 export const MAX_IMPORT_ATTEMPTS = 3;
@@ -64,14 +70,38 @@ export function createIssueImporter(deps: {
   };
   executor?: HeadlessExecutor;
   runImport?: RunImport;
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[]>;
+  /** Claude Code's servers; a plain list stands for both every listed one and the connected ones. */
+  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
+  /** The MCP servers in a provider's CLI (listUserMcpServers), or null when it can't say. */
+  listUserMcpServers?: (provider: AgentHarness, cli: string | null) => Promise<string[] | null>;
+  /** Where the CLIs keep the user's MCP servers (Antigravity's mcp_config.json). */
+  userHome?: string;
   log?: Logger;
 }): IssueImporter {
   const runImport = deps.runImport ?? (deps.executor ? createHeadlessIssueImporter(deps.executor) : runIssueImport);
   const listServers = deps.listMcpServers ?? listConnectedMcpServers;
+  const userHome = deps.userHome ?? homedir();
+  const listInstalled =
+    deps.listUserMcpServers ??
+    ((provider: AgentHarness, cli: string | null) => listUserMcpServers(provider, { cli, cwd: tmpdir(), userHome }));
+  /** Each provider's list of MCP servers, kept for a while like Claude Code's connected ones; a failed one isn't. */
+  const installedLists = new Map<AgentHarness, { at: number; list: Promise<string[] | null> }>();
+  const installedServers = (provider: AgentHarness, cli: string | null): Promise<string[] | null> => {
+    const kept = installedLists.get(provider);
+    if (kept && Date.now() - kept.at < SERVERS_TTL_MS) return kept.list;
+    const entry = {
+      at: Date.now(),
+      list: listInstalled(provider, cli).then((list) => {
+        if (list === null && installedLists.get(provider) === entry) installedLists.delete(provider);
+        return list;
+      }),
+    };
+    installedLists.set(provider, entry);
+    return entry.list;
+  };
   const log = deps.log ?? console;
   /** `claude mcp list` health-checks every server, which takes seconds; the answer is kept for a while. */
-  let listing: { at: number; list: Promise<string[]> } | null = null;
+  let listing: { at: number; list: Promise<ClaudeMcpListing> } | null = null;
   const queue: string[] = [];
   const running = new Set<string>();
   let idleWaiters: Array<() => void> = [];
@@ -214,20 +244,21 @@ export function createIssueImporter(deps: {
   };
 
   /**
-   * The connected MCP servers, or none when the CLI can't list them. Imports that start together share one
-   * listing, and a failed one isn't kept, so the next import asks again.
+   * Claude Code's MCP servers, every one it lists and the connected ones, or none when the CLI can't list them. Imports
+   * that start together share one listing, and a failed one isn't kept, so the next import asks again.
    */
-  const connectedServers = (cli: string | null): Promise<string[]> => {
+  const connectedServers = (cli: string | null): Promise<ClaudeMcpListing> => {
     if (listing && Date.now() - listing.at < SERVERS_TTL_MS) return listing.list;
     const entry = {
       at: Date.now(),
       list: listServers(cli, tmpdir())
-        .catch((error: unknown) => {
+        .then((list): ClaudeMcpListing => (Array.isArray(list) ? { all: list, connected: list } : list))
+        .catch((error: unknown): ClaudeMcpListing => {
           log.warn(`[import] couldn't list Claude Code's MCP servers: ${messageOf(error)}`);
-          return [];
+          return { all: [], connected: [] };
         })
         .then((list) => {
-          if (list.length === 0 && listing === entry) listing = null;
+          if (list.all.length === 0 && listing === entry) listing = null;
           return list;
         }),
     };
@@ -239,7 +270,7 @@ export function createIssueImporter(deps: {
     const s = deps.services();
     const settings = s.settings.get();
     if (!settings.issueImportEnabled) {
-      throw new Error("Importing a ticket needs Claude Code, and issue import is turned off in Settings");
+      throw new Error("Importing a ticket needs a model, and issue import is turned off in Settings");
     }
     // The system recorded when the task was created, so reordering or editing the others since doesn't move it.
     const recorded = settings.ticketSystems.filter((t) => t.id === record.systemId);
@@ -253,13 +284,46 @@ export function createIssueImporter(deps: {
     if (system.importTools.length === 0) {
       throw new Error(`Add import tools to ${system.name} in Settings → Integrations → Ticket systems`);
     }
-    // A ticket is read through the user's own MCP servers, held to the system's tools by tool rules.
-    const resolved = resolveOperationModel("issueImport", { needs: requestNeeds("ticketImport") }, settings);
+    // A ticket is read through the user's own MCP servers, on the provider chosen for them: the system's own choice,
+    // else the board's (ADR 0022). The run is held to the system's tools.
+    const resolved = resolveOperationModel(
+      "issueImport",
+      {
+        needs: requestNeeds("ticketImport"),
+        ...(system.mcpProvider
+          ? { mcpProvider: { provider: system.mcpProvider, set: `on the ticket system ${system.name}` } }
+          : {}),
+      },
+      settings,
+    );
     if (!resolved.ok) throw new Error(resolved.reason);
-    const cli = harnessCliSetting(settings, resolved.provider);
-    const servers = await connectedServers(cli);
+    const provider = resolved.provider;
+    const cli = harnessCliSetting(settings, provider);
+    // The board never installs a server: one the tools name that the provider doesn't list refuses, saying so. A list
+    // it couldn't read refuses nothing here: Claude Code and Antigravity go ahead and say what they found, and Codex's
+    // driver refuses a read-only run it can't switch the other servers off for (codexArgs).
+    // Claude Code's one `claude mcp list` (it starts every server to check it) gives both: its connected servers are
+    // what the deny rules cover and what the run can use. An empty or failed listing says nothing. Elsewhere, the
+    // servers the provider's own list has.
+    const claude = provider === "claude-code" ? await connectedServers(cli) : null;
+    // `claude mcp list` prints a server as it was named ("claude.ai Atlassian"); tool rules name it as a key
+    // (`claude_ai_Atlassian`).
+    const installed = claude
+      ? claude.all.length > 0
+        ? claude.all.map(mcpServerKey)
+        : null
+      : await installedServers(provider, cli);
+    const missing = installed ? userMcpServers(system.importTools, BRAND.id).filter((n) => !installed.includes(n)) : [];
+    if (missing.length > 0) throw new Error(notInstalled(missing[0]!, provider));
+    const builtIns = system.importTools.filter((rule) => !mcpRuleOf(rule));
+    if (provider !== "claude-code" && builtIns.length > 0) {
+      log.warn(
+        `[import] ${record.sourceUrl}: ${builtIns.join(", ")} ${builtIns.length === 1 ? "is a Claude Code tool" : "are Claude Code tools"}, so ${AGENT_HARNESSES[provider].label} reads the ticket without ${builtIns.length === 1 ? "it" : "them"}.`,
+      );
+    }
+    const servers = claude ? claude.connected : (installed ?? []);
     const outcome = await runImport({
-      provider: resolved.provider,
+      provider,
       cli,
       // Not the project's folder: its .mcp.json and settings are the repo's, and a run in it reads its CLAUDE.md.
       cwd: tmpdir(),
@@ -275,6 +339,7 @@ export function createIssueImporter(deps: {
       boardLabels: s.labels.usage().map((l) => l.name),
       importTools: system.importTools,
       denyTools: writeToolDenyRules(servers, system.importTools),
+      ...(installed ? { mcpServers: installed } : {}),
     });
     recordUsage(record.taskId, resolved, outcome);
     return {

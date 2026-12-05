@@ -52,7 +52,7 @@ function EditorSection({ title, children }: { title: string; children: ReactNode
 /** What the provider editors read: their switches and fields, so a change elsewhere doesn't re-render them. */
 export type ProviderEditorSettings = Pick<
   AppSettings,
-  "providers" | "handoffMenus" | "t3TokenSet" | "t3LinkTarget" | "agentT3Threads"
+  "providers" | "handoffMenus" | "t3TokenSet" | "t3LinkTarget" | "agentT3Threads" | "mcpProvider"
 >;
 
 /** Picks ProviderEditorSettings for useSettingsSelect. */
@@ -62,7 +62,15 @@ export const selectProviderEditorSettings = ({
   t3TokenSet,
   t3LinkTarget,
   agentT3Threads,
-}: AppSettings): ProviderEditorSettings => ({ providers, handoffMenus, t3TokenSet, t3LinkTarget, agentT3Threads });
+  mcpProvider,
+}: AppSettings): ProviderEditorSettings => ({
+  providers,
+  handoffMenus,
+  t3TokenSet,
+  t3LinkTarget,
+  agentT3Threads,
+  mcpProvider,
+});
 
 export interface ProviderEditorProps {
   id: ProviderId;

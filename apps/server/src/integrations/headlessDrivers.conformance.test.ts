@@ -233,7 +233,7 @@ const NEEDS_TO_CHECK: readonly Exclude<OperationNeed, "edit">[] = [
   "readOnly",
   "untrusted",
   "noTools",
-  "toolRules",
+  "userMcp",
   "runTools",
 ];
 

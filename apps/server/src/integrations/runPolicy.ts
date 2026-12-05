@@ -25,15 +25,27 @@ export interface RunPolicy {
   /** Folders it may read anything under, resolved. Empty: it reads nothing. */
   readRoots: readonly string[];
   /**
-   * The tools it may call, by the name its CLI gives them: the run's own tools. A name ending in `*` stands for every
-   * tool whose name starts with what comes before it (all of the run's server's tools).
+   * The tools it may call, by the name its CLI gives them: the run's own tools, and the tools of the user's own MCP
+   * servers its rules name. A `*` stands for any run of characters (`mcp_aboard-run_*` is all of the run's server's
+   * tools).
    */
   tools: readonly string[];
+  /** Tools refused whatever `tools` says: a ticket import's write-looking tools of the user's servers. */
+  deniedTools?: readonly string[];
+}
+
+/** Whether the glob (`*` matches anything) matches the whole text. Claude Code's deny rules and Antigravity's policy share it. */
+export function globMatches(glob: string, text: string): boolean {
+  const escaped = glob.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${escaped.join(".*")}$`).test(text);
 }
 
 /** Whether a tool name is one of the policy's tools. */
 export const namesTool = (tools: readonly string[], tool: string): boolean =>
-  tools.some((t) => (t.endsWith("*") ? tool.startsWith(t.slice(0, -1)) : t === tool));
+  tools.some((t) => (t.includes("*") ? globMatches(t, tool) : t === tool));
+
+/** Whether the policy refuses this tool by name, whatever else allows it. */
+const deniesTool = (policy: RunPolicy, tool: string): boolean => namesTool(policy.deniedTools ?? [], tool);
 
 export interface Verdict {
   allow: boolean;
@@ -50,10 +62,12 @@ export function runPolicy(input: {
   cwd: string;
   readDirs: readonly string[];
   tools: readonly string[];
+  deniedTools?: readonly string[];
 }): RunPolicy {
   return {
     readRoots: input.access === "none" ? [] : [input.cwd, ...input.readDirs].map(resolvePath),
     tools: [...input.tools],
+    ...(input.deniedTools?.length ? { deniedTools: [...input.deniedTools] } : {}),
   };
 }
 
@@ -79,6 +93,8 @@ export function resolvePath(path: string): string {
 
 /** Decides one request. Pure: paths come resolved. */
 export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
+  if (deniesTool(policy, request.tool))
+    return { allow: false, reason: `${request.tool} may change something, so this run can't call it` };
   // A run tool is an MCP call, which no agent files under a kind that acts on files or runs a command: one that does
   // is judged by its kind, whatever it is named.
   if ((request.kind === "other" || request.kind === null) && namesTool(policy.tools, request.tool)) {
@@ -116,6 +132,7 @@ export function hookVerdict(
   call: HookCall,
 ): string | null {
   const { name } = call;
+  if (name && deniesTool(policy, name)) return `${name} may change something, so this run can't call it`;
   if (name && namesTool(policy.tools, name)) return null;
   if (name && Object.hasOwn(readTools, name)) {
     const path = call.args[readTools[name]!];
