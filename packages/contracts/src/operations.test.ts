@@ -16,6 +16,7 @@ import {
   readOperationModels,
   resolveOperationChoice,
   resolveOperationModel,
+  runNeeds,
   reviewerModelLine,
   t3InstanceHarness,
 } from "./operations.ts";
@@ -259,7 +260,12 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("falls back, with a note, when the preferred provider can't do what the operation needs", () => {
-    const r = resolveOperationModel("orchestrate", { automation: [{ tier: "deep" }] }, settings());
+    // A custom automation with tools of its own is held to tool rules, which only Claude Code follows.
+    const r = resolveOperationModel(
+      "customDetached",
+      { automation: [{ tier: "deep" }], needs: ["toolRules"] },
+      settings(),
+    );
     expect(r).toMatchObject({ ok: true, provider: "claude-code", model: "opus", warning: null });
     expect(r).toMatchObject({
       note: expect.stringContaining("prefers Codex, which can't follow tool rules of its own"),
@@ -421,9 +427,21 @@ describe("resolveOperationModel: picking a provider", () => {
         settings(),
       ),
     ).toMatchObject({ ok: true, provider: "codex", model: "x", effort: null });
-    expect(resolveOperationModel("orchestrate", {}, typed({ provider: "codex", model: "gpt-5.5" }))).toEqual({
+    // Served its tools by the board, Orchestrate runs on Codex too, with Codex's note.
+    expect(resolveOperationModel("orchestrate", {}, typed({ provider: "codex", model: "gpt-5.5" }))).toMatchObject({
+      ok: true,
+      provider: "codex",
+      warning: expect.stringContaining("can't confine"),
+    });
+    expect(
+      resolveOperationModel(
+        "customDetached",
+        { needs: ["toolRules"] },
+        settings({ operationModels: { customDetached: { provider: "codex", model: "gpt-5.5" } } }),
+      ),
+    ).toEqual({
       ok: false,
-      reason: "Orchestrate is set to run on Codex, which can't follow tool rules of its own.",
+      reason: "Custom automations without a task is set to run on Codex, which can't follow tool rules of its own.",
     });
     // A typed model on a relaxed provider runs, with its note.
     const pr = resolveOperationModel(
@@ -479,5 +497,25 @@ describe("the reviewer subagent's line", () => {
     expect(reviewerModelLine({ taskOverride: { provider: "codex", model: "gpt-5.5" } }, settings())).toBe(
       "Run the reviewer on `gpt-5.5` (Codex): pick that model if your harness lets you, else use your own.",
     );
+  });
+});
+
+describe("runNeeds", () => {
+  it("turns what a run asks into the needs the resolver checks providers against", () => {
+    expect(runNeeds({ access: "edit" })).toEqual(["edit"]);
+    expect(runNeeds({ access: "read-only" })).toEqual([]);
+    expect(runNeeds({ access: "none", outputSchema: {} })).toEqual(["noTools", "outputSchema"]);
+    expect(runNeeds({ access: "read-only", untrusted: true, tools: ["Bash(gh pr review *)"] })).toEqual([
+      "untrusted",
+      "toolRules",
+    ]);
+    // With no worktree there is no push guard: only Claude Code's deny rules hold an editing agent back.
+    expect(runNeeds({ access: "edit", unguarded: true })).toEqual(["edit", "toolRules"]);
+    expect(runNeeds({ access: "read-only", unguarded: true })).toEqual([]);
+    expect(runNeeds({ access: "read-only", untrusted: true, runTools: true, outputSchema: {} })).toEqual([
+      "outputSchema",
+      "untrusted",
+      "runTools",
+    ]);
   });
 });

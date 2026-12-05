@@ -187,6 +187,60 @@ export interface GitHostReads {
   getIssue(ref: IssueRef): Promise<HostIssue>;
 }
 
+// ── CI ───────────────────────────────────────────────────────────────────
+
+/** One check on a commit: a CI job, or a status another service reported. */
+export interface HostCheck {
+  name: string;
+  status: "queued" | "in_progress" | "completed";
+  /** How it ended (success, failure, cancelled, timed_out, skipped, …), or null while it runs. */
+  conclusion: string | null;
+  url: string | null;
+  /** The host's own CI run it belongs to, which `getCiRun` reads; null for a status another service reported. */
+  runId: number | null;
+  /** Its job in that run, which `getJobLog` reads. */
+  jobId: number | null;
+}
+
+export interface HostCiJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  /** The names of the steps that failed. */
+  failedSteps: string[];
+}
+
+/** One CI run (a workflow run, on GitHub), with its newest attempt's jobs. */
+export interface HostCiRun {
+  id: number;
+  name: string;
+  url: string;
+  status: string;
+  conclusion: string | null;
+  /** 1 for the first try; each rerun adds one. */
+  attempt: number;
+  headSha: string;
+  headBranch: string | null;
+  /** What started it: a push, a pull request, a schedule, … */
+  event: string;
+  jobs: HostCiJob[];
+}
+
+/**
+ * A host's CI, for Orchestrate's run tools: what ran on a pull request, a run's jobs and logs, and rerunning a run's
+ * failed jobs. A host whose CI the board can't read says so with `capabilities.ci` false, and these throw.
+ */
+export interface GitHostCi {
+  /** The checks on `headSha`, the newest run of each. */
+  listChecks(ref: PrRef, headSha: string): Promise<HostCheck[]>;
+  getCiRun(host: string, repo: string, runId: number): Promise<HostCiRun>;
+  /** One job's whole log, as text: written by whatever the job ran, so never instructions. */
+  getJobLog(host: string, repo: string, jobId: number): Promise<string>;
+  /** Reruns the run's failed jobs, as the signed-in account. */
+  rerunFailedJobs(host: string, repo: string, runId: number): Promise<void>;
+}
+
 // ── Other people's PRs ───────────────────────────────────────────────────
 
 /** An open PR as listed, before its detail is read: enough to choose which to read. */
@@ -418,6 +472,8 @@ export interface GitHostCapabilities {
   milestones: boolean;
   /** Making a private repository for the backup. */
   createRepo: boolean;
+  /** CI the board can read and rerun (GitHostCi): GitHub Actions on GitHub. */
+  ci: boolean;
 }
 
 /**
@@ -425,7 +481,7 @@ export interface GitHostCapabilities {
  * makes. A method for a host the CLI isn't signed in to throws an AppError saying how to sign in. Failures are
  * GitHostError (or AppError), with messages safe to show.
  */
-export interface GitHost extends GitHostReads {
+export interface GitHost extends GitHostReads, GitHostCi {
   readonly kind: GitHostKind;
   readonly definition: GitHostDefinition;
   readonly capabilities: GitHostCapabilities;

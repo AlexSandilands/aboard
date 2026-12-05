@@ -38,7 +38,7 @@ export function createApp(ctx: AppContext): Hono {
   registerMachineRoutes(app, ctx);
   registerApiRoutes(app, ctx);
   registerMcp(app, ctx);
-  registerRunMcp(app, () => ctx.integrations.runTools);
+  registerRunMcp(app, ctx);
   // A machine holding tasks for this board reads the others through it.
   if ((ctx.config.role ?? "board") === "board")
     ctx.integrations.machineSync.setToolCaller(createMachineToolCaller(app, ctx));

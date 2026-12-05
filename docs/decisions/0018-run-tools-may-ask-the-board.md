@@ -47,3 +47,18 @@ left exactly the tasks running while the board is off without a way to unstick t
   the once-an-hour rule and never runs it, and forgets it when the machine refuses the edit.
 
 Orchestrate itself still runs only on the board; running it on a machine while the board is away is #240.
+
+## Amendment: rerunning a failed CI run (#289)
+
+Orchestrate used to rerun a CI run's failed jobs with `gh run rerun --failed`, held only by Claude Code's tool rules.
+It now reads pull requests and CI through the host slice of its run tools, with no `gh` and no network, so the rerun
+moved there too, as `ci_rerun(pr, runId)`. It is the one run tool that acts on a git host, and it stays as narrow as a
+request:
+
+- **The board decides, then acts.** The tool asks; the board reads the CI run and the pull request fresh and reruns
+  the failed jobs only when its rules allow (`ciRerunRefusal` in `mcp/hostTools.ts`): the PR is open and linked to a
+  task in the run's project, the run finished failing (failure, timed out, startup failure) on the PR's current head,
+  and it is the run's first attempt. A run is rerun once, whoever reran it, so a real failure can't be retried
+  forever; a run of Orchestrate asks once per CI run.
+- **Nothing else on the host is written.** No comment, review, merge or push goes through a run tool; those stay with
+  the board's own automations.

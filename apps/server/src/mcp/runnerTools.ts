@@ -68,7 +68,7 @@ export const HOSTED_RUNNER_INSTRUCTIONS =
 type Args = Record<string, unknown>;
 
 /** The task references a call names, wherever a tool takes them. */
-function taskRefs(args: Args): string[] {
+export function taskRefs(args: Args): string[] {
   const refs: string[] = [];
   for (const key of ["task", "epic"]) if (typeof args[key] === "string") refs.push(args[key]);
   if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));

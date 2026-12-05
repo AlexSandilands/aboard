@@ -1285,10 +1285,7 @@ async function postReview(
       options: { ...config, modelChoice: data.slot.model },
       access: "read-only",
       // The PR is read through the board's run tools, bound to this one PR; the agent gets no gh and no network.
-      runTools: {
-        toolSet: "prReview",
-        target: { kind: "pr", host: data.host, repo: data.repo, number: data.number },
-      },
+      runTools: { pr: { host: data.host, repo: data.repo, number: data.number } },
       untrustedInput: true,
       // Checked before the agent starts: it reads the commit this run is about, or nothing.
       expectHead: data.headOid,

@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { BRAND, brandEnv, type PrRef } from "@repo/contracts";
 
 // The credentials of board-served run tools (docs/decisions/0013-board-served-run-tools.md). A headless run gets a
-// random token bound to the run, its tool set and its target; `/mcp/run`, called with it, serves that set for that target and
-// nothing else. Tokens live only in memory, are kept by their hash, and are never logged.
+// random token bound to the run and its slices; `/mcp/run`, called with it, serves those slices' tools, each bound to its
+// target, and nothing else. Tokens live only in memory, are kept by their hash, and are never logged.
 
 /** The MCP server's name in a run's config: its tools reach the agent as `mcp__<name>__<tool>` in Claude Code. */
 export const RUN_SERVER_NAME = `${BRAND.id}-run`;
@@ -11,24 +11,38 @@ export const RUN_SERVER_NAME = `${BRAND.id}-run`;
 /** The environment variable a CLI that reads the run's token from its environment (Codex) is given it in. */
 export const RUN_TOKEN_ENV = brandEnv("RUN_TOKEN");
 
-/** The tool sets a run can be given, one per kind of operation. */
-export type RunToolSet = "prReview" | "repoPrReview" | "orchestrate";
+/**
+ * The pull request a run reads: its title, files, diff and comments, and no other. `threadsAndIssues` adds its review
+ * threads and its repository's issues, for another person's PR (Review PRs' other-people's-PRs source).
+ */
+export interface PrSlice extends PrRef {
+  threadsAndIssues?: boolean;
+}
 
-/** The pull request a PR set's tools read. */
-export type PrRunTarget = { kind: "pr" } & PrRef;
+/**
+ * Some of the board's own tools, as `/mcp` serves them (descriptions, held tasks, a runner's refusals), filtered by
+ * name: the run gets these and no others. Its writes are recorded under `actor`, whatever the agent passes. With a
+ * project, a tool that changes a task refuses one outside it, and the run-only `start_task_session` may be named.
+ */
+export interface BoardSlice {
+  tools: readonly string[];
+  projectId: string | null;
+  actor: string;
+}
 
-/** The project an Orchestrate run looks after: the only one its tools reach. */
-export interface ProjectRunTarget {
-  kind: "project";
+/** Pull requests and CI of the project's repositories: reads, and rerunning a failed CI run (ADR 0018). */
+export interface HostSlice {
   projectId: string;
 }
 
-/** What a run's tools are bound to. Every tool of the set is bound to it: none takes a target of its own. */
-export type RunTarget = PrRunTarget | ProjectRunTarget;
-
+/**
+ * What a run's tools reach, as slices it may combine: each one it has adds its tools, bound to its own target, and a
+ * run with none gets no tools. A slice holds its target, so no tool takes one of its own beyond what the slice allows.
+ */
 export interface RunToolScope {
-  toolSet: RunToolSet;
-  target: RunTarget;
+  pr?: PrSlice;
+  board?: BoardSlice;
+  host?: HostSlice;
 }
 
 /** A live token's grant: what it may read, until when, and the reads its run has already made. */
@@ -69,14 +83,18 @@ export function createRunTokens(deps: { now?: () => number } = {}): RunTokens {
 
   return {
     mint(runId, scope, ttlMs) {
+      if (scope.board?.tools.includes("start_task_session") && !scope.board.projectId) {
+        throw new Error("start_task_session is bound to a project: a board slice without one can't name it");
+      }
+      // Both serve pr_files, pr_diff and pr_comments: one bound to its PR, the other taking one.
+      if (scope.pr && scope.host) throw new Error("A run gets a pull request slice or a host slice, not both");
       sweep();
       const token = randomBytes(32).toString("base64url");
       const key = digest(token);
       const ttl = Math.min(Math.max(0, ttlMs), RUN_TOKEN_MAX_TTL_MS);
       grants.set(key, {
+        ...scope,
         runId,
-        toolSet: scope.toolSet,
-        target: scope.target,
         expiresAt: now() + ttl,
         cache: new Map(),
       });

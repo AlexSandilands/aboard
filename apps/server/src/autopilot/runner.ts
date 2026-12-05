@@ -15,6 +15,8 @@ import {
   resolveOperationChoice,
   resolveOperationModel,
   runModelRecord,
+  runNeeds,
+  type RunShape,
   type AgentHarness,
   type AppSettings,
   type OperationSettings,
@@ -30,7 +32,7 @@ import {
   type HeadlessDriver,
   type RunAgent,
 } from "../integrations/headlessAgent.ts";
-import { driverNeeds, headlessDriverFor, type DriverNeeds } from "../integrations/headlessDrivers.ts";
+import { headlessDriverFor } from "../integrations/headlessDrivers.ts";
 import {
   createHeadlessExecutor,
   type HeadlessExecutor,
@@ -93,12 +95,12 @@ export function headlessRun(
   options: RunnerOptions,
   task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
   settings: OperationSettings,
-  needs: DriverNeeds,
+  needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
 ): { driver: HeadlessDriver; resolved: ResolvedModel; note: string } {
   const resolved = resolveOperationModel(
     request.operation,
-    { ...runContext(request, options, task), needs: driverNeeds(needs) },
+    { ...runContext(request, options, task), needs: runNeeds(needs) },
     settings,
   );
   if (!resolved.ok) throw new Error(resolved.reason);
@@ -113,7 +115,6 @@ export function headlessRun(
 export const needsHeadless = (request: RunnerRequest): boolean =>
   (request.access ?? "edit") !== "edit" ||
   (request.tools?.length ?? 0) > 0 ||
-  (request.deniedTools?.length ?? 0) > 0 ||
   Boolean(request.outputSchema) ||
   Boolean(request.runTools);
 
@@ -197,7 +198,7 @@ export function createAutopilotRunner(deps: {
   newSessionId?: () => string;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
-  /** This board's MCP endpoint and API token, for a run that gets only the board's server (`boardTools`). */
+  /** This server's MCP endpoint and API token, for a task run on a runner (`ownMcp`). */
   boardMcp?: () => { url: string; token: string | null };
   /**
    * On a runner: the machine itself, which a run's session link then names, so its board knows where the session's
@@ -468,7 +469,7 @@ export function createAutopilotRunner(deps: {
     task: TaskSummary | null,
     options: RunnerOptions,
     settings: AppSettings,
-    where: Pick<AgentArgsInput, "defaultBranch" | "boardMcpConfig" | "ownMcp"> & {
+    where: Pick<AgentArgsInput, "defaultBranch" | "ownMcp"> & {
       cwd: string;
       prompt: string;
       /** The worktree's push guard, which the agent's git is pointed at (armPushGuard). */
@@ -492,7 +493,6 @@ export function createAutopilotRunner(deps: {
         outputSchema: request.outputSchema,
         untrusted: request.untrustedInput,
         tools: request.tools,
-        deniedTools: request.deniedTools,
         unguarded: !where.pushGuard,
         runTools: Boolean(request.runTools),
       },
@@ -537,9 +537,7 @@ export function createAutopilotRunner(deps: {
         name: autopilotSessionName(request.label, task),
         defaultBranch: where.defaultBranch,
         ...(request.tools ? { tools: request.tools } : {}),
-        ...(request.deniedTools ? { deniedTools: request.deniedTools } : {}),
         ...(request.untrustedInput ? { untrusted: true } : {}),
-        ...(where.boardMcpConfig ? { boardMcpConfig: where.boardMcpConfig } : {}),
         ...(where.ownMcp ? { ownMcp: where.ownMcp } : {}),
         ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
       };
@@ -714,7 +712,7 @@ export function createAutopilotRunner(deps: {
   /**
    * A run with no task (a digest, a scheduled agent): headless, in an empty folder of its own that is removed
    * afterwards. With a `repo` it can use git there, so it gets Claude Code's push deny rules: there is no worktree for
-   * the pre-push guard, so an editing run never goes to a harness that lacks them (DriverNeeds.unguarded).
+   * the pre-push guard, so an editing run never goes to a harness that lacks them (RunShape.unguarded).
    */
   const startDetached = async (request: RunnerRequest, update: (patch: RunPatch) => void): Promise<RunnerResult> => {
     const options = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
@@ -753,19 +751,7 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
       }
     }
     const cwd = worktree?.path ?? (await mkdtemp(join(tmpdir(), `${BRAND.id}-run-`)));
-    // The board's MCP config carries its token, so it sits outside the folder the agent may read.
-    const mcpDir = request.boardTools ? await mkdtemp(join(tmpdir(), `${BRAND.id}-mcp-`)) : null;
     try {
-      let mcpConfig: string | null = null;
-      if (mcpDir) {
-        if (!request.untrustedInput || request.access !== "read-only") {
-          throw new Error("Board tools in a task-less run are only for a read-only run that reads untrusted input");
-        }
-        const board = deps.boardMcp?.();
-        if (!board) throw new Error("The board's MCP endpoint isn't known to the runner");
-        mcpConfig = join(mcpDir, "mcp.json");
-        await writeFile(mcpConfig, boardMcpConfig(board.url, board.token, request.boardActor), { mode: 0o600 });
-      }
       // No task to link the session to.
       const { outcome, sessionId } = await runOnDriver(
         request,
@@ -777,7 +763,6 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
           prompt: worktree ? `${request.prompt}\n\n${headlessWorkspaceNote(worktree, true, null)}` : prompt,
           defaultBranch: worktree?.defaultBranch ?? defaultBranch,
           ...(worktree ? { pushGuard: worktree.pushGuard } : {}),
-          ...(mcpConfig ? { boardMcpConfig: mcpConfig } : {}),
         },
         { runner: "headless" },
         update,
@@ -793,10 +778,9 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
     } finally {
       // A read-only checkout holds nothing of the agent's: it goes with the run.
       if (worktree) await dropCheckout(worktree, request.repo!);
-      for (const dir of [worktree ? null : cwd, mcpDir]) {
-        if (!dir) continue;
-        await rm(dir, { recursive: true, force: true }).catch((error: unknown) => {
-          log.warn(`[autopilot] couldn't remove ${dir}: ${messageOf(error)}`);
+      if (!worktree) {
+        await rm(cwd, { recursive: true, force: true }).catch((error: unknown) => {
+          log.warn(`[autopilot] couldn't remove ${cwd}: ${messageOf(error)}`);
         });
       }
     }

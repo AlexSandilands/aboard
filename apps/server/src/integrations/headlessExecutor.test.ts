@@ -24,10 +24,7 @@ import { createHeadlessReviewer, headlessArgs } from "./headlessReview.ts";
 import { runStructured } from "./structuredRun.ts";
 
 const SESSION_ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
-const PR_SCOPE: RunToolScope = {
-  toolSet: "prReview",
-  target: { kind: "pr", host: "github.com", repo: "acme/app", number: 7 },
-};
+const PR_SCOPE: RunToolScope = { pr: { host: "github.com", repo: "acme/app", number: 7 } };
 
 const neverSpawn = () => Promise.reject(new Error("argv process runner must not be called for a run() driver"));
 

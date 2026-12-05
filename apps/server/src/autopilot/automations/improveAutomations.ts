@@ -19,7 +19,6 @@ import { z } from "zod";
 import { readSkillBody } from "../digest.ts";
 import { RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Candidate } from "../types.ts";
-import { ORCHESTRATE_BOARD_TOOLS, ORCHESTRATE_DENIED_BOARD_TOOLS } from "./orchestrate.ts";
 
 export { AUTOPILOT_IMPROVE };
 
@@ -56,9 +55,9 @@ const defaults: ImproveConfig = {
 };
 
 /**
- * The board tools an Improve run uses: reading the board and what agents did, the editable prompts, suggesting, and
- * asking the user. Everything else is denied (below), which includes anything that writes to a task, since the run
- * reads transcripts and notes that anyone, agents included, wrote.
+ * The board tools an Improve run is served (its board slice, mcp/runTools.ts): reading the board and what agents did,
+ * the editable prompts, suggesting, and asking the user. No other tool is served, which leaves out anything that
+ * writes to a task, since the run reads transcripts and notes that anyone, agents included, wrote.
  */
 export const IMPROVE_BOARD_TOOLS = [
   "board_overview",
@@ -74,20 +73,12 @@ export const IMPROVE_BOARD_TOOLS = [
   "request_attention",
 ] as const;
 
-/**
- * Every other board tool: Orchestrate's two lists together hold every tool the board registers (a test keeps them
- * complete), so a tool added later is denied here until it is placed on purpose.
- */
-export const IMPROVE_DENIED_TOOLS = [...ORCHESTRATE_BOARD_TOOLS, ...ORCHESTRATE_DENIED_BOARD_TOOLS]
-  .filter((tool) => !(IMPROVE_BOARD_TOOLS as readonly string[]).includes(tool))
-  .map((tool) => `mcp__${BRAND.id}__${tool}`);
-
 /** Whether a suggestion target is one of the kinds the `targets` setting allows. */
 export const targetAllowed = (targets: ImproveConfig["targets"], targetKey: string): boolean =>
   targets === "all" ||
   (targets === "prompts" ? targetKey.startsWith("automation:") : !targetKey.startsWith("automation:"));
 
-/** What the board records the run's writes under (the MCP config pins it), so the cap counts only this run's. */
+/** What the board records the run's writes under (its board slice pins it), so the cap counts only this run's. */
 export const improveRunActor = (runId: string): string => `improve-automations:${runId.slice(0, 8)}`;
 
 const TARGET_WORDS: Record<ImproveConfig["targets"], string> = {
@@ -133,7 +124,7 @@ export function improvePrompt(input: {
  * Improve automations (#133): once a week, an agent per project reads what happened (runs, failures, review rounds,
  * transcripts where it needs them) and suggests at most `maxSuggestions` rewrites of the prompts and skills agents run
  * with, through suggest_change. The user accepts or rejects each in Settings → Suggestions; nothing is changed
- * here. Off until switched on. It runs headless with the board's tools narrowed to reading and suggesting, and
+ * here. Off until switched on. It runs headless, served only the board tools for reading and suggesting, and
  * `limitRun` holds it to its cap and targets after the fact, since a tool can't count.
  */
 export const improveAutomations = defineAutomation({
@@ -278,11 +269,9 @@ export const improveAutomations = defineAutomation({
         options: { ...config, runner: "headless" },
         repo: project.workspaceRoot ?? null,
         access: "read-only",
-        // It reads text agents and people wrote: this board's server only, with no checkout settings, narrowed below.
+        // It reads text agents and people wrote: locked down, with only the board tools it uses, served to this run.
         untrustedInput: true,
-        boardTools: true,
-        boardActor: runActor,
-        deniedTools: IMPROVE_DENIED_TOOLS,
+        runTools: { board: { tools: IMPROVE_BOARD_TOOLS, projectId: project.id, actor: runActor } },
         outputSchema: SCHEDULED_AGENT_OUTPUT_SCHEMA,
       });
     } catch (error) {

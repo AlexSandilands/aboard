@@ -1,6 +1,6 @@
-import { AUTOPILOT_ORCHESTRATE, AUTOPILOT_TASK_SESSIONS, BRAND } from "@repo/contracts";
+import { AUTOPILOT_ORCHESTRATE, AUTOPILOT_TASK_SESSIONS } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { orchestrate, orchestrateState, STANDBY_DENIED_BOARD_TOOLS } from "../../autopilot/automations/orchestrate.ts";
+import { ORCHESTRATE_BOARD_TOOLS, orchestrate, orchestrateState } from "../../autopilot/automations/orchestrate.ts";
 import { createAutopilotEngine } from "../../autopilot/engine.ts";
 import { boardPlacement, runnerPlacement } from "../../autopilot/placement.ts";
 import type { RunnerRequest, RunnerResult } from "../../autopilot/types.ts";
@@ -125,8 +125,9 @@ describe("Orchestrate on a machine while the board is away", () => {
     expect(request.run).toMatchObject({ taskId: null, projectId: runnerProject });
     // A key of its own, apart from the board's slots, which reach the board in the board's ids.
     expect(request.run.dedupeKey).toMatch(new RegExp(`^orchestrate:${runnerProject}:standby:`));
-    for (const tool of STANDBY_DENIED_BOARD_TOOLS) expect(request.deniedTools).toContain(`mcp__${BRAND.id}__${tool}`);
-    expect(request.deniedTools).toContain(`mcp__${BRAND.id}__merge_task_pr`);
+    // The board's set: the two board-only tools in it refuse on a runner, as on its /mcp.
+    expect(request.runTools?.board).toMatchObject({ tools: ORCHESTRATE_BOARD_TOOLS, projectId: runnerProject });
+    expect(request.runTools?.host).toEqual({ projectId: runnerProject });
     expect(request.prompt).toContain("You are standing in for the board.");
     expect(request.prompt).toContain("You run on engine");
     expect(request.prompt).toContain("You see only the tasks this machine holds");

@@ -1,14 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  AGENT_HARNESSES,
-  BRAND,
-  HEADLESS_CAPABILITIES,
-  modelNamesItsEffort,
-  type AgentHarness,
-  type OperationNeed,
-} from "@repo/contracts";
+import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, modelNamesItsEffort, type AgentHarness } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import {
   claudeDriver,
@@ -447,34 +440,4 @@ export async function withDriverArgs<T>(
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
-}
-
-/** What a run asks of its driver. */
-export interface DriverNeeds {
-  access: AgentArgsInput["access"];
-  outputSchema?: object | null | undefined;
-  untrusted?: boolean | undefined;
-  tools?: readonly string[] | undefined;
-  deniedTools?: readonly string[] | undefined;
-  /**
-   * The run works where no push guard is installed (a task-less run, in an empty folder): only Claude Code's own deny
-   * rules can keep an editing agent from force-pushing or merging there.
-   */
-  unguarded?: boolean | undefined;
-  /** The run reads through the board's run tools. */
-  runTools?: boolean | undefined;
-}
-
-/** What a run asks of its driver, as the operation needs the resolver checks providers against. */
-export function driverNeeds(needs: DriverNeeds): OperationNeed[] {
-  const out: OperationNeed[] = [];
-  if (needs.access === "edit") out.push("edit");
-  if (needs.access === "none") out.push("noTools");
-  if (needs.outputSchema) out.push("outputSchema");
-  if (needs.untrusted) out.push("untrusted");
-  if (needs.runTools) out.push("runTools");
-  // Only Claude Code's own deny rules keep an editing agent with no push guard from force-pushing or merging.
-  const unguardedEdit = needs.unguarded && needs.access === "edit";
-  if (unguardedEdit || (needs.tools?.length ?? 0) > 0 || (needs.deniedTools?.length ?? 0) > 0) out.push("toolRules");
-  return out;
 }

@@ -805,10 +805,7 @@ describe("review PRs: the agent", () => {
     setPr();
     await pass();
     const [request] = requests;
-    expect(request!.runTools).toEqual({
-      toolSet: "prReview",
-      target: { kind: "pr", host: "github.com", repo: "acme/app", number: 7 },
-    });
+    expect(request!.runTools).toEqual({ pr: { host: "github.com", repo: "acme/app", number: 7 } });
     expect(request!.tools ?? []).toEqual([]);
     const prompt = request!.prompt;
     for (const tool of ["pr_overview", "pr_files", "pr_diff", "pr_comments"]) expect(prompt).toContain(`\`${tool}\``);

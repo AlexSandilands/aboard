@@ -238,6 +238,35 @@ describe("createGithubApi", () => {
     expect(await api.graphql("github.com", "q")).toEqual({ auth: `bearer ${fakeToken(2)}` });
   });
 
+  it("sends a REST POST with no body and reads a text answer, failing on an error status", async () => {
+    const methods: string[] = [];
+    const api = createGithubApi({
+      tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
+      fetch: async (url, init = {}) => {
+        methods.push(`${init.method} ${new URL(url).pathname}`);
+        if (url.endsWith("/logs")) return new Response("line one\nline two", { status: 200 });
+        if (url.endsWith("/runs/7/rerun-failed-jobs")) return new Response(null, { status: 201 });
+        return Response.json({ message: "Resource not accessible by integration" }, { status: 403 });
+      },
+    });
+    expect(await api.rest("github.com", "/repos/a/b/actions/jobs/9/logs", { text: true })).toBe("line one\nline two");
+    expect(
+      await api.rest("github.com", "/repos/a/b/actions/runs/7/rerun-failed-jobs", { method: "POST", text: true }),
+    ).toBe("");
+    expect(
+      await caught(
+        api.rest("github.com", "/repos/a/b/actions/runs/8/rerun-failed-jobs", { method: "POST", text: true }),
+      ),
+    ).toMatchObject({
+      message: "Resource not accessible by integration",
+    });
+    expect(methods).toEqual([
+      "GET /repos/a/b/actions/jobs/9/logs",
+      "POST /repos/a/b/actions/runs/7/rerun-failed-jobs",
+      "POST /repos/a/b/actions/runs/8/rerun-failed-jobs",
+    ]);
+  });
+
   it("turns a network failure into a request error", async () => {
     const api = createGithubApi({
       tokens: createGhTokens({ runGh: fakeGh([fakeToken(1)]).runGh }),
