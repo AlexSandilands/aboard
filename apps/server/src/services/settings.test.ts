@@ -237,10 +237,21 @@ describe("providers", () => {
   it("hides the Copilot CLI: the route refuses it, and a stored entry reads as off and runs nothing", async () => {
     const h = createTestHarness();
     const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
-    const refused = await patch({ providers: [{ id: "copilot-cli", enabled: false }] });
+    const refused = await patch({ providers: [{ id: "copilot-cli", enabled: true }] });
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("GitHub Copilot can't be added yet");
-    expect(h.services.settings.get().providers).toEqual([]);
+    // Off and new here (a board pushing its list to a machine): dropped, so the rest of the list still saves.
+    expect(
+      (
+        await patch({
+          providers: [
+            { id: "copilot-cli", enabled: false },
+            { id: "codex", enabled: true },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+    expect(h.services.settings.get().providers).toEqual([{ id: "codex", enabled: true, cliPath: null }]);
     // Stored before it was hidden: kept with its CLI path, read as off.
     createRepos(h.db).settings.set("providers", [
       { id: "copilot-cli", enabled: true, cliPath: "/opt/copilot" },

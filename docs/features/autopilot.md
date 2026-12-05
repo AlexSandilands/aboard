@@ -2203,7 +2203,8 @@ the lockdown but can't confine its file reads. The Copilot CLI's column is its d
     multi_agent --disable image_generation --disable sleep_tool --disable tool_suggest` the shell was gone and a read
     outside the folder failed, but code-mode `exec` (with `apply_patch` and MCP resource reads inside it) and the
     `spawn_agent` subagent tools remained.
-- **Codex can't confine reads,** so it lacks `untrusted`. Its read-only sandbox read a file outside the working folder.
+- **Codex can't confine reads,** so its `untrusted` is only relaxed ([Lockdown notes](#lockdown-notes)). Its read-only
+  sandbox read a file outside the working folder.
   `--disable shell_tool --disable unified_exec` does remove the shell, but the run keeps code-mode `exec`,
   `spawn_agent` subagents and `view_image`, several of the features involved are marked under development, and what
   the model lists as its tools changed from run to run, so no reliable confinement was found.

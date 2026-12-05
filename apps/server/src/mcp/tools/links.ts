@@ -23,7 +23,7 @@ import { AppError } from "../../errors.ts";
 import { linkText } from "../format.ts";
 import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
-const HARNESS_NAMES = orList(Object.values(AGENT_HARNESSES).map((h) => h.label));
+const HARNESS_NAMES = orList(OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
 export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {

@@ -243,6 +243,19 @@ describe("agent sessions over MCP", () => {
     expect(reminderOf(started)).toContain(SELF_LINK_OTHER_HOST);
   });
 
+  it("answers a Copilot CLI client, which the board doesn't offer, like one it can't place", async () => {
+    const { client, task } = await setup("github-copilot-cli/1.0.85");
+    const started = await client.callTool({
+      name: "move_task",
+      arguments: { task: `#${task.number}`, status: "in_progress" },
+    });
+    expect(reminderOf(started)).toContain(SELF_LINK_OTHER_HOST);
+    expect(reminderOf(started)).not.toContain("$COPILOT_AGENT_SESSION_ID");
+    const read = await client.callTool({ name: "get_task", arguments: { task: `#${task.number}` } });
+    expect((read as CallToolResult).isError).toBeFalsy();
+    expect(text(read)).not.toContain("$COPILOT_AGENT_SESSION_ID");
+  });
+
   it("never repeats a refused value that isn't shaped like an id", async () => {
     const { client, task } = await setup();
     const secret = "API_KEY=abc123 PATH=/usr/bin";
@@ -262,7 +275,8 @@ describe("agent sessions over MCP", () => {
   it.each([
     ["claude-code", "claude-code"],
     ["Claude Code", "claude-code"],
-    ["github-copilot-cli", "copilot-cli"],
+    // The board doesn't offer the Copilot CLI (ADR 0022), so its client is answered like an unknown one.
+    ["github-copilot-cli", null],
     ["codex-mcp-client", "codex"],
     ["antigravity-client", "antigravity"],
     ["Codex", null],
