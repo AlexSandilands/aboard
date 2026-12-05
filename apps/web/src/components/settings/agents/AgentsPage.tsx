@@ -6,6 +6,7 @@ import { CustomHandoffsSection, selectHandoffsSettings } from "./CustomHandoffsS
 import { ModelsSection, selectModelsSettings } from "./ModelsSection";
 import { OperationsSection } from "./OperationsSection";
 import { ProvidersSection } from "./ProvidersSection";
+import { shownProviders } from "../providers.logic";
 
 /**
  * Settings → Agents: split cards of the same shape (Providers, Models, Custom hand-offs), then the Operations rows. Everything that
@@ -15,7 +16,7 @@ import { ProvidersSection } from "./ProvidersSection";
  */
 export function AgentsPage({ settings }: { settings: AppSettings }) {
   const t3 = useIntegrationsStatus().data?.t3;
-  const any = settings.providers.length > 0;
+  const any = shownProviders(settings.providers).length > 0;
   return (
     <>
       <Providers />

@@ -28,6 +28,12 @@ export interface ProviderInfo {
   skill: SkillSyncHarness | null;
   /** Whether it lists its models for the model pickers. */
   scansModels: boolean;
+  /**
+   * Whether the board offers it: false hides it from the Add provider dialog, the Providers list and every list of
+   * harnesses, and reads a stored entry as off (ADR 0022). Its sessions, usage and CLI check stay, so a link made by
+   * hand still opens.
+   */
+  offered: boolean;
 }
 
 /** Every provider, in the order the list and the Add dialog show them. */
@@ -42,6 +48,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     detectsMcp: false,
     skill: null,
     scansModels: false,
+    offered: true,
   },
   "claude-code": {
     label: "Claude Code",
@@ -53,6 +60,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     detectsMcp: true,
     skill: "claude",
     scansModels: true,
+    offered: true,
   },
   codex: {
     label: "Codex",
@@ -64,6 +72,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     detectsMcp: true,
     skill: "codex",
     scansModels: true,
+    offered: true,
   },
   "copilot-cli": {
     label: "GitHub Copilot",
@@ -75,6 +84,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     detectsMcp: true,
     skill: "copilot",
     scansModels: true,
+    // Never tested end to end, and it can't return structured output or run isolated read-only (ADR 0022).
+    offered: false,
   },
   antigravity: {
     label: "Antigravity",
@@ -87,11 +98,35 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     detectsMcp: true,
     skill: "antigravity",
     scansModels: true,
+    offered: true,
   },
 };
 
 /** The provider a harness's sessions belong to: each CLI harness is its own provider. */
 export const providerOfHarness = (harness: AgentHarness): ProviderId => harness;
+
+/** Whether the board offers the provider (`ProviderInfo.offered`). */
+export const providerOffered = (id: ProviderId): boolean => PROVIDERS[id].offered;
+
+/** The providers a registry offers, in its order. */
+export const offeredProvidersOf = (registry: Record<ProviderId, ProviderInfo>): ProviderId[] =>
+  ProviderId.options.filter((id) => registry[id].offered);
+
+/** The harnesses of the providers a registry offers. */
+export const offeredHarnessesOf = (registry: Record<ProviderId, ProviderInfo>): AgentHarness[] =>
+  offeredProvidersOf(registry).flatMap((id) => {
+    const harness = registry[id].harness;
+    return harness ? [harness] : [];
+  });
+
+/** The providers the board offers, in the registry's order: what the Add provider dialog and the list show. */
+export const OFFERED_PROVIDERS: readonly ProviderId[] = offeredProvidersOf(PROVIDERS);
+
+/**
+ * The harnesses of the providers the board offers: what every list of harnesses enumerates. `AgentHarness` itself
+ * keeps every harness, so an existing session link or usage row of a hidden one still parses.
+ */
+export const OFFERED_HARNESSES: readonly AgentHarness[] = offeredHarnessesOf(PROVIDERS);
 
 /** A provider the user added: whether it is on, and the CLI path the board runs (null looks its name up on PATH). */
 export const ProviderSetting = z.object({
@@ -113,9 +148,9 @@ type WithProviders = { providers: readonly ProviderSetting[] };
 export const providerSetting = (settings: WithProviders, id: ProviderId): ProviderSetting | undefined =>
   settings.providers.find((p) => p.id === id);
 
-/** Added and switched on: what the menus, dialogs and pickers offer. */
+/** Added, switched on and offered: what the menus, dialogs and pickers offer. */
 export const providerActive = (settings: WithProviders | undefined, id: ProviderId): boolean =>
-  settings?.providers.some((p) => p.id === id && p.enabled) ?? false;
+  providerOffered(id) && (settings?.providers.some((p) => p.id === id && p.enabled) ?? false);
 
 /** The CLI path set for a harness in Settings → Agents → Providers, or null to look its name up on PATH. */
 export const harnessCliSetting = (settings: WithProviders, harness: AgentHarness): string | null =>

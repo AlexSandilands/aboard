@@ -211,12 +211,12 @@ describe("visibility", () => {
     expect(canStartProjectT3Thread(project, t3, hidden)).toBe(false);
     const clis = [
       { harness: "claude-code" as const, available: true, path: null },
-      { harness: "copilot-cli" as const, available: true, path: null },
+      { harness: "codex" as const, available: true, path: null },
     ];
-    expect(handoffClis(clis, { ...hidden, handoffMenus: { ...hidden.handoffMenus, "copilot-cli": false } })).toEqual([
+    expect(handoffClis(clis, { ...hidden, handoffMenus: { ...hidden.handoffMenus, codex: false } })).toEqual([
       "claude-code",
     ]);
-    expect(handoffClis(clis, hidden)).toEqual(["claude-code", "copilot-cli"]);
+    expect(handoffClis(clis, hidden)).toEqual(["claude-code", "codex"]);
     expect(handoffClis([{ harness: "claude-code", available: false, path: null }], undefined)).toEqual([]);
   });
 
@@ -245,7 +245,7 @@ describe("visibility", () => {
     expect(handoffClis(clis, noCodex)).toEqual(["claude-code"]);
   });
 
-  it("leaves out a provider that isn't added or is switched off", () => {
+  it("leaves out a provider that isn't added or is switched off, or isn't offered", () => {
     const clis = [
       { harness: "claude-code" as const, available: true, path: null },
       { harness: "copilot-cli" as const, available: true, path: null },
@@ -255,7 +255,8 @@ describe("visibility", () => {
     expect(canStartT3Thread(task, project, t3, onlyClaude)).toBe(false);
     const off = { ...settings, providers: added.map((p) => ({ ...p, enabled: p.id !== "t3-code" })) };
     expect(canStartProjectT3Thread(project, t3, off)).toBe(false);
-    expect(handoffClis(clis, off)).toEqual(["claude-code", "copilot-cli"]);
+    // The Copilot CLI isn't offered (ADR 0022): added, on and installed, it still has no menu entry.
+    expect(handoffClis(clis, off)).toEqual(["claude-code"]);
   });
 });
 

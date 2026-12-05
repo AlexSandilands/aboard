@@ -2,8 +2,11 @@
 // show, and the CLI checks the menus read. Detection comes from `GET /api/providers` (useProviders).
 import {
   AgentHarness,
+  OFFERED_HARNESSES,
+  OFFERED_PROVIDERS,
   PROVIDERS,
   ProviderId,
+  providerOffered,
   type AgentCliStatus,
   type AppSettings,
   type ProviderSetting,
@@ -105,10 +108,17 @@ export function detectionLabel(
   return { tone: "muted", label: "Not found" };
 }
 
-/** The providers the Add provider dialog offers: every one not added yet, in the registry's order. */
+/** The providers the Add provider dialog offers: every offered one not added yet, in the registry's order. */
 export function addableProviders(providers: readonly Pick<ProviderSetting, "id">[]): ProviderId[] {
-  return ProviderId.options.filter((id) => !providers.some((p) => p.id === id));
+  return OFFERED_PROVIDERS.filter((id) => !providers.some((p) => p.id === id));
 }
+
+/**
+ * The added providers the list shows: a stored entry for one the board doesn't offer (the Copilot CLI) is kept, so
+ * its CLI path survives, but never shown.
+ */
+export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers: readonly T[]): T[] =>
+  providers.filter((p) => providerOffered(p.id));
 
 /** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
 export function withProvider(providers: readonly ProviderSetting[], id: ProviderId): ProviderSetting[] {
@@ -138,7 +148,8 @@ export function selectedProvider(
   requested: string | null | undefined,
 ): ProviderId | null {
   const parsed = ProviderId.safeParse(requested);
-  return parsed.success ? parsed.data : (providers[0]?.id ?? null);
+  if (parsed.success && providerOffered(parsed.data)) return parsed.data;
+  return shownProviders(providers)[0]?.id ?? null;
 }
 
 /**
@@ -211,9 +222,9 @@ export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus
   });
 }
 
-/** The harnesses the user added and switched on: what the tier and custom-model pickers offer. */
+/** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
 export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
-  AgentHarness.options.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
+  OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
 
 /**
  * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs

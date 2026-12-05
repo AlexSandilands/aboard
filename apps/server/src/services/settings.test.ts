@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { machineNameFrom } from "@repo/contracts";
+import { machineNameFrom, resolveOperationModel } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -234,12 +234,39 @@ describe("providers", () => {
     expect(h.services.settings.get().providers).toEqual([{ id: "codex", enabled: true, cliPath: "/opt/codex" }]);
   });
 
+  it("hides the Copilot CLI: the route refuses it, and a stored entry reads as off and runs nothing", async () => {
+    const h = createTestHarness();
+    const patch = (json: unknown) => h.request("/api/settings", { method: "PATCH", json });
+    const refused = await patch({ providers: [{ id: "copilot-cli", enabled: false }] });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("GitHub Copilot can't be added yet");
+    expect(h.services.settings.get().providers).toEqual([]);
+    // Stored before it was hidden: kept with its CLI path, read as off.
+    createRepos(h.db).settings.set("providers", [
+      { id: "copilot-cli", enabled: true, cliPath: "/opt/copilot" },
+      { id: "codex", enabled: true },
+    ]);
+    const settings = h.services.settings.get();
+    expect(settings.providers).toEqual([
+      { id: "copilot-cli", enabled: false, cliPath: "/opt/copilot" },
+      { id: "codex", enabled: true, cliPath: null },
+    ]);
+    // Nothing resolves to it, typed or as a fallback.
+    expect(resolveOperationModel("taskRun", {}, settings)).toMatchObject({ ok: true, provider: "codex" });
+    const typed = { ...settings, operationModels: { taskRun: { provider: "copilot-cli" as const, model: "gpt-5.4" } } };
+    expect(resolveOperationModel("taskRun", {}, typed)).toMatchObject({ ok: false });
+    // The web sends the whole list back with it off, which is kept; switching it on is refused.
+    expect((await patch({ providers: settings.providers })).status).toBe(200);
+    const on = settings.providers.map((p) => ({ ...p, enabled: true }));
+    expect((await patch({ providers: on })).status).toBe(400);
+  });
+
   it("publishes the new list, so open pages follow", () => {
     const h = createTestHarness();
-    h.services.settings.update({ providers: [{ id: "copilot-cli", enabled: true }] });
+    h.services.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
     expect(h.events).toContainEqual({
       type: "providers.changed",
-      providers: [{ id: "copilot-cli", enabled: true, cliPath: null }],
+      providers: [{ id: "antigravity", enabled: true, cliPath: null }],
     });
     h.events.length = 0;
     h.services.settings.update({ githubPolling: false });

@@ -24,7 +24,7 @@ import {
   modelTierLabel,
   type SuggestedModel,
 } from "./modelTiers.ts";
-import { type ProviderId, type ProviderSetting } from "./providers.ts";
+import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
 // the model and the provider (docs/features/autopilot.md#models, ADR 0012). No provider or model is a default anywhere:
@@ -461,10 +461,10 @@ function profileModelOn(
 const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
 
 /**
- * The harnesses with a headless driver: every one today. A harness added without a driver must be filtered out here, so
- * no operation resolves to it and the pickers grey it out.
+ * The harnesses with a headless driver that the board offers. A harness added without a driver must be filtered out
+ * here, so no operation resolves to it and the pickers grey it out.
  */
-export const HEADLESS_HARNESSES: readonly AgentHarness[] = AgentHarness.options;
+export const HEADLESS_HARNESSES: readonly AgentHarness[] = OFFERED_HARNESSES;
 
 /** The headless providers the user added and switched on, in their order. */
 const activeHarnesses = (settings: { providers: readonly ProviderSetting[] }): AgentHarness[] =>

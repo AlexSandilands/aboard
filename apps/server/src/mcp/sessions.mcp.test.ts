@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import {
   AGENT_HARNESSES,
-  AgentHarness,
+  OFFERED_HARNESSES,
   SELF_LINK_ANTIGRAVITY_IN_T3,
   SELF_LINK_FAILED,
   SELF_LINK_OTHER_HOST,
@@ -235,9 +235,11 @@ describe("agent sessions over MCP", () => {
       name: "move_task",
       arguments: { task: `#${task.number}`, status: "in_progress" },
     });
-    for (const harness of AgentHarness.options) {
+    for (const harness of OFFERED_HARNESSES) {
       expect(reminderOf(started)).toContain(`$${AGENT_HARNESSES[harness].idEnvVar}`);
     }
+    // The Copilot CLI isn't offered (ADR 0022), so no agent is told how to link one.
+    expect(reminderOf(started)).not.toContain("$COPILOT_AGENT_SESSION_ID");
     expect(reminderOf(started)).toContain(SELF_LINK_OTHER_HOST);
   });
 

@@ -5,6 +5,7 @@ import {
   AgentSessionRef,
   EARLY_PR_NEXT,
   isT3ThreadId,
+  OFFERED_HARNESSES,
   orList,
   prAutomationsApply,
   prWaitsForLocalReview,
@@ -55,11 +56,13 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         t3Thread: t3ThreadField.optional(),
         agentSession: z
           .object({
+            // The schema still takes every harness, so a session of one the board doesn't offer can be linked by
+            // hand; the text names only the offered ones.
             harness: AgentHarness.describe(
-              `${orList(AgentHarness.options.map((h) => `"${h}"`))}: the CLI you are running in.`,
+              `${orList(OFFERED_HARNESSES.map((h) => `"${h}"`))}: the CLI you are running in.`,
             ),
             sessionId: z.string().describe(
-              `Your session id, a UUID: ${Object.values(AGENT_HARNESSES)
+              `Your session id, a UUID: ${OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])
                 .map((h) => `$${h.idEnvVar} in ${h.label}`)
                 .join(", ")}. Read that one variable with the shell; don't guess it.`,
             ),

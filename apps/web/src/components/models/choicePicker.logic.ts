@@ -176,7 +176,7 @@ function providerTabs(input: ChoicePickerInput): AgentHarness[] {
   if (input.lockedProvider) return [input.lockedProvider];
   const added = input.settings.providers.flatMap((p) => {
     const harness = AgentHarness.safeParse(p.id);
-    return harness.success ? [harness.data] : [];
+    return harness.success && HEADLESS_HARNESSES.includes(harness.data) ? [harness.data] : [];
   });
   const saved = input.value && input.value !== INHERIT && "provider" in input.value ? input.value.provider : null;
   return saved && !added.includes(saved) ? [...added, saved] : added;

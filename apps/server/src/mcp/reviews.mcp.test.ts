@@ -390,7 +390,7 @@ describe("local review loop over MCP", () => {
       providers: [
         { id: "claude-code", enabled: true },
         { id: "codex", enabled: true },
-        { id: "copilot-cli", enabled: false },
+        { id: "antigravity", enabled: false },
       ],
       modelProfiles: [{ id: "fast", name: "Fast", labels: [], description: null, t3: null }],
     });

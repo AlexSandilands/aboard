@@ -434,8 +434,7 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(pr).toMatchObject({ ok: true, provider: "codex", warning: expect.stringContaining("can't confine") });
     expect(resolveOperationModel("orchestrate", {}, typed({ provider: "copilot-cli", model: "gpt-5.5" }))).toEqual({
       ok: false,
-      reason:
-        "Orchestrate is set to run gpt-5.5 on Copilot CLI, which isn't added and switched on in Settings → Agents → Providers.",
+      reason: "Orchestrate is set to run gpt-5.5 on Copilot CLI, which can't run it yet.",
     });
     // Added and on, Antigravity runs work in a folder, but not an operation that must run read-only or use run tools.
     const agy = (op: "taskRun" | "boardReviewer" | "prReview") =>

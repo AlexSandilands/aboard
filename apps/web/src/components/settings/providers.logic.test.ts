@@ -12,6 +12,7 @@ import {
   providerNotes,
   providerSubtitle,
   selectedProvider,
+  shownProviders,
   t3Dot,
   versionOf,
   withoutProvider,
@@ -118,22 +119,28 @@ describe("the provider list", () => {
     expect(withoutProvider([on("codex"), on("t3-code")], "codex")).toEqual([on("t3-code")]);
   });
 
-  it("offers the harnesses that are added and on to the model pickers", () => {
-    expect(activeHarnesses({ providers: [on("t3-code"), on("copilot-cli"), on("codex", false)] })).toEqual([
-      "copilot-cli",
+  it("offers the offered harnesses that are added and on to the model pickers", () => {
+    expect(activeHarnesses({ providers: [on("t3-code"), on("antigravity"), on("codex", false)] })).toEqual([
+      "antigravity",
     ]);
+    // The Copilot CLI isn't offered (ADR 0022): a stored entry never reaches a picker.
+    expect(activeHarnesses({ providers: [on("copilot-cli")] })).toEqual([]);
     expect(activeHarnesses(undefined)).toEqual([]);
   });
 });
 
 describe("the Add provider dialog", () => {
-  it("offers only the providers not added yet, in the registry's order", () => {
-    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
-    expect(addableProviders([on("copilot-cli"), on("t3-code", false)])).toEqual([
-      "claude-code",
-      "codex",
-      "antigravity",
-    ]);
+  it("offers only the offered providers not added yet, in the registry's order", () => {
+    expect(addableProviders([])).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
+    expect(addableProviders([on("codex"), on("t3-code", false)])).toEqual(["claude-code", "antigravity"]);
+  });
+
+  it("never lists or selects a stored provider the board doesn't offer", () => {
+    const stored = [on("copilot-cli", false), on("codex")];
+    expect(shownProviders(stored)).toEqual([on("codex")]);
+    expect(selectedProvider(stored, null)).toBe("codex");
+    expect(selectedProvider(stored, "copilot-cli")).toBe("codex");
+    expect(selectedProvider([on("copilot-cli", false)], "copilot-cli")).toBeNull();
   });
 
   it("says whether each is installed here", () => {

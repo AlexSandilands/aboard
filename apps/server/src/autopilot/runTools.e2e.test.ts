@@ -282,7 +282,7 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
     const { h, runner, run } = setup(async () => {
       throw new Error("the agent must not start");
     });
-    h.services.settings.update({ providers: [{ id: "copilot-cli", enabled: true }] });
+    h.services.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
     await expect(
       runner.start(
         {
