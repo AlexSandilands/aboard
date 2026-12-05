@@ -7,8 +7,10 @@ import {
   edgeColor,
   edgeGeometry,
   farEnd,
+  FOCUS_RETRY_MS,
   reach,
   relationCandidates,
+  shouldRemeasure,
   stubDirection,
   type RelatedTask,
 } from "./dependencies.logic";
@@ -157,5 +159,21 @@ describe("relationCandidates", () => {
     // b is blocked by a: a can't also depend on b. c is already a dependent.
     expect(ids(relationCandidates(all, "b", "dependents"))).toEqual(["d", "e"]);
     expect(relationCandidates(all, "missing", "blockers")).toEqual([]);
+  });
+});
+
+describe("shouldRemeasure", () => {
+  it("looks again while the focus card is missing, for a moment", () => {
+    expect(shouldRemeasure(false, 0)).toBe(true);
+    expect(shouldRemeasure(false, FOCUS_RETRY_MS - 1)).toBe(true);
+  });
+
+  it("stops once the focus card is found", () => {
+    expect(shouldRemeasure(true, 0)).toBe(false);
+  });
+
+  it("gives up after the retry window, so a focus that isn't shown doesn't measure every frame", () => {
+    expect(shouldRemeasure(false, FOCUS_RETRY_MS)).toBe(false);
+    expect(shouldRemeasure(false, 60_000)).toBe(false);
   });
 });

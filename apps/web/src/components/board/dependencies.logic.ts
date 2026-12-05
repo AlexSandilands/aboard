@@ -105,6 +105,17 @@ export function relationCandidates<T extends RelatedTask>(
 /** The task at the far end of an edge from the focus. */
 export const farEnd = (edge: DependencyEdge): string => (edge.side === "blockers" ? edge.blockerId : edge.blockedId);
 
+/** How long after the focus or the board changes the lines keep looking for a focus card that isn't on the page. */
+export const FOCUS_RETRY_MS = 1000;
+
+/**
+ * Whether to measure again next frame: only while the card in focus wasn't found, and only for a moment, so a focus
+ * that is filtered out or collapsed away doesn't measure every frame for good.
+ */
+export function shouldRemeasure(focusFound: boolean, elapsedMs: number): boolean {
+  return !focusFound && elapsedMs < FOCUS_RETRY_MS;
+}
+
 const HUE: Record<EdgeSide, number> = { dependents: 150, blockers: 25 };
 /** Lightness of a depth-1 line, and how much darker each level further out is, down to a floor. */
 const LIGHTNESS_START = 0.72;

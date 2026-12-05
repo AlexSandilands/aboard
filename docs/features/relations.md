@@ -82,9 +82,14 @@ Starting blocked tasks automatically is the autopilot's job and reads `blocked`;
   it waits on, with an arrowhead at the blocked end. **Shift** draws the whole chain both ways, and each level
   further out is a little darker (`edgeColor`). Lines to a Done blocker are dashed and faint. A related card that
   isn't shown (in a collapsed column or lane, or filtered out) gets a short stub toward its column or lane with
-  its number. Selecting a card softens its lines. The overlay takes no pointer events, scrolls with the board,
-  measures again on resize (in the same frame, so the lines keep up as the board reflows) and content changes, and
-  is hidden while a card is dragged. With Smooth board motion, it is hidden while the panel or the sidebar opens or
+  its number. Selecting a card softens its lines. The overlay takes no pointer events and scrolls with the board.
+  It measures the cards when the focus or the tasks change, again on resize (in the same frame, so the lines keep
+  up as the board reflows), when cards are added or removed, once 350 ms later as cards settle, at the end of a
+  board transition, and, with the priority lane pinned, as the board scrolls. While the focus card itself isn't on
+  the page it looks again every frame for up to a second (`shouldRemeasure`), then gives up until something else
+  changes. `Board` hands it the content element through state, not a ref: a child's layout effects run before
+  React attaches its parent's ref, so on a `?task=` page load a ref was still empty and the open task's lines never
+  drew. It is hidden while a card is dragged. With Smooth board motion, it is hidden while the panel or the sidebar opens or
   closes and fades in at the cards' new places afterwards ([appearance.md](appearance.md#snapshot-motion)).
 
 ## Decisions
