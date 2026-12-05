@@ -151,8 +151,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
   reorder, **Add reviewer** for another (5 at most). Until you change it, the table shows the one reviewer on the
   **Model** setting, as before. A model whose
-  provider can't run a PR review (Antigravity, for now) can't review: that reviewer's run fails and says why,
-  and the others go on.
+  provider can't run a PR review can't review: that reviewer's run fails and says why, and the others go on.
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
 - A task can ask for its own, under **PR reviewers** in its panel's Autopilot section: **Follow Review PRs**, **A
   number of them** (more or fewer of the list, top first), or **Pick models** (exactly the models it names, on Review
@@ -295,10 +294,10 @@ your files), and the runs that read text anyone can write: Orchestrate, Improve 
 untrusted check items (the board serves those their tools), PR review and GitHub issue import. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
-for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity runs task runs, PR fixes and custom
-automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
-Ask, PR review, Orchestrate, Improve automations, untrusted check items, issue import), because its file tools write
-even when told to plan, so those rows grey it out. Codex and Antigravity have no budget and report no
+for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity
+runs all of them with no warning: edits as before, and everything else in a conversation where it asks the board
+before each file it reads and each tool it calls, and the board allows only reads inside the run's folder and the
+run's own tools. Those conversations can't be reopened afterwards, and the run says so. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 

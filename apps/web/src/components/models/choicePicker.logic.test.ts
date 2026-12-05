@@ -79,13 +79,14 @@ describe("choicePickerModel", () => {
     expect(detail("tier:deep")).toBe("Codex · gpt-5.5 (high), with a note");
   });
 
-  it("greys out a provider that can't do what the operation needs, with the reason", () => {
+  it("offers every provider that can do what the operation needs, with Codex's note", () => {
     const model = choicePickerModel(
       input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
-    expect(model.tabs.find((t) => t.id === "antigravity")!.disabledReason).toBe(
-      "Antigravity can't run with no tools, which Digest needs.",
-    );
+    // Over ACP, Antigravity runs a no-tools run in full, with no note.
+    const agy = model.tabs.find((t) => t.id === "antigravity")!;
+    expect(agy.disabledReason).toBeNull();
+    expect(agy.warning).toBeNull();
     const codex = model.tabs.find((t) => t.id === "codex")!;
     expect(codex.disabledReason).toBeNull();
     expect(codex.warning).toMatch(/^Codex can't be started with no tools/);
@@ -160,12 +161,13 @@ describe("choicePickerModel", () => {
     );
   });
 
-  it("offers Antigravity for task runs, and greys it out where a run must be read-only", () => {
+  it("offers Antigravity for task runs and for runs that must be read-only", () => {
     const agy = settings({ providers: [{ id: "antigravity", enabled: true }] });
     expect(providerDisabledReason("antigravity", { settings: agy, op: "taskRun", lockedProvider: null })).toBeNull();
-    expect(providerDisabledReason("antigravity", { settings: agy, op: "boardReviewer", lockedProvider: null })).toBe(
-      "Antigravity can't run read-only, apart from your own setup, which Board reviewer needs.",
-    );
+    expect(
+      providerDisabledReason("antigravity", { settings: agy, op: "boardReviewer", lockedProvider: null }),
+    ).toBeNull();
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "prReview", lockedProvider: null })).toBeNull();
     expect(providerDisabledReason("antigravity", { settings: agy, op: null, lockedProvider: null })).toBeNull();
   });
 });
@@ -198,11 +200,15 @@ describe("typedRows", () => {
     expect(typedRows(model, "opus", "claude-code").rows).toEqual([]);
   });
 
-  it("leaves out providers that can't run the operation, and refuses what can't be a model", () => {
+  it("lists the providers that can run the operation, and refuses what can't be a model", () => {
     const model = choicePickerModel(
       input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
-    expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual(["claude-code", "codex"]);
+    expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual([
+      "claude-code",
+      "codex",
+      "antigravity",
+    ]);
     expect(typedRows(model, "rm -rf", CHOICES_TAB).error).toMatch(/letters, digits/);
   });
 });
@@ -334,7 +340,7 @@ describe("resolvesTo", () => {
       providers: on("claude-code", "antigravity"),
     });
     expect(resolvesTo("digest", {}, deep).note).toMatch(/prefers Codex/);
-    const refused = resolvesTo("digest", {}, settings({ providers: on("antigravity") }));
+    const refused = resolvesTo("digest", {}, settings({ providers: [] }));
     expect(refused.ok).toBe(false);
     expect(refused.text).toMatch(/needs a provider that can/);
   });
