@@ -1,0 +1,104 @@
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+
+// What a headless run that asks before each tool call may do (docs/features/autopilot.md#the-permission-policy): the
+// board answers every request a conversation driver sends it with judge(). Not tied to any one CLI: a driver turns
+// its CLI's request into a ToolRequest, and its hook (if it has one) applies the same rules ahead of the call. Default
+// deny: reads only under the run's folders, calls only to the run's own tools, and nothing else at all, every shell
+// command and write included.
+
+/** A tool call the agent asks to make, as the policy reads it. */
+export interface ToolRequest {
+  /** The tool's name, as the agent's CLI names it (`read_file`, `mcp_aboard-run_pr_diff`). */
+  tool: string;
+  /**
+   * What kind of action it is: `read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `other`, as the
+   * Agent Client Protocol's ToolKind names them. Anything else, or none, is unknown.
+   */
+  kind: string | null;
+  /** The files it touches, resolved (resolvePath): absolute, with `..` and symlinks gone. */
+  paths: readonly string[];
+}
+
+/** What a run may do. */
+export interface RunPolicy {
+  /** Folders it may read anything under, resolved. Empty: it reads nothing. */
+  readRoots: readonly string[];
+  /**
+   * The tools it may call, by the name its CLI gives them: the run's own tools. A name ending in `*` stands for every
+   * tool whose name starts with what comes before it (all of the run's server's tools).
+   */
+  tools: readonly string[];
+}
+
+/** Whether a tool name is one of the policy's tools. */
+export const namesTool = (tools: readonly string[], tool: string): boolean =>
+  tools.some((t) => (t.endsWith("*") ? tool.startsWith(t.slice(0, -1)) : t === tool));
+
+export interface Verdict {
+  allow: boolean;
+  /** Why, in words an agent reads when it is refused. */
+  reason: string;
+}
+
+/**
+ * The policy for a run of this access: a read-only run (isolated or untrusted alike) reads under its folder and the
+ * folders it was given, and calls its own tools; a no-tools run calls only the tools it was given (its result tool).
+ */
+export function runPolicy(input: {
+  access: "read-only" | "none";
+  cwd: string;
+  readDirs: readonly string[];
+  tools: readonly string[];
+}): RunPolicy {
+  return {
+    readRoots: input.access === "none" ? [] : [input.cwd, ...input.readDirs].map(resolvePath),
+    tools: [...input.tools],
+  };
+}
+
+/** Whether `path` is `root` or inside it. Both resolved. */
+export function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * A path made absolute and real: `..` and symlinks resolved. A path that doesn't exist yet resolves its nearest
+ * existing folder, so a link in it still can't lead outside.
+ */
+export function resolvePath(path: string): string {
+  const absolute = resolve(path);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    const parent = dirname(absolute);
+    return parent === absolute ? absolute : join(resolvePath(parent), basename(absolute));
+  }
+}
+
+/** Decides one request. Pure: paths come resolved. */
+export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
+  if (namesTool(policy.tools, request.tool)) return { allow: true, reason: "one of this run's own tools" };
+  if (request.kind === "read") {
+    if (request.paths.length === 0) return { allow: false, reason: "a read that names no file is refused" };
+    if (policy.readRoots.length === 0) return { allow: false, reason: "this run reads no files" };
+    const outside = request.paths.find((p) => !policy.readRoots.some((root) => isInside(root, p)));
+    return outside
+      ? { allow: false, reason: `${outside} is outside the folders this run may read` }
+      : { allow: true, reason: "a read inside the run's folders" };
+  }
+  if (request.kind === "execute") return { allow: false, reason: "this run runs no commands" };
+  if (request.kind === "edit" || request.kind === "delete" || request.kind === "move") {
+    return { allow: false, reason: "this run changes no files" };
+  }
+  return { allow: false, reason: `${request.tool} isn't one of this run's tools` };
+}
+
+/** A short line naming the refusals of a run, by tool, or null when there were none: for the run's detail. */
+export function refusalsLine(label: string, refused: ReadonlyMap<string, number>): string | null {
+  if (refused.size === 0) return null;
+  const total = [...refused.values()].reduce((a, b) => a + b, 0);
+  const each = [...refused].map(([tool, n]) => (n > 1 ? `${tool} ×${n}` : tool)).join(", ");
+  return `${label} was refused ${total} tool call${total === 1 ? "" : "s"} its run doesn't allow: ${each}.`;
+}

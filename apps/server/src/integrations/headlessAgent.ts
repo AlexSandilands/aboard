@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { childEnvironment } from "./childEnv.ts";
 import { claudeFailure, readClaudeResult, runClaude } from "./claudeCli.ts";
-import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
+import { RUN_SERVER_NAME, type ResultBox } from "../mcp/runTokens.ts";
 
 // Autopilot's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
 // Unlike the board's reviewer it keeps its session, so the user can resume it with `claude --resume <id>`, and it
@@ -297,6 +297,8 @@ export interface AgentOutcome {
   costUsd: number | null;
   /** Tokens by model, as the run's own output reports them; empty when it reports none. */
   usage: RunModelUsage[];
+  /** What the run's detail should say about how it ran (a conversation that can't be reopened, refused calls). */
+  notes?: string[];
 }
 
 /** Reads `--output-format json` stdout. A run that stopped (budget, turn limit) still reports what it cost. */
@@ -336,6 +338,10 @@ export interface MintedRunTools {
   url: string;
   token: string;
   configPath: string;
+  /** The run's folder is served as tools (the workspace slice). */
+  workspace?: boolean;
+  /** Where the result tool keeps the run's answer (the result slice), when it has one. */
+  result?: ResultBox;
 }
 
 /**
@@ -394,6 +400,17 @@ export interface HeadlessDriver {
   sessionIdOf?(line: string): string | null;
   /** Optional: run the job directly instead of going through `withDriverArgs` + `runAgent` + `parse`. */
   run?(job: DriverRunJob): Promise<AgentOutcome>;
+  /**
+   * Whether `run` takes this job; without it, `run` takes every job. A driver with both (Antigravity: print mode for an
+   * edit, a conversation otherwise) runs the rest through `args` and `parse`.
+   */
+  runs?(input: AgentArgsInput): boolean;
+  /**
+   * Tools the board serves a job that `run` takes, in place of the CLI's own: the run's folder (`workspace`: listing,
+   * searching, git history, for a read-only run of a CLI whose shell is refused) and its answer (`result`: the result
+   * tool, for a run with an output schema on a CLI that takes none). The executor mints them with the run's tools.
+   */
+  serves?: { workspace: boolean; result: boolean };
 }
 
 /** A one-shot CLI driver whose argv and stdout parser are always present. */

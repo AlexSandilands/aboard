@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readSkillBody, SKILL_MAX_CHARS } from "./digest.ts";
+import { readSkillBody, SKILL_MAX_CHARS } from "../integrations/skillBody.ts";
 
 const dirs: string[] = [];
 afterEach(() => {

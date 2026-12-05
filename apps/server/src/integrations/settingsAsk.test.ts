@@ -173,7 +173,8 @@ describe("settings Ask", () => {
       jobs.push(job);
       return Promise.resolve(cliResult({ settingId: null, answer: "x" }));
     });
-    h.services.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
+    // Every offered provider runs both now, so only switching them all off leaves none.
+    h.services.settings.update({ providers: [{ id: "claude-code", enabled: false }] });
     expect(await ask(h)).toEqual({
       ok: false,
       error:

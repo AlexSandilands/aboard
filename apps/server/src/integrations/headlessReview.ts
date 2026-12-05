@@ -11,7 +11,9 @@ import {
 import { z } from "zod";
 import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { readSkillBody } from "./skillBody.ts";
 import { runStructured } from "./structuredRun.ts";
+import { messageOf } from "./util.ts";
 
 // The board's own reviewer: a headless CLI on the board reviewer's provider (`claude -p` or `codex exec`), read-only
 // and held apart from the user's MCP servers, returning its findings as structured output for the board to record. A
@@ -108,15 +110,34 @@ export function headlessPrompt({
       : []),
     "Return your result as the structured output: a summary and one finding per problem (an empty list when the change is clean).",
     "",
-    skill.source === "builtin"
-      ? BUILTIN_REVIEW_SKILL_BODY.trim()
-      : `How to review: read the skill "${skill.name}" at ${skill.path} and follow it, but return your result as the structured output instead of calling any tools to record it.`,
+    reviewSkillText(skill),
     "",
     "The task:",
     "---",
     taskText,
     "---",
   ].join("\n");
+}
+
+/**
+ * How to review: the built-in skill, or the chosen one's text, inline. The reviewer isn't pointed at the file: it lives
+ * outside the checkout, where a locked-down run can't read. One that can't be read gives way to the built-in skill.
+ */
+function reviewSkillText(skill: ReviewSkillRef): string {
+  if (skill.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
+  try {
+    return [
+      `How to review: follow the skill "${skill.name}" below, but return your result as the structured output instead of calling any tools to record it.`,
+      "",
+      readSkillBody(skill.path),
+    ].join("\n");
+  } catch (error) {
+    return [
+      `The review skill "${skill.name}" couldn't be read (${messageOf(error)}), so follow the built-in one:`,
+      "",
+      BUILTIN_REVIEW_SKILL_BODY.trim(),
+    ].join("\n");
+  }
 }
 
 const ReviewOutput = z.object({

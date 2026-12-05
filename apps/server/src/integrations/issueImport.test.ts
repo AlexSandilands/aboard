@@ -218,7 +218,8 @@ describe("issue import", () => {
 
   it("fails a ticket import, and keeps a GitHub issue as written, when no provider can run it", async () => {
     const { s, create, run, jobs, warnings } = setup();
-    s.settings.update({ providers: [{ id: "antigravity", enabled: true }] });
+    // Every offered provider runs both now, so only switching them all off leaves none.
+    s.settings.update({ providers: [{ id: "claude-code", enabled: false }] });
     const ticket = await run(create("PROJ-9").id);
     expect(ticket.import).toMatchObject({
       status: "failed",

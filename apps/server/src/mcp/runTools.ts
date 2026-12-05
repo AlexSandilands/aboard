@@ -9,6 +9,8 @@ import { packPages, pickPage, type GitHost, type GitHostCi, type GitHostReads } 
 import type { Services } from "../services/types.ts";
 import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/taskSessions.ts";
 import { registerHostSlice } from "./hostTools.ts";
+import { registerResultTool } from "./resultTool.ts";
+import { registerWorkspaceTools } from "./workspaceTools.ts";
 import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
@@ -348,6 +350,8 @@ function describeGrant(grant: RunGrant, app: AppContext): string {
     const project = app.services.projects.get(grant.host.projectId).title;
     parts.push(`read the pull requests and CI of ${JSON.stringify(project)}'s tasks`);
   }
+  if (grant.workspace) parts.push(`read the folder ${grant.workspace.root} (list, search and git history)`);
+  if (grant.result) parts.push("take your answer (submit_result)");
   if (grant.board) {
     const project = grant.board.projectId ? app.services.projects.get(grant.board.projectId).title : null;
     parts.push(
@@ -369,6 +373,8 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
     else registerPrReviewTools(server, grant, grant.pr, prHost);
   }
   if (grant.host) registerHostSlice(server, grant, grant.host, app.services, app.integrations.runTools.gitHost);
+  if (grant.workspace) registerWorkspaceTools(server, grant.workspace);
+  if (grant.result) registerResultTool(server, grant.result);
   // Last: the board slice wraps registerTool, which must not reach the slices above.
   if (grant.board) registerBoardSlice(server, grant, app);
   return server;

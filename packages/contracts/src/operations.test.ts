@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ModelProfile, type ModelChoice } from "./modelProfiles.ts";
 import { EMPTY_MODEL_TIERS, type ModelTiers } from "./modelTiers.ts";
 import {
+  type OperationNeed,
   checkNeeds,
   gradeName,
   HEADLESS_CAPABILITIES,
@@ -90,7 +91,12 @@ describe("the operation registry", () => {
     });
     expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: [], relaxed: ["untrusted", "noTools"] });
     expect(needsNote("codex", ["noTools"])).toMatch(/^Codex can't be started with no tools, so a run that needs none/);
-    expect(checkNeeds("antigravity", ["noTools"])).toEqual({ missing: ["noTools"], relaxed: [] });
+    // Over ACP, Antigravity is held to every lockdown in full; only tool rules of Claude Code's syntax it can't follow.
+    expect(checkNeeds("antigravity", ["outputSchema", "readOnly", "untrusted", "noTools", "runTools"])).toEqual({
+      missing: [],
+      relaxed: [],
+    });
+    expect(checkNeeds("antigravity", ["toolRules"])).toEqual({ missing: ["toolRules"], relaxed: [] });
     expect(checkNeeds("copilot-cli", ["untrusted"])).toEqual({ missing: ["untrusted"], relaxed: [] });
     expect(checkNeeds("claude-code", ["untrusted", "readOnly", "noTools"])).toEqual({ missing: [], relaxed: [] });
     expect(needsNote("codex", ["untrusted"])).toBe(CODEX_NOTE);
@@ -417,7 +423,7 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("refuses, with the reason, when no provider can run it", () => {
-    expect(resolveOperationModel("digest", {}, settings({ providers: on("antigravity", "copilot-cli") }))).toEqual({
+    expect(resolveOperationModel("digest", {}, settings({ providers: on("copilot-cli") }))).toEqual({
       ok: false,
       reason: "Digest needs a provider that can run with no tools; add one in Settings → Agents → Providers.",
     });
@@ -466,11 +472,11 @@ describe("resolveOperationModel: picking a provider", () => {
       ok: false,
       reason: "Orchestrate is set to run gpt-5.5 on Copilot CLI, which can't run it yet.",
     });
-    // Added and on, Antigravity runs work in a folder, but not an operation that must run read-only or use run tools.
-    const agy = (op: "taskRun" | "boardReviewer" | "prReview") =>
+    // Added and on, Antigravity runs every operation, read-only and locked-down ones included.
+    const agy = (op: "taskRun" | "boardReviewer" | "prReview" | "customTask", needs: OperationNeed[] = []) =>
       resolveOperationModel(
         op,
-        {},
+        { needs },
         settings({
           providers: [{ id: "antigravity", enabled: true, cliPath: null }],
           operationModels: { [op]: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
@@ -483,14 +489,12 @@ describe("resolveOperationModel: picking a provider", () => {
       model: "gemini-4-neon-high",
       effort: null,
     });
-    expect(agy("boardReviewer")).toEqual({
+    expect(agy("boardReviewer")).toMatchObject({ ok: true, provider: "antigravity", warning: null });
+    expect(agy("prReview")).toMatchObject({ ok: true, provider: "antigravity", warning: null });
+    // Tool rules in Claude Code's syntax it can't follow.
+    expect(agy("customTask", ["toolRules"])).toEqual({
       ok: false,
-      reason: "Board reviewer is set to run on Antigravity, which can't run read-only, apart from your own setup.",
-    });
-    expect(agy("prReview")).toEqual({
-      ok: false,
-      reason:
-        "PR review is set to run on Antigravity, which can't lock a run down to read untrusted input and use the board's run tools.",
+      reason: "Custom automations on a task is set to run on Antigravity, which can't follow tool rules of its own.",
     });
   });
 });

@@ -16,7 +16,7 @@ import {
   type ScheduledAgentRunOutput,
 } from "@repo/contracts";
 import { z } from "zod";
-import { readSkillBody } from "../digest.ts";
+import { readSkillBody } from "../../integrations/skillBody.ts";
 import { RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Candidate } from "../types.ts";
 

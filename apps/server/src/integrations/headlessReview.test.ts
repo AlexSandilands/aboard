@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentJob } from "./headlessAgent.ts";
 import { createHeadlessReviewer, headlessArgs, headlessPrompt } from "./headlessReview.ts";
@@ -57,7 +59,7 @@ describe("headless review", () => {
       baseRef: null,
     };
     expect(headlessPrompt({ ...input, hasImages: true })).toContain("Open each one (with the Read tool");
-    expect(headlessPrompt(input)).not.toContain("screenshots");
+    expect(headlessPrompt(input)).not.toContain("The task has images");
   });
 
   it("puts the task inline and diffs against the base branch", () => {
@@ -70,9 +72,30 @@ describe("headless review", () => {
     });
     expect(prompt).toContain("review round 2");
     expect(prompt).toContain("`git merge-base HEAD origin/main`");
-    expect(prompt).not.toContain("$(");
-    expect(prompt).toContain('"review-loop" at /h/skills/review-loop/SKILL.md');
+    expect(prompt.split("\n").find((l) => l.includes("git merge-base"))).not.toContain("$(");
+    // The skill can't be read here, so the built-in one stands in.
+    expect(prompt).toContain('The review skill "review-loop" couldn\'t be read');
     expect(prompt).toContain("#7 Add exports [Review]");
+  });
+
+  it("puts a custom review skill's text in the prompt rather than its path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "review-skill-"));
+    try {
+      const path = join(dir, "SKILL.md");
+      writeFileSync(path, "---\nname: strict\n---\nLook for off-by-one errors first.\n");
+      const prompt = headlessPrompt({
+        taskNumber: 7,
+        round: 1,
+        taskText: "#7",
+        skill: { source: "global", name: "strict", path },
+        baseRef: null,
+      });
+      expect(prompt).toContain('follow the skill "strict" below');
+      expect(prompt).toContain("Look for off-by-one errors first.");
+      expect(prompt).not.toContain(path);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reviews on Codex, read-only and isolated, with the findings schema in strict form", async () => {

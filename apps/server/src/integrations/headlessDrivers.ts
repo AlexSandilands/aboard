@@ -10,6 +10,8 @@ import {
   type ArgvHeadlessDriver,
   type HeadlessDriver,
 } from "./headlessAgent.ts";
+import { antigravityAcpProfile } from "./acp/antigravity.ts";
+import { createAcpDriver } from "./acp/driver.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
 
@@ -281,16 +283,16 @@ export const copilotDriver: ArgvHeadlessDriver = {
  * approves its tools up front so it can run git, tests and push, the access a Codex or Claude Code edit run has; the
  * worktree's push guard still refuses force, delete and default-branch pushes. Merging is only refused by the prompt: a
  * `command(gh pr merge)` deny rule would hold, but `--settings` replaces the user's own deny list rather than adding to
- * it. agy's file tools write in the workspace whatever mode it runs in, so it has no `readOnly` capability and refuses
- * any run but an edit. The schema goes in a file as given (`--json-schema`; agy wants an object at its
- * root). No `--print-timeout`: the runner's timeout ends the run. Checked against agy 1.5.19
- * (docs/features/autopilot.md#headless-drivers).
+ * it. Print mode is for edits only: agy's file tools write in the workspace whatever mode it runs in, so every other
+ * run goes over ACP (acp/antigravity.ts), and print mode refuses one rather than run it with its permissions off. The
+ * schema goes in a file as given (`--json-schema`; agy wants an object at its root). No `--print-timeout`: the
+ * runner's timeout ends the run. Checked against agy 1.5.19 (docs/features/autopilot.md#headless-drivers).
  */
 export function antigravityArgs(input: AgentArgsInput): string[] {
-  // Its file tools write whatever it's told, so a run that mustn't edit can't be held to that: refuse it here rather
-  // than trust every caller to have asked for `readOnly`.
   if (input.access !== "edit") {
-    throw new Error(`Antigravity can't be held to a ${input.access === "none" ? "no-tools" : "read-only"} run`);
+    throw new Error(
+      `Antigravity's print mode runs only edits; a ${input.access === "none" ? "no-tools" : "read-only"} run goes over ACP`,
+    );
   }
   return [
     "--output-format",
@@ -388,6 +390,11 @@ export function parseAntigravityOutput(stdout: string, outputSchema?: object | n
   };
 }
 
+/**
+ * Antigravity: an edit in print mode (`agy`, above), where it works with its permissions off and keeps a conversation
+ * the user can reopen; every other run over ACP (`agy acp`, acp/antigravity.ts), asking the board before each tool
+ * call, with its folder and its answer served as run tools.
+ */
 export const antigravityDriver: ArgvHeadlessDriver = {
   harness: "antigravity",
   command: "agy",
@@ -398,6 +405,9 @@ export const antigravityDriver: ArgvHeadlessDriver = {
   stdin: antigravityStdin,
   parse: parseAntigravityOutput,
   sessionIdOf: antigravitySessionId,
+  run: createAcpDriver(antigravityAcpProfile),
+  runs: (input) => input.access !== "edit",
+  serves: { workspace: true, result: true },
 };
 
 // ── Choosing one ─────────────────────────────────────────────────────────
