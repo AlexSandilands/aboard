@@ -736,10 +736,11 @@ redirect.
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
   question to Claude Code. It starts highlighted when `looksLikeQuestion` says the text is one (a `?`, or a question
   word and at least four words), else the best result is. `POST /api/settings/ask` (`integrations/settingsAsk.ts`)
-  takes the question and the index as `askEntries` sends it, since the web app owns the index. It runs `claude -p`
-  through the shared headless runner (`agentArgs` with `access: "none"`, the Claude Code provider's CLI path, `harnessCliSetting`) on
-  the Ask operation's model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
-  added provider can return structured output with no tools), with a $0.05 budget and a 60 s timeout, in an empty temp folder, and asks for `{ settingId | null,
+  takes the question and the index as `askEntries` sends it, since the web app owns the index. It runs a no-tools
+  request (`access: "none"`) through the shared headless executor, on the Ask operation's provider and its CLI path
+  (`harnessCliSetting`; Codex, which can't be started with no tools, runs it read-only in an empty folder, see
+  [No-tools runs](autopilot.md#no-tools-runs)) and model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
+  added provider can return structured output and run with no tools), with a $0.05 budget and a 60 s timeout, in an empty temp folder, and asks for `{ settingId | null,
   answer }`. The question and the index are fenced as data with a random fence. A `settingId` that isn't one of the
   request's ids becomes null (the answer stays). Only one question runs at a time (the page discards an edited pending question but can't stop its run), so a second
   one meanwhile gets "Another question is still being answered". A failed run, a timeout or an answer of the wrong shape comes back
