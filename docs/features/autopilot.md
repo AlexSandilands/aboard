@@ -2528,7 +2528,7 @@ A task-less editing run (a scheduled custom agent, a trusted check item's agent)
 folder of the runner's (`<brand>-guard-*`), outside the run's working folder, and removed with it. It is armed,
 checked and passed by environment exactly like a worktree's (`armPushGuard`, `checkPushGuard`, `GIT_CONFIG_PARAMETERS`),
 on every provider; Claude Code also keeps its deny rules. The probe runs in an empty repository inside that folder,
-since `git hook list` lists nothing outside one. A read-only, checkout or no-tools run gets none: it can't push.
+since `git hook list` lists nothing outside one. A read-only or no-tools run gets no task-less guard: it can't push (a read-only checkout keeps its worktree's guard).
 
 Nothing about a repository is known when it is installed, so the guard works it out when it runs
 (`taskLessPrePushScript`):

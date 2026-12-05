@@ -1528,6 +1528,10 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         await expect(
           start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
         ).rejects.toThrow("it is a ask request, and digest is digest's");
+        // A newer board's shape, on a machine that hasn't updated.
+        await expect(
+          start({ run: detached, operation: "digest", shape: "newShape" as never, access: "none", options: {} }),
+        ).rejects.toThrow(`This version doesn't know the request shape "newShape"; update it`);
         expect(jobs).toEqual([]);
         await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
         expect(jobs).toHaveLength(1);

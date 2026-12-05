@@ -116,6 +116,9 @@ export const NOT_HEADLESS: Partial<Record<OperationId, string>> = {
   reviewer: "a subagent of the implementing agent's own session",
 };
 
+/** Whether this version knows a request shape: a newer board may send one a machine's older runner doesn't. */
+export const isRequestShapeId = (id: string): id is RequestShapeId => Object.hasOwn(REQUEST_SHAPES, id);
+
 /** What a request of this shape needs of its provider. */
 export const requestNeeds = (id: RequestShapeId): OperationNeed[] => runNeeds(REQUEST_SHAPES[id].shape);
 

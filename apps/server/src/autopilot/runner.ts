@@ -13,6 +13,7 @@ import {
   describeRunModel,
   harnessCliSetting,
   resolveOperationChoice,
+  isRequestShapeId,
   requestShapeMismatch,
   resolveOperationModel,
   runModelRecord,
@@ -100,6 +101,10 @@ export function headlessRun(
   needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
 ): { driver: HeadlessDriver; resolved: ResolvedModel; note: string } {
+  // A newer board may send a machine a shape this version doesn't have.
+  const shape: string | undefined = request.shape;
+  if (shape && !isRequestShapeId(shape))
+    throw new Error(`This version doesn't know the request shape "${shape}"; update it`);
   const mismatch = request.shape ? requestShapeMismatch(request.shape, request.operation, needs) : null;
   if (mismatch) {
     throw new Error(`This request doesn't match its request shape ${request.shape} in REQUEST_SHAPES: ${mismatch}`);

@@ -136,8 +136,8 @@ trap 'rm -f "$input"' EXIT
 cat > "$input"
 remote=$1
 url=$2
-default=$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)
-default=\${default#"$remote/"}
+default=$(git symbolic-ref --quiet "refs/remotes/$remote/HEAD" 2>/dev/null)
+default=\${default#"refs/remotes/$remote/"}
 if [ -z "$default" ] && [ -n "$url" ]; then
   default=$(git ls-remote --symref "$url" HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\\(.*\\)[[:space:]]HEAD$|\\1|p' | head -n 1)
 fi

@@ -118,6 +118,14 @@ describe("the push guard of a run with no task", { timeout: PROCESS_TEST_TIMEOUT
         expect(push(app, repo.origin, "HEAD:autopilot/url")).toBe("pushed");
       });
 
+      it("reads the default branch right when a local branch shares the remote's name for it", () => {
+        const app = clone();
+        // `git symbolic-ref --short` turns ambiguous here (`remotes/origin/main`), so the guard reads the full ref.
+        agentGit(app, "branch", "origin/main");
+        commit(app, "one.txt");
+        expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
+      });
+
       it("finds the default branch per repository, not the project's", () => {
         // Another repository whose default is `trunk`: main is an ordinary branch there.
         const other = join(repo.root, "other.git");
