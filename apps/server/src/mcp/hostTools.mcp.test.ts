@@ -223,6 +223,12 @@ describe("a run's host slice", () => {
     expect(text(await earlier.call("ci_run", { pr: PR_URL, runId: 11 }))).toContain("an older commit than the head");
     const stray = await earlier.call("ci_log", { pr: PR_URL, runId: 11, jobId: 99 });
     expect(text(stray)).toContain("Job 99 isn't one of CI run 11's jobs");
+    harness?.db.close();
+    // From a fork, a branch name says nothing: only a run on the PR's head commit is its.
+    const fork = await setup(
+      fakeHost({ run: ciRun({ headSha: "e".repeat(40) }), snap: snapshot({ isCrossRepository: true }) }),
+    );
+    expect(text(await fork.call("ci_run", { pr: PR_URL, runId: 11 }))).toContain("didn't run on PR #7's head");
   });
 
   it("lets a rerun the host failed be asked for again", async () => {

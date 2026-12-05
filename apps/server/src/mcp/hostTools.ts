@@ -162,12 +162,17 @@ function renderRun(ci: HostCiRun, prHead: string | null): string {
 }
 
 /**
- * Whether a CI run belongs to the pull request: it ran on its head commit, or on its head branch (an earlier push).
+ * Whether a CI run belongs to the pull request: it ran on its head commit, or on its head branch (an earlier push) when
+ * that branch is in the PR's own repository.
  * The CI tools read only those, not every run of the repository.
  */
-const runOfPr = (ci: Pick<HostCiRun, "headSha" | "headBranch">, pr: Pick<PrSnapshot, "headOid" | "headRef">): boolean =>
+const runOfPr = (
+  ci: Pick<HostCiRun, "headSha" | "headBranch">,
+  pr: Pick<PrSnapshot, "headOid" | "headRef" | "isCrossRepository">,
+): boolean =>
   (typeof pr.headOid === "string" && ci.headSha.toLowerCase() === pr.headOid.toLowerCase()) ||
-  (ci.headBranch !== null && pr.headRef !== null && ci.headBranch === pr.headRef);
+  // A fork's branch name says nothing: its `main` is the base repository's `main` by name. Only the commit counts.
+  (pr.isCrossRepository !== true && ci.headBranch !== null && pr.headRef !== null && ci.headBranch === pr.headRef);
 
 const notThisPr = (runId: number, pr: LinkedPr) =>
   new AppError(

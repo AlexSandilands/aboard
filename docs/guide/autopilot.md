@@ -286,7 +286,8 @@ under a provider's column for each tier and custom model in Settings → Agents 
 that can and has a model for it. So a `codex61` label can mean Codex in T3 Code and headless alike. Add the provider
 with its CLI path if it isn't on your PATH, and register the board's MCP server with it
 ([connecting agents](connect-agents.md)) so the agent can move its task. Some things only Claude Code can do: a
-digest with no tools, a run held to tool rules, reading untrusted text fully locked down. Those runs go to Claude Code,
+digest with no tools and a run held to tool rules (a custom automation with tools of its own, a ticket import). Those
+runs go to Claude Code,
 on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
 added they fail and say what is missing, rather than running somewhere else. Codex can also run the board reviewer and
 the settings Ask, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
@@ -295,8 +296,8 @@ picker shows a warning on Codex: it can't keep its file reads inside its folder,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
 for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity runs task runs, PR fixes and custom
 automations on a task. It can't run anything that must stay read-only or use the board's run tools (the board reviewer,
-Ask, PR review, Orchestrate, issue import), because its file tools write even when told to plan, so those rows grey it
-out. Codex and Antigravity have no budget and report no
+Ask, PR review, Orchestrate, Improve automations, untrusted check items, issue import), because its file tools write
+even when told to plan, so those rows grey it out. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
