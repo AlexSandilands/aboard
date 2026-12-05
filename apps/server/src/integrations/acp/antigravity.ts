@@ -17,6 +17,18 @@ import type { AcpProfile } from "./driver.ts";
 /** How agy says its PreToolUse hook refused a call, in the call's failed update. */
 const HOOK_REFUSAL = /tool call denied by pre-tool hook/;
 
+/** How agy says the hook itself failed (exit code, timeout, output that isn't JSON); fixture acp-hook-failures.jsonl. */
+const HOOK_BROKEN = /JSON hook "[^"]*" failed: .*|failed to unmarshal result from hook .*/;
+
+/** A tool call update's output as text: its rawOutput when that is a string, else its content's text. */
+function updateText(update: unknown): string {
+  const u = (update ?? {}) as { rawOutput?: unknown; content?: Array<{ content?: { text?: unknown } }> };
+  if (typeof u.rawOutput === "string") return u.rawOutput;
+  return (Array.isArray(u.content) ? u.content : [])
+    .map((c) => (typeof c?.content?.text === "string" ? c.content.text : ""))
+    .join("\n");
+}
+
 /** agy's tools that read one file, and the argument naming it. */
 const READ_TOOLS: Record<string, string> = { read_file: "Path" };
 
@@ -104,7 +116,8 @@ export const antigravityAcpProfile: AcpProfile = {
     const name = toolCall && typeof toolCall === "object" ? (toolCall as { name?: unknown }).name : undefined;
     return typeof name === "string" && name ? name : null;
   },
-  hookRefused: (update) => HOOK_REFUSAL.test(JSON.stringify(update)),
+  hookRefused: (update) => HOOK_REFUSAL.test(updateText(update)),
+  hookBroken: (update) => HOOK_BROKEN.exec(updateText(update))?.[0]?.trim().slice(0, 200) ?? null,
   sessionMeta: (instructions) => ({
     antigravity: { systemPrompt: { append: instructions } },
   }),

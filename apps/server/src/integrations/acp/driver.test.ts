@@ -273,6 +273,28 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     );
   });
 
+  it("says the lockdown hook couldn't run when that is why the run failed", async () => {
+    const { outcome } = await runPlan({
+      turns: [
+        [
+          {
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "call_1",
+              name: "read_file",
+              status: "failed",
+              kind: "read",
+              rawOutput:
+                'JSON hook "jsonhook__aboard-lockdown_PreToolUse_0_0" failed: command failed: exit status 127, stderr: node: not found',
+            },
+          },
+        ],
+      ],
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error).toMatch(/^no result returned; its lockdown hook couldn't run \(JSON hook .* exit status 127/);
+  });
+
   it("fails the run when a call the policy refuses completes anyway, as it would if the hook didn't run", async () => {
     const { outcome } = await runPlan(
       {
@@ -548,8 +570,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     it("serves no git history when the folder is only part of a bigger checkout", async () => {
       // The run's folder is a subfolder of the repository: git must not reach the files beside it.
       const sub = join(repo, "sub");
-      mkdirSync(sub, { recursive: true });
+      mkdirSync(join(sub, "node_modules", "dep"), { recursive: true });
       writeFileSync(join(sub, "inner.txt"), "inner\n");
+      writeFileSync(join(sub, "node_modules", "dep", "index.js"), "dep\n");
+      writeFileSync(join(repo, ".gitignore"), "node_modules\n");
       const log = join(base, `log-${++n}.jsonl`);
       await executor.run(antigravityDriver, {
         cli: agent.cli,
@@ -574,9 +598,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(results[0]).toMatchObject({ isError: true });
       expect(results[0]!.text).not.toContain("probe repo");
       expect(results[1]).toMatchObject({ isError: true });
-      // Listing still works, by walking the folder.
+      // Listing still works from git's own list of the folder, ignored files left out.
       expect(results[2]!.text).toContain("inner.txt");
       expect(results[2]!.text).not.toContain("README.md");
+      expect(results[2]!.text).not.toContain("node_modules");
     });
 
     it("takes no option where a ref goes", async () => {

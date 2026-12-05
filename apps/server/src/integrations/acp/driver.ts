@@ -40,6 +40,11 @@ export interface AcpProfile {
   toolNameOf: (toolCall: unknown) => string | null;
   /** Whether a `tool_call_update` is the agent saying its hook refused the call (the turn carries on). */
   hookRefused?: (update: unknown) => boolean;
+  /**
+   * The error a failed `tool_call_update` gives when the hook itself couldn't run (it crashed, timed out, printed
+   * nonsense), else null. The agent then fails every call, so the run fails, and this says why.
+   */
+  hookBroken?: (update: unknown) => string | null;
   /** session/new's `_meta`, carrying the driver's own instructions on top of the agent's system prompt. */
   sessionMeta(instructions: string): Record<string, unknown>;
   /** The requests that set the session's model and effort, in order. */
@@ -146,6 +151,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       let turnText = "";
       /** Set when a call the policy refuses ran anyway: the run's answer can't be trusted. */
       let breach: string | null = null;
+      /** Why the hook couldn't run, the first time it couldn't: it fails every call, so it explains a failed run. */
+      let hookBroken: string | null = null;
       /**
        * What became of each call: one the hook refused (the turn carries on) counts with the permission refusals; one
        * the policy refuses that completed all the same means the lockdown failed (a hook that didn't run, say), so the
@@ -156,6 +163,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         const tool = profile.toolNameOf(update) ?? "an unnamed tool";
         if (status === "failed" && profile.hookRefused?.(update)) {
           refused.set(tool, (refused.get(tool) ?? 0) + 1);
+        } else if (status === "failed" && !hookBroken && profile.hookBroken) {
+          hookBroken = profile.hookBroken(update);
         } else if (status === "completed" && !breach) {
           const kind = field(update, "kind");
           const verdict = judge(policy, {
@@ -278,7 +287,12 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         notes: notes(),
       });
       const failed = (why: string, result: string | null = null) =>
-        outcome({ ok: false, error: clip(why), result, output: undefined });
+        outcome({
+          ok: false,
+          error: clip(hookBroken ? `${why}; its lockdown hook couldn't run (${hookBroken})` : why),
+          result,
+          output: undefined,
+        });
 
       return await bounded(job, profile.label, async () => {
         try {

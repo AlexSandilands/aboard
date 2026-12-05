@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { open, readdir, readFile, stat as statFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -90,13 +91,15 @@ const GIT_LOCATION_VARS = [
  * git's environment: no repository but the run's folder's own. git looks for one from its working folder upwards, so a
  * folder inside a bigger checkout (a project in a monorepo, a temp folder under a home that is a repository) would
  * serve the outer repository's files through `HEAD:../…` or a whole-repo diff: the ceiling stops the search at the
- * run's folder, so such a folder is no git checkout here.
+ * run's folder, so such a folder is no git checkout here. Listing and searching (`listing`) may still use the
+ * repository the folder is part of: they only ever name paths under the run's folder (a literal pathspec, run from
+ * it), and git's list leaves out ignored files (node_modules, build output) that a walk would wade through.
  */
-function gitEnv(root: string): Record<string, string> {
+function gitEnv(root: string, listing: boolean): Record<string, string> {
   const env = childEnvironment({
     GIT_OPTIONAL_LOCKS: "0",
     GIT_TERMINAL_PROMPT: "0",
-    GIT_CEILING_DIRECTORIES: dirname(root),
+    ...(listing ? {} : { GIT_CEILING_DIRECTORIES: dirname(root) }),
   });
   for (const key of GIT_LOCATION_VARS) delete env[key];
   return env;
@@ -106,7 +109,12 @@ function gitEnv(root: string): Record<string, string> {
  * Runs git in the run's folder with fixed arguments, never through a shell. An exit code in `quiet` (git grep's 1 for
  * no match) is an empty answer, not a failure.
  */
-function git(root: string, args: readonly string[], quiet: readonly number[] = []): Promise<string> {
+function git(
+  root: string,
+  args: readonly string[],
+  quiet: readonly number[] = [],
+  opts: { listing?: boolean } = {},
+): Promise<string> {
   return new Promise((resolveRun, reject) => {
     execFile(
       "git",
@@ -115,7 +123,7 @@ function git(root: string, args: readonly string[], quiet: readonly number[] = [
       ["-c", "core.fsmonitor=false", "--literal-pathspecs", "--no-pager", ...args],
       {
         cwd: root,
-        env: gitEnv(root),
+        env: gitEnv(root, opts.listing ?? false),
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER,
         windowsHide: true,
@@ -131,27 +139,30 @@ function git(root: string, args: readonly string[], quiet: readonly number[] = [
   });
 }
 
-/** Whether `root` is in a git work tree. */
-const isGitRoot = (root: string): Promise<boolean> =>
-  git(root, ["rev-parse", "--is-inside-work-tree"]).then(
+/** Whether `root` is in a git work tree, its own or one it is part of: for listing and searching only. */
+const inWorkTree = (root: string): Promise<boolean> =>
+  git(root, ["rev-parse", "--is-inside-work-tree"], [], { listing: true }).then(
     (out) => out.trim() === "true",
     () => false,
   );
 
-/** Every file under `dir` (paths relative to the run's folder when inside it), skipping `.git`; at most MAX_FILES. */
-function walk(dir: string): string[] {
+/** Folders a walk never goes into: version control and dependencies, which git's own list leaves out too. */
+const SKIPPED = new Set([".git", "node_modules"]);
+
+/** Every file under `dir`, skipping SKIPPED; at most MAX_FILES. Asynchronous, so a big folder doesn't hold the server. */
+async function walk(dir: string): Promise<string[]> {
   const out: string[] = [];
   const stack = [dir];
   while (stack.length > 0 && out.length < MAX_FILES) {
     const current = stack.pop()!;
     let entries;
     try {
-      entries = readdirSync(current, { withFileTypes: true });
+      entries = await readdir(current, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name === ".git") continue;
+      if (SKIPPED.has(entry.name)) continue;
       const path = join(current, entry.name);
       // Links aren't followed: one could lead out of the folder.
       if (entry.isDirectory()) stack.push(path);
@@ -163,9 +174,14 @@ function walk(dir: string): string[] {
 
 /** The files under `dir`: git's own list (tracked and untracked, ignored ones left out) in a work tree, else a walk. */
 async function filesUnder(folders: Folders, dir: string): Promise<string[]> {
-  if (isInside(folders.root, dir) && (await isGitRoot(folders.root))) {
+  if (isInside(folders.root, dir) && (await inWorkTree(folders.root))) {
     const rel = relative(folders.root, dir) || ".";
-    const out = await git(folders.root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel]);
+    const out = await git(
+      folders.root,
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel],
+      [],
+      { listing: true },
+    );
     return [...new Set(out.split("\0").filter(Boolean))].slice(0, MAX_FILES).map((p) => join(folders.root, p));
   }
   return walk(dir);
@@ -192,14 +208,14 @@ function diffOutput(head: string, out: string, page: number, next: string): stri
 }
 
 /** Whether the first bytes of a file hold a NUL: binary, not searched. */
-function isBinary(path: string): boolean {
-  const fd = openSync(path, "r");
+async function isBinary(path: string): Promise<boolean> {
+  const file = await open(path, "r");
   try {
     const buf = Buffer.alloc(8000);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    return buf.subarray(0, n).includes(0);
+    const { bytesRead } = await file.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead).includes(0);
   } finally {
-    closeSync(fd);
+    await file.close();
   }
 }
 
@@ -272,7 +288,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
       run(async () => {
         const dir = inside(folders, path);
         let matches: string[];
-        if (isInside(root, dir) && (await isGitRoot(root))) {
+        if (isInside(root, dir) && (await inWorkTree(root))) {
           const rel = relative(root, dir) || ".";
           // git grep exits 1 when nothing matches: that is an empty result, not a failure.
           const out = await git(
@@ -291,6 +307,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
               rel,
             ],
             [1],
+            { listing: true },
           );
           matches = out.split("\n").filter(Boolean).slice(0, MAX_MATCHES);
         } else {
@@ -300,14 +317,13 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
           for (const file of await filesUnder(folders, dir)) {
             if (matches.length >= MAX_MATCHES) break;
             try {
-              if (statSync(file).size > MAX_SEARCH_BYTES || isBinary(file)) continue;
-              readFileSync(file, "utf8")
-                .split(/\r?\n/)
-                .forEach((line, i) => {
-                  if (matches.length < MAX_MATCHES && (ignoreCase ? line.toLowerCase() : line).includes(needle)) {
-                    matches.push(`${shown(folders, file)}:${i + 1}:${line}`);
-                  }
-                });
+              if ((await statFile(file)).size > MAX_SEARCH_BYTES || (await isBinary(file))) continue;
+              const text = await readFile(file, "utf8");
+              text.split(/\r?\n/).forEach((line, i) => {
+                if (matches.length < MAX_MATCHES && (ignoreCase ? line.toLowerCase() : line).includes(needle)) {
+                  matches.push(`${shown(folders, file)}:${i + 1}:${line}`);
+                }
+              });
             } catch {
               // Unreadable: skipped.
             }
