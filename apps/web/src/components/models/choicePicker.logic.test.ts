@@ -74,16 +74,21 @@ describe("choicePickerModel", () => {
   it("says what each tier resolves to for the operation", () => {
     const model = choicePickerModel(input({ op: "digest" }));
     const detail = (key: string) => model.rows.find((r) => r.key === key)?.detail;
-    // The digest runs with no tools, which only Claude Code can, so the deep tier's Codex preference falls to it.
+    // The digest runs with no tools, which Codex keeps only in part: the deep tier's Codex preference holds, with a note.
     expect(detail("tier:standard")).toBe("Claude Code · sonnet");
-    expect(detail("tier:deep")).toBe("Claude Code · default model");
+    expect(detail("tier:deep")).toBe("Codex · gpt-5.5 (high), with a note");
   });
 
   it("greys out a provider that can't do what the operation needs, with the reason", () => {
-    const model = choicePickerModel(input({ op: "digest" }));
+    const model = choicePickerModel(
+      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
+    );
+    expect(model.tabs.find((t) => t.id === "antigravity")!.disabledReason).toBe(
+      "Antigravity can't run with no tools, which Digest needs.",
+    );
     const codex = model.tabs.find((t) => t.id === "codex")!;
-    expect(codex.disabledReason).toBe("Codex can't run with no tools, which Digest needs.");
-    expect(codex.warning).toBeNull();
+    expect(codex.disabledReason).toBeNull();
+    expect(codex.warning).toMatch(/^Codex can't be started with no tools/);
     expect(codex.notice).toContain("codex isn't scanned");
     expect(codex.settingsTarget).toBe("agents.providers.codex.cli-path");
     expect(choicePickerModel(input({ op: "taskRun" })).tabs.find((t) => t.id === "codex")!.disabledReason).toBeNull();
@@ -194,8 +199,10 @@ describe("typedRows", () => {
   });
 
   it("leaves out providers that can't run the operation, and refuses what can't be a model", () => {
-    const model = choicePickerModel(input({ op: "digest" }));
-    expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual(["claude-code"]);
+    const model = choicePickerModel(
+      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
+    );
+    expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual(["claude-code", "codex"]);
     expect(typedRows(model, "rm -rf", CHOICES_TAB).error).toMatch(/letters, digits/);
   });
 });
@@ -322,9 +329,12 @@ describe("resolvesTo", () => {
   });
 
   it("passes on the resolver's note and its refusal", () => {
-    const deep = settings({ operationModels: { digest: { tier: "deep" } } });
+    const deep = settings({
+      operationModels: { digest: { tier: "deep" } },
+      providers: on("claude-code", "antigravity"),
+    });
     expect(resolvesTo("digest", {}, deep).note).toMatch(/prefers Codex/);
-    const refused = resolvesTo("digest", {}, settings({ providers: on("codex") }));
+    const refused = resolvesTo("digest", {}, settings({ providers: on("antigravity") }));
     expect(refused.ok).toBe(false);
     expect(refused.text).toMatch(/needs a provider that can/);
   });
