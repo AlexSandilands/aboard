@@ -28,6 +28,7 @@ import {
   patchProvider,
   providerDot,
   providerLosses,
+  providerNotes,
   providerSubtitle,
   selectedProvider,
   withoutProvider,
@@ -155,6 +156,7 @@ export function ProvidersSection({ settings }: { settings: ProviderEditorSetting
                   onEnable={() => setEnabled(selected, !selectedSetting.enabled)}
                   onRemove={() => setConfirm({ id: selected, action: "remove" })}
                 />
+                <ProviderNotes id={selected} />
                 {selectedSetting.enabled ? (
                   <ProviderEditor
                     id={selected}
@@ -285,6 +287,22 @@ function ProviderHeader({
         </>
       }
     />
+  );
+}
+
+/** What could go wrong where the provider keeps a lockdown only in part: a note, with nothing to accept. */
+function ProviderNotes({ id }: { id: ProviderId }) {
+  const notes = providerNotes(id);
+  if (notes.length === 0) return null;
+  return (
+    <div
+      role="note"
+      className="mx-3 space-y-1 rounded-md bg-warning-surface px-3 py-2 text-xs text-warning-foreground sm:mx-4"
+    >
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </div>
   );
 }
 

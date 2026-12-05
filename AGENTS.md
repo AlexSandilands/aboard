@@ -16,6 +16,9 @@ the code are the rest of `docs/` (start at [docs/README.md](docs/README.md)).
   ports of the board the user runs from main (:4317 / :5317), so this branch's code and migrations would
   run on real data. Use `pnpm sandbox`, which uses a throwaway data dir and free ports; to try the
   Electron shell, `pnpm sandbox --desktop`.
+- **No provider gaps.** A new operation or provider must work on every offered provider, or the provider isn't
+  offered; a weaker lockdown is a note, never something the user accepts
+  ([ADR 0022](docs/decisions/0022-every-offered-provider-runs-every-operation.md)).
 
 ## Layout
 
@@ -92,6 +95,7 @@ and to this table.
 | Pasted images: upload, storage, the pill, backups                                                                            | [docs/features/attachments.md](docs/features/attachments.md)                                                 |
 | The rich Markdown editor, its round trip and fallback                                                                        | [docs/features/rich-editor.md](docs/features/rich-editor.md)                                                 |
 | Autopilot: automations, scopes, limits, runs, pause                                                                          | [docs/features/autopilot.md](docs/features/autopilot.md), ADRs 0008, 0018                                    |
+| Providers, headless drivers, what each CLI can be held to, which provider runs an operation                                  | [docs/features/autopilot.md](docs/features/autopilot.md#headless-drivers), ADRs 0011, 0012, 0022             |
 | Suggested changes to prompts and skills, accepting them                                                                      | [docs/features/suggestions.md](docs/features/suggestions.md)                                                 |
 | Stats: the weekly trends API, its series and their definitions                                                               | [docs/features/stats.md](docs/features/stats.md)                                                             |
 | Token usage: readers, prices, the Usage section, cost series                                                                 | [docs/features/token-usage.md](docs/features/token-usage.md)                                                 |

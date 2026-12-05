@@ -906,7 +906,27 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       await expect(readFile(schemaPath, "utf8")).rejects.toThrow("ENOENT");
     });
 
-    it("runs a PR review on Codex only when chosen, with the warning in the run's detail", async () => {
+    it("runs a PR review on Codex alone with nothing chosen, with its note in the run's detail", async () => {
+      const { h, jobs, start, patches } = setup({
+        agent: async () =>
+          [
+            JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
+            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
+            JSON.stringify({ type: "turn.completed" }),
+          ].join("\n"),
+      });
+      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+      await start({
+        options: { runner: "headless" },
+        access: "read-only",
+        untrustedInput: true,
+        outputSchema: { type: "object", properties: {} },
+      });
+      expect(jobs[0]!.command).toBe("codex");
+      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+    });
+
+    it("runs a PR review on a Codex model typed for it, with the note in the run's detail", async () => {
       const { h, task, jobs, start, patches } = setup({
         agent: async () =>
           [

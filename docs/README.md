@@ -111,6 +111,7 @@ files under each app.
 - [0019 A project has a checkout the user chose on each machine; a runner never clones on its own](decisions/0019-user-chosen-checkout-per-machine.md)
 - [0020 A task's code has one place; a session on a Backlog task goes where the user picks, by handing the task over](decisions/0020-code-location-and-session-location.md)
 - [0021 A project's checks on a machine are typed, accepted one by one, and judged by the board](decisions/0021-project-checks-are-typed-and-accepted.md)
+- [0022 A provider the board offers runs every operation by itself, or isn't offered](decisions/0022-every-offered-provider-runs-every-operation.md)
 
 ### Reference
 

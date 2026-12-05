@@ -10,6 +10,7 @@ import {
   type ProviderStatus,
   type ProvidersStatus,
   type T3IntegrationStatus,
+  relaxedNotes,
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
@@ -138,6 +139,15 @@ export function selectedProvider(
 ): ProviderId | null {
   const parsed = ProviderId.safeParse(requested);
   return parsed.success ? parsed.data : (providers[0]?.id ?? null);
+}
+
+/**
+ * What the provider's entry tells the user about the lockdowns its headless CLI keeps only in part (ADR 0022): plain
+ * notes, nothing to accept or switch. Empty for a provider that keeps them all, or that runs nothing headless.
+ */
+export function providerNotes(id: ProviderId): string[] {
+  const harness = PROVIDERS[id].harness;
+  return harness ? relaxedNotes(harness) : [];
 }
 
 /**

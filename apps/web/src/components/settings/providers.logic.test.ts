@@ -9,6 +9,7 @@ import {
   detectionLabel,
   patchProvider,
   providerDot,
+  providerNotes,
   providerSubtitle,
   selectedProvider,
   t3Dot,
@@ -143,6 +144,14 @@ describe("the Add provider dialog", () => {
     });
     expect(detectionLabel("t3-code", t3()).label).toBe("Running");
     expect(detectionLabel("codex", undefined).label).toBe("Checking…");
+  });
+});
+
+describe("a provider's notes", () => {
+  it("tells the user where Codex keeps a lockdown only in part, and nothing for a provider that keeps them all", () => {
+    expect(providerNotes("codex")).toEqual([expect.stringMatching(/^Codex can't confine its file reads/)]);
+    expect(providerNotes("claude-code")).toEqual([]);
+    expect(providerNotes("t3-code")).toEqual([]);
   });
 });
 

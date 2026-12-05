@@ -61,7 +61,18 @@ export const DriverCapability = z.enum([
   "runTools",
 ]);
 export type DriverCapability = z.infer<typeof DriverCapability>;
-export type DriverCapabilities = Record<DriverCapability, boolean>;
+
+/**
+ * How far a headless CLI can be held to a capability: fully (`true`), not at all (`false`), or in part (`relaxed`),
+ * with the sentence a user reads about what could go wrong. A relaxed capability counts like a full one: the provider
+ * runs the operation, and the note goes on its Providers entry and on every run that needs it (ADR 0022).
+ */
+export type CapabilityGrade = boolean | { relaxed: string };
+export type DriverCapabilities = Record<DriverCapability, CapabilityGrade>;
+
+/** "yes", "relaxed" or "no", for the docs table and tests. */
+export const gradeName = (grade: CapabilityGrade): "yes" | "relaxed" | "no" =>
+  typeof grade === "object" ? "relaxed" : grade ? "yes" : "no";
 
 const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
   outputSchema: false,
@@ -74,9 +85,9 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
- * isolated read-only, but can't confine its reads; Antigravity's `agy` returns structured output from work in a
- * folder; the Copilot CLI only does work in a folder. Each claim was checked against the real CLI
- * (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
+ * isolated read-only, and keeps the untrusted lockdown only in part, since it can't confine its reads; Antigravity's
+ * `agy` returns structured output from work in a folder; the Copilot CLI only does work in a folder. Each claim was
+ * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   "claude-code": {
@@ -90,8 +101,19 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     runTools: true,
   },
   // `--output-schema` (strict), `--sandbox read-only` with `--ignore-user-config`, and `-c mcp_servers.<name>…` for the
-  // board's endpoint as its only server. Not `untrusted`: its read-only sandbox still reads any file the user can.
-  codex: { ...LIMITED, outputSchema: true, readOnly: true, presetSessionId: false, runTools: true },
+  // board's endpoint as its only server. `untrusted` only in part: its read-only sandbox still reads any file the user
+  // can (checked on codex-cli 0.173.0).
+  codex: {
+    ...LIMITED,
+    outputSchema: true,
+    readOnly: true,
+    untrusted: {
+      relaxed:
+        "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+    },
+    presetSessionId: false,
+    runTools: true,
+  },
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
   // `--json-schema` only. Neither `--mode plan` nor `--sandbox` stops its file tools writing, `--settings` can't add an
@@ -138,41 +160,48 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 export interface NeedsCheck {
   /** Needs it can't meet: it can't run the operation. */
   missing: OperationNeed[];
-  /**
-   * Needs it meets only in part: the untrusted lockdown, by a CLI that runs isolated read-only but can't confine its
-   * reads. It runs the operation only when the user chose it, with a warning (needsWarning).
-   */
-  warned: OperationNeed[];
+  /** Needs it meets only in part (a relaxed grade): it runs the operation like any other, and the run carries the note. */
+  relaxed: OperationNeed[];
 }
 
-const hasCapability = (harness: AgentHarness, need: OperationNeed): boolean => {
+const gradeFor = (harness: AgentHarness, need: OperationNeed): CapabilityGrade => {
   const capability = NEED_CAPABILITY[need];
   return capability === null || HEADLESS_CAPABILITIES[harness][capability];
 };
 
-/** The needs a harness's headless CLI can't meet, and the ones it meets with a warning, each in the order given. */
+/** The needs a harness's headless CLI can't meet, and the ones it meets only in part, each in the order given. */
 export function checkNeeds(harness: AgentHarness, needs: readonly OperationNeed[]): NeedsCheck {
-  const out: NeedsCheck = { missing: [], warned: [] };
+  const out: NeedsCheck = { missing: [], relaxed: [] };
   for (const need of needs) {
-    if (hasCapability(harness, need)) continue;
-    if (need === "untrusted" && hasCapability(harness, "readOnly")) out.warned.push(need);
-    else out.missing.push(need);
+    const grade = gradeFor(harness, need);
+    if (grade === false) out.missing.push(need);
+    else if (grade !== true) out.relaxed.push(need);
   }
   return out;
 }
 
-/** The needs a harness's headless CLI can't meet, in the order given. A need it meets with a warning isn't one. */
+/** The needs a harness's headless CLI can't meet, in the order given. A need it meets in part isn't one. */
 export const missingNeeds = (harness: AgentHarness, needs: readonly OperationNeed[]): OperationNeed[] =>
   checkNeeds(harness, needs).missing;
 
+/** The notes of a harness's relaxed capabilities, in the table's order: what its Providers entry tells the user. */
+export const relaxedNotes = (harness: AgentHarness): string[] =>
+  Object.values(HEADLESS_CAPABILITIES[harness]).flatMap((grade) => (typeof grade === "object" ? [grade.relaxed] : []));
+
 /**
- * The warning a harness carries for these needs, or null: what could go wrong when it runs an operation whose
- * lockdown it can't fully keep. The picker shows it on the provider and the run repeats it in its note.
+ * The note a harness carries for these needs, or null: what could go wrong when it runs an operation whose lockdown
+ * it keeps only in part. The picker shows it on the provider and the run repeats it in its detail.
  */
-export function needsWarning(harness: AgentHarness, needs: readonly OperationNeed[]): string | null {
-  return checkNeeds(harness, needs).warned.includes("untrusted")
-    ? `${harnessLabel(harness)} can't confine its file reads, so text anyone can write (a pull request, an issue) could make it leak local files into what it returns.`
-    : null;
+export function needsNote(harness: AgentHarness, needs: readonly OperationNeed[]): string | null {
+  const notes = [
+    ...new Set(
+      checkNeeds(harness, needs).relaxed.flatMap((need) => {
+        const grade = gradeFor(harness, need);
+        return typeof grade === "object" ? [grade.relaxed] : [];
+      }),
+    ),
+  ];
+  return notes.join(" ") || null;
 }
 
 // ── The registry ─────────────────────────────────────────────────────────
@@ -370,11 +399,11 @@ export interface ResolvedModel {
   /** The choice it came from. */
   choice: RunModel;
   /**
-   * Fallbacks worth telling the user about (another provider, no model for it, a deleted model) and the warning, else
-   * null.
+   * Fallbacks worth telling the user about (another provider, no model for it, a deleted model) and the lockdown note,
+   * else null.
    */
   note: string | null;
-  /** What could go wrong on this provider (needsWarning): it runs only because the user chose it. Also in `note`. */
+  /** What could go wrong on this provider, from its relaxed capabilities (needsNote), else null. Also in `note`. */
   warning: string | null;
 }
 
@@ -431,9 +460,6 @@ function profileModelOn(
 
 const harnessLabel = (harness: AgentHarness) => AGENT_HARNESSES[harness].label;
 
-/** Where a choice was made for the operation itself, so a provider it prefers may run it with a warning. */
-const CHOSEN_SOURCES: ReadonlySet<RunModelSource> = new Set(["task", "project", "automation", "board"]);
-
 /**
  * The harnesses with a headless driver: every one today. A harness added without a driver must be filtered out here, so
  * no operation resolves to it and the pickers grey it out.
@@ -456,9 +482,8 @@ const listWords = (words: readonly string[]): string =>
  * custom model runs on its preferred provider when that is all three, else on the first provider in the user's
  * Providers order that is all three and has a model for it (a T3 model T3 files under it counts), else on the first
  * that is all three, on the CLI's default model. Any fallback is in `note`. With no such provider at all it refuses,
- * and never runs something else quietly. A provider that meets the needs only with a warning (checkNeeds) runs it
- * only when the user chose it: a typed model on it, or the preferred provider of the chosen tier or custom model.
- * It is never fallen back to, and its warning is in `note` and `warning`.
+ * and never runs something else quietly. A provider that meets a need only in part (a relaxed grade) counts like any
+ * other (ADR 0022): its note is in `note` and `warning`.
  */
 export function resolveOperationModel(
   op: OperationId,
@@ -469,13 +494,10 @@ export function resolveOperationModel(
   const choice = resolveOperationChoice(op, ctx, settings);
   const needs = [...new Set([...info.needs, ...(ctx.needs ?? [])])];
   const active = activeHarnesses(settings);
-  const checks = new Map(active.map((h) => [h, checkNeeds(h, needs)]));
-  const meets = (h: AgentHarness) => checks.get(h)?.missing.length === 0;
-  // Fallen back to: only providers that meet every need without a warning.
-  const capable = active.filter((h) => meets(h) && checks.get(h)?.warned.length === 0);
+  const capable = active.filter((h) => missingNeeds(h, needs).length === 0);
   const notes = [choice.note];
   const done = (provider: AgentHarness, model: string | null, effort: CliEffort | null): ResolvedModel => {
-    const warning = needsWarning(provider, needs);
+    const warning = needsNote(provider, needs);
     return {
       ok: true,
       provider,
@@ -517,28 +539,12 @@ export function resolveOperationModel(
   const profile = choice.profile!;
   const named = describeChoice(choice) ?? profile.name;
   const preferred = profile.setting.provider;
-  // A preferred provider that meets the needs only with a warning runs only when the tier or custom model was chosen
-  // for this operation (on the task, project, automation or Models page). A tier that is merely the operation's
-  // default, or the task's own model, was picked for other work, so it never moves untrusted text onto that provider.
-  const chosenHere = CHOSEN_SOURCES.has(choice.source);
-  const preferredRuns =
-    preferred !== undefined &&
-    active.includes(preferred) &&
-    meets(preferred) &&
-    (chosenHere || checks.get(preferred)?.warned.length === 0);
+  const preferredRuns = preferred !== undefined && capable.includes(preferred);
 
-  if (!preferredRuns && capable.length === 0) {
+  if (capable.length === 0) {
     const wanted = needs.filter((n) => NEED_CAPABILITY[n] !== null);
     const can = wanted.length > 0 ? ` that can ${listWords(wanted.map((n) => NEED_WORDS[n]))}` : "";
-    const warned = active.filter((h) => meets(h));
-    const withWarning =
-      warned.length > 0
-        ? ` ${listWords(warned.map(harnessLabel))} can run it with a warning if you choose ${warned.length === 1 ? "it" : "one"} for ${info.label} under Settings → Agents → Operations.`
-        : "";
-    return {
-      ok: false,
-      reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.${withWarning}`,
-    };
+    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.` };
   }
 
   let provider: AgentHarness;
@@ -546,12 +552,9 @@ export function resolveOperationModel(
   else {
     provider = capable.find((h) => profileModelOn(profile, h)) ?? capable[0]!;
     if (preferred) {
-      const missing = missingNeeds(preferred, needs);
       const why = !active.includes(preferred)
         ? "isn't added and switched on in Settings → Agents → Providers"
-        : missing.length > 0
-          ? `can't ${listWords(missing.map((n) => NEED_WORDS[n]))}`
-          : `can't fully ${listWords((checks.get(preferred)?.warned ?? []).map((n) => NEED_WORDS[n]))} and wasn't chosen for ${info.label}`;
+        : `can't ${listWords(missingNeeds(preferred, needs).map((n) => NEED_WORDS[n]))}`;
       notes.push(`${named} prefers ${harnessLabel(preferred)}, which ${why}, so ${harnessLabel(provider)} ran it.`);
     }
   }

@@ -3,9 +3,12 @@ import { ModelProfile, type ModelChoice } from "./modelProfiles.ts";
 import { EMPTY_MODEL_TIERS, type ModelTiers } from "./modelTiers.ts";
 import {
   checkNeeds,
+  gradeName,
+  HEADLESS_CAPABILITIES,
   IMPORT_TICKET_NEEDS,
   missingNeeds,
-  needsWarning,
+  needsNote,
+  relaxedNotes,
   OperationId,
   OPERATIONS,
   type OperationContext,
@@ -17,6 +20,9 @@ import {
   t3InstanceHarness,
 } from "./operations.ts";
 import type { ProviderSetting } from "./providers.ts";
+
+const CODEX_NOTE =
+  "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.";
 
 const on = (...ids: ProviderSetting["id"][]): ProviderSetting[] => ids.map((id) => ({ id, enabled: true }));
 
@@ -72,19 +78,23 @@ describe("the operation registry", () => {
     expect(missingNeeds("copilot-cli", ["outputSchema", "edit", "noTools"])).toEqual(["outputSchema", "noTools"]);
   });
 
-  it("lets Codex return structured output and run isolated read-only, and warns rather than lock it down", () => {
-    expect(checkNeeds("codex", ["outputSchema", "readOnly"])).toEqual({ missing: [], warned: [] });
+  it("grades Codex's untrusted lockdown as relaxed, with the note a user reads", () => {
+    expect(gradeName(HEADLESS_CAPABILITIES.codex.untrusted)).toBe("relaxed");
+    expect(gradeName(HEADLESS_CAPABILITIES.codex.readOnly)).toBe("yes");
+    expect(gradeName(HEADLESS_CAPABILITIES.codex.noTools)).toBe("no");
+    expect(checkNeeds("codex", ["outputSchema", "readOnly"])).toEqual({ missing: [], relaxed: [] });
     expect(checkNeeds("codex", ["outputSchema", "untrusted", "runTools"])).toEqual({
       missing: [],
-      warned: ["untrusted"],
+      relaxed: ["untrusted"],
     });
-    expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: ["noTools"], warned: ["untrusted"] });
-    // Without the isolated read-only run there is nothing to warn about: it can't run it at all.
-    expect(checkNeeds("copilot-cli", ["untrusted"])).toEqual({ missing: ["untrusted"], warned: [] });
-    expect(checkNeeds("claude-code", ["untrusted", "readOnly", "noTools"])).toEqual({ missing: [], warned: [] });
-    expect(needsWarning("codex", ["untrusted"])).toMatch(/^Codex can't confine its file reads/);
-    expect(needsWarning("codex", ["readOnly"])).toBeNull();
-    expect(needsWarning("claude-code", ["untrusted"])).toBeNull();
+    expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: ["noTools"], relaxed: ["untrusted"] });
+    expect(checkNeeds("copilot-cli", ["untrusted"])).toEqual({ missing: ["untrusted"], relaxed: [] });
+    expect(checkNeeds("claude-code", ["untrusted", "readOnly", "noTools"])).toEqual({ missing: [], relaxed: [] });
+    expect(needsNote("codex", ["untrusted"])).toBe(CODEX_NOTE);
+    expect(needsNote("codex", ["readOnly"])).toBeNull();
+    expect(needsNote("claude-code", ["untrusted"])).toBeNull();
+    expect(relaxedNotes("codex")).toEqual([CODEX_NOTE]);
+    expect(relaxedNotes("claude-code")).toEqual([]);
   });
 
   it("lets Claude Code and Codex use the board's run tools, and not yet the Copilot CLI", () => {
@@ -256,61 +266,67 @@ describe("resolveOperationModel: picking a provider", () => {
     });
   });
 
-  it("runs a chosen tier on its preferred provider with a warning when that provider only partly locks down", () => {
+  it("runs a relaxed provider like any other, with its note", () => {
     const r = resolveOperationModel("prReview", { automation: [{ tier: "deep" }] }, settings());
     expect(r).toMatchObject({ ok: true, provider: "codex", model: "gpt-5.5" });
-    const warning =
-      "Codex can't confine its file reads, so text anyone can write (a pull request, an issue) could make it leak local files into what it returns.";
-    expect(r).toMatchObject({ warning, note: warning });
+    expect(r).toMatchObject({ warning: CODEX_NOTE, note: CODEX_NOTE });
   });
 
-  it("never falls back to a provider that carries a warning", () => {
-    // The standard tier prefers nothing, so Codex would only be a fallback.
-    const r = resolveOperationModel("prReview", {}, settings({ providers: on("codex", "claude-code") }));
-    expect(r).toMatchObject({ ok: true, provider: "claude-code", warning: null });
-    expect(resolveOperationModel("prReview", {}, settings({ providers: on("codex") }))).toEqual({
-      ok: false,
-      reason:
-        "PR review needs a provider that can return structured output, lock a run down to read untrusted input and use the board's run tools; add one in Settings → Agents → Providers. Codex can run it with a warning if you choose it for PR review under Settings → Agents → Operations.",
+  it("runs PR review, issue import and checklists on Codex alone, with its note", () => {
+    const codexOnly = settings({ providers: on("codex") });
+    for (const op of ["prReview", "issueImport", "projectChecklist"] as const) {
+      expect(resolveOperationModel(op, {}, codexOnly)).toMatchObject({
+        ok: true,
+        provider: "codex",
+        source: "default",
+        warning: CODEX_NOTE,
+        note: expect.stringContaining(CODEX_NOTE),
+      });
+    }
+  });
+
+  it("falls back in the user's Providers order, with no preference for a full lockdown", () => {
+    // A tier that prefers nothing and has no CLI models: the first provider in the order runs it.
+    const bare = { ...tiers, standard: { description: null, t3: null, cli: {} } };
+    const order = (...ids: ProviderSetting["id"][]) => settings({ modelTiers: bare, providers: on(...ids) });
+    expect(resolveOperationModel("prReview", {}, order("codex", "claude-code"))).toMatchObject({
+      ok: true,
+      provider: "codex",
+      warning: CODEX_NOTE,
     });
-    // A tier that is only the operation's default (or the task's own model) was chosen for other work: its preferred
-    // provider doesn't get untrusted text, and the note says why.
-    const standardCodex = settings({ modelTiers: { ...tiers, standard: { ...tiers.standard, provider: "codex" } } });
-    const byDefault = resolveOperationModel("prReview", {}, standardCodex);
-    expect(byDefault).toMatchObject({ ok: true, provider: "claude-code", source: "default", warning: null });
-    expect(byDefault).toMatchObject({
-      note: expect.stringContaining(
-        "prefers Codex, which can't fully lock a run down to read untrusted input and wasn't chosen for PR review, so Claude Code ran it.",
-      ),
-    });
-    expect(
-      resolveOperationModel("prReview", { task: task("deep") }, settings({ operationModels: { prReview: "inherit" } })),
-    ).toMatchObject({
+    expect(resolveOperationModel("prReview", {}, order("claude-code", "codex"))).toMatchObject({
       ok: true,
       provider: "claude-code",
-      source: "tier",
+      warning: null,
+      note: null,
     });
+    // The light tier has a Codex model and no preference: the first in the order that has a model for it runs it.
+    expect(
+      resolveOperationModel("projectChecklist", {}, settings({ providers: on("codex", "claude-code") })),
+    ).toMatchObject({ ok: true, provider: "codex", model: "gpt-mini", warning: CODEX_NOTE });
+  });
+
+  it("runs a tier on its preferred relaxed provider whatever picked the tier", () => {
+    const standardCodex = settings({ modelTiers: { ...tiers, standard: { ...tiers.standard, provider: "codex" } } });
+    // Only the operation's default picked the standard tier; its preferred provider still runs it.
+    expect(resolveOperationModel("prReview", {}, standardCodex)).toMatchObject({
+      ok: true,
+      provider: "codex",
+      source: "default",
+      warning: CODEX_NOTE,
+    });
+    // The task's own model, through the board's inherit.
+    expect(
+      resolveOperationModel("prReview", { task: task("deep") }, settings({ operationModels: { prReview: "inherit" } })),
+    ).toMatchObject({ ok: true, provider: "codex", source: "tier", warning: CODEX_NOTE });
     expect(
       resolveOperationModel(
         "issueImport",
         {},
         settings({ modelTiers: { ...tiers, light: { ...tiers.light, provider: "codex" } } }),
       ),
-    ).toMatchObject({ ok: true, provider: "claude-code", warning: null });
-    // Chosen on the Models page, the same tier does run there, with the warning.
-    expect(
-      resolveOperationModel("prReview", {}, { ...standardCodex, operationModels: { prReview: { tier: "standard" } } }),
-    ).toMatchObject({
-      ok: true,
-      provider: "codex",
-      source: "board",
-      warning: expect.stringContaining("can't confine"),
-    });
-    // With only Codex on and nothing chosen, it refuses rather than run it there.
-    expect(resolveOperationModel("prReview", {}, { ...standardCodex, providers: on("codex") })).toMatchObject({
-      ok: false,
-    });
-    // The preferred provider switched off: no fallback to a warned one either.
+    ).toMatchObject({ ok: true, provider: "codex", model: "gpt-mini", warning: CODEX_NOTE });
+    // The preferred provider switched off: the next in the order runs it, with no note.
     const deepOff = settings({ providers: [{ id: "codex", enabled: false }, ...on("claude-code")] });
     expect(resolveOperationModel("prReview", { automation: [{ tier: "deep" }] }, deepOff)).toMatchObject({
       ok: true,
@@ -319,7 +335,7 @@ describe("resolveOperationModel: picking a provider", () => {
     });
   });
 
-  it("runs the structured operations of the user's own input on Codex", () => {
+  it("runs the structured operations of the user's own input on Codex, with no note", () => {
     const codexOnly = settings({ providers: on("codex") });
     for (const op of ["ask", "boardReviewer"] as const) {
       expect(resolveOperationModel(op, {}, codexOnly)).toMatchObject({ ok: true, provider: "codex", warning: null });
@@ -409,7 +425,7 @@ describe("resolveOperationModel: picking a provider", () => {
       ok: false,
       reason: "Orchestrate is set to run on Codex, which can't follow tool rules of its own.",
     });
-    // A typed model on a provider that only partly locks down runs, with the warning.
+    // A typed model on a relaxed provider runs, with its note.
     const pr = resolveOperationModel(
       "prReview",
       {},

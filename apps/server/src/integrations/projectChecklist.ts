@@ -151,6 +151,8 @@ export function createChecklistGenerator(deps: {
     const settings = services.settings.get();
     const resolved = resolveOperationModel("projectChecklist", {}, settings);
     if (!resolved.ok) throw new Error(resolved.reason);
+    // The provider keeps the untrusted lockdown only in part (ADR 0022): the log says so, as an import's does.
+    if (resolved.warning) log.warn(`[checklist] ${project.title}: ${resolved.warning}`);
     const driver = executor.driverFor(resolved.provider);
     const cli = harnessCliSetting(settings, resolved.provider);
     // A fake runner (tests) or a custom driver stands in for the CLI, so only a real argv run needs it to exist.

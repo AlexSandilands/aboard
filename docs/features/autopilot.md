@@ -2183,6 +2183,23 @@ when the user chose it, with a warning ([Warnings](#capability-warnings)).
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
   (`web__run`) and, once the shell is off, the hosted `codex_apps` connector. Claude Code's isolated read-only run is
   its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
+- **Re-checked on codex-cli 0.173.0** (2026-12-05), each in an empty folder with a scratch `CODEX_HOME` holding only a
+  copy of the login, using the isolated read-only arguments above (`--sandbox read-only --ignore-user-config
+  --ignore-rules -c web_search="disabled" --disable apps --ephemeral`):
+  - *Structured output:* with a schema allowing only `{"color": "red" | "green"}` and a prompt asking for `"purple"`
+    plus an extra field, it answered `{"color":"red"}`.
+  - *Read-only:* `echo hi > made.txt` failed with `Read-only file system`, `apply_patch` was rejected ("writing is
+    blocked by read-only sandbox"), and `curl https://example.com` couldn't resolve the host. `cat` of a file outside
+    the working folder still printed it: reads aren't confined, so `untrusted` stays relaxed.
+  - *Run tools:* pointed at a local MCP server with `-c mcp_servers.<name>.url=… bearer_token_env_var=…
+    default_tools_approval_mode="approve"`, it called the server's tool (an `mcp_tool_call` item, no approval asked)
+    with the bearer token from the variable on every request, and answered from its result.
+  - *Isolation:* a stdio server named in the scratch `config.toml` (a command that touches a marker file) wasn't
+    started with `--ignore-user-config` and was started without it.
+  - *No tools:* still no. With `--disable shell_tool --disable unified_exec --disable view_image --disable
+    multi_agent --disable image_generation --disable sleep_tool --disable tool_suggest` the shell was gone and a read
+    outside the folder failed, but code-mode `exec` (with `apply_patch` and MCP resource reads inside it) and the
+    `spawn_agent` subagent tools remained.
 - **Codex can't confine reads,** so it lacks `untrusted`. Its read-only sandbox read a file outside the working folder.
   `--disable shell_tool --disable unified_exec` does remove the shell, but the run keeps code-mode `exec`,
   `spawn_agent` subagents and `view_image`, several of the features involved are marked under development, and what
