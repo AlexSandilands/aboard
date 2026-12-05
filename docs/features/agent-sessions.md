@@ -247,7 +247,12 @@ A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS
 opt-in. The user adds it in **Settings → Agents → Providers**, and the `providers` setting keeps `{ id, enabled, cliPath }` for
 each one added. A provider that isn't added, or is switched off, shows nowhere else: not in the hand-off menus
 (`handoffClis`, `canStartProjectT3Thread`), the launch and plan dialogs opened from them, the Models page's columns, or the
-model pickers' provider tabs. Agents can't start T3 threads without T3 Code added (`t3LaunchBlocker`). Sessions
+model pickers' provider tabs. A provider the board doesn't offer (`ProviderInfo.offered`, false for GitHub Copilot until it
+has been tested end to end, [ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)) can't be added:
+the Add provider dialog and the list leave it out (`OFFERED_PROVIDERS`), the settings route refuses adding it or switching
+it on, a stored entry reads as off, and every list of harnesses (`OFFERED_HARNESSES`: headless, launchable, self-link
+hosts, machine readiness) leaves it out. Its CLI check, driver, usage reader and existing session links stay. Agents can't
+start T3 threads without T3 Code added (`t3LaunchBlocker`). Sessions
 and threads already linked to tasks still open whatever the list says. `harnessCliSetting` reads a CLI provider's
 path from the list (none looks the CLI's name up on PATH); the board reviewer, issue import, the settings Ask, new
 sessions, resumes and headless runs all use it. See [ADR 0011](../decisions/0011-opt-in-providers.md).
