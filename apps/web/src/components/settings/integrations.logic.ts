@@ -30,7 +30,7 @@ const apiName = (resource: string) => API_NAMES[resource] ?? `${resource} API`;
 
 /**
  * A git host's dot: its CLI missing or signed out, or a host's sign-in expired, warns; so does a host whose API limit
- * ran out, which is still signed in.
+ * ran out or that the CLI couldn't reach, both still signed in.
  */
 export function gitHostDot(status: GitHostStatus | undefined, now = Date.now()): IntegrationDot {
   if (!status) return dot("muted", "Checking");
@@ -38,6 +38,8 @@ export function gitHostDot(status: GitHostStatus | undefined, now = Date.now()):
   if (!status.available) return dot("warning", `${cli.name} not found`);
   if (!status.authenticated) return dot("warning", `${cli.name} not signed in`);
   if (status.accounts.some((host) => !host.authenticated)) return dot("warning", "A host's sign-in has expired");
+  if (status.accounts.some((host) => host.unreachable))
+    return dot("warning", `Couldn't reach ${gitHostDefinition(status.kind).label}`);
   if (status.accounts.some((host) => liveRateLimit(host, now))) return dot("warning", "API rate limit reached");
   return dot("success", "Ready");
 }
@@ -50,7 +52,8 @@ export interface GitHostAccountRow {
 
 /**
  * A host's row. A used-up API limit says when it resets and keeps the host signed in, with no hint to sign in again:
- * signing in again wouldn't help, the limit is the account's.
+ * signing in again wouldn't help, the limit is the account's. Nor would it for a host the CLI couldn't reach (the
+ * network is down): the board checks again shortly.
  */
 export function gitHostAccountRow(
   kind: GitHostStatus["kind"],
@@ -65,6 +68,12 @@ export function gitHostAccountRow(
     };
   }
   const signedIn = `Signed in${account.login ? ` as ${account.login}` : ""}.`;
+  if (account.unreachable) {
+    return {
+      description: `${signedIn} Couldn't reach ${account.host} to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.`,
+      badge: { variant: "warning", text: `Can't reach ${account.host}` },
+    };
+  }
   const limit = liveRateLimit(account, now);
   if (limit) {
     return {

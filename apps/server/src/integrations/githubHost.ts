@@ -271,6 +271,9 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
   const requireSignedIn = async (host: string): Promise<void> => {
     const current = await gh.ensure();
     if (!current.available) throw new AppError("VALIDATION", "GitHub CLI (gh) is not installed");
+    // The cached status can be up to GH_STATUS_INTERVAL_MS old, and one bad check (the network still down after a
+    // resume from sleep, say) would refuse every action until the next. Ask gh again before telling the user to sign in.
+    if (!polls(host) && claims(host)) await gh.check();
     if (!polls(host)) {
       throw new AppError(
         "VALIDATION",

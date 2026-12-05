@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GhError, type RunGh } from "./gh.ts";
-import { createGhStatus } from "./githubStatus.ts";
+import { createGhStatus, GH_STATUS_INTERVAL_MS, GH_STATUS_RETRY_MS } from "./githubStatus.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/gh/${name}`, import.meta.url), "utf8");
 
@@ -87,5 +87,40 @@ describe("createGhStatus", () => {
     const status = createGhStatus(gh.runGh, { now: () => during });
     expect((await status.check()).authenticated).toBe(false);
     expect(gh.calls.some((c) => c.startsWith("api"))).toBe(false);
+  });
+
+  it("keeps an unreachable login signed in and reads the status again after the short retry, not 10 minutes", async () => {
+    const answers = { authStatus: fixture("auth-status-unreachable.json") };
+    const gh = fakeGh(answers);
+    let now = during;
+    const status = createGhStatus(gh.runGh, { now: () => now });
+    const first = await status.check();
+    expect(first.authenticated).toBe(true);
+    expect(first.error).toBeNull();
+    expect(first.accounts).toEqual([{ host: "github.com", login: "octo", authenticated: true, unreachable: true }]);
+    expect(status.signedInTo("github.com")).toBe(true);
+    expect(gh.calls.some((c) => c.startsWith("api"))).toBe(false);
+
+    const authCalls = () => gh.calls.filter((c) => c.startsWith("auth")).length;
+    now += GH_STATUS_RETRY_MS - 1;
+    await status.ensure();
+    expect(authCalls()).toBe(1);
+
+    // The network is back.
+    answers.authStatus = JSON.stringify({
+      hosts: { "github.com": [{ state: "success", active: true, login: "octo" }] },
+    });
+    now += 2;
+    const next = await status.ensure();
+    expect(authCalls()).toBe(2);
+    expect(next.accounts).toEqual([{ host: "github.com", login: "octo", authenticated: true }]);
+
+    // Back to the long interval once every host answered.
+    now += GH_STATUS_RETRY_MS + 1;
+    await status.ensure();
+    expect(authCalls()).toBe(2);
+    now += GH_STATUS_INTERVAL_MS;
+    await status.ensure();
+    expect(authCalls()).toBe(3);
   });
 });

@@ -339,6 +339,38 @@ describe("github poller", () => {
     );
   });
 
+  it("asks gh again before refusing an action on a status that said signed out", async () => {
+    const link = ghLink("l1", 7);
+    const gh = createFakeGithub();
+    gh.prs.set("o/r#7", fakePr({ title: "PR 7" }));
+    // The first check ran while the token was bad (or the answer was otherwise wrong); the next one succeeds.
+    let signedOut = true;
+    let authChecks = 0;
+    const runGh: RunGh = async (args, opts) => {
+      if (args[0] === "auth" && args[1] === "status") {
+        authChecks++;
+        if (signedOut) {
+          const hosts = {
+            "github.com": [{ state: "error", active: true, login: "me", error: "HTTP 401: Bad credentials" }],
+          };
+          throw new GhError("exit status 1", false, JSON.stringify({ hosts }));
+        }
+      }
+      return gh.runGh(args, opts);
+    };
+    const { services, snapshots } = fakeServices([link], { githubPolling: false });
+    const github = createGithubStack({ services: () => services, runGh, fetch: gh.fetch, log: silentLog().log });
+    expect((await github.checkStatus()).authenticated).toBe(false);
+
+    await expect(github.refresh(link)).rejects.toThrow(/not signed in to github\.com.*gh auth login/);
+    expect(authChecks).toBe(2);
+
+    signedOut = false;
+    expect(await github.refresh(link)).toBe(true);
+    expect(authChecks).toBe(3);
+    expect(snapshots.get("l1")).toMatchObject({ title: "PR 7" });
+  });
+
   /** gh signed in, but `gh auth status` can't check the login because `resource`'s limit is used up. */
   function rateLimited(resource: "core" | "graphql") {
     const gh = createFakeGithub();

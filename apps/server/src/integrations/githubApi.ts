@@ -137,12 +137,32 @@ const AuthStatusJson = z.object({
 /** What GitHub answers a token whose API limit ran out (`HTTP 403: API rate limit exceeded for user ID …`). */
 const RATE_LIMIT_TEXT = /rate limit/i;
 
-/** One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit. */
-export type GhAuthAccount = GitHostAccount & { rateLimited: boolean };
+/**
+ * How a failed check starts when GitHub answered it (`HTTP 401: Bad credentials`, `HTTP 403: API rate limit …`). Any
+ * other error, such as `dial tcp …: connection refused` or a DNS failure, means gh never reached the host.
+ */
+const HTTP_ANSWER = /^HTTP \d{3}\b/;
 
 /**
- * Parses `gh auth status --json hosts` into one entry per host: its active (or first signed-in)
- * account. Null when the output isn't that shape, as from a `gh` too old for `--json`.
+ * One host from `gh auth status`: `rateLimited` when no login works but one failed only on the API's rate limit;
+ * `unreachable` when none works or is rate-limited but gh couldn't reach the host to check one (the network is down).
+ */
+export type GhAuthAccount = GitHostAccount & { rateLimited: boolean };
+
+type AuthEntry = { state: string; error?: string | undefined };
+
+function isUnreachable(a: AuthEntry): boolean {
+  if (a.state === "success") return false;
+  if (a.state === "timeout") return true;
+  const error = a.error?.trim() ?? "";
+  return error !== "" && !HTTP_ANSWER.test(error);
+}
+
+/**
+ * Parses `gh auth status --json hosts` into one entry per host: its active (or first signed-in) account. A login gh
+ * couldn't check for want of a network still counts as signed in, marked unreachable: the host never said it was bad,
+ * and treating it as signed out would lock GitHub out until the next check. Null when the output isn't that shape, as
+ * from a `gh` too old for `--json`.
  */
 export function parseGhAuthStatus(stdout: string): GhAuthAccount[] | null {
   let json: unknown;
@@ -157,13 +177,17 @@ export function parseGhAuthStatus(stdout: string): GhAuthAccount[] | null {
     const signedIn = accounts.filter((a) => a.state === "success");
     // gh checks a login by asking the API, so a used-up limit makes it call the token invalid.
     const limited = accounts.filter((a) => a.state !== "success" && RATE_LIMIT_TEXT.test(a.error ?? ""));
-    const account =
-      signedIn.find((a) => a.active) ?? signedIn[0] ?? limited.find((a) => a.active) ?? limited[0] ?? accounts[0];
+    const unreachable = accounts.filter(isUnreachable);
+    const pick = (list: typeof accounts) => list.find((a) => a.active) ?? list[0];
+    const account = pick(signedIn) ?? pick(limited) ?? pick(unreachable) ?? accounts[0];
+    const rateLimited = signedIn.length === 0 && limited.length > 0;
+    const offline = signedIn.length === 0 && !rateLimited && unreachable.length > 0;
     return {
       host: host.toLowerCase(),
       login: account?.login ?? null,
-      authenticated: signedIn.length > 0,
-      rateLimited: signedIn.length === 0 && limited.length > 0,
+      authenticated: signedIn.length > 0 || offline,
+      rateLimited,
+      ...(offline ? { unreachable: true } : {}),
     };
   });
 }

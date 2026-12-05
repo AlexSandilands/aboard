@@ -8,6 +8,8 @@ import { messageOf } from "./util.ts";
 // be sent (ADR 0006).
 
 export const GH_STATUS_INTERVAL_MS = 10 * 60_000;
+/** How soon the status is read again while gh couldn't reach a host: the network is likely back within seconds. */
+export const GH_STATUS_RETRY_MS = 30_000;
 
 const NOT_SIGNED_IN = `gh is not authenticated (run \`${GITHUB_HOST.cli.loginCommand()}\`)`;
 
@@ -20,7 +22,10 @@ export interface GhStatus {
   /** The last status read; the first call starts a check. */
   current(): GitHostStatus;
   check(): Promise<GitHostStatus>;
-  /** The status, read again when older than GH_STATUS_INTERVAL_MS, or once a rate limit it saw has reset. */
+  /**
+   * The status, read again when older than GH_STATUS_INTERVAL_MS (GH_STATUS_RETRY_MS while a host was unreachable), or
+   * once a rate limit it saw has reset.
+   */
   ensure(): Promise<GitHostStatus>;
   /** The hosts gh is signed in to, on the last status read. */
   signedInHosts(): GitHostAccount[];
@@ -97,6 +102,7 @@ export function createGhStatus(runGh: RunGh, opts: { now?: () => number } = {}):
    * (its token may go there, ADR 0006), with the limit and when it resets. When it fails, the login stays signed out.
    */
   const confirmRateLimit = async ({ rateLimited, ...account }: GhAuthAccount): Promise<GitHostAccount> => {
+    // Never set on an unreachable host (parseGhAuthStatus makes them exclusive), which couldn't answer this either.
     if (!rateLimited) return account;
     try {
       const out = await runGh(["api", "rate_limit", "--hostname", account.host], { timeoutMs: 15_000 });
@@ -127,7 +133,8 @@ export function createGhStatus(runGh: RunGh, opts: { now?: () => number } = {}):
     ensure: async () => {
       const at = now();
       const reset = status.accounts.some((a) => a.rateLimit && Date.parse(a.rateLimit.resetAt) <= at);
-      return checkedAt === 0 || reset || at - checkedAt > GH_STATUS_INTERVAL_MS ? check() : status;
+      const maxAge = status.accounts.some((a) => a.unreachable) ? GH_STATUS_RETRY_MS : GH_STATUS_INTERVAL_MS;
+      return checkedAt === 0 || reset || at - checkedAt > maxAge ? check() : status;
     },
     signedInHosts,
     signedInTo: (host) =>

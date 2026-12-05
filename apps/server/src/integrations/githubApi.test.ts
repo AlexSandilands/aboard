@@ -105,7 +105,13 @@ describe("parseGhAuthStatus", () => {
           { state: "success", active: true, host: "github.com", login: "me" },
         ],
         "GHE.Example.com": [
-          { state: "error", active: true, host: "ghe.example.com", login: "work", error: "bad token" },
+          {
+            state: "error",
+            active: true,
+            host: "ghe.example.com",
+            login: "work",
+            error: "HTTP 401: Bad credentials (https://api.ghe.example.com/)",
+          },
         ],
       },
     });
@@ -119,6 +125,45 @@ describe("parseGhAuthStatus", () => {
     const stdout = readFileSync(new URL("./fixtures/gh/auth-status-rate-limited.json", import.meta.url), "utf8");
     expect(parseGhAuthStatus(stdout)).toEqual([
       { host: "github.com", login: "octo", authenticated: false, rateLimited: true },
+    ]);
+  });
+
+  it("keeps a login gh couldn't check for want of a network signed in, marked unreachable", () => {
+    const stdout = readFileSync(new URL("./fixtures/gh/auth-status-unreachable.json", import.meta.url), "utf8");
+    expect(parseGhAuthStatus(stdout)).toEqual([
+      { host: "github.com", login: "octo", authenticated: true, rateLimited: false, unreachable: true },
+    ]);
+  });
+
+  it("treats a timed-out check as unreachable, and an error with no text as signed out", () => {
+    const stdout = JSON.stringify({
+      hosts: {
+        "github.com": [{ state: "timeout", active: true, login: "me" }],
+        "ghe.example.com": [{ state: "error", active: true, login: "work" }],
+      },
+    });
+    expect(parseGhAuthStatus(stdout)).toEqual([
+      { host: "github.com", login: "me", authenticated: true, rateLimited: false, unreachable: true },
+      { host: "ghe.example.com", login: "work", authenticated: false, rateLimited: false },
+    ]);
+  });
+
+  it("prefers a working login, then a rate-limited one, over an unreachable one", () => {
+    const offline = {
+      state: "error",
+      active: true,
+      login: "away",
+      error: "dial tcp: lookup api.github.com: no such host",
+    };
+    const stdout = JSON.stringify({
+      hosts: {
+        "github.com": [offline, { state: "success", active: false, login: "me" }],
+        "ghe.example.com": [offline, { state: "error", login: "limited", error: "HTTP 403: API rate limit exceeded" }],
+      },
+    });
+    expect(parseGhAuthStatus(stdout)).toEqual([
+      { host: "github.com", login: "me", authenticated: true, rateLimited: false },
+      { host: "ghe.example.com", login: "limited", authenticated: false, rateLimited: true },
     ]);
   });
 

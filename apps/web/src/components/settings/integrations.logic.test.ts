@@ -54,6 +54,16 @@ describe("integration dots", () => {
     });
   });
 
+  it("keeps a host gh couldn't reach signed in, with a warning", () => {
+    const account = { host: "github.com", login: "octo", authenticated: true, unreachable: true };
+    expect(gitHostDot(gh({ accounts: [account] }))).toEqual({ tone: "warning", label: "Couldn't reach GitHub" });
+    expect(gitHostAccountRow("github", account)).toEqual({
+      description:
+        "Signed in as octo. Couldn't reach github.com to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.",
+      badge: { variant: "warning", text: "Can't reach github.com" },
+    });
+  });
+
   it("Terminal", () => {
     const info = { error: null } as TerminalInfo;
     expect(terminalDot(info).tone).toBe("success");
