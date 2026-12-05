@@ -16,7 +16,7 @@ that reaches every project.
 ## Decision
 
 - **A run tool may write one thing: a request on the board.** `start_task_session(task, note)` is served on
-  `/mcp/run` to an Orchestrate run only (tool set `orchestrate`), bound to its project the way a PR set is bound to its
+  `/mcp/run` to an Orchestrate run only (then the tool set `orchestrate`, now its board slice), bound to its project the way a PR set is bound to its
   PR: a task elsewhere is refused. It records a request and returns; it starts nothing.
 - **The board decides what runs.** A built-in automation (Task sessions) turns each request into one Autopilot run,
   under the user's switches, Pause all, quiet hours and caps, on the runner and provider the user set. The request's

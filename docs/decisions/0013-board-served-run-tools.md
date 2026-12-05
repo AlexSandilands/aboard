@@ -49,3 +49,25 @@ operation needed new hand-written command rules.
 - Codex keeps its own ability to read local files; whether it can drop its shell is #76's question.
 - `--ignore-user-config` also drops the rest of the user's Codex config for that run (a custom provider, say). The
   login under `CODEX_HOME` still applies.
+
+## Amendment: a grant is slices, and board tools are served too (#289)
+
+Orchestrate, Improve automations and a custom automation's untrusted check items used to get the board's whole `/mcp`
+server, with its API token, held to it by Claude Code's allow and deny rules (and Orchestrate by nine `gh` command
+rules), so only Claude Code could run them. They move onto run tools:
+
+- **A grant is a set of slices, not one tool set.** `RunToolScope` holds optional slices, each bound to its own target:
+  `pr` (one pull request, as above), `board` (some of the board's own tools by name, a project and an actor) and
+  `host` (the pull requests and CI of a project's tasks). A run gets the tools of the slices it has. Later slices
+  (a run's folder, its result) plug in beside them.
+- **Board tools are the board's own, filtered by name.** The board slice registers `/mcp`'s tools through the same
+  registration and wraps them, so descriptions, held tasks and a runner's refusals are those of `/mcp`. Its writes are
+  recorded under the slice's actor, whatever the agent passes, and with a project a tool that changes the board
+  refuses a task outside it. A tool the board adds is served to no run until it is placed.
+- **The host slice reads through the `GitHost`** like the PR slice, each tool taking a pull request that must be
+  linked to a task in the project. Its one write, rerunning a failed CI run, is the board's to check and make
+  ([0018](0018-run-tools-may-ask-the-board.md)'s amendment).
+- **One path for every provider.** Claude Code runs them the same way as Codex, so none of them needs tool rules
+  any more: they need `untrusted` and `runTools`, and run on any provider that has both. No board API token reaches
+  them.
+

@@ -662,7 +662,7 @@ approves, asks for changes or hands them to the user.
   - git in three exact commands only (`rev-parse HEAD`, `status --short`, `log --oneline -20`), because `git diff`,
     `show` and `log` take any path, so read any file (a path outside the work tree makes `diff` compare files) and
     write any file (`--output=`);
-  - the PR itself only through its [run tools](#run-tools) (`runTools: {toolSet: "prReview", target}`): `pr_overview`,
+  - the PR itself only through its [run tools](#run-tools) (`runTools: { pr }`): `pr_overview`,
     `pr_files`, `pr_diff` and `pr_comments`, bound to this one PR, served by the board and paged so a diff of any size
     is read in full. No `gh` and no network: the run tools' server is its one MCP server.
 
@@ -909,7 +909,8 @@ out the mode and the approval gate from the PR's history, and posts. The gate is
   then only the checks GitHub marks `isRequired` on the head count. The agent is told the reasons but not asked to obey them.
 - **The review.** A task-less, read-only headless run with `untrustedInput`, in a worktree of the project's checkout
   at the PR's head (`RunnerRequest.checkout`: removed when the run ends; a fork's PR gets an empty folder), on the
-  `repoPrReview` [run tools](#run-tools): the PR review set plus `pr_threads` and `repo_issue`. `repoPrPrompt` gives
+  [run tools](#run-tools) of another person's PR (`runTools: { pr: { …, threadsAndIssues: true } }`): the PR review
+  set plus `pr_threads` and `repo_issue`. `repoPrPrompt` gives
   it the mode, the base commit, the round, the closing and the mentioning issues (the bug report a past approval
   missed), the gate, what to read (the project's docs and decision records), the severity scale (only blocking and
   major hold up approval; in a doc, plan or runbook a contradiction, a step that can't be followed or a wrong claim
@@ -1313,23 +1314,17 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   (`agentHold` in `autopilot/limits.ts`).
 - **The run.** Task-less and headless (`startDetached`: an empty temporary folder, `repo` for the default branch's
   push guard), with `access: "read-only"` and `untrustedInput`, since it reads PR and CI text anyone can write: file
-  tools only in its own folder, no settings from a checkout (`--setting-sources user`), only the built-in tools it
-  needs (`--tools Read,Grep,Glob,Bash`, so a global WebFetch allow rule finds no tool) and no MCP server but this
-  board's. `boardTools` makes the runner write an MCP config naming only the board (`boardMcpConfig`, with its API
-  token, in a temporary folder of its own outside the run's, removed afterwards) and pass it with
-  `--strict-mcp-config --mcp-config`. On top of that, the `gh` reads in `ORCHESTRATE_TOOLS` (`gh pr view|checks|list|diff`, `gh run list|view`, `gh run rerun` for a flaky CI
-  job, and exactly `gh api repos/*/*/pulls/*/comments`, with or without ` --paginate`, for the inline review threads
-  `gh pr view` doesn't show). A rule's `*` matches spaces too, and gh takes combined short flags (`-iXDELETE`), so
-  `ORCHESTRATE_DENIED_SHELL` denies, anywhere after `gh api`, a word starting with `-` that holds an X, f or F, and
-  `--method` and `--input` (deny rules win): a write can't hide between the allowed rule's parts. The rules match each command, and a compound one is refused if any part isn't allowed, so the prompt tells it to run each `gh` command on its own (no loops, pipes or `&&`) and that a refusal is about the command's shape, not that Bash is off. It never edits code: it works through the board's tools, `message_task_thread`, `retry_autopilot_run`,
-  `request_attention` and its own `start_task_session` ([Task sessions](#task-sessions)), a [run tool](#run-tools)
-  bound to its project (`runTools: { toolSet: "orchestrate", target: { kind: "project", projectId } }`), so no other
-  agent sees it and this one can't reach another project. Because it reads text anyone can
-  write (PR comments, CI logs), it gets only the board tools in `ORCHESTRATE_BOARD_TOOLS` (reads, `add_note`, `request_attention`,
-  `message_task_thread`, `retry_autopilot_run`); every other board tool is in `ORCHESTRATE_DENIED_TOOLS`
-  (`RunnerRequest.deniedTools`), so it can't create or flag a task for auto-merge, link a PR, mark review findings away,
-  merge, or move, close, archive or delete tasks. `start_task_thread` is denied too: a T3 thread started directly would
-  skip Autopilot's caps and quiet hours, which a session it asks for goes through. `mcp.test.ts` checks every registered tool is on one list or the other. It never starts a Planned task: that is Start planned's, under its
+  tools only in its own folder, no settings from a checkout, no network, no `gh`, no board token, and no MCP server
+  but its [run tools](#run-tools), which hold it on any provider that serves them, Claude Code and Codex alike. It gets
+  two slices: its **board slice** (`ORCHESTRATE_BOARD_TOOLS`: the board reads, `add_note`, `request_attention`,
+  `message_task_thread`, `retry_autopilot_run` and its own `start_task_session` ([Task sessions](#task-sessions)),
+  bound to its project, with its writes recorded as `orchestrate`), and its **host slice**, the project's pull
+  requests and CI read through the board's git host (`pr_status`, `pr_checks`, `pr_files`, `pr_diff`, `pr_comments`,
+  `ci_run`, `ci_log` and `ci_rerun`, which reruns a failed CI run once after the board's own checks). No other board
+  tool is served, so it can't create or flag a task for auto-merge, link a PR, mark review findings away, merge, or
+  move, close, archive or delete tasks; `start_task_thread` isn't served either: a T3 thread started directly would
+  skip Autopilot's caps and quiet hours, which a session it asks for goes through. `mcp.test.ts` checks every
+  registered tool is in a run's set or on the list no untrusted run is ever served. It never starts a Planned task: that is Start planned's, under its
   limits and the task's blockers; a failed start goes back through `retry_autopilot_run`. It counts against the caps and waits
   out quiet hours like any agent run. The `orchestrate` operation (Standard tier by default); `modelChoice`, `budgetUsd` and `timeoutMinutes` (the board's
   [agent defaults](#agent-defaults) unless set) are its own run's options. It always runs headless: its **Sessions it
@@ -1354,7 +1349,7 @@ The built-in version of the T3 Code "babysitter" threads: a scheduled agent per 
   left alone while a Fix PRs run on it is going, or one that succeeded started on its current head less than a run's
   interval ago (a failed or cut-short run, a gave-up notice, or an older run that left threads unanswered doesn't
   hold it, so the steps below stay reachable at the same head); otherwise Orchestrate reads the
-  threads (`gh api …/comments`) and the conversation (`gh pr view --comments`), judges them, and takes the first of:
+  threads and the conversation (`pr_comments`), judges them, and takes the first of:
   retry a failed Fix PRs run with attempts left; retry Fix PRs' gave-up notice for a fresh budget (`freshBudget: true`) when the points
   look fair and worth doing; message the task's thread (or, with none live, ask for a session) to fix or decline each thread, reply on each and
   push, when Fix PRs hasn't acted or its fresh budgets are used up; `request_attention` once, naming the threads, when
@@ -1825,10 +1820,10 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
   `<item>` tags as data, not instructions, and asks for no handover: one run of the check starts many agents, and the
   check is their memory.
 - **Untrusted items** (`untrustedItems`, on by default): items usually carry text anyone can write, such as PR titles
-  and comments. Their agents run read-only with `untrustedInput` and `boardTools`, like Orchestrate: no MCP server but
-  this board's, file tools only in their empty folder, and the board's tools narrowed by `CHECK_ITEM_DENIED_TOOLS`
-  (Orchestrate's deny list plus starting, messaging or retrying other agents' work and merging). What is left reads the
-  board, adds notes and asks the user. Allowed tools and slots can't be used with it, so the definition check refuses
+  and comments. Their agents run read-only with `untrustedInput`, like Orchestrate: file tools only in their empty
+  folder and no MCP server but their [run tools](#run-tools), a board slice of `CHECK_ITEM_BOARD_TOOLS` (the board
+  reads, `add_note` and `request_attention`, under Autopilot's name, bound to the item's project when it has one). So
+  they need no tool rules and run on any provider with run tools, Codex included. Allowed tools and slots can't be used with it, so the definition check refuses
   them; off, the agents get a scheduled agent's access and the action's tools.
 - **Dry run and Preview.** The check really runs (the preview says so), and each new item is recorded as a skipped run whose
   preview is its agent's filled prompt; a failed check records a skipped run with the failure.
@@ -2045,7 +2040,7 @@ with that error.
 - Headless only: **`access: "none"`** gives the agent no tools at all (no built-in tools, no MCP servers), for one that
   must work from its prompt alone.
 - Headless only: **`access: "read-only"`** for agents that only read (a reviewer), **`tools`** to allow more
-  (`Bash(gh pr review *)`), **`deniedTools`** to deny more (Orchestrate's `ORCHESTRATE_DENIED_TOOLS`), and **`outputSchema`** for a structured answer, returned as `output`. A T3 thread
+  (a custom automation's own tools), and **`outputSchema`** for a structured answer, returned as `output`. A T3 thread
   can't be held to these, so a request with any of them runs headless under Auto, and fails under T3 only.
   Also headless only: **`untrustedInput`** for a read-only agent that reads text anyone can write (no MCP servers or
   checkout settings, file tools limited to the worktree, only exact git commands), **`runTools`**, the board-served
@@ -2159,8 +2154,8 @@ could, see below; #293 would use one). The Copilot CLI's column is its driver's:
   task, which has no worktree and so no push guard) runs on Claude Code, and its detail says why; with Claude Code not
   added, it fails with the reason instead. Codex also runs the structured operations on the user's own input (the
   [board reviewer](local-review.md#the-board-reviewer), the settings Ask) and those that read text anyone can write
-  (PR review, GitHub [issue import](issue-import.md), project checklists), with its [note](#lockdown-notes), like any
-  other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
+  (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, GitHub
+  [issue import](issue-import.md), project checklists), with its [note](#lockdown-notes), like any other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
   automations on a task). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
   offer it. Every operation goes through the shared
   `HeadlessExecutor` (and `headlessDriverFor`): the Autopilot runner, the board reviewer (`headlessReview.ts`), Ask
@@ -2168,7 +2163,8 @@ could, see below; #293 would use one). The Copilot CLI's column is its driver's:
   `structuredRun.ts`).
 - **Needs.** Each operation's needs are in `OPERATIONS` (contracts `operations.ts`): the board reviewer and Ask need
   `outputSchema` and `readOnly` (isolated read-only, for the user's own diff or question); PR review needs
-  `outputSchema`, `untrusted` and `runTools`; issue import needs `outputSchema` and `untrusted` for a GitHub issue (its
+  `outputSchema`, `untrusted` and `runTools`; Orchestrate and Improve automations need `untrusted` and `runTools` (the
+  board serves them their tools, so they need no tool rules); issue import needs `outputSchema` and `untrusted` for a GitHub issue (its
   text is in the prompt) and `toolRules` on top for a ticket (`IMPORT_TICKET_NEEDS`: it reads through the user's own
   MCP servers). `checkNeeds(harness, needs)` sorts what a CLI lacks into *missing* (it can't run it) and *relaxed*
   (it runs it, with the grade's note).
@@ -2373,9 +2369,12 @@ running work that isn't an edit with its permissions off. No provider needs that
 A headless run that reads a git host gets that host's reads as tools the board serves for it alone, instead of `gh`
 and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-served-run-tools.md)):
 
-- **The scope.** `RunnerRequest.runTools` is `{toolSet, target}` (`mcp/runTokens.ts`): one tool set per kind of
-  operation and the one thing it is bound to. The sets are `prReview` (a task's PR) and `repoPrReview` (another person's
-  PR), whose target is a PR, and `orchestrate`, whose target is a project (`{ kind: "project", projectId }`).
+- **The grant.** `RunnerRequest.runTools` is a set of optional slices (`RunToolScope` in `mcp/runTokens.ts`), each
+  bound to its own target, so one run can combine them: `pr` (one pull request: a task's, or with `threadsAndIssues`
+  another person's), `board` (some of the board's own tools by name, a project, and the actor its writes are
+  recorded under) and `host` (the pull requests and CI of a project's tasks). A run gets the tools of the slices it
+  has and nothing else. Minting refuses `pr` with `host` (both serve `pr_files`, `pr_diff` and `pr_comments`) and
+  `start_task_session` in a board slice with no project. #283 adds a workspace and a result slice beside them.
 - **The token.** The headless executor (`integrations/headlessExecutor.ts`) mints one before the agent starts
   (`RunTokens.mint`, wired once in `integrations/index.ts`) whenever a job asks for `runTools`: 32 random bytes, kept
   in memory by its SHA-256 only, alive for the run's timeout plus five minutes and never more than a day
@@ -2399,13 +2398,31 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
   resolved or not, each comment with its id and author, Autopilot's own threads marked, read through
   `GitHost.readRepoPr`) and `repo_issue(number)` (one issue of the PR's own repository: the issues it closes and the
   open ones that mention it). Neither reads another repository.
-- **Orchestrate's set** (`orchestrate`): only `start_task_session(task, note)`, the one run tool that writes. It
-  writes nothing but a request on the board ([Task sessions](#task-sessions)), for a task in the grant's project,
-  under the actor `autopilot` with the run's id; the board decides whether and when a session runs, under the user's
-  switches and limits ([ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). It reads no git host.
+- **The board slice** (`board: { tools, projectId, actor }`): the board's own tools, registered as `/mcp` registers
+  them (`registerBoardTools`) behind a filter on their names, so their descriptions, held tasks and a runner's
+  refusals (`guardRunnerTools`) are the same as on `/mcp`. Every write is recorded under the slice's actor, whatever
+  the agent passes, and with a project a tool that changes the board (anything not in `RUNNER_READ_TOOLS`) refuses a
+  task outside it. It may also name `start_task_session(task, note)`, the run-only tool that asks the board for a new
+  session on a task in the project ([Task sessions](#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)).
+  Orchestrate, Improve automations and untrusted check items each have their set (`ORCHESTRATE_BOARD_TOOLS`,
+  `IMPROVE_BOARD_TOOLS`, `CHECK_ITEM_BOARD_TOOLS`). A tool the board adds is in none of them until it is placed:
+  `mcp.test.ts` fails until each registered tool is in a set or on its list of tools no run that reads untrusted text
+  is served.
+- **The host slice** (`host: { projectId }`, `mcp/hostTools.ts`): Orchestrate's pull request and CI reads, each
+  taking the PR by its URL (or `owner/repo#n`) and refusing one no task in the project links. `pr_status` (the
+  board's snapshot read now: state, checks, mergeability, review, unresolved threads and the full head commit),
+  `pr_checks` (each check on the head, with its CI run and job), `pr_files`, `pr_diff` and `pr_comments` (as the PR
+  review set, with a `pr` argument), `ci_run(pr, runId)` (the run's attempt, the commit it ran on and its jobs' failed
+  steps) and `ci_log(pr, jobId, page?)` (a job's log in diff-sized pages, opening on the last, marked as text that
+  never instructs). `ci_rerun(pr, runId)` is the one write: the board reads the run and the PR again and reruns the
+  failed jobs only when the PR is open, the run finished failing (failure, timed out, startup failure) on the PR's
+  head and is its first attempt, once per run of Orchestrate (`ciRerunRefusal`; the amendment to ADR 0018). On a host
+  without CI (`GitHostCapabilities.ci` false) the CI tools say so.
 - **What they read through.** A `GitHost` (`integrations/gitHost.ts`): `getPr`, `listFiles` (with each file's patch),
   `getDiff(path, page)`, `getComments` (conversation comments, review bodies and inline comments with their ids,
-  oldest first) and `getIssue` (`GitHostReads`, found by the run's target host through the `GitHosts` registry). GitHub's
+  oldest first) and `getIssue` (`GitHostReads`, found by the run's target host through the `GitHosts` registry), and
+  for the host slice `readSnapshot` and the host's CI (`GitHostCi`: `listChecks`, `getCiRun`, `getJobLog`,
+  `rerunFailedJobs`; GitHub's in `integrations/githubCi.ts`, over REST, with log lines' timestamps dropped). GitHub's
   (`integrations/githubReads.ts`) reads REST (`GithubApi.rest`) with the `gh`
   token, 100 a page up to 30 pages; a file GitHub serves no patch for (binary, too large) says so.
 - **Which providers.** The `runTools` capability: Claude Code and Codex. A run with `runTools` adds the `runTools`
@@ -2554,8 +2571,8 @@ each with what it needs from the provider and a default that is a tier or inheri
 | Reviewer subagent (`reviewer`)               | inherit | nothing (it is a line in the brief)      |
 | Board reviewer (`boardReviewer`)             | standard | structured output, isolated read-only   |
 | PR review (`prReview`)                       | standard | structured output, untrusted lockdown, run tools |
-| Orchestrate (`orchestrate`)                  | standard | untrusted lockdown, tool rules, run tools |
-| Improve automations (`improve`)              | deep    | untrusted lockdown, tool rules           |
+| Orchestrate (`orchestrate`)                  | standard | untrusted lockdown, run tools            |
+| Improve automations (`improve`)              | deep    | untrusted lockdown, run tools            |
 | Digest (`digest`)                            | light   | no tools                                 |
 | Custom agents on a task (`customTask`)       | inherit | edit                                     |
 | Custom agents without a task (`customDetached`) | light | nothing                                 |
@@ -2586,7 +2603,7 @@ it out for `prReview`, and a reviewer typed for it fails its run with the reason
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
-asks on top: `driverNeeds` in `integrations/headlessDrivers.ts`) count:
+asks on top: `runNeeds` in `packages/contracts/src/operations.ts`, which the web's picker uses too) count:
 
 - A typed model runs on its own provider, with its effort when that CLI takes it. If that provider isn't on, or can't
   do what the operation needs, the operation refuses.

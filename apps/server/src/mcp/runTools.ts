@@ -24,9 +24,6 @@ import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, 
 /** The PR slice's tools, in the order they are listed. */
 export const PR_REVIEW_TOOLS = ["pr_overview", "pr_files", "pr_diff", "pr_comments"] as const;
 
-/** The PR slice's tools for another person's PR (`threadsAndIssues`). */
-export const REPO_PR_REVIEW_TOOLS = [...PR_REVIEW_TOOLS, "pr_threads", "repo_issue"] as const;
-
 /** The run-only board tool a board slice with a project may name: asking for a session on a stalled task (ADR 0018). */
 export const START_TASK_SESSION = "start_task_session";
 

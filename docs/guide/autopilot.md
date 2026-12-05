@@ -289,7 +289,8 @@ with its CLI path if it isn't on your PATH, and register the board's MCP server 
 digest with no tools, a run held to tool rules, reading untrusted text fully locked down. Those runs go to Claude Code,
 on the model's Claude Code model (or the CLI's default when it has none), and the run says why; without Claude Code
 added they fail and say what is missing, rather than running somewhere else. Codex can also run the board reviewer and
-the settings Ask, and, if you choose it, PR review and GitHub issue import. For those two the model picker shows a
+the settings Ask, Orchestrate, Improve automations and a custom automation's untrusted check items (the board serves
+those their tools), and, if you choose it, PR review and GitHub issue import. For those two the model picker shows a
 warning: Codex can't keep its file reads inside the checkout, so text in a pull request or issue could make it leak
 local files into what it writes. Autopilot never picks Codex for them on its own, not even through a tier that prefers Codex unless you set that tier
 for PR review or issue import itself, and the run repeats the warning. Antigravity runs task runs, PR fixes and custom
@@ -431,8 +432,9 @@ its work moving, like a T3 Code thread you'd leave watching the board:
 - it lists the pull requests that look ready to merge. It never merges: [Merge ready PRs](#merge-ready-prs) does that;
 - it flags a task under **Needs attention** when only you can decide something.
 
-It works through the board's tools and `gh`, never edits code, and runs only while the project has work going on, so
-an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
+It works through tools the board serves to that run alone: a few of the board's own, and its project's pull requests
+and CI, which the board reads for it. It has no `gh` and no network, so it runs the same on Claude Code and Codex.
+It never edits code, and runs only while the project has work going on, so an idle project costs nothing. Add your own rules in **Extra instructions** (for example, "hold anything that changes
 the board's layout for me to check"): they're added to its prompt and win where they differ. Each run leaves a
 handover for the next, so it remembers what it's waiting on. Switch it on per project or for the board; it counts
 against the agent limits below.

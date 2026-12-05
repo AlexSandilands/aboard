@@ -72,21 +72,25 @@ describe("choicePickerModel", () => {
   });
 
   it("says what each tier resolves to for the operation", () => {
-    const model = choicePickerModel(input({ op: "orchestrate" }));
+    const model = choicePickerModel(input({ op: "digest" }));
     const detail = (key: string) => model.rows.find((r) => r.key === key)?.detail;
-    // Orchestrate needs tool rules, so the deep tier's Codex preference falls to Claude Code.
+    // The digest runs with no tools, which only Claude Code can, so the deep tier's Codex preference falls to it.
     expect(detail("tier:standard")).toBe("Claude Code · sonnet");
     expect(detail("tier:deep")).toBe("Claude Code · default model");
   });
 
   it("greys out a provider that can't do what the operation needs, with the reason", () => {
-    const model = choicePickerModel(input({ op: "orchestrate" }));
+    const model = choicePickerModel(input({ op: "digest" }));
     const codex = model.tabs.find((t) => t.id === "codex")!;
-    expect(codex.disabledReason).toBe("Codex can't follow tool rules of its own, which Orchestrate needs.");
+    expect(codex.disabledReason).toBe("Codex can't run with no tools, which Digest needs.");
     expect(codex.warning).toBeNull();
     expect(codex.notice).toContain("codex isn't scanned");
     expect(codex.settingsTarget).toBe("agents.providers.codex.cli-path");
     expect(choicePickerModel(input({ op: "taskRun" })).tabs.find((t) => t.id === "codex")!.disabledReason).toBeNull();
+    // Served its tools by the board, Orchestrate runs on Codex too.
+    expect(
+      choicePickerModel(input({ op: "orchestrate" })).tabs.find((t) => t.id === "codex")!.disabledReason,
+    ).toBeNull();
   });
 
   it("offers a provider that only partly locks down like any other, marked with its note", () => {
@@ -190,7 +194,7 @@ describe("typedRows", () => {
   });
 
   it("leaves out providers that can't run the operation, and refuses what can't be a model", () => {
-    const model = choicePickerModel(input({ op: "orchestrate" }));
+    const model = choicePickerModel(input({ op: "digest" }));
     expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual(["claude-code"]);
     expect(typedRows(model, "rm -rf", CHOICES_TAB).error).toMatch(/letters, digits/);
   });
@@ -318,9 +322,9 @@ describe("resolvesTo", () => {
   });
 
   it("passes on the resolver's note and its refusal", () => {
-    const deep = settings({ operationModels: { orchestrate: { tier: "deep" } } });
-    expect(resolvesTo("orchestrate", {}, deep).note).toMatch(/prefers Codex/);
-    const refused = resolvesTo("orchestrate", {}, settings({ providers: on("codex") }));
+    const deep = settings({ operationModels: { digest: { tier: "deep" } } });
+    expect(resolvesTo("digest", {}, deep).note).toMatch(/prefers Codex/);
+    const refused = resolvesTo("digest", {}, settings({ providers: on("codex") }));
     expect(refused.ok).toBe(false);
     expect(refused.text).toMatch(/needs a provider that can/);
   });

@@ -101,15 +101,15 @@ how it runs as an automation: [autopilot.md](autopilot.md#automations).
   skill, and which otherwise proposed nothing without saying so. A skill chosen in the `skill` field is read
   (`readSkillBody`) and sent instead; when it can't be, the run fails (`status: failed`) with an error naming the
   skill rather than running without rules.
-- **Tools.** Task-less, headless, read-only, `untrustedInput` + `boardTools`, like Orchestrate, with only the board
-  tools in `IMPROVE_BOARD_TOOLS`: reads, `get_session_transcript`, the three suggestion tools and `request_attention`.
-  Everything else is denied: `IMPROVE_DENIED_TOOLS` is Orchestrate's two lists (which `mcp.test.ts` keeps covering
-  every registered tool) minus the allowed ones, so a new tool is denied until placed. It has no `add_to_backlog`:
+- **Tools.** Task-less, headless, read-only and `untrustedInput`, like Orchestrate, served only the board tools in
+  `IMPROVE_BOARD_TOOLS` as its [run tools](autopilot.md#run-tools)' board slice: reads, `get_session_transcript`, the
+  three suggestion tools and `request_attention`. No other tool is served, so a tool the board adds is out until it is
+  placed (`mcp.test.ts`), and it runs on any provider with run tools, Codex included. It has no `add_to_backlog`:
   it reads transcripts and notes that agents and people wrote, and a task it created could be flagged for Autopilot.
 - **The limits.** The agent is told `maxSuggestions` and `targets`, but a tool can't count or filter, so after the run
   (and also when it fails, times out or runs out of budget) `SuggestionsService.limitRun` holds it to them. The run's
-  board MCP config pins its actor (`RunnerRequest.boardActor`, sent as the actor header `boardMcpConfig` writes; the
-  MCP server records every write of a caller that sends it under that actor, whatever `actor` the agent passes) as
+  board slice pins its actor (`runTools.board.actor`: every write is recorded under it, whatever `actor` the agent
+  passes) as
   `improve-automations:<first 8 of the run id>`, and only the open suggestions under that actor are looked at, so
   another project's run, a custom automation or the user's own session is never touched. It rejects, oldest first,
   those for a kind of target the `targets` setting doesn't allow (`targetAllowed`) and those past the first `max`,
