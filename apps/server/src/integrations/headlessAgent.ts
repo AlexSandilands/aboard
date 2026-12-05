@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { childEnvironment } from "./childEnv.ts";
 import { claudeFailure, readClaudeResult, runClaude } from "./claudeCli.ts";
-import { RUN_SERVER_NAME, type ResultBox } from "../mcp/runTokens.ts";
+import { RUN_SERVER_NAME, type HookSlice, type ResultBox } from "../mcp/runTokens.ts";
 
 // Autopilot's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
 // Unlike the board's reviewer it keeps its session, so the user can resume it with `claude --resume <id>`, and it
@@ -367,6 +367,11 @@ export interface DriverRunJob {
   onSessionId?: (sessionId: string) => void;
   /** Present when the job asked for board-served run tools (`/mcp/run`), minted by the executor for this run. */
   runTools?: MintedRunTools;
+  /**
+   * Mints the token a conversation driver's lockdown hook asks `/mcp/run/hook` with, answering by `slice`, and that
+   * endpoint's URL. The driver revokes it when the run ends. Absent where the board's run tools aren't.
+   */
+  mintHook?: (slice: HookSlice) => { url: string; token: string; revoke: () => void };
 }
 
 /**

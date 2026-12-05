@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { judge, refusalsLine, resolvePath, runPolicy, type ToolRequest } from "./runPolicy.ts";
+import { hookVerdict, judge, refusalsLine, resolvePath, runPolicy, type ToolRequest } from "./runPolicy.ts";
 
 describe("the run permission policy", () => {
   let base = "";
@@ -81,6 +81,30 @@ describe("the run permission policy", () => {
     const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [], tools: [] });
     expect(judge(policy, req("run_command", "execute")).reason).toBe("this run runs no commands");
     expect(judge(policy, req("read_file", "read", join(outside, "s"))).reason).toContain("outside the folders");
+  });
+
+  it("answers the hook ahead of the call: own tools and reads inside go on, the rest is refused", () => {
+    const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [shots], tools: [`${RUN}*`] });
+    const verdict = (name: string, args: Record<string, unknown> = {}) =>
+      hookVerdict(policy, { read_file: "Path" }, { name, args });
+    expect(verdict(`${RUN}git_diff`)).toBeNull();
+    expect(verdict("read_file", { Path: join(repo, "src", "a.ts") })).toBeNull();
+    expect(verdict("read_file", { Path: join(shots, "s.png") })).toBeNull();
+    expect(verdict("read_file", { Path: join(repo, "link-out", "secret.txt") })).toBe(
+      `${join(repo, "link-out", "secret.txt")} is outside the folders this run may read`,
+    );
+    expect(verdict("read_file", { Path: join(base, "repo-evil", "x") })).toMatch(/is outside the folders/);
+    expect(verdict("read_file", { Path: "src/a.ts" })).toBe("give the file's absolute path");
+    expect(verdict("read_file")).toBe("give the file's absolute path");
+    expect(verdict("search_web")).toBe("search_web is turned off in this run");
+    expect(verdict("")).toBe("this tool is turned off in this run");
+    const none = runPolicy({ access: "none", cwd: repo, readDirs: [], tools: [`${RUN}submit_result`] });
+    expect(hookVerdict(none, { read_file: "Path" }, { name: "read_file", args: { Path: join(repo, "a") } })).toBe(
+      "this run reads no files",
+    );
+    expect(hookVerdict(none, {}, { name: `${RUN}git_diff`, args: {} })).toBe(
+      `${RUN}git_diff is turned off in this run`,
+    );
   });
 
   it("names the refusals of a run by tool", () => {

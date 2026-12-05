@@ -74,7 +74,7 @@ export interface GuardOptions {
  * requests from any origin other than this server or the Vite dev server, and, on a runner, any peer that isn't
  * this machine, whether it connected itself or a proxy forwarded it; a Host header alone proves nothing there. It
  * enforces the optional
- * bearer token on /api, /mcp and /events. `/mcp/run` (run tools) is not behind the board's token: a run's own token is
+ * bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
  * the credential, so an agent reading untrusted text never holds the board's.
  *
  * A runner's machine API (`/machine/*`) is what a board on another machine calls. It never answers a browser, and

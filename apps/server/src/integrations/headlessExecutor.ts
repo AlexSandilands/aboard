@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, type AgentHarness } from "@repo/contracts";
-import { RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
+import { RUN_TOKEN_ENV, type HookSlice, type RunToolScope } from "../mcp/runTokens.ts";
 import {
   mcpWaitEnv,
   runHeadlessAgent,
@@ -143,7 +143,9 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     const readDirs = job.readDirs ?? job.input.readDirs ?? [];
     const conversation = driver.run !== undefined && (driver.runs?.(job.input) ?? true);
     const scope = conversation ? withServedTools(driver, job, readDirs) : (job.runTools?.scope ?? null);
-    const tools = scope ? await mintRunTools(job.runTools?.runId ?? randomUUID(), scope, job.timeoutMs) : null;
+    const runId = job.runTools?.runId ?? randomUUID();
+    const tools = scope ? await mintRunTools(runId, scope, job.timeoutMs) : null;
+    const { runTools: minter } = deps;
     let reportedSessionId = false;
     const reportSessionId = job.onSessionId
       ? (id: string) => {
@@ -180,6 +182,15 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           env,
           ...(job.signal ? { signal: job.signal } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
+          ...(minter
+            ? {
+                mintHook: (slice: HookSlice) => {
+                  const minted = minter.mint(runId, { hook: slice }, job.timeoutMs + RUN_TOOLS_GRACE_MS);
+                  // RUN_HOOK_PATH, beside the run's tools.
+                  return { ...minted, url: `${minted.url}/hook` };
+                },
+              }
+            : {}),
           ...(tools
             ? {
                 runTools: {

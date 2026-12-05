@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { BRAND, brandEnv, type PrRef } from "@repo/contracts";
+import type { RunPolicy } from "../integrations/runPolicy.ts";
 
 // The credentials of board-served run tools (docs/decisions/0013-board-served-run-tools.md). A headless run gets a
 // random token bound to the run and its slices; `/mcp/run`, called with it, serves those slices' tools, each bound to its
@@ -65,6 +66,16 @@ export interface ResultSlice {
 }
 
 /**
+ * A conversation driver's lockdown hook (integrations/acp/): the agent's PreToolUse hook asks `/mcp/run/hook` whether a
+ * call may go ahead, and the board answers by this policy. A token with this slice answers nothing else.
+ */
+export interface HookSlice {
+  policy: RunPolicy;
+  /** The agent's tools that read one file, by name, and the argument that names the file. */
+  readTools: Readonly<Record<string, string>>;
+}
+
+/**
  * What a run's tools reach, as slices it may combine: each one it has adds its tools, bound to its own target, and a
  * run with none gets no tools. A slice holds its target, so no tool takes one of its own beyond what the slice allows.
  */
@@ -74,6 +85,7 @@ export interface RunToolScope {
   host?: HostSlice;
   workspace?: WorkspaceSlice;
   result?: ResultSlice;
+  hook?: HookSlice;
 }
 
 /** A live token's grant: what it may read, until when, and the reads its run has already made. */

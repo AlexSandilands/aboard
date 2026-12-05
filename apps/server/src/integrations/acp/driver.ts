@@ -28,9 +28,16 @@ export interface AcpProfile {
   args(configDir: string): string[];
   /**
    * Fills the run's config folder: every tool call asks first, none of the user's own servers or settings load, and a
-   * hook (if the agent has one) refuses ahead of the call what `policy` refuses, so a refusal doesn't end the turn.
+   * hook (if the agent has one) refuses ahead of the call what `policy` refuses, so a refusal doesn't end the turn. The
+   * hook asks the board, at `hook`; prepare checks that it refuses what it must, and throws when it doesn't, so the run
+   * never starts unlocked.
    */
-  prepare(configDir: string, policy: RunPolicy): Promise<void>;
+  prepare(configDir: string, policy: RunPolicy, hook: AcpHook | null): Promise<void>;
+  /**
+   * An agent with a PreToolUse hook: the board answers it (`/mcp/run/hook`) by the run's policy, given the agent's
+   * tools that read one file and the argument that names it.
+   */
+  lockdownHook?: { readTools: Readonly<Record<string, string>> };
   /** The name the agent gives a tool of an MCP server; `*` for the tool gives a prefix that covers all of them. */
   mcpToolName(server: string, tool: string): string;
   /**
@@ -56,6 +63,12 @@ export interface AcpProfile {
   env?(): Record<string, string>;
   /** The error a turn's text reports, for an agent that says it failed in its reply rather than as an error. */
   failureIn?(text: string): string | null;
+}
+
+/** Where the run's lockdown hook asks about a call, and the token it asks with. */
+export interface AcpHook {
+  url: string;
+  token: string;
 }
 
 /** Why a turn that didn't end normally ended, by ACP's StopReason. */
@@ -141,11 +154,20 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
     const configDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-`));
     let workDir: string | null = null;
     let conn: AcpConnection | null = null;
+    let hook: (AcpHook & { revoke: () => void }) | null = null;
     try {
+      if (profile.lockdownHook) {
+        if (!job.mintHook) {
+          throw new Error(
+            `${profile.label}'s lockdown hook asks ${BRAND.name} about each call, and its run tools aren't available here`,
+          );
+        }
+        hook = job.mintHook({ policy, readTools: profile.lockdownHook.readTools });
+      }
       // The agent's own workspace is an empty folder: a checkout's own agent config (hooks that run without asking)
       // is never loaded, and the checkout is reached by absolute path, under the policy.
       workDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-cwd-`));
-      await profile.prepare(configDir, policy);
+      await profile.prepare(configDir, policy, hook && { url: hook.url, token: hook.token });
 
       let sessionId: string | null = null;
       let turnText = "";
@@ -316,6 +338,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         }
       });
     } finally {
+      hook?.revoke();
       if (conn) {
         conn.close();
         // Let it go before its folders are removed (Windows keeps a folder a live process works in).

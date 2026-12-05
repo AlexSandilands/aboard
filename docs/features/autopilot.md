@@ -2387,8 +2387,7 @@ executor sends the rest through `args` and `parse`.
   an empty workspace (`<brand>-acp-cwd-*`) as the session's `cwd`, so a checkout's own `.agents/hooks.json` never
   runs. The checkout is reached by absolute path. The profile writes `{"toolPermission": "strict", "agentMode": ""}`
   to `antigravity-cli/settings.json` (every file, shell and MCP call asks first) and a `PreToolUse` hook to
-  `config/hooks.json` ([The permission policy](#the-permission-policy)). In the desktop app the hook's Node is
-  Electron's, so the agent gets `ELECTRON_RUN_AS_NODE=1`.
+  `config/hooks.json` ([The permission policy](#the-permission-policy)).
 - **The session.** `initialize`, then `session/new` with the run's `/mcp/run` server (`{type: "http", name, url,
   headers: [Authorization: Bearer <token>]}`; never in argv or the environment) and the driver's instructions in
   `_meta.antigravity.systemPrompt.append` (`acpInstructions`): where the checkout is, the extra folders, the folder
@@ -2419,18 +2418,24 @@ executor sends the rest through `args` and `parse`.
 - **No-tools run:** only the result tool.
 - **Paths** are resolved first (`resolvePath`: real path, so `..` and symlinks are gone; a path that doesn't exist
   resolves its nearest existing folder), and "inside" is `path.relative`, so a sibling sharing a name's prefix isn't.
-- **Two layers.** The profile's hook applies the same rules, inlined in a script with the run's roots and tools,
-  before each call: a call it refuses fails with the reason and the agent carries on. It is also the only thing that
+- **Two layers.** The profile's hook applies the same rules before each call. It is a `curl` command that posts the
+  call agy gives it on stdin to `POST /mcp/run/hook` (`RUN_HOOK_PATH`), with a token of its own whose hook slice holds
+  the run's policy (`mintHook` on the driver's job, revoked when the run ends); the board answers with `hookVerdict`:
+  nothing to let the call go on, or a deny decision with the reason. The board answers it, not a script, because the
+  desktop app's server runs on Electron's binary, which is packaged with `runAsNode` off and runs no script; `curl` comes
+  with Linux, macOS and Windows 10 and later. A call it refuses a call it refuses fails with the reason and the agent carries on. It is also the only thing that
   turns off the tools agy never asks about (`search_web`, `schedule`, `send_message`, `ask_question`, the subagent
   tools). What it lets through still asks (`session/request_permission`), and the board's answer (`answerPermission`,
   allow once or reject once) is the boundary. A refused request ends agy's turn, so refusals are counted by tool and
   named in the run's detail (`refusalsLine`), with the calls the hook refused (agy's failed updates that say "tool
   call denied by pre-tool hook", `AcpProfile.hookRefused`).
-- **The hook fails closed.** On agy 1.5.21 (2026-12-05, `acp-hook-failures.jsonl`), a hook that exits 1, one killed at
-  its timeout and one that prints something that isn't JSON each failed the call (`search_web`), and the turn carried
-  on. In the desktop app the hook runs on Electron's binary with `ELECTRON_RUN_AS_NODE=1`, which agy passes on: run
-  that way through agy, it let a `read_file` inside the folder through and refused `search_web`.
-- **A hook that can't run** (Node missing, a crash, a timeout) makes agy fail every call. The run's detail says the
+- **The hook is checked before the run.** On agy 1.5.21 (2026-12-05, `acp-hook-failures.jsonl`), a hook that exits 1,
+  one killed at its timeout and one that prints something that isn't JSON each failed the call (`search_web`), and the
+  turn carried on; but a hook that exits 0 and prints nothing lets every call through. So `prepare` runs the command
+  once, through a shell as agy does, with a `search_web` call (`checkHook`), and the run starts only when it prints a
+  deny decision: no `curl` on PATH, a board it can't reach or a hook that refuses nothing each fail the run with the
+  reason, before the agent is started. `curl -f` fails on an error status, so a revoked or unknown token fails the call.
+- **A hook that can't run** mid-run (the board gone, a timeout) makes agy fail every call. The run's detail says the
   lockdown hook couldn't run, with agy's reason (`AcpProfile.hookBroken`), and so does its error when the run fails.
 - **A backstop.** The driver watches every call's updates. One the policy refuses that completes anyway (a hook that
   let it through, a tool that never asked) stops the agent and fails the run, saying which tool ran, so nothing it

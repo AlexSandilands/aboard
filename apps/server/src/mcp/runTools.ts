@@ -14,6 +14,7 @@ import { registerWorkspaceTools } from "./workspaceTools.ts";
 import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
+import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
 
@@ -34,6 +35,12 @@ export const START_TASK_SESSION = "start_task_session";
  * command line, access log or error message.
  */
 export const RUN_TOOLS_PATH = "/mcp/run";
+
+/**
+ * Where a conversation driver's lockdown hook asks whether a call may go ahead (integrations/acp/): the agent's hook
+ * posts the call to it with a token that has a hook slice, and gets nothing back (go on) or a deny decision.
+ */
+export const RUN_HOOK_PATH = `${RUN_TOOLS_PATH}/hook`;
 
 /**
  * What the run tools read: a git host's reads; the PR in full for the threads of another person's PR; and for the
@@ -419,6 +426,20 @@ export function registerRunMcp(app: Hono, ctx: AppContext): void {
     } finally {
       await server.close();
     }
+  });
+  // Answered here rather than by a script of the hook's own, so it needs no interpreter on the agent's side (the
+  // desktop app's binary can't run one). Anything it can't read is a call with no name, which is refused.
+  app.post(RUN_HOOK_PATH, async (c) => {
+    const token = bearer(c.req.header("authorization"));
+    const hook = (token ? ctx.integrations.runTools.tokens.resolve(token) : null)?.hook;
+    if (!hook) return c.text("This run's hook is not available: its token is missing, unknown or expired.", 401);
+    const body: unknown = await c.req.json().catch(() => null);
+    const call = (body as { toolCall?: { name?: unknown; args?: unknown } } | null)?.toolCall;
+    const reason = hookVerdict(hook.policy, hook.readTools, {
+      name: typeof call?.name === "string" ? call.name : "",
+      args: call?.args && typeof call.args === "object" ? (call.args as Record<string, unknown>) : {},
+    });
+    return reason ? c.json({ decision: "deny", reason: `Refused: ${reason}.` }) : c.body(null, 204);
   });
   const notAllowed = () => rpcError(405, "Method not allowed. This MCP server is stateless; use POST.");
   app.get(RUN_TOOLS_PATH, notAllowed);

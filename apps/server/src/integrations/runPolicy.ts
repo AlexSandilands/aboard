@@ -99,6 +99,36 @@ export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
   return { allow: false, reason: `${request.tool} isn't one of this run's tools` };
 }
 
+/** A call as an agent's PreToolUse hook gets it: the tool's name and its arguments. */
+export interface HookCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * The hook's answer to a call, before the agent makes it: null lets it go on (to the permission request, which
+ * judge() answers), a reason refuses it. The run's own tools go on; a read goes on only for an absolute path inside the
+ * run's folders, resolved; anything else is refused, the tools that never ask for permission included.
+ */
+export function hookVerdict(
+  policy: RunPolicy,
+  readTools: Readonly<Record<string, string>>,
+  call: HookCall,
+): string | null {
+  const { name } = call;
+  if (name && namesTool(policy.tools, name)) return null;
+  if (name && Object.hasOwn(readTools, name)) {
+    const path = call.args[readTools[name]!];
+    if (policy.readRoots.length === 0) return "this run reads no files";
+    if (typeof path !== "string" || !isAbsolute(path)) return "give the file's absolute path";
+    const real = resolvePath(path);
+    return policy.readRoots.some((root) => isInside(root, real))
+      ? null
+      : `${path} is outside the folders this run may read`;
+  }
+  return `${name || "this tool"} is turned off in this run`;
+}
+
 /** A short line naming the refusals of a run, by tool, or null when there were none: for the run's detail. */
 export function refusalsLine(label: string, refused: ReadonlyMap<string, number>): string | null {
   if (refused.size === 0) return null;

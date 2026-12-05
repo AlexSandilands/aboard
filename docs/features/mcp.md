@@ -233,7 +233,9 @@ them, and a run gets no board tool its board slice doesn't name. Two slices the 
 refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
 `git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
 `mcp/workspaceTools.ts`) and the result slice (`submit_result`, whose input schema is the run's output schema;
-`mcp/resultTool.ts`). See [autopilot.md](autopilot.md#folder-tools). A run tool's schema has no regex pattern with a
+`mcp/resultTool.ts`). A hook slice answers nothing over MCP: it is the run's policy, which `POST /mcp/run/hook` answers
+an ACP agent's lockdown hook by ([autopilot.md](autopilot.md#the-permission-policy)). See
+[autopilot.md](autopilot.md#folder-tools). A run tool's schema has no regex pattern with a
 lookaround or backreference: agy compiles patterns with Go's RE2 and refuses the whole server over one it can't.
 Their descriptions follow the rules below, and the prompts that use them (`reviewPrompt`, `repoPrPrompt` for other
 people's PRs, `orchestratePrompt`) are the places that tell agents about them. See

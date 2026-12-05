@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BRAND } from "@repo/contracts";
 import {
@@ -17,7 +19,7 @@ import { antigravityDriver } from "../headlessDrivers.ts";
 import { runPolicy } from "../runPolicy.ts";
 import { antigravityAcpProfile } from "./antigravity.ts";
 import { answerPermission } from "./driver.ts";
-import { createHeadlessExecutor, type HeadlessExecutor } from "../headlessExecutor.ts";
+import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
 
 // The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
 // speaks ACP as agy 1.5.21 does (test/fakeAcpAgent.ts).
@@ -717,6 +719,72 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     const named = { toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" }, options };
     expect(answerPermission(named, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
       outcome: { outcome: "selected", optionId: "allow" },
+    });
+  });
+
+  describe("the lockdown hook's check", () => {
+    /** Runs a job whose hook asks `hookUrl` (the run's tools are the real ones); returns the error and the agent's log. */
+    async function runWithHookAt(hookUrl: string) {
+      const log = join(base, `log-${++n}.jsonl`);
+      const minter: RunToolsMinter = {
+        mint: (runId, scope, ttlMs) => {
+          const minted = server.minter.mint(runId, scope, ttlMs);
+          return scope.hook ? { ...minted, url: hookUrl.replace(/\/hook$/, "") } : minted;
+        },
+      };
+      const error = await createHeadlessExecutor({ runTools: minter })
+        .run(antigravityDriver, {
+          cli: agent.cli,
+          cwd: repo,
+          prompt: "x",
+          input: input(),
+          timeoutMs: 20_000,
+          env: fakeAcpEnv({ turns: [[{ say: "ok" }]] }, log),
+        })
+        .then(
+          () => null,
+          (e: unknown) => e as Error,
+        );
+      return { error, log: readLog(log) };
+    }
+
+    it("refuses to start when the hook lets everything through (exits 0 and prints nothing)", async () => {
+      const silent = new Hono().post("*", (c) => c.body(null, 204));
+      const stub = await new Promise<{ port: number; close: () => void }>((resolve) => {
+        const s = serve({ fetch: silent.fetch, port: 0, hostname: "127.0.0.1" }, (info) =>
+          resolve({ port: info.port, close: () => s.close() }),
+        );
+      });
+      try {
+        const { error, log } = await runWithHookAt(`http://127.0.0.1:${stub.port}/mcp/run/hook`);
+        expect(error?.message).toBe(
+          "Antigravity didn't start: its lockdown hook let through a call it must refuse (search_web)",
+        );
+        expect(events(log, "start")).toEqual([]);
+      } finally {
+        stub.close();
+      }
+    });
+
+    it("refuses to start when the hook can't reach the board", async () => {
+      const { error, log } = await runWithHookAt("http://127.0.0.1:9/mcp/run/hook");
+      expect(error?.message).toMatch(/^Antigravity didn't start: its lockdown hook failed its check \(exit \d+/);
+      expect(events(log, "start")).toEqual([]);
+    });
+
+    it("revokes the hook's token when the run ends, and answers no token without a hook slice", async () => {
+      const before = server.tokens.size();
+      await runPlan({ turns: [[{ say: "ok" }]] });
+      expect(server.tokens.size()).toBe(before);
+      const { token } = server.tokens.mint("r", {}, 60_000);
+      const url = server.minter.mint("r", {}, 60_000).url;
+      const res = await fetch(`${url}/hook`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ toolCall: { name: `${RUN}git_diff`, args: {} } }),
+      });
+      expect(res.status).toBe(401);
+      server.tokens.revokeRun("r");
     });
   });
 
