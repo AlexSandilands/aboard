@@ -50,7 +50,7 @@ import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./mergeTaskPr.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
-import type { RunImport } from "./headlessImport.ts";
+import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import { createMachineClient } from "./machineClient.ts";
@@ -140,7 +140,7 @@ export interface IntegrationOverrides {
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
   runImport?: RunImport;
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[]>;
+  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
   /** The MCP servers in a provider's CLI, for a ticket import (listUserMcpServers); null when it can't say. */
   listUserMcpServers?: (provider: AgentHarness, cli: string | null) => Promise<string[] | null>;
   /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
@@ -234,11 +234,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
-          return {
-            url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`,
-            token,
-            revoke,
-          };
+          return { url: `http://127.0.0.1:${deps.config.port}${RUN_TOOLS_PATH}`, token, revoke };
         },
       },
       ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
@@ -246,10 +242,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     });
   const isRunner = deps.config.role === "runner";
   /** This server as a link made on it names it, on a runner. */
-  const thisMachine = () => ({
-    id: deps.config.instanceId,
-    name: deps.services().settings.get().machineName,
-  });
+  const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
     bus: deps.bus,
@@ -297,11 +290,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const listUserMcp =
     overrides.listUserMcpServers ??
     ((provider: AgentHarness, cli: string | null) =>
-      listUserMcpServers(provider, {
-        cli,
-        cwd: tmpdir(),
-        userHome: deps.config.userHome,
-      }));
+      listUserMcpServers(provider, { cli, cwd: tmpdir(), userHome: deps.config.userHome }));
   const userMcpLists = new Map<AgentHarness, { at: number; list: Promise<string[] | null> }>();
   const userMcpServersOf = (provider: AgentHarness): Promise<string[] | null> => {
     const kept = userMcpLists.get(provider);
@@ -369,11 +358,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     userHome: deps.config.userHome,
     machineId: deps.config.instanceId,
     always: deps.config.role === "runner",
-    ...(isRunner
-      ? {}
-      : {
-          movedAway: (link: Extract<TaskLink, { kind: "agent_session" }>) => sessionMovedAway(link),
-        }),
+    ...(isRunner ? {} : { movedAway: (link: Extract<TaskLink, { kind: "agent_session" }>) => sessionMovedAway(link) }),
     machine: (instanceId) => {
       const record = deps.services().machines.byInstance(instanceId);
       return record ? { id: record.id, name: record.name, routes: record.routes } : null;
@@ -490,10 +475,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       executor: headless,
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
       sessionLinked: refreshSession,
-      boardMcp: () => ({
-        url: `http://127.0.0.1:${deps.config.port}/mcp`,
-        token: deps.config.token ?? null,
-      }),
+      boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       ...(isRunner ? { machine: thisMachine } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
@@ -607,10 +589,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     secrets: machineSecrets,
     client: createMachineClient({
       secrets: machineSecrets,
-      board: () => ({
-        instanceId: deps.config.instanceId,
-        name: deps.services().settings.get().machineName,
-      }),
+      board: () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName }),
       ...(overrides.machines?.fetch ? { fetch: overrides.machines.fetch } : {}),
       ...(overrides.machines?.resolve ? { resolve: overrides.machines.resolve } : {}),
     }),

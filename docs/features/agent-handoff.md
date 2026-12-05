@@ -20,11 +20,11 @@ This direction works with any MCP-capable harness and needs no configuration on 
 **Board → agent: a hand-off.** Starting a session is the harness's job, so the board can only help in a
 harness-specific way. It offers two levels:
 
-| Hand-off                                                        | Works with                                 | What the board does                                                                                                                              | What you do                                                                                   |
-| --------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| **Copy prompt**                                                 | Any harness with the MCP server registered | Copies a ready-to-paste prompt                                                                                                                   | Open a session, paste, send                                                                   |
-| **New T3 Code thread**                                          | T3 Code, with a token set                  | Creates the T3 thread, starts the agent and links the thread to the task                                                                         | Pick model and workspace, press Send                                                          |
-| **New Claude Code / Codex / Copilot CLI / Antigravity session** | The CLI installed (PATH or Settings)       | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
+| Hand-off | Works with | What the board does | What you do |
+|---|---|---|---|
+| **Copy prompt** | Any harness with the MCP server registered | Copies a ready-to-paste prompt | Open a session, paste, send |
+| **New T3 Code thread** | T3 Code, with a token set | Creates the T3 thread, starts the agent and links the thread to the task | Pick model and workspace, press Send |
+| **New Claude Code / Codex / Copilot CLI / Antigravity session** | The CLI installed (PATH or Settings) | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
 
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
@@ -162,7 +162,7 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
   **Runs on**. Autopilot uses the same rule, under an automation's own Model setting
   ([autopilot.md](autopilot.md#models)).
 - **Copied work prompts** get one line: `Suggested model: standard (Sonnet 5.5, medium effort): <reason>.
-Switch your session's model if it differs.` The tier is named by its description, else its T3 label, else
+  Switch your session's model if it differs.` The tier is named by its description, else its T3 label, else
   just the tier (`suggestedModelLine`).
 - **The T3 launch dialog** starts a work launch on the task's model's T3 model (a label's custom model, else the
   tier's), and shows it under the composer (`T3LaunchSuggestion`: its name, and whether a label or the tier picked
@@ -364,11 +364,11 @@ or "T3 Code's protocol may have changed"). The copy-prompt hand-off keeps workin
 
 The workspace and branch choices map to T3's `workspaceStrategy`:
 
-| You choose                                                       | T3 does                                                                                                                                                                                                              |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New worktree, from branch X                                      | Creates a new worktree on a new `t3/xxxx` branch based on X. T3 renames the branch after the first message. With "start new worktrees from origin" on, a local X starts from `origin/X`; a remote ref is used as is. |
-| A branch that already has its own worktree, or Previous worktree | Runs the thread in that existing worktree folder. The workspace reads "Task worktree" when the branch is one of the task's, else "Current worktree".                                                                 |
-| Current checkout                                                 | Runs the thread in the project folder on whatever branch is checked out.                                                                                                                                             |
+| You choose | T3 does |
+|---|---|
+| New worktree, from branch X | Creates a new worktree on a new `t3/xxxx` branch based on X. T3 renames the branch after the first message. With "start new worktrees from origin" on, a local X starts from `origin/X`; a remote ref is used as is. |
+| A branch that already has its own worktree, or Previous worktree | Runs the thread in that existing worktree folder. The workspace reads "Task worktree" when the branch is one of the task's, else "Current worktree". |
+| Current checkout | Runs the thread in the project folder on whatever branch is checked out. |
 
 #### The task's branches
 
@@ -409,15 +409,15 @@ Codex, Copilot CLI or Antigravity session on a task, through the launch dialog f
 **What one holds** (`CustomHandoff` in `packages/contracts/src/schemas.ts`; the list is the `customHandoffs` setting,
 20 at most, in menu order, replaced whole on a save and included in backups):
 
-| Field        | Meaning                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | Its name in the menu                                                                                                         |
-| `target`     | What it starts: `t3-code`, `claude-code`, `codex`, `copilot-cli` or `antigravity` (the `HandoffTarget` of the menu switches) |
-| `prompt`     | The first message, with placeholders                                                                                         |
-| `workspace`  | `new_worktree`, `task_worktree` or `current` (the project's checkout)                                                        |
-| `skipDialog` | Start at once instead of opening the dialog                                                                                  |
-| `model`      | A `ModelChoice`; `inherit` runs each task on what a plain launch of it would                                                 |
-| `projectIds` | The projects whose tasks offer it; null is every project                                                                     |
+| Field | Meaning |
+|---|---|
+| `name` | Its name in the menu |
+| `target` | What it starts: `t3-code`, `claude-code`, `codex`, `copilot-cli` or `antigravity` (the `HandoffTarget` of the menu switches) |
+| `prompt` | The first message, with placeholders |
+| `workspace` | `new_worktree`, `task_worktree` or `current` (the project's checkout) |
+| `skipDialog` | Start at once instead of opening the dialog |
+| `model` | A `ModelChoice`; `inherit` runs each task on what a plain launch of it would |
+| `projectIds` | The projects whose tasks offer it; null is every project |
 
 **The prompt** (`renderCustomHandoffPrompt` in `packages/contracts/src/customHandoffs.ts`, used by the dialogs and by
 the server alike):
@@ -500,12 +500,12 @@ The REST route, the `link` tool and the `links` of `add_to_backlog`, `create_tas
 (`T3Integration.resolveThread`), which asks the live shell whether the thread exists (exact ID, archived
 threads included):
 
-| T3                                   | Result                                                                                                                                 |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected, thread exists             | Linked in the detected environment                                                                                                     |
-| Connected, no such thread            | Rejected: "No T3 Code thread with ID …"                                                                                                |
-| Detected but unpaired or unreachable | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`)                               |
-| Not detected                         | A bare ID is rejected (when creating a task, the task is still made and the result says it wasn't linked); a browser URL is just a URL |
+| T3 | Result |
+|---|---|
+| Connected, thread exists | Linked in the detected environment |
+| Connected, no such thread | Rejected: "No T3 Code thread with ID …" |
+| Detected but unpaired or unreachable | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
+| Not detected | A bare ID is rejected (when creating a task, the task is still made and the result says it wasn't linked); a browser URL is just a URL |
 
 ## Thread usage
 
@@ -545,12 +545,12 @@ choice, warn which folder will change, and refuse when the folder has uncommitte
 
 For starting T3 threads:
 
-| Option                                            | Starts the agent?            | Why not chosen                                                                                                                                                               |
-| ------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deep link `t3code://new?prompt=…&repo=owner/name` | No, it only fills in a draft | You still press Send in T3, and T3 picks the project by GitHub repo rather than by project id. No token needed, so it would suit a lighter, read-only integration.           |
-| T3's MCP server (`/mcp`, tool `t3_thread_launch`) | Yes                          | Only accepts OAuth MCP-client sessions, which need a browser or pairing-code approval. CLI tokens are rejected.                                                              |
-| A T3 scheduled task with a webhook trigger        | Yes                          | One-time setup over the same WebSocket, then a plain HTTP POST per launch. It adds a hidden scheduled task in T3 and gives less control over model and workspace per launch. |
-| WebSocket `orchestration.launchThread`            | Yes                          | **Chosen.** One request, full control over model, mode and workspace, and the thread id comes back so the board can link it immediately.                                     |
+| Option | Starts the agent? | Why not chosen |
+|---|---|---|
+| Deep link `t3code://new?prompt=…&repo=owner/name` | No, it only fills in a draft | You still press Send in T3, and T3 picks the project by GitHub repo rather than by project id. No token needed, so it would suit a lighter, read-only integration. |
+| T3's MCP server (`/mcp`, tool `t3_thread_launch`) | Yes | Only accepts OAuth MCP-client sessions, which need a browser or pairing-code approval. CLI tokens are rejected. |
+| A T3 scheduled task with a webhook trigger | Yes | One-time setup over the same WebSocket, then a plain HTTP POST per launch. It adds a hidden scheduled task in T3 and gives less control over model and workspace per launch. |
+| WebSocket `orchestration.launchThread` | Yes | **Chosen.** One request, full control over model, mode and workspace, and the thread id comes back so the board can link it immediately. |
 
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
@@ -560,22 +560,22 @@ the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-thre
 
 ## Code map
 
-| File                                                                                                         | What it does                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/handoff.ts`                                                                          | The hand-off prompts (`taskHandoffPrompt`: work, plan, orchestrate, subagent), the suggested model line and the default mode                                                                                                                                          |
-| `packages/contracts/src/customHandoffs.ts`                                                                   | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning (tested); the schema is in `schemas.ts`                                                                                                         |
-| `apps/server/src/integrations/customHandoff.ts`                                                              | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested)                                                                                                                                                                                     |
-| `packages/contracts/src/planPrompt.ts`                                                                       | Plan tasks: the built-in planning skill, `planTasksPrompt` and its short CLI prompt, which tasks can be planned, the launch inputs                                                                                                                                    |
-| `apps/server/src/services/planning.ts`                                                                       | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill                                                                                                                                                                           |
-| `packages/contracts/src/modelTiers.ts`                                                                       | Model tiers, the task's `suggestedModel` and the tier settings                                                                                                                                                                                                        |
-| `packages/contracts/src/modelProfiles.ts`                                                                    | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested)                                                                                                                                             |
-| `packages/contracts/src/t3Launch.ts`                                                                         | Launch options and launch input schemas, runtime modes and clamping, the default base ref                                                                                                                                                                             |
-| `apps/server/src/integrations/t3Rpc.ts`                                                                      | Minimal Effect-RPC client: ticket, socket, request/Exit frames, error mapping                                                                                                                                                                                         |
-| `apps/server/src/integrations/t3Launch.ts`                                                                   | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`)                                                                                   |
-| `apps/server/src/integrations/t3.ts`                                                                         | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics                                                                                                                     |
-| `packages/contracts/src/taskBranches.ts`                                                                     | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions)                                                                                                                                                                                     |
-| `apps/server/src/integrations/taskBranches.ts`                                                               | Sessions' branches and each branch's worktree from `git worktree list`; `findWorktree` checks an `existing_worktree` launch                                                                                                                                           |
-| `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested)                                                                                                                                                     |
-| `apps/web/src/components/handoff/`                                                                           | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
-| `apps/web/src/components/board/boardSelection.logic.ts`                                                      | Ctrl/⌘-click picking of cards, and which of them a planning session can take                                                                                                                                                                                          |
-| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts`                           | Settings → Agents → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested)                                                                                                                                                      |
+| File | What it does |
+|---|---|
+| `packages/contracts/src/handoff.ts` | The hand-off prompts (`taskHandoffPrompt`: work, plan, orchestrate, subagent), the suggested model line and the default mode |
+| `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning (tested); the schema is in `schemas.ts` |
+| `apps/server/src/integrations/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested) |
+| `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt` and its short CLI prompt, which tasks can be planned, the launch inputs |
+| `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
+| `packages/contracts/src/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
+| `packages/contracts/src/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
+| `packages/contracts/src/t3Launch.ts` | Launch options and launch input schemas, runtime modes and clamping, the default base ref |
+| `apps/server/src/integrations/t3Rpc.ts` | Minimal Effect-RPC client: ticket, socket, request/Exit frames, error mapping |
+| `apps/server/src/integrations/t3Launch.ts` | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`) |
+| `apps/server/src/integrations/t3.ts` | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics |
+| `packages/contracts/src/taskBranches.ts` | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions) |
+| `apps/server/src/integrations/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`; `findWorktree` checks an `existing_worktree` launch |
+| `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
+| `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
+| `apps/web/src/components/board/boardSelection.logic.ts` | Ctrl/⌘-click picking of cards, and which of them a planning session can take |
+| `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Agents → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested) |

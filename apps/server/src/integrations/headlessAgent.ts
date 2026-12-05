@@ -177,11 +177,7 @@ export function boardMcpConfig(url: string, token: string | null, actor?: string
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(actor ? { [ACTOR_HEADER]: actor } : {}),
   };
-  const server = {
-    type: "http",
-    url,
-    ...(Object.keys(headers).length > 0 ? { headers } : {}),
-  };
+  const server = { type: "http", url, ...(Object.keys(headers).length > 0 ? { headers } : {}) };
   return JSON.stringify({ mcpServers: { [BRAND.id]: server } });
 }
 
@@ -191,13 +187,7 @@ export function boardMcpConfig(url: string, token: string | null, actor?: string
  */
 export function runToolsMcpConfig(url: string, token: string): string {
   return JSON.stringify({
-    mcpServers: {
-      [RUN_SERVER_NAME]: {
-        type: "http",
-        url,
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    },
+    mcpServers: { [RUN_SERVER_NAME]: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } },
   });
 }
 
@@ -210,9 +200,7 @@ export function runToolsMcpConfig(url: string, token: string): string {
  * the board's local servers, so waiting costs it nothing.
  */
 export function mcpWaitEnv(
-  input: Pick<AgentArgsInput, "access" | "untrusted" | "tools"> & {
-    runTools?: boolean | undefined;
-  },
+  input: Pick<AgentArgsInput, "access" | "untrusted" | "tools"> & { runTools?: boolean | undefined },
 ): Record<string, string> {
   if (input.access === "none") return {};
   if (input.runTools) return { MCP_CONNECTION_NONBLOCKING: "false" };
@@ -391,11 +379,7 @@ export interface DriverRunJob {
    * Mints the token a conversation driver's lockdown hook asks `/mcp/run/hook` with, answering by `slice`, and that
    * endpoint's URL. The driver revokes it when the run ends. Absent where the board's run tools aren't.
    */
-  mintHook?: (slice: HookSlice) => {
-    url: string;
-    token: string;
-    revoke: () => void;
-  };
+  mintHook?: (slice: HookSlice) => { url: string; token: string; revoke: () => void };
 }
 
 /**
@@ -463,7 +447,4 @@ export type RunAgent = (job: AgentJob) => Promise<string>;
 
 export const runHeadlessAgent: RunAgent = (job) =>
   // A missing credential must fail the push instead of waiting for input nobody will type.
-  runClaude({
-    ...job,
-    env: childEnvironment({ ...job.env, GIT_TERMINAL_PROMPT: "0" }),
-  });
+  runClaude({ ...job, env: childEnvironment({ ...job.env, GIT_TERMINAL_PROMPT: "0" }) });

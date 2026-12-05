@@ -24,56 +24,28 @@ export const REQUEST_SHAPES = {
     where: "Start planned tasks and task sessions, run headless",
     shape: { access: "edit" },
   },
-  prFix: {
-    operation: "prFix",
-    where: "Fix PRs (autopilot/automations/fixPrs.ts)",
-    shape: { access: "edit" },
-  },
+  prFix: { operation: "prFix", where: "Fix PRs (autopilot/automations/fixPrs.ts)", shape: { access: "edit" } },
   prReview: {
     operation: "prReview",
     where: "Review PRs (autopilot/automations/reviewPrs.ts)",
-    shape: {
-      access: "read-only",
-      untrusted: true,
-      runTools: true,
-      outputSchema: true,
-    },
+    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   repoPrReview: {
     operation: "prReview",
     where: "Review a repository's PRs (autopilot/automations/repoPrs.ts)",
-    shape: {
-      access: "read-only",
-      untrusted: true,
-      runTools: true,
-      outputSchema: true,
-    },
+    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   orchestrate: {
     operation: "orchestrate",
     where: "Orchestrate (autopilot/automations/orchestrate.ts)",
-    shape: {
-      access: "read-only",
-      untrusted: true,
-      runTools: true,
-      outputSchema: true,
-    },
+    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   improve: {
     operation: "improve",
     where: "Improve automations (autopilot/automations/improveAutomations.ts)",
-    shape: {
-      access: "read-only",
-      untrusted: true,
-      runTools: true,
-      outputSchema: true,
-    },
+    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
-  digest: {
-    operation: "digest",
-    where: "The digest (autopilot/digest.ts)",
-    shape: { access: "none" },
-  },
+  digest: { operation: "digest", where: "The digest (autopilot/digest.ts)", shape: { access: "none" } },
   customTask: {
     operation: "customTask",
     where: "A custom automation's agent on a task (autopilot/custom.ts)",
@@ -117,13 +89,7 @@ export const REQUEST_SHAPES = {
   ticketImport: {
     operation: "issueImport",
     where: "Importing a ticket through the user's MCP servers (integrations/headlessImport.ts)",
-    shape: {
-      access: "read-only",
-      untrusted: true,
-      outputSchema: true,
-      tools: [USER_TOOL],
-      deniedTools: [USER_TOOL],
-    },
+    shape: { access: "read-only", untrusted: true, outputSchema: true, tools: [USER_TOOL], deniedTools: [USER_TOOL] },
   },
   ask: {
     operation: "ask",
@@ -138,12 +104,7 @@ export const REQUEST_SHAPES = {
   projectChecklist: {
     operation: "projectChecklist",
     where: "Generating a project's checklist (integrations/projectChecklist.ts)",
-    shape: {
-      access: "read-only",
-      isolated: true,
-      untrusted: true,
-      outputSchema: true,
-    },
+    shape: { access: "read-only", isolated: true, untrusted: true, outputSchema: true },
   },
 } as const satisfies Record<string, RequestShape>;
 

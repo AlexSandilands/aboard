@@ -11,11 +11,11 @@ and task; `get_task` prints one line of it for agents.
 Usage is read only for sessions and threads linked to a task, and for the board's own headless runs. Nothing else on
 disk is read. Each stored row says where it came from (`source`):
 
-| Source       | What                                                                                                                                                                                                                                                                          |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transcript` | Claude Code: `<claudeDir>/projects/<folder>/<id>.jsonl` and `<id>/subagents/*.jsonl` (subagents count toward the session). Codex: `rollout-*-<id>.jsonl` in `$CODEX_HOME/sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`.                                       |
-| `t3_turn`    | A T3 Code thread's per-turn usage (`GET /api/orchestration/threads/:id`), for each provider thread behind it that has no transcript here: a remote T3, a cleaned-up file, or a driver the board has no reader for (OpenCode, ACP agents).                                     |
-| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Autopilot runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost. |
+| Source       | What                                                                                                                                                                                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transcript` | Claude Code: `<claudeDir>/projects/<folder>/<id>.jsonl` and `<id>/subagents/*.jsonl` (subagents count toward the session). Codex: `rollout-*-<id>.jsonl` in `$CODEX_HOME/sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`.                                                                            |
+| `t3_turn`    | A T3 Code thread's per-turn usage (`GET /api/orchestration/threads/:id`), for each provider thread behind it that has no transcript here: a remote T3, a cleaned-up file, or a driver the board has no reader for (OpenCode, ACP agents).                                                                                |
+| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Autopilot runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost.                                                                            |
 
 A session is counted from one source only. A transcript wins: reading one drops any run rows stored for the same
 session, and a run whose session has a transcript is read from the transcript instead of its output.
@@ -181,20 +181,20 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
 
 ## Code map
 
-| What                                         | Where                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Types, price table, estimate, LiteLLM parser | `packages/contracts/src/usage.ts`, `modelPricing.ts`                                                    |
-| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/modelPrices.ts`; routes in `http/routes/system.ts`                        |
-| Settings row                                 | `apps/web/src/components/settings/ModelPricesSection.tsx`                                               |
-| Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`                       |
-| Incremental file reading                     | `apps/server/src/integrations/usageFiles.ts`                                                            |
-| Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts`                             |
-| Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                                     |
+| What                                         | Where                                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Types, price table, estimate, LiteLLM parser | `packages/contracts/src/usage.ts`, `modelPricing.ts`                                     |
+| Fetching LiteLLM's list, its cache, status   | `apps/server/src/integrations/modelPrices.ts`; routes in `http/routes/system.ts`         |
+| Settings row                                 | `apps/web/src/components/settings/ModelPricesSection.tsx`                                |
+| Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`        |
+| Incremental file reading                     | `apps/server/src/integrations/usageFiles.ts`                                             |
+| Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts`              |
+| Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
-| Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                                      |
-| Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_activity`'s Spend in `services/activity.ts`                 |
-| Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                                           |
-| `get_task` line                              | `apps/server/src/mcp/format.ts` (`usageLine`)                                                           |
-| Panel section                                | `apps/web/src/components/task/UsageSection.tsx`, `usage.logic.ts`                                       |
-| Stats section                                | `apps/web/src/components/stats/StatsPage.tsx` (Tokens & cost)                                           |
-| Sandbox data                                 | `apps/server/src/dev/usageSeed.ts` (stats scenario; `seedModelPrices` for every seed)                   |
+| Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
+| Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_activity`'s Spend in `services/activity.ts`  |
+| Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                            |
+| `get_task` line                              | `apps/server/src/mcp/format.ts` (`usageLine`)                                            |
+| Panel section                                | `apps/web/src/components/task/UsageSection.tsx`, `usage.logic.ts`                        |
+| Stats section                                | `apps/web/src/components/stats/StatsPage.tsx` (Tokens & cost)                            |
+| Sandbox data                                 | `apps/server/src/dev/usageSeed.ts` (stats scenario; `seedModelPrices` for every seed)    |

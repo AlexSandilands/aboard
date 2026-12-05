@@ -24,10 +24,7 @@ import {
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
-const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({
-  tone,
-  label,
-});
+const dot = (tone: IntegrationTone, label: string): IntegrationDot => ({ tone, label });
 
 /** T3 Code: green once a saved token connects, amber when something is wrong, grey when it isn't set up. */
 export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
@@ -296,11 +293,7 @@ export function mcpProviderState(settings: Pick<AppSettings, "providers" | "mcpP
   }
   const label = PROVIDERS[choice.provider].label;
   if (!on.includes(choice.provider)) {
-    return {
-      provider: choice.provider,
-      detail: `${label} isn't switched on, so they refuse.`,
-      tone: "warning",
-    };
+    return { provider: choice.provider, detail: `${label} isn't switched on, so they refuse.`, tone: "warning" };
   }
   return {
     provider: choice.provider,

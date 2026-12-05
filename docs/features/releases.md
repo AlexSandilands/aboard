@@ -32,18 +32,18 @@ By hand:
 
 Publishing starts `.github/workflows/release.yml`. When it finishes, the release has:
 
-| File                                                                      | For                                                                                                                                                          |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Aboard-Setup-<version>.exe`                                              | Windows: per-user installer, no admin rights needed                                                                                                          |
-| `Aboard-<version>-x86_64.AppImage`                                        | Any Linux distro: `chmod +x` and run                                                                                                                         |
-| `aboard_<version>_amd64.deb`                                              | Debian, Ubuntu, Mint                                                                                                                                         |
-| `aboard-<version>.x86_64.rpm`                                             | Fedora, openSUSE                                                                                                                                             |
-| `aboard-<version>-linux-x64.tar.gz`                                       | The unpacked app; the Arch package installs this                                                                                                             |
-| `aboard-server-<version>-<platform>.tar.gz`                               | The headless server for a remote machine, with its own Node: `linux-x64`, `linux-arm64`, `darwin-arm64` ([remote machines](remote-machines.md))              |
-| `install-runner.sh`                                                       | Installs the headless server of this version on a machine as a runner, and prints a pairing code ([remote machines](remote-machines.md#installing-a-runner)) |
-| `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above                                                                                                                                 |
-| `Aboard-Setup-<version>.exe.blockmap`                                     | Lets the Windows updater fetch only changed blocks                                                                                                           |
-| `latest.yml`, `latest-linux.yml`                                          | The update feed the installed app reads                                                                                                                      |
+| File                                             | For                                                 |
+| ------------------------------------------------ | --------------------------------------------------- |
+| `Aboard-Setup-<version>.exe`                     | Windows: per-user installer, no admin rights needed |
+| `Aboard-<version>-x86_64.AppImage`               | Any Linux distro: `chmod +x` and run                |
+| `aboard_<version>_amd64.deb`                     | Debian, Ubuntu, Mint                                |
+| `aboard-<version>.x86_64.rpm`                    | Fedora, openSUSE                                    |
+| `aboard-<version>-linux-x64.tar.gz`              | The unpacked app; the Arch package installs this    |
+| `aboard-server-<version>-<platform>.tar.gz`      | The headless server for a remote machine, with its own Node: `linux-x64`, `linux-arm64`, `darwin-arm64` ([remote machines](remote-machines.md)) |
+| `install-runner.sh`                              | Installs the headless server of this version on a machine as a runner, and prints a pairing code ([remote machines](remote-machines.md#installing-a-runner)) |
+| `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above |
+| `Aboard-Setup-<version>.exe.blockmap`            | Lets the Windows updater fetch only changed blocks  |
+| `latest.yml`, `latest-linux.yml`                 | The update feed the installed app reads             |
 
 and the pacman repo serves the new version, so `pacman -Syu` picks it up.
 
@@ -144,12 +144,12 @@ and the AUR step does nothing when the package already has that version and chec
 The repo is a GitHub release of its own, tagged `pacman` and marked as a pre-release so it's never "Latest". Its
 files are what pacman fetches from a `Server`:
 
-| File                                    | What                                                                |
-| --------------------------------------- | ------------------------------------------------------------------- |
-| `aboard.db`, `aboard.files`             | The repo database, listing only the newest package                  |
-| `aboard-<version>-1-x86_64.pkg.tar.zst` | The package                                                         |
-| `*.sig`                                 | A detached signature for each of the above                          |
-| `install-arch.sh`                       | The script users run to add the repo ([below](#the-install-script)) |
+| File                                 | What                                           |
+| ------------------------------------ | ---------------------------------------------- |
+| `aboard.db`, `aboard.files`          | The repo database, listing only the newest package |
+| `aboard-<version>-1-x86_64.pkg.tar.zst` | The package                                 |
+| `*.sig`                              | A detached signature for each of the above     |
+| `install-arch.sh`                    | The script users run to add the repo ([below](#the-install-script)) |
 
 The `pacman` job runs in an `archlinux:base-devel` container. `.github/scripts/pacman-repo.sh` writes the
 `PKGBUILD` (`scripts/arch-package.ts`, package name `aboard`), builds it with makepkg from the downloaded
@@ -307,35 +307,35 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 
 ## Alternatives considered
 
-| Option                                                                          | Why not chosen                                                                                                                               |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release on pushing a tag, with a draft made by CI                               | Two steps (tag, then edit the draft) instead of one page                                                                                     |
-| Building Windows on Linux with Wine                                             | Saves a runner but needs Wine for the executable's icon and version info, and isn't tested on Windows                                        |
-| Date versions, `vYYYY.M.D` (the first releases, renamed `v0.1.0` to `v0.8.0`)   | Says when a build is from, but only one release a day                                                                                        |
-| `vYYYY.M.N`, a counter within the month                                         | Any number of releases a day, but the version no longer says the date, and it isn't semver's meaning either                                  |
-| `vYYYY.MDD.N`, the date and a counter within the day                            | Works everywhere and sorts after the date versions, but it's an unusual form to read and type                                                |
-| `vYYYY.M.D.N`, a fourth number                                                  | electron-builder rejects it: not semver                                                                                                      |
-| release-please, semantic-release or Changesets                                  | They replace the draft-and-publish flow with a release PR or a tag from CI, or add a changeset file to every PR                              |
-| A nightly channel beside the releases                                           | Solves a different problem; a same-day fix needs a second release, not a second channel                                                      |
-| Semver with a pacman `epoch=1`                                                  | Lets pacman upgrade from the date versions by itself, but the epoch stays in the package for good; not worth it with one known install       |
-| The pacman repo on GitHub Pages                                                 | Pages serves a branch, so every package would stay in the git history                                                                        |
+| Option                                            | Why not chosen                                                                                        |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Release on pushing a tag, with a draft made by CI | Two steps (tag, then edit the draft) instead of one page                                              |
+| Building Windows on Linux with Wine               | Saves a runner but needs Wine for the executable's icon and version info, and isn't tested on Windows |
+| Date versions, `vYYYY.M.D` (the first releases, renamed `v0.1.0` to `v0.8.0`) | Says when a build is from, but only one release a day                                             |
+| `vYYYY.M.N`, a counter within the month           | Any number of releases a day, but the version no longer says the date, and it isn't semver's meaning either |
+| `vYYYY.MDD.N`, the date and a counter within the day | Works everywhere and sorts after the date versions, but it's an unusual form to read and type      |
+| `vYYYY.M.D.N`, a fourth number                    | electron-builder rejects it: not semver                                                               |
+| release-please, semantic-release or Changesets    | They replace the draft-and-publish flow with a release PR or a tag from CI, or add a changeset file to every PR |
+| A nightly channel beside the releases             | Solves a different problem; a same-day fix needs a second release, not a second channel               |
+| Semver with a pacman `epoch=1`                    | Lets pacman upgrade from the date versions by itself, but the epoch stays in the package for good; not worth it with one known install |
+| The pacman repo on GitHub Pages                   | Pages serves a branch, so every package would stay in the git history                                 |
 | Versioned snapshots and a bootstrap repo in the install script, as OpenAI's has | They guard against a CDN serving half of a release; the job uploads the package before the database that lists it, so there's no such window |
-| An unsigned pacman repo (`SigLevel = Never`)                                    | No key to manage, but pacman would install whatever is at the URL                                                                            |
-| An Arch package built from source                                               | Every install would download the dependencies and build the web app; slow, and not what CI tested                                            |
+| An unsigned pacman repo (`SigLevel = Never`)      | No key to manage, but pacman would install whatever is at the URL                                     |
+| An Arch package built from source                 | Every install would download the dependencies and build the web app; slow, and not what CI tested     |
 
 ## Code map
 
-| File                                   | What it does                                                                      |
-| -------------------------------------- | --------------------------------------------------------------------------------- |
-| `.github/workflows/release.yml`        | Packages on Windows and Linux, uploads to the release, updates pacman and the AUR |
-| `.github/release.yml`                  | How GitHub groups the generated notes                                             |
-| `.claude/skills/release/SKILL.md`      | Drafts the next release, with its notes, for the user to publish                  |
-| `.github/scripts/pacman-repo.sh`       | Builds and signs the pacman repo's package and database                           |
-| `packaging/pacman-signing-key.asc`     | The public key the repo is signed with                                            |
-| `packaging/install-arch.sh`            | What Arch users run: trusts the key, adds the repo, installs the package          |
-| `.github/scripts/install-arch-test.sh` | Runs the install script in a throwaway Arch container                             |
-| `.github/workflows/arch-install.yml`   | Shellcheck and the container test, when those scripts change                      |
-| `scripts/install-arch.test.ts`         | Holds the script's repo name and URLs to `package.json`                           |
-| `scripts/release-version.ts`           | Checks the tag and stamps the version into `package.json`                         |
-| `scripts/arch-package.ts`              | Writes the Arch `PKGBUILD` and `.SRCINFO`, for either package name                |
-| `apps/desktop/scripts/package.ts`      | electron-builder config and the targets for each OS                               |
+| File                                 | What it does                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| `.github/workflows/release.yml`      | Packages on Windows and Linux, uploads to the release, updates pacman and the AUR |
+| `.github/release.yml`                | How GitHub groups the generated notes                                            |
+| `.claude/skills/release/SKILL.md`    | Drafts the next release, with its notes, for the user to publish                 |
+| `.github/scripts/pacman-repo.sh`     | Builds and signs the pacman repo's package and database                          |
+| `packaging/pacman-signing-key.asc`   | The public key the repo is signed with                                           |
+| `packaging/install-arch.sh`          | What Arch users run: trusts the key, adds the repo, installs the package         |
+| `.github/scripts/install-arch-test.sh` | Runs the install script in a throwaway Arch container                          |
+| `.github/workflows/arch-install.yml` | Shellcheck and the container test, when those scripts change                     |
+| `scripts/install-arch.test.ts`       | Holds the script's repo name and URLs to `package.json`                          |
+| `scripts/release-version.ts`         | Checks the tag and stamps the version into `package.json`                        |
+| `scripts/arch-package.ts`            | Writes the Arch `PKGBUILD` and `.SRCINFO`, for either package name               |
+| `apps/desktop/scripts/package.ts`    | electron-builder config and the targets for each OS                              |

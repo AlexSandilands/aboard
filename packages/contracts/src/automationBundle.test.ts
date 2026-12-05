@@ -71,6 +71,22 @@ describe("automation bundles", () => {
     });
   });
 
+  it("never carries the sharer's provider for their own MCP servers, so an import follows the importer's board", () => {
+    const def = definition();
+    const pinned = { ...def, action: { ...def.action, mcpProvider: "codex" as const } };
+    const bundle = automationBundle(pinned);
+    expect(JSON.stringify(bundle)).not.toContain("mcpProvider");
+    // A file or draft that does carry one doesn't pass it on either.
+    const parsed = parseAutomationBundle(
+      JSON.parse(JSON.stringify({ ...bundle, action: { ...bundle.action, mcpProvider: "codex" } })),
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    const imported = CreateCustomAutomationInput.parse(
+      bundleToDefinition(parsed.bundle, { slots: { jira: ["mcp__x"] } }),
+    );
+    expect(imported.action).not.toHaveProperty("mcpProvider");
+  });
+
   it("reads an old file's agent tier as its model", () => {
     const file = JSON.parse(JSON.stringify(automationBundle(definition()))) as { action: Record<string, unknown> };
     const { model: _model, ...action } = file.action;

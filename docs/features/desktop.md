@@ -11,13 +11,13 @@ and the server's lifecycle; the board itself is the same web app and server as i
 On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes
 `http://127.0.0.1:<port>/api/health`:
 
-| Answer                                                                          | Shell does                                               |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Our board's health (`id` matches `BRAND.id`, `role` is `board` or missing)      | Attaches. It never stops a server it didn't start        |
+| Answer                              | Shell does                                                        |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| Our board's health (`id` matches `BRAND.id`, `role` is `board` or missing) | Attaches. It never stops a server it didn't start |
 | Our runner's health (`role` is `runner`, [remote machines](remote-machines.md)) | Fails like something else: a runner has no board to show |
-| Something else                                                                  | Fails: the port is used by another app                   |
-| Nothing, in dev (`brandEnv("DEV_URL")` set)                                     | Fails: start the app with `pnpm desktop`                 |
-| Nothing                                                                         | Spawns the server                                        |
+| Something else                      | Fails: the port is used by another app                            |
+| Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: start the app with `pnpm desktop`                  |
+| Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
 in an Electron `utilityProcess`, with no arguments, so in the board role. The same bundle, on a Node of its own,
@@ -184,7 +184,7 @@ version last seen. The same dialog opens any time from Settings → Desktop app 
   validates what comes back. The tray's "vX available: release notes" item and the notice-only **Release notes**
   button still open the GitHub page (`openReleaseNotes`).
 - **Trying it.** A sandbox shell honours `brandEnv("WHATS_NEW_SINCE")`: `<PREFIX>_WHATS_NEW_SINCE=0.9.0 pnpm sandbox
---desktop` opens the dialog as if updated from v0.9.0, with the real releases from GitHub. It is read only when
+  --desktop` opens the dialog as if updated from v0.9.0, with the real releases from GitHub. It is read only when
   the shell is a sandbox shell.
 
 ### Building and packaging
@@ -241,21 +241,21 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 
 ## Code map
 
-| File                                                             | What it does                                                                                  |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main.ts`                                       | Window, tray, single instance, quit, theme IPC                                                |
-| `apps/desktop/src/desktopPrefs.ts`                               | `prefs.json`: tray icon style, auto-check, last notified update, release notes seen and shown |
-| `apps/desktop/src/updater.ts`                                    | `Updater`: checks, downloads, installs; the update state                                      |
-| `apps/desktop/src/releases.ts`                                   | `ReleaseFeed`: the published releases from the GitHub API, once per run                       |
-| `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`         | The release notes dialog; `ReleaseNotesHost` opens it after an update                         |
-| `apps/desktop/src/icon.ts`                                       | Window, tray and menu icon images                                                             |
-| `apps/desktop/src/server.ts`                                     | `connectServer`: probe, attach, spawn, stop                                                   |
-| `apps/desktop/src/shell.logic.ts`                                | Pure helpers (tested): health check, navigation, log tail, update mode and state              |
-| `apps/desktop/src/titleBar.ts`                                   | Title bar overlay options and sync                                                            |
-| `apps/desktop/src/loginItem.ts`                                  | Start at login: Electron's login item, or an XDG autostart entry on Linux                     |
-| `packages/contracts/src/desktop.ts`                              | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard)                    |
-| `apps/desktop/src/preload.ts`, `ipc.ts`                          | `window.desktopBridge`                                                                        |
-| `apps/desktop/scripts/*.ts`                                      | Build, launch, package                                                                        |
-| `apps/server/scripts/bundle.ts`                                  | The server bundle                                                                             |
-| `apps/web/src/lib/windowControlsOverlay.ts`, `hooks/useTheme.ts` | The web side of the title bar and theme                                                       |
-| `apps/web/src/components/desktop/*`                              | `useDesktopUpdate`, the Desktop app settings section, the update pill                         |
+| File                                  | What it does                                                     |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
+| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, last notified update, release notes seen and shown |
+| `apps/desktop/src/updater.ts`         | `Updater`: checks, downloads, installs; the update state         |
+| `apps/desktop/src/releases.ts`        | `ReleaseFeed`: the published releases from the GitHub API, once per run |
+| `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |
+| `apps/desktop/src/icon.ts`            | Window, tray and menu icon images                                |
+| `apps/desktop/src/server.ts`          | `connectServer`: probe, attach, spawn, stop                      |
+| `apps/desktop/src/shell.logic.ts`     | Pure helpers (tested): health check, navigation, log tail, update mode and state |
+| `apps/desktop/src/titleBar.ts`        | Title bar overlay options and sync                               |
+| `apps/desktop/src/loginItem.ts`       | Start at login: Electron's login item, or an XDG autostart entry on Linux |
+| `packages/contracts/src/desktop.ts`   | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard) |
+| `apps/desktop/src/preload.ts`, `ipc.ts` | `window.desktopBridge`                                         |
+| `apps/desktop/scripts/*.ts`           | Build, launch, package                                           |
+| `apps/server/scripts/bundle.ts`       | The server bundle                                                |
+| `apps/web/src/lib/windowControlsOverlay.ts`, `hooks/useTheme.ts` | The web side of the title bar and theme |
+| `apps/web/src/components/desktop/*`   | `useDesktopUpdate`, the Desktop app settings section, the update pill |

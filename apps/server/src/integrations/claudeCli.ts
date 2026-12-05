@@ -79,12 +79,7 @@ export function spawnCli(
         windowsHide: true,
         windowsVerbatimArguments: true,
       })
-    : spawn(exe, args, {
-        cwd: opts.cwd,
-        env,
-        windowsHide: true,
-        detached: POSIX_GROUPS,
-      });
+    : spawn(exe, args, { cwd: opts.cwd, env, windowsHide: true, detached: POSIX_GROUPS });
   const group = POSIX_GROUPS ? child.pid : undefined;
   if (group !== undefined) liveGroups.add(group);
   return { child, group };
@@ -310,10 +305,7 @@ export async function claudeOutput(
 
 /** `<exe> --version` for any CLI (Claude Code, Copilot): the first line it prints. Throws when it can't run. */
 export async function executableVersion(exe: string, label?: string): Promise<string> {
-  const result = await run(exe, ["--version"], {
-    timeoutMs: VERSION_TIMEOUT_MS,
-    ...(label ? { label } : {}),
-  });
+  const result = await run(exe, ["--version"], { timeoutMs: VERSION_TIMEOUT_MS, ...(label ? { label } : {}) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `exited with code ${result.code}`);
   return result.stdout.trim().split(/\r?\n/)[0] ?? "";
 }

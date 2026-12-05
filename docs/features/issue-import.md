@@ -42,7 +42,7 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   Antigravity it runs over ACP with every tool refused but the result tool it answers through
   ([The ACP driver](autopilot.md#the-acp-driver)). Codex can't
   be started with no tools, so the headless executor runs it read-only and isolated (`codex exec --sandbox read-only
---ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
+  --ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
   [No-tools runs](autopilot.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
   from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
   and its no-tools run are relaxed: it runs like any other provider, and its
@@ -225,11 +225,11 @@ cache; nothing polls an issue, so a restored `issue` link shows no open/closed b
 
 ### Settings
 
-| Setting                       | Default    | What it does                                                        |
-| ----------------------------- | ---------- | ------------------------------------------------------------------- |
-| `issueImportEnabled`          | on         | Run the model. Off: GitHub issues import as written, tickets fail   |
+| Setting                | Default | What it does                                                          |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `issueImportEnabled`   | on      | Run the model. Off: GitHub issues import as written, tickets fail     |
 | `operationModels.issueImport` | light tier | A `ModelChoice`: a tier, a custom model or a typed model, see below |
-| `issueImportBudgetUsd`        | 0.5        | `claude --max-budget-usd` for one import                            |
+| `issueImportBudgetUsd` | 0.5     | `claude --max-budget-usd` for one import                              |
 
 A ticket system's `importTools` and `importInstructions` are on the system ([ticket systems](ticket-systems.md#a-system)),
 not here. Before ticket systems a Jira tools setting (`issueImportJiraTools`) lived here; it became the `jira` system's
@@ -268,34 +268,34 @@ over as that model on Claude Code; an install that never saved one now runs the 
 
 ## Alternatives considered
 
-| Option                                          | Why not chosen                                                                                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fetch first, create the task when it arrives    | A paste would block for seconds, and a failure would lose the paste                                                                                    |
-| Jira REST with a stored API token               | The board would hold a credential, and Jira Cloud and Server differ in auth                                                                            |
-| `mcp__*__get_jira_issue` as one allow rule      | Claude Code skips an allow rule with a glob in the server part                                                                                         |
+| Option                                         | Why not chosen                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Fetch first, create the task when it arrives   | A paste would block for seconds, and a failure would lose the paste                  |
+| Jira REST with a stored API token              | The board would hold a credential, and Jira Cloud and Server differ in auth          |
+| `mcp__*__get_jira_issue` as one allow rule     | Claude Code skips an allow rule with a glob in the server part                       |
 | `--tools ToolSearch` so the run can wait itself | Relies on the model calling it first, adds a turn, depends on tool-search settings and the CLI version, and `--tools ""` should mean no built-in tools |
-| Guess each tracker's read tools by name         | The board knows no tracker; a wrong guess allows the wrong tool, or none that works                                                                    |
-| Poll imported issues' state                     | Out of scope; the snapshot is a record of what was imported                                                                                            |
-| One ticket run that also summarises every child | One long run per epic, and a child's failure would fail them all                                                                                       |
-| Import all of an epic's children, however many  | A runaway epic would queue hundreds of runs; 50 covers real epics, the note says more                                                                  |
-| A `milestone` link kind with a polled state     | Rebuilds `task_links` for a badge nothing needs; the import is a snapshot                                                                              |
-| A milestone's closed issues too                 | Done work would land in Backlog as new tasks                                                                                                           |
+| Guess each tracker's read tools by name        | The board knows no tracker; a wrong guess allows the wrong tool, or none that works  |
+| Poll imported issues' state                    | Out of scope; the snapshot is a record of what was imported                          |
+| One ticket run that also summarises every child | One long run per epic, and a child's failure would fail them all                    |
+| Import all of an epic's children, however many | A runaway epic would queue hundreds of runs; 50 covers real epics, the note says more |
+| A `milestone` link kind with a polled state    | Rebuilds `task_links` for a badge nothing needs; the import is a snapshot            |
+| A milestone's closed issues too                | Done work would land in Backlog as new tasks                                         |
 
 ## Code map
 
-| File                                                           | What it does                                                                                            |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/links.ts`                              | `parseImportSource`, `parseGithubMilestone`, the `issue` link classification                            |
-| `packages/contracts/src/ticketSystems.ts`                      | `importTools`, `importInstructions` of a system                                                         |
-| `apps/server/src/services/imports.ts`                          | Import state: begin, claim, complete, fail, retry; `fillEpic`                                           |
-| `apps/server/src/services/tasks.ts`                            | `create` with `sourceUrl`; `makeEpic`                                                                   |
-| `apps/server/src/integrations/issueImport.ts`                  | The background job                                                                                      |
-| `apps/server/src/integrations/headlessImport.ts`               | Prompt, `claude` arguments, output, the write-tool deny rules                                           |
-| `apps/server/src/integrations/claudeCli.ts`                    | Running `claude -p` and reading its result, shared with the reviewer                                    |
-| `apps/server/src/integrations/gitHosts.ts`                     | `gitHostIssues`: `getIssue`, `listSubIssues`, `getMilestone`, `listMilestoneIssues` on the issue's host |
-| `apps/server/src/integrations/githubReads.ts`, `githubHost.ts` | GitHub's issue, sub-issue and milestone reads                                                           |
-| `apps/server/src/db/migrations/008_issue_imports.sql`          | `task_imports`, and `issue` in `task_links`'s kinds                                                     |
-| `apps/server/src/db/migrations/047_milestone_imports.sql`      | `milestone` in `task_imports`' source kinds                                                             |
-| `apps/web/src/components/command/palette.logic.ts`             | `issueImportRow`                                                                                        |
-| `apps/web/src/components/task/ImportCallout.tsx`               | Pending and failed states in the panel; an epic's progress                                              |
-| `apps/web/src/components/settings/IssueImportSection.tsx`      | The settings                                                                                            |
+| File                                         | What it does                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `packages/contracts/src/links.ts`            | `parseImportSource`, `parseGithubMilestone`, the `issue` link classification |
+| `packages/contracts/src/ticketSystems.ts`    | `importTools`, `importInstructions` of a system                       |
+| `apps/server/src/services/imports.ts`        | Import state: begin, claim, complete, fail, retry; `fillEpic`         |
+| `apps/server/src/services/tasks.ts`          | `create` with `sourceUrl`; `makeEpic`                                 |
+| `apps/server/src/integrations/issueImport.ts`| The background job                                                    |
+| `apps/server/src/integrations/headlessImport.ts` | Prompt, `claude` arguments, output, the write-tool deny rules     |
+| `apps/server/src/integrations/claudeCli.ts`  | Running `claude -p` and reading its result, shared with the reviewer  |
+| `apps/server/src/integrations/gitHosts.ts`   | `gitHostIssues`: `getIssue`, `listSubIssues`, `getMilestone`, `listMilestoneIssues` on the issue's host |
+| `apps/server/src/integrations/githubReads.ts`, `githubHost.ts` | GitHub's issue, sub-issue and milestone reads        |
+| `apps/server/src/db/migrations/008_issue_imports.sql` | `task_imports`, and `issue` in `task_links`'s kinds          |
+| `apps/server/src/db/migrations/047_milestone_imports.sql` | `milestone` in `task_imports`' source kinds              |
+| `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
+| `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
+| `apps/web/src/components/settings/IssueImportSection.tsx` | The settings                                             |

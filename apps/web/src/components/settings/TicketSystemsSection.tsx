@@ -36,21 +36,13 @@ export function TicketSystemsSection({ settings }: { settings: AppSettings }) {
       { ticketSystems: next },
       {
         onError: (error) =>
-          toastManager.add({
-            type: "error",
-            title: "Couldn't save the ticket systems",
-            description: error.message,
-          }),
+          toastManager.add({ type: "error", title: "Couldn't save the ticket systems", description: error.message }),
       },
     );
   const patch = (id: string, change: Partial<Omit<TicketSystem, "id">>) => {
     const result = updateTicketSystem(systems, id, change);
     if ("error" in result) {
-      toastManager.add({
-        type: "error",
-        title: "Not saved",
-        description: result.error,
-      });
+      toastManager.add({ type: "error", title: "Not saved", description: result.error });
       return;
     }
     save(result.systems);
@@ -141,17 +133,11 @@ function TicketSystemRows({
   const missing = serversMissing(system.importTools, listed);
   const board = mcpProviderOf({}, settings)?.provider;
   const items = [
-    {
-      value: BOARD,
-      label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice",
-    },
+    { value: BOARD, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
     ...mcpProviderItems(settings),
   ];
   if (system.mcpProvider && !items.some((item) => item.value === system.mcpProvider)) {
-    items.push({
-      value: system.mcpProvider,
-      label: `${PROVIDERS[system.mcpProvider].label} (off)`,
-    });
+    items.push({ value: system.mcpProvider, label: `${PROVIDERS[system.mcpProvider].label} (off)` });
   }
   return (
     <>
@@ -229,9 +215,7 @@ function TicketSystemRows({
             value={system.mcpProvider ?? BOARD}
             onValueChange={(value) => {
               const parsed = AgentHarness.safeParse(value);
-              onPatch({
-                mcpProvider: parsed.success ? parsed.data : undefined,
-              });
+              onPatch({ mcpProvider: parsed.success ? parsed.data : undefined });
             }}
           >
             <SelectTrigger size="sm" className="sm:w-72" aria-label={`${system.name} provider`}>

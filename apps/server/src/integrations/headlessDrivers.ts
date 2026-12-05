@@ -87,10 +87,7 @@ export function codexArgs(input: AgentArgsInput): string[] {
     edit ? "danger-full-access" : "read-only",
     ...(isolated ? codexIsolationArgs({ keepConfig: userTools }) : []),
     ...(userTools
-      ? codexUserMcpArgs(input.tools ?? [], {
-          readOnly: !edit,
-          otherServers: input.otherMcpServers ?? [],
-        })
+      ? codexUserMcpArgs(input.tools ?? [], { readOnly: !edit, otherServers: input.otherMcpServers ?? [] })
       : []),
     ...(input.ephemeral ? ["--ephemeral"] : []),
     ...(input.outputSchemaPath ? ["--output-schema", input.outputSchemaPath] : []),
@@ -434,10 +431,7 @@ export const antigravityDriver: ArgvHeadlessDriver = {
   stdin: antigravityStdin,
   parse: parseAntigravityOutput,
   sessionIdOf: antigravitySessionId,
-  run: createAcpDriver({
-    ...antigravityAcpProfile,
-    userMcpServers: antigravityAcpServers,
-  }),
+  run: createAcpDriver({ ...antigravityAcpProfile, userMcpServers: antigravityAcpServers }),
   runs: (input) => input.access !== "edit",
   serves: { workspace: true, result: true },
 };

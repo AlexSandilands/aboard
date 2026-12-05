@@ -45,18 +45,8 @@ const T3_UP: T3IntegrationStatus = {
   error: null,
 };
 /** What a T3 run on a task with no tier records: T3's default model, from the light fallback. */
-const T3_DEFAULT_RUN = {
-  provider: "t3-code",
-  model: null,
-  effort: null,
-  source: "fallback",
-};
-const T3_DOWN: T3IntegrationStatus = {
-  ...T3_UP,
-  detected: false,
-  origin: null,
-  liveStatus: "off",
-};
+const T3_DEFAULT_RUN = { provider: "t3-code", model: null, effort: null, source: "fallback" };
+const T3_DOWN: T3IntegrationStatus = { ...T3_UP, detected: false, origin: null, liveStatus: "off" };
 
 /** A thread whose workspace is ready and whose agent is running. */
 const WORKSPACE: ThreadWorkspace = {
@@ -108,15 +98,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const h = createTestHarness();
     // Every CLI added, Claude Code first: a run goes to the first that can do what it needs (resolveOperationModel).
     h.services.settings.update({ providers: ALL_PROVIDERS });
-    const project = h.services.projects.create({
-      title: "App",
-      workspaceRoot: repo.checkout,
-    });
-    const task = h.services.tasks.create({
-      projectId: project.id,
-      title: "Add exports",
-      plan,
-    });
+    const project = h.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
+    const task = h.services.tasks.create({ projectId: project.id, title: "Add exports", plan });
     const jobs: AgentJob[] = [];
     const launches: TaskThreadInput[] = [];
     const sent: Array<{ text: string; commandId: string }> = [];
@@ -172,26 +155,11 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       worktreesDir: repo.worktrees,
       newSessionId: () => SESSION,
       sessionLinked: (id) => linked.push(id),
-      boardMcp: () => ({
-        url: "http://127.0.0.1:4317/mcp",
-        token: BOARD_TOKEN,
-      }),
-      runTools: {
-        mint: () => ({
-          url: "http://127.0.0.1:4317/mcp/run",
-          token: RUN_TOKEN,
-          revoke: () => {},
-        }),
-      },
+      boardMcp: () => ({ url: "http://127.0.0.1:4317/mcp", token: BOARD_TOKEN }),
+      runTools: { mint: () => ({ url: "http://127.0.0.1:4317/mcp/run", token: RUN_TOKEN, revoke: () => {} }) },
       runAgent: async (job) => {
         jobs.push(job);
-        return opts.agent
-          ? opts.agent(job)
-          : result({
-              result: "Done",
-              session_id: SESSION,
-              total_cost_usd: 0.75,
-            });
+        return opts.agent ? opts.agent(job) : result({ result: "Done", session_id: SESSION, total_cost_usd: 0.75 });
       },
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       log: { warn: () => {} },
@@ -225,37 +193,11 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       updatedAt: "2026-10-17T00:00:00.000Z",
     };
     const patches: RunPatch[] = [];
-    const start = (
-      request: Partial<RunnerRequest> & {
-        options?: Record<string, unknown>;
-      } = {},
-    ) =>
-      runner.start(
-        {
-          run,
-          prompt: "Do the task",
-          operation: "taskRun",
-          options: {},
-          ...request,
-        },
-        (p) => patches.push(p),
+    const start = (request: Partial<RunnerRequest> & { options?: Record<string, unknown> } = {}) =>
+      runner.start({ run, prompt: "Do the task", operation: "taskRun", options: {}, ...request }, (p) =>
+        patches.push(p),
       );
-    return {
-      h,
-      project,
-      task,
-      run,
-      runner,
-      jobs,
-      launches,
-      sent,
-      linked,
-      t3,
-      start,
-      patches,
-      looks,
-      retries,
-    };
+    return { h, project, task, run, runner, jobs, launches, sent, linked, t3, start, patches, looks, retries };
   }
 
   it("runs headless in a new worktree, records the session and cost, and links the session", async () => {
@@ -286,12 +228,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         runner: "headless",
         worktreePath: path,
         sessionId: SESSION,
-        model: {
-          provider: "claude-code",
-          model: "haiku",
-          effort: null,
-          source: "automation",
-        },
+        model: { provider: "claude-code", model: "haiku", effort: null, source: "automation" },
       },
       { detail: "Model: haiku on Claude Code" },
       { costUsd: 0.75 },
@@ -322,19 +259,13 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("works on an existing branch and pushes back to it", async () => {
     const { jobs, start } = setup();
-    await start({
-      options: { runner: "headless" },
-      workspace: { branch: "feature" },
-    });
+    await start({ options: { runner: "headless" }, workspace: { branch: "feature" } });
     const job = jobs[0]!;
     expect(readFileSync(join(job.cwd, "feature.txt"), "utf8")).toBe("feature\n");
     expect(job.prompt).toContain("git push origin HEAD:feature");
-    await expect(
-      setup().start({
-        options: { runner: "headless" },
-        workspace: { branch: "main" },
-      }),
-    ).rejects.toThrow("default branch");
+    await expect(setup().start({ options: { runner: "headless" }, workspace: { branch: "main" } })).rejects.toThrow(
+      "default branch",
+    );
   });
 
   it("runs a read-only agent with its tools and returns the structured output", async () => {
@@ -358,10 +289,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const { h, jobs, start } = setup();
     // As an upgraded install has it: Claude Code runs the user's own MCP servers (067_mcp_provider).
     h.services.settings.update({ mcpProvider: "claude-code" });
-    await start({
-      options: { runner: "headless" },
-      tools: ["mcp__jira-mcp__get_jira_issue"],
-    });
+    await start({ options: { runner: "headless" }, tools: ["mcp__jira-mcp__get_jira_issue"] });
     const env = jobs[0]!.env;
     expect(env?.MCP_CONNECTION_NONBLOCKING).toBe("false");
     expect(env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
@@ -372,12 +300,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   it("points the agent's git at the config hook only when git lists it, else at the folder guard", async () => {
-    const listed = setup({
-      probeHooks: async () => ({
-        code: 0,
-        stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n`,
-      }),
-    });
+    const listed = setup({ probeHooks: async () => ({ code: 0, stdout: `${GUARD_HOOK_NAME}\nhook from hookdir\n` }) });
     await listed.start({ options: { runner: "headless" } });
     const config = listed.jobs[0]!.env?.GIT_CONFIG_PARAMETERS;
     expect(config).toContain(`'hook.${GUARD_HOOK_NAME}.command=`);
@@ -401,11 +324,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const env = childEnvironment(job.env);
         hooks = resolvePath(
           job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
-            cwd: job.cwd,
-            env,
-            encoding: "utf8",
-          }).trim(),
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
         );
         writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
         return result({ result: "Done", session_id: SESSION });
@@ -416,9 +335,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
     expect(patches).toContainEqual({ needsAttention: true });
     const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
-    expect(notes.map((e) => e.payload)).toContainEqual({
-      text: GUARD_REPLACED_NOTE,
-    });
+    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
   });
 
   it("flags a run that pushed to the default branch past the guard, naming the commits", async () => {
@@ -447,10 +364,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const { start, patches } = setup({
       agent: async (job) => {
         const env = childEnvironment(job.env);
-        execFileSync("git", ["config", "core.logAllRefUpdates", "false"], {
-          cwd: job.cwd,
-          env,
-        });
+        execFileSync("git", ["config", "core.logAllRefUpdates", "false"], { cwd: job.cwd, env });
         return result({ result: "Done", session_id: SESSION });
       },
     });
@@ -472,11 +386,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           const env = childEnvironment(job.env);
           const hooks = resolvePath(
             job.cwd,
-            execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
-              cwd: job.cwd,
-              env,
-              encoding: "utf8",
-            }).trim(),
+            execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
           );
           gitDir = resolvePath(hooks, "..");
           rmSync(hooks, { recursive: true });
@@ -509,11 +419,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const env = childEnvironment(job.env);
         hooks = resolvePath(
           job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
-            cwd: job.cwd,
-            env,
-            encoding: "utf8",
-          }).trim(),
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
         );
         writeFileSync(join(hooks, "pre-push"), "#!/bin/sh\nexit 0\n");
         return result({ result: "Done", session_id: SESSION });
@@ -544,11 +450,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const env = childEnvironment(job.env);
         hooks = resolvePath(
           job.cwd,
-          execFileSync("git", ["rev-parse", "--git-path", "hooks"], {
-            cwd: job.cwd,
-            env,
-            encoding: "utf8",
-          }).trim(),
+          execFileSync("git", ["rev-parse", "--git-path", "hooks"], { cwd: job.cwd, env, encoding: "utf8" }).trim(),
         );
         rmSync(hooks, { recursive: true });
         return result({ result: "Done", session_id: SESSION });
@@ -558,20 +460,12 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(hooks, "pre-push"), "utf8")).toContain("Autopilot refused this push");
     expect(patches).toContainEqual({ needsAttention: true });
     const notes = h.services.tasks.detail(task.id).events.filter((e) => e.type === "note");
-    expect(notes.map((e) => e.payload)).toContainEqual({
-      text: GUARD_REPLACED_NOTE,
-    });
+    expect(notes.map((e) => e.payload)).toContainEqual({ text: GUARD_REPLACED_NOTE });
   });
 
   it("keeps a read-only agent that reads untrusted text away from MCP servers and other files", async () => {
-    const { jobs, start } = setup({
-      agent: async () => result({ result: "ok" }),
-    });
-    await start({
-      options: { runner: "headless" },
-      access: "read-only",
-      untrustedInput: true,
-    });
+    const { jobs, start } = setup({ agent: async () => result({ result: "ok" }) });
+    await start({ options: { runner: "headless" }, access: "read-only", untrustedInput: true });
     const args = jobs[0]!.args;
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain(`mcp__${BRAND.id}`);
@@ -600,21 +494,16 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expectHead: old,
       }).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(WorktreeHeadError);
-      expect(failure).toMatchObject({
-        moved: true,
-        head: git(repo.checkout, "rev-parse", "feature"),
-      });
+      expect(failure).toMatchObject({ moved: true, head: git(repo.checkout, "rev-parse", "feature") });
       expect(jobs).toEqual([]);
     });
 
     it("removes the worktree it made when the check refuses, since the run never records it", async () => {
       const { run, task, start, patches } = setup();
       const old = git(repo.checkout, "rev-parse", "main");
-      await start({
-        options: { runner: "headless" },
-        workspace: { branch: "feature" },
-        expectHead: old,
-      }).catch(() => null);
+      await start({ options: { runner: "headless" }, workspace: { branch: "feature" }, expectHead: old }).catch(
+        () => null,
+      );
       const path = join(repo.worktrees, "app", `${task.number}-${run.id.slice(0, 8)}`);
       expect(existsSync(path)).toBe(false);
       expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
@@ -638,31 +527,17 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   });
 
   it("lets a read-only agent read the default branch, but never an agent that can push", async () => {
-    const { jobs, start } = setup({
-      agent: async () => result({ result: "ok" }),
-    });
-    await start({
-      options: { runner: "headless" },
-      access: "read-only",
-      workspace: { branch: "main" },
-    });
+    const { jobs, start } = setup({ agent: async () => result({ result: "ok" }) });
+    await start({ options: { runner: "headless" }, access: "read-only", workspace: { branch: "main" } });
     expect(readFileSync(join(jobs[0]!.cwd, "README.md"), "utf8")).toBe("hello\n");
-    await expect(
-      setup().start({
-        options: { runner: "headless" },
-        workspace: { branch: "main" },
-      }),
-    ).rejects.toThrow("default branch");
+    await expect(setup().start({ options: { runner: "headless" }, workspace: { branch: "main" } })).rejects.toThrow(
+      "default branch",
+    );
   });
 
   it("fails a run that stopped, keeping its cost and session", async () => {
     const { start, patches } = setup({
-      agent: async () =>
-        JSON.stringify({
-          subtype: "error_max_budget_usd",
-          is_error: true,
-          total_cost_usd: 2.02,
-        }),
+      agent: async () => JSON.stringify({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 2.02 }),
     });
     await expect(start({ options: { runner: "headless" } })).rejects.toThrow("error max budget usd");
     expect(patches.at(-1)).toEqual({ costUsd: 2.02 });
@@ -685,22 +560,9 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         ...EMPTY_MODEL_TIERS,
         deep: {
           description: null,
-          t3: {
-            selection: {
-              instanceId: "claudeAgent",
-              model: "claude-opus-5-5",
-              options: [],
-            },
-            label: "Opus",
-          },
+          t3: { selection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] }, label: "Opus" },
         },
-        light: {
-          description: null,
-          t3: {
-            selection: { instanceId: "x", model: "gpt-5", options: [] },
-            label: "GPT",
-          },
-        },
+        light: { description: null, t3: { selection: { instanceId: "x", model: "gpt-5", options: [] }, label: "GPT" } },
         standard: {
           description: null,
           t3: null,
@@ -709,13 +571,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         },
       },
       modelProfiles: [
-        {
-          id: "codex61",
-          name: "Codex 6.1",
-          labels: ["codex61"],
-          description: null,
-          t3: null,
-        },
+        { id: "codex61", name: "Codex 6.1", labels: ["codex61"], description: null, t3: null },
       ] satisfies ModelProfile[],
     };
     const options = (config: Record<string, unknown> = {}) => readRunnerOptions(config);
@@ -725,10 +581,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       config: Record<string, unknown> = {},
       task: {
         labels: string[];
-        suggestedModel: {
-          tier: "light" | "standard" | "deep";
-          reason: null;
-        } | null;
+        suggestedModel: { tier: "light" | "standard" | "deep"; reason: null } | null;
       } | null = null,
       s: OperationSettings = settings,
     ) => headlessRun({ operation: "taskRun", ...request }, options(config), task, s, edit);
@@ -738,14 +591,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     // The tier's T3 model stands in when T3 files it under Claude Code, else the tier's Claude Code model, else the
     // CLI's default.
-    expect(run({}, {}, tier("deep")).resolved).toMatchObject({
-      provider: "claude-code",
-      model: "claude-opus-5-5",
-    });
-    expect(run({}, {}, tier("standard")).resolved).toMatchObject({
-      model: "sonnet",
-      effort: "medium",
-    });
+    expect(run({}, {}, tier("deep")).resolved).toMatchObject({ provider: "claude-code", model: "claude-opus-5-5" });
+    expect(run({}, {}, tier("standard")).resolved).toMatchObject({ model: "sonnet", effort: "medium" });
     // The effort goes with the CLI model; a T3 model standing in for it carries none.
     expect(run({}, {}, tier("deep")).resolved.effort).toBeNull();
     // A model that prefers the Copilot CLI, which the board doesn't offer (ADR 0022), runs elsewhere, and says why.
@@ -758,10 +605,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           t3: null,
           provider: "copilot-cli" as const,
           cli: { "copilot-cli": "gpt-5.4" },
-          cliEffort: {
-            "claude-code": "medium" as const,
-            "copilot-cli": "none" as const,
-          },
+          cliEffort: { "claude-code": "medium" as const, "copilot-cli": "none" as const },
         },
       },
     };
@@ -775,14 +619,9 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(light.resolved.model).toBeNull();
     expect(light.note).toContain("no Claude Code model");
     // No tier: the light tier, which here has only a T3 model T3 doesn't file under a CLI.
-    expect(run({}, {}, null).resolved).toMatchObject({
-      source: "fallback",
-      model: null,
-    });
+    expect(run({}, {}, null).resolved).toMatchObject({ source: "fallback", model: null });
     // A label beats the tier; the automation's Model setting beats both, then the action's own choice.
-    expect(run({}, {}, tier("deep", ["codex61"])).resolved).toMatchObject({
-      source: "label",
-    });
+    expect(run({}, {}, tier("deep", ["codex61"])).resolved).toMatchObject({ source: "label" });
     expect(run({}, { modelChoice: { tier: "standard" } }, tier("deep", ["codex61"])).resolved).toMatchObject({
       source: "automation",
       model: "sonnet",
@@ -792,10 +631,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
     // A Model setting naming a deleted custom model falls back to the action's own choice, with a note.
     const deleted = run({ modelChoice: { tier: "standard" } }, { modelChoice: { profile: "gone" } }, tier("deep"));
-    expect(deleted.resolved).toMatchObject({
-      source: "automation",
-      model: "sonnet",
-    });
+    expect(deleted.resolved).toMatchObject({ source: "automation", model: "sonnet" });
     expect(deleted.note).toContain('"gone" set for Task runs no longer exists');
     // A model typed for one provider runs there.
     expect(run({}, { modelChoice: { provider: "codex", model: "gpt-5.5" } }, tier("deep")).driver.harness).toBe(
@@ -828,16 +664,9 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await start({ options: { runner: "headless" } });
     expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
     expect(jobs[0]!.args.join(" ")).toContain("--effort low");
-    expect(patches).toContainEqual({
-      detail: "Model: Fast, from label quick: haiku on Claude Code, low effort",
-    });
+    expect(patches).toContainEqual({ detail: "Model: Fast, from label quick: haiku on Claude Code, low effort" });
     expect(patches[0]).toMatchObject({
-      model: {
-        provider: "claude-code",
-        model: "haiku",
-        effort: "low",
-        source: "label",
-      },
+      model: { provider: "claude-code", model: "haiku", effort: "low", source: "label" },
     });
   });
 
@@ -854,10 +683,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     const codexOutput = [
       JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-      JSON.stringify({
-        type: "item.completed",
-        item: { id: "i", type: "agent_message", text: "Pushed" },
-      }),
+      JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Pushed" } }),
       JSON.stringify({ type: "turn.completed" }),
     ];
 
@@ -878,11 +704,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       const out = await start({ options: { runner: "headless" } });
 
       const job = jobs[0]!;
-      expect(job).toMatchObject({
-        cli: "/opt/codex",
-        command: "codex",
-        label: "Codex",
-      });
+      expect(job).toMatchObject({ cli: "/opt/codex", command: "codex", label: "Codex" });
       expect(job.args.slice(0, 5)).toEqual([
         "exec",
         "--json",
@@ -894,38 +716,19 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       // Its git uses the worktree's push guard.
       expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
       expect(linkedWhileRunning).toEqual([CODEX_ID]);
-      expect(out).toMatchObject({
-        runner: "headless",
-        sessionId: CODEX_ID,
-        result: "Pushed",
-      });
+      expect(out).toMatchObject({ runner: "headless", sessionId: CODEX_ID, result: "Pushed" });
       expect(out).not.toHaveProperty("costUsd");
       expect(patches).toContainEqual({ sessionId: CODEX_ID });
-      expect(patches).toContainEqual({
-        detail: "Model: Other, from label other: gpt-5.5-codex on Codex",
-      });
+      expect(patches).toContainEqual({ detail: "Model: Other, from label other: gpt-5.5-codex on Codex" });
       const session = h.services.links.listByKind("agent_session")[0];
-      expect(session).toMatchObject({
-        ref: { harness: "codex", sessionId: CODEX_ID },
-      });
+      expect(session).toMatchObject({ ref: { harness: "codex", sessionId: CODEX_ID } });
     });
 
     it("runs agy with the prompt as one stream-json message, and records and links its session", async () => {
       const AGY_ID = "af239ec7-1ca4-4c49-b794-f9d581991cad";
       const agyOutput = [
-        JSON.stringify({
-          event: "init",
-          conversation_id: AGY_ID,
-          init: { cwd: "/w", tools: [] },
-        }),
-        JSON.stringify({
-          event: "result",
-          result: {
-            conversation_id: AGY_ID,
-            status: "SUCCESS",
-            response: "Pushed",
-          },
-        }),
+        JSON.stringify({ event: "init", conversation_id: AGY_ID, init: { cwd: "/w", tools: [] } }),
+        JSON.stringify({ event: "result", result: { conversation_id: AGY_ID, status: "SUCCESS", response: "Pushed" } }),
       ];
       const { h, jobs, linked, start, patches } = setup({
         agent: async (job) => {
@@ -935,44 +738,25 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
       h.services.settings.update({
         providers: [{ id: "antigravity", enabled: true, cliPath: "/opt/agy" }],
-        operationModels: {
-          taskRun: {
-            provider: "antigravity",
-            model: "gemini-4-neon-high",
-            effort: "high",
-          },
-        },
+        operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
       });
       const out = await start({ options: { runner: "headless" } });
 
       const job = jobs[0]!;
-      expect(job).toMatchObject({
-        cli: "/opt/agy",
-        command: "agy",
-        label: "Antigravity",
-      });
+      expect(job).toMatchObject({ cli: "/opt/agy", command: "agy", label: "Antigravity" });
       expect(job.args).toContain("--dangerously-skip-permissions");
       // The model names its own level, so the effort isn't passed (agy refuses the pair).
       expect(job.args).not.toContain("--effort");
-      const message = JSON.parse(job.prompt) as {
-        event: string;
-        message: { content: string };
-      };
+      const message = JSON.parse(job.prompt) as { event: string; message: { content: string } };
       expect(message.event).toBe("user");
       expect(message.message.content).toContain("Autopilot tracks this session on the task itself");
       expect(job.prompt.trimEnd().split("\n")).toHaveLength(1);
       expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
-      expect(out).toMatchObject({
-        runner: "headless",
-        sessionId: AGY_ID,
-        result: "Pushed",
-      });
+      expect(out).toMatchObject({ runner: "headless", sessionId: AGY_ID, result: "Pushed" });
       expect(patches).toContainEqual({ sessionId: AGY_ID });
       // Headless agy keeps the conversation where `agy --conversation` finds it, so the card can reopen it.
       const session = h.services.links.listByKind("agent_session")[0];
-      expect(session).toMatchObject({
-        ref: { harness: "antigravity", sessionId: AGY_ID },
-      });
+      expect(session).toMatchObject({ ref: { harness: "antigravity", sessionId: AGY_ID } });
       expect(linked).toEqual([AGY_ID]);
     });
 
@@ -985,13 +769,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         },
       });
       // Only Codex is set up: nothing in the request names it.
-      h.services.settings.update({
-        providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }],
-      });
-      const out = await start({
-        label: "Task sessions",
-        options: { runner: "auto" },
-      });
+      h.services.settings.update({ providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }] });
+      const out = await start({ label: "Task sessions", options: { runner: "auto" } });
       expect(launches).toEqual([]);
       expect(jobs[0]).toMatchObject({ command: "codex", label: "Codex" });
       expect(out).toMatchObject({ runner: "headless", sessionId: CODEX_ID });
@@ -999,10 +778,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     it("starts a T3 thread for a session whose runner is T3 Code", async () => {
       const { jobs, launches, start } = setup({ t3: T3_UP });
-      const out = await start({
-        label: "Task sessions",
-        options: { runner: "t3" },
-      });
+      const out = await start({ label: "Task sessions", options: { runner: "t3" } });
       expect(jobs).toEqual([]);
       expect(launches).toHaveLength(1);
       expect(out).toMatchObject({ runner: "t3" });
@@ -1010,29 +786,21 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     it("passes the model's Codex effort on, and none for a typed model or a profile without one", async () => {
       const effortOf = async (profile: object, typed?: string) => {
-        const { h, task, jobs, start } = setup({
-          agent: async () => codexOutput.join("\n"),
-        });
+        const { h, task, jobs, start } = setup({ agent: async () => codexOutput.join("\n") });
         h.services.settings.update({
           modelProfiles: [profile as ReturnType<typeof codexProfile>],
           providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }],
         });
         h.services.tasks.update(task.id, { labels: ["other"] }, "test");
         await start({
-          options: {
-            runner: "headless",
-            ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}),
-          },
+          options: { runner: "headless", ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}) },
         });
         const args = jobs[0]!.args;
         return args.includes("-c") ? args[args.indexOf("-c") + 1] : undefined;
       };
-      expect(
-        await effortOf({
-          ...codexProfile("codex"),
-          cliEffort: { codex: "high" },
-        }),
-      ).toBe("model_reasoning_effort=high");
+      expect(await effortOf({ ...codexProfile("codex"), cliEffort: { codex: "high" } })).toBe(
+        "model_reasoning_effort=high",
+      );
       expect(await effortOf(codexProfile("codex"))).toBeUndefined();
       // A model typed in the automation isn't the one the effort was set for, and carries only its own.
       expect(await effortOf({ ...codexProfile("codex"), cliEffort: { codex: "high" } }, "gpt-5.4")).toBeUndefined();
@@ -1042,9 +810,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       const { h, task, jobs, start } = setup({
         agent: async () => result({ result: "ok", session_id: SESSION }),
       });
-      h.services.settings.update({
-        modelProfiles: [codexProfile("copilot-cli")],
-      });
+      h.services.settings.update({ modelProfiles: [codexProfile("copilot-cli")] });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
       // The fake answers as Claude Code would, so the Codex run it falls back to fails; what ran is the point.
       await start({ options: { runner: "headless" } }).catch(() => {});
@@ -1053,22 +819,11 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     it("runs on the provider chosen for the user's own MCP servers, saying why, when the action uses them", async () => {
       const { h, task, jobs, start, patches } = setup({
-        agent: async () =>
-          result({
-            result: "ok",
-            structured_output: { ok: true },
-            session_id: SESSION,
-          }),
+        agent: async () => result({ result: "ok", structured_output: { ok: true }, session_id: SESSION }),
       });
-      h.services.settings.update({
-        modelProfiles: [codexProfile("codex")],
-        mcpProvider: "claude-code",
-      });
+      h.services.settings.update({ modelProfiles: [codexProfile("codex")], mcpProvider: "claude-code" });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      await start({
-        options: { runner: "headless" },
-        tools: ["mcp__jira__get_issue"],
-      });
+      await start({ options: { runner: "headless" }, tools: ["mcp__jira__get_issue"] });
       expect(jobs[0]!.args[0]).toBe("-p");
       expect(jobs[0]!.args).not.toContain("--model");
       expect(patches).toContainEqual({
@@ -1081,21 +836,14 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     it("runs an automation whose tool slot names the user's MCP server on the provider chosen for them", async () => {
-      const { h, jobs, start } = setup({
-        agent: async () => result({ result: "ok", session_id: SESSION }),
-      });
+      const { h, jobs, start } = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
       h.services.settings.update({ mcpProvider: "codex" });
       // The fake answers as Claude Code would, so the Codex run fails to parse; what ran, and how, is the point.
-      await start({
-        options: { runner: "headless" },
-        tools: ["mcp__linear__get_issue"],
-      }).catch(() => {});
+      await start({ options: { runner: "headless" }, tools: ["mcp__linear__get_issue"] }).catch(() => {});
       expect(jobs[0]!.command).toBe("codex");
       expect(jobs[0]!.args.join(" ")).toContain('mcp_servers.linear.tools.get_issue.approval_mode="approve"');
       // An automation's own choice wins over the board's, and the run refuses a typed model on another provider.
-      const own = setup({
-        agent: async () => result({ result: "ok", session_id: SESSION }),
-      });
+      const own = setup({ agent: async () => result({ result: "ok", session_id: SESSION }) });
       own.h.services.settings.update({ mcpProvider: "codex" });
       await own.start({
         options: { runner: "headless" },
@@ -1109,27 +857,13 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     it("falls back on the model's own Claude Code model; a typed Codex model is refused, never run on claude", async () => {
       const setupWith = async (typed: string | null) => {
         const { h, task, jobs, start, patches } = setup({
-          agent: async () =>
-            result({
-              result: "ok",
-              structured_output: { ok: true },
-              session_id: SESSION,
-            }),
+          agent: async () => result({ result: "ok", structured_output: { ok: true }, session_id: SESSION }),
         });
-        const profile = {
-          ...codexProfile("codex"),
-          cli: { codex: "gpt-5.5-codex", "claude-code": "opus" },
-        };
-        h.services.settings.update({
-          modelProfiles: [profile],
-          mcpProvider: "claude-code",
-        });
+        const profile = { ...codexProfile("codex"), cli: { codex: "gpt-5.5-codex", "claude-code": "opus" } };
+        h.services.settings.update({ modelProfiles: [profile], mcpProvider: "claude-code" });
         h.services.tasks.update(task.id, { labels: ["other"] }, "test");
         const run = start({
-          options: {
-            runner: "headless",
-            ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}),
-          },
+          options: { runner: "headless", ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}) },
           tools: ["mcp__jira__get_issue"],
         });
         return { run, jobs, patches };
@@ -1163,28 +897,18 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           const answer = JSON.stringify({ verdict: "clean", note: null });
           return [
             JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-            JSON.stringify({
-              type: "item.completed",
-              item: { id: "i", type: "agent_message", text: answer },
-            }),
+            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: answer } }),
             JSON.stringify({ type: "turn.completed" }),
           ].join("\n");
         },
       });
       h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
-      const out = await start({
-        options: { runner: "headless" },
-        access: "read-only",
-        outputSchema: schema,
-      });
+      const out = await start({ options: { runner: "headless" }, access: "read-only", outputSchema: schema });
       expect(jobs[0]!.command).toBe("codex");
       expect(written).toEqual({
         type: "object",
-        properties: {
-          verdict: { type: "string" },
-          note: { type: ["string", "null"] },
-        },
+        properties: { verdict: { type: "string" }, note: { type: ["string", "null"] } },
         required: ["verdict", "note"],
         additionalProperties: false,
       });
@@ -1199,16 +923,11 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         agent: async () =>
           [
             JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-            JSON.stringify({
-              type: "item.completed",
-              item: { id: "i", type: "agent_message", text: "{}" },
-            }),
+            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
             JSON.stringify({ type: "turn.completed" }),
           ].join("\n"),
       });
-      h.services.settings.update({
-        providers: [{ id: "codex", enabled: true }],
-      });
+      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
       await start({
         options: { runner: "headless" },
         access: "read-only",
@@ -1224,20 +943,14 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         agent: async () =>
           [
             JSON.stringify({ type: "thread.started", thread_id: CODEX_ID }),
-            JSON.stringify({
-              type: "item.completed",
-              item: { id: "i", type: "agent_message", text: "{}" },
-            }),
+            JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
             JSON.stringify({ type: "turn.completed" }),
           ].join("\n"),
       });
       h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
       await start({
-        options: {
-          runner: "headless",
-          modelChoice: { provider: "codex", model: "gpt-5.5-codex" },
-        },
+        options: { runner: "headless", modelChoice: { provider: "codex", model: "gpt-5.5-codex" } },
         access: "read-only",
         untrustedInput: true,
         outputSchema: { type: "object", properties: {} },
@@ -1251,11 +964,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     it("fails with the harness's own name", async () => {
       const { h, task, start } = setup({
-        agent: async () =>
-          JSON.stringify({
-            type: "turn.failed",
-            error: { message: "rate limited" },
-          }),
+        agent: async () => JSON.stringify({ type: "turn.failed", error: { message: "rate limited" } }),
       });
       h.services.settings.update({ modelProfiles: [codexProfile("codex")] });
       h.services.tasks.update(task.id, { labels: ["other"] }, "test");
@@ -1267,14 +976,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const { h, task, start, patches } = setup({ t3: T3_UP });
     h.services.settings.update({
       modelProfiles: [
-        {
-          id: "fast",
-          name: "Fast",
-          labels: ["quick"],
-          description: null,
-          t3: null,
-          cli: { "claude-code": "haiku" },
-        },
+        { id: "fast", name: "Fast", labels: ["quick"], description: null, t3: null, cli: { "claude-code": "haiku" } },
       ],
     });
     h.services.tasks.update(task.id, { labels: ["quick"] }, "test");
@@ -1284,49 +986,30 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         "Model: Fast, from label quick. It has no T3 Code model in Settings → Agents → Models. T3 Code's default ran.",
     });
     expect(patches).toContainEqual(
-      expect.objectContaining({
-        model: {
-          provider: "t3-code",
-          model: null,
-          effort: null,
-          source: "label",
-        },
-      }),
+      expect.objectContaining({ model: { provider: "t3-code", model: null, effort: null, source: "label" } }),
     );
   });
 
   it("passes an automation's model choice to a T3 launch", async () => {
     const { launches, start } = setup({ t3: T3_UP });
     await start({ options: { runner: "t3", modelChoice: { tier: "deep" } } });
-    expect(launches[0]).toMatchObject({
-      work: true,
-      modelChoice: { tier: "deep" },
-    });
+    expect(launches[0]).toMatchObject({ work: true, modelChoice: { tier: "deep" } });
   });
 
   it("passes the task run's own model to a T3 launch, so the board's model for new sessions doesn't replace it", async () => {
     const { h, task, launches, start } = setup({ t3: T3_UP });
-    h.services.settings.update({
-      operationModels: { launch: { tier: "light" } },
-    });
+    h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
     h.services.tasks.update(task.id, { suggestedModel: { tier: "deep" } }, "test");
     await start({ options: { runner: "t3" } });
     expect(launches[0]).toMatchObject({ modelChoice: { tier: "deep" } });
     // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs whatever the board's launch model.
     const bare = setup({ t3: T3_UP });
-    bare.h.services.settings.update({
-      operationModels: { launch: { tier: "light" } },
-    });
+    bare.h.services.settings.update({ operationModels: { launch: { tier: "light" } } });
     await bare.start({ options: { runner: "t3" } });
     expect(bare.launches[0]).toMatchObject({ defaultModel: true });
     expect(bare.launches[0]).not.toHaveProperty("modelChoice");
     const typed = setup({ t3: T3_UP });
-    await typed.start({
-      options: {
-        runner: "t3",
-        modelChoice: { provider: "codex", model: "gpt-5.5" },
-      },
-    });
+    await typed.start({ options: { runner: "t3", modelChoice: { provider: "codex", model: "gpt-5.5" } } });
     expect(typed.launches[0]).toMatchObject({ defaultModel: true });
   });
 
@@ -1353,34 +1036,19 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     it("starts T3 from a PR branch on origin and tells the agent where to push", async () => {
       const { launches, start } = setup({ t3: T3_UP });
-      await start({
-        options: { runner: "t3" },
-        workspace: { branch: "feature" },
-      });
-      expect(launches[0]).toMatchObject({
-        baseRef: "feature",
-        startFromOrigin: true,
-      });
+      await start({ options: { runner: "t3" }, workspace: { branch: "feature" } });
+      expect(launches[0]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
       expect(launches[0]).not.toHaveProperty("maxRuntimeMode");
       expect(launches[0]!.prompt).toContain("git push origin HEAD:feature");
       await expect(
-        setup({ t3: T3_UP }).start({
-          options: { runner: "t3" },
-          workspace: { branch: "main" },
-        }),
+        setup({ t3: T3_UP }).start({ options: { runner: "t3" }, workspace: { branch: "main" } }),
       ).rejects.toThrow("default branch");
     });
 
     it("starts T3 from origin's copy of an epic's branch and says to open the PR against it", async () => {
       const { launches, start } = setup({ t3: T3_UP });
-      await start({
-        options: { runner: "t3" },
-        workspace: { prBase: "epic/4-checkout" },
-      });
-      expect(launches[0]).toMatchObject({
-        baseRef: "epic/4-checkout",
-        startFromOrigin: true,
-      });
+      await start({ options: { runner: "t3" }, workspace: { prBase: "epic/4-checkout" } });
+      expect(launches[0]).toMatchObject({ baseRef: "epic/4-checkout", startFromOrigin: true });
       expect(launches[0]!.prompt).toContain("Your worktree starts from `epic/4-checkout`.");
       expect(launches[0]!.prompt).toContain("gh pr create --base epic/4-checkout");
       expect(launches[0]!.prompt).toContain("never merge a pull request");
@@ -1389,25 +1057,13 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     it("starts T3 from origin's copy of every base for a run on a machine (fromOrigin)", async () => {
       const { launches, start } = setup({ t3: T3_UP });
       // No base named: the default branch, from origin.
-      await start({
-        options: { runner: "t3" },
-        workspace: { fromOrigin: true },
-      });
+      await start({ options: { runner: "t3" }, workspace: { fromOrigin: true } });
       expect(launches[0]).toMatchObject({ startFromOrigin: true });
       expect(launches[0]).not.toHaveProperty("baseRef");
-      await start({
-        options: { runner: "t3" },
-        workspace: { baseRef: "feature", fromOrigin: true },
-      });
-      expect(launches[1]).toMatchObject({
-        baseRef: "feature",
-        startFromOrigin: true,
-      });
+      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature", fromOrigin: true } });
+      expect(launches[1]).toMatchObject({ baseRef: "feature", startFromOrigin: true });
       // On a board, a base the automation named is taken as it is here, and none is T3's own choice.
-      await start({
-        options: { runner: "t3" },
-        workspace: { baseRef: "feature" },
-      });
+      await start({ options: { runner: "t3" }, workspace: { baseRef: "feature" } });
       expect(launches[2]).not.toHaveProperty("startFromOrigin");
       await start({ options: { runner: "t3" } });
       expect(launches[3]).not.toHaveProperty("startFromOrigin");
@@ -1445,9 +1101,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(bound.launches).toHaveLength(1);
 
       const headless = setup({ t3: T3_DOWN });
-      headless.h.services.projects.update(headless.project.id, {
-        workspaceRoot: null,
-      });
+      headless.h.services.projects.update(headless.project.id, { workspaceRoot: null });
       await expect(headless.start({ options: { runner: "headless" } })).rejects.toThrow("has no workspace folder");
       expect(headless.jobs).toHaveLength(0);
     });
@@ -1526,11 +1180,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
       it("shares one wait between looking for T3 and launching", async () => {
         const failures = Array.from({ length: 100 }, () => t3Unavailable("T3 Code is not running"));
-        const { t3, start, launches } = setup({
-          t3: T3_DOWN,
-          holdMs: 60,
-          launchFailures: failures,
-        });
+        const { t3, start, launches } = setup({ t3: T3_DOWN, holdMs: 60, launchFailures: failures });
         let calls = 0;
         // T3 shows up after most of the wait is gone, then drops again.
         t3.test = async () => {
@@ -1554,11 +1204,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
       it("T3 only goes on to the launch when T3 is detected but its shell isn't answering, and waits there", async () => {
         const { start, launches } = setup({
-          t3: {
-            ...T3_UP,
-            liveStatus: "error",
-            error: "T3 Code unreachable: ECONNREFUSED",
-          },
+          t3: { ...T3_UP, liveStatus: "error", error: "T3 Code unreachable: ECONNREFUSED" },
           holdMs: 10_000,
           launchFailures: [t3Unavailable("T3 Code unreachable: ECONNREFUSED")],
         });
@@ -1566,11 +1212,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(launches).toHaveLength(2);
         // A refusal (say, an expired token) still fails the run at once.
         const refused = setup({
-          t3: {
-            ...T3_UP,
-            liveStatus: "error",
-            error: "Token expired or revoked",
-          },
+          t3: { ...T3_UP, liveStatus: "error", error: "Token expired or revoked" },
           holdMs: 10_000,
           launchFailures: [new Error("Token expired or revoked")],
         });
@@ -1579,10 +1221,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
 
       it("fails at once when T3 is there but has no working token", async () => {
-        const { start } = setup({
-          t3: { ...T3_UP, liveStatus: "off" },
-          holdMs: 10_000,
-        });
+        const { start } = setup({ t3: { ...T3_UP, liveStatus: "off" }, holdMs: 10_000 });
         await expect(start({ options: { runner: "t3" } })).rejects.toThrow("T3 Code isn't connected");
       });
     });
@@ -1639,15 +1278,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         t3.threadWorkspace = async (link) =>
           link.ref.threadId === "thread-9" && held ? { ...WORKSPACE, runStatus: "preparing" } : WORKSPACE;
         const first = start({ options: { runner: "t3" } });
-        const other = h.services.projects.create({
-          title: "Other",
-          workspaceRoot: join(repo.worktrees, "other"),
-        });
-        const task = h.services.tasks.create({
-          projectId: other.id,
-          title: "Elsewhere",
-          plan,
-        });
+        const other = h.services.projects.create({ title: "Other", workspaceRoot: join(repo.worktrees, "other") });
+        const task = h.services.tasks.create({ projectId: other.id, title: "Elsewhere", plan });
         const launchOther = t3.launchTaskThread;
         t3.launchTaskThread = async (taskId, input) => {
           const out = await launchOther(taskId, input, "x");
@@ -1689,12 +1321,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           t3: T3_UP,
           workspaces: [
             { runStatus: "preparing", worktreePath: null },
-            {
-              runStatus: "failed",
-              worktreePath: null,
-              latestRunId: "run-7",
-              lastError: FETCH_FAILED,
-            },
+            { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED },
             { runStatus: "preparing", worktreePath: null },
             {},
           ],
@@ -1707,12 +1334,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
 
       it("doesn't take the failure it retried, still in T3's shell, for the retry failing", async () => {
-        const failedRun = {
-          runStatus: "failed",
-          worktreePath: null,
-          latestRunId: "run-7",
-          lastError: FETCH_FAILED,
-        };
+        const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
         const { start, retries } = setup({
           t3: T3_UP,
           workspaces: [failedRun, failedRun, failedRun, { runStatus: "preparing", worktreePath: null }, {}],
@@ -1726,11 +1348,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           t3: T3_UP,
           workspaces: [
             { runStatus: "idle", latestRunId: null, worktreePath: null },
-            {
-              runStatus: "failed",
-              worktreePath: null,
-              lastError: FETCH_FAILED,
-            },
+            { runStatus: "failed", worktreePath: null, lastError: FETCH_FAILED },
             {},
           ],
         });
@@ -1740,12 +1358,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
 
       it("fails the run when the workspace fails again, keeping the thread on the run", async () => {
-        const failedRun = {
-          runStatus: "failed",
-          worktreePath: null,
-          latestRunId: "run-7",
-          lastError: FETCH_FAILED,
-        };
+        const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
         const { start, retries, patches } = setup({
           t3: T3_UP,
           workspaces: [
@@ -1812,26 +1425,14 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           operation: "customDetached",
           options: { budgetUsd: 1 },
         });
-        expect(out).toEqual({
-          runner: "headless",
-          sessionId: SESSION,
-          costUsd: 0.75,
-          result: "Done",
-        });
+        expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
         expect(patches).toEqual([
           {
             runner: "headless",
             sessionId: SESSION,
-            model: {
-              provider: "claude-code",
-              model: null,
-              effort: null,
-              source: "default",
-            },
+            model: { provider: "claude-code", model: null, effort: null, source: "default" },
           },
-          {
-            detail: "Model: Light tier: the CLI's default model on Claude Code",
-          },
+          { detail: "Model: Light tier: the CLI's default model on Claude Code" },
           { costUsd: 0.75 },
         ]);
         const job = jobs[0]!;
@@ -1849,26 +1450,13 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           t3: T3_UP,
           agent: async () =>
             [
-              JSON.stringify({
-                type: "thread.started",
-                thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53",
-              }),
-              JSON.stringify({
-                type: "item.completed",
-                item: { id: "i", type: "agent_message", text: "Digest" },
-              }),
+              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Digest" } }),
               JSON.stringify({ type: "turn.completed" }),
             ].join("\n"),
         });
-        h.services.settings.update({
-          providers: [{ id: "codex", enabled: true }],
-        });
-        const out = await start({
-          run: { ...run, taskId: null },
-          access: "none",
-          operation: "digest",
-          options: {},
-        });
+        h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
+        const out = await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
         expect(out).toMatchObject({ runner: "headless", result: "Digest" });
         const job = jobs[0]!;
         expect(job.command).toBe("codex");
@@ -1882,12 +1470,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
       it("with a repo, tells the agent not to push to the default branch and denies it", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
-        await start({
-          run: { ...run, taskId: null },
-          operation: "customDetached",
-          options: {},
-          repo: repo.checkout,
-        });
+        await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: repo.checkout });
         const job = jobs[0]!;
         expect(job.prompt).toContain("never push to `main`");
         expect(job.prompt).toContain("empty temporary folder");
@@ -1904,12 +1487,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
             // The agent's git, as the CLI starts it: with the guard in its environment.
             const env = childEnvironment(job.env ?? {});
             const agentGit = (cwd: string, ...args: string[]) =>
-              execFileSync("git", args, {
-                cwd,
-                env,
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "pipe"],
-              });
+              execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
             const push = (cwd: string, ...args: string[]) => {
               try {
                 agentGit(cwd, "push", "--quiet", "origin", ...args);
@@ -1932,34 +1510,16 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
             const params = job.env?.GIT_CONFIG_PARAMETERS ?? "";
             guardDir = /core\.hooksPath=([^']*)/.exec(params)?.[1] ?? "";
             return [
-              JSON.stringify({
-                type: "thread.started",
-                thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53",
-              }),
-              JSON.stringify({
-                type: "item.completed",
-                item: { id: "i", type: "agent_message", text: "Done" },
-              }),
+              JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Done" } }),
               JSON.stringify({ type: "turn.completed" }),
             ].join("\n");
           },
         });
         h.services.settings.update({
-          modelTiers: {
-            light: {
-              description: null,
-              t3: null,
-              cli: { codex: "gpt-5.5-codex" },
-              provider: "codex",
-            },
-          },
+          modelTiers: { light: { description: null, t3: null, cli: { codex: "gpt-5.5-codex" }, provider: "codex" } },
         });
-        await start({
-          run: { ...run, taskId: null },
-          operation: "customDetached",
-          options: {},
-          repo: repo.checkout,
-        });
+        await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: repo.checkout });
         const job = jobs[0]!;
         expect(job.command).toBe("codex");
         expect(pushes).toEqual({
@@ -1981,71 +1541,32 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         const detached = { ...run, taskId: null };
         await expect(
-          start({
-            run: detached,
-            operation: "digest",
-            shape: "digest",
-            access: "read-only",
-            options: {},
-          }),
+          start({ run: detached, operation: "digest", shape: "digest", access: "read-only", options: {} }),
         ).rejects.toThrow(
           "This request doesn't match its request shape digest in REQUEST_SHAPES: it needs nothing, and digest says noTools",
         );
         await expect(
-          start({
-            run: detached,
-            operation: "ask",
-            shape: "digest",
-            access: "none",
-            options: {},
-          }),
+          start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
         ).rejects.toThrow("it is a ask request, and digest is digest's");
         // A newer board's shape, on a machine that hasn't updated.
         await expect(
-          start({
-            run: detached,
-            operation: "digest",
-            shape: "newShape" as never,
-            access: "none",
-            options: {},
-          }),
+          start({ run: detached, operation: "digest", shape: "newShape" as never, access: "none", options: {} }),
         ).rejects.toThrow(`This version doesn't know the request shape "newShape"; update it`);
         expect(jobs).toEqual([]);
-        await start({
-          run: detached,
-          operation: "digest",
-          shape: "digest",
-          access: "none",
-          options: {},
-        });
+        await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
         expect(jobs).toHaveLength(1);
       });
 
       it("gives a read-only or no-tools run with no task no push guard: it can't push", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
-        await start({
-          run: { ...run, taskId: null },
-          access: "none",
-          operation: "digest",
-          options: {},
-        });
-        await start({
-          run: { ...run, taskId: null },
-          access: "read-only",
-          operation: "customDetached",
-          options: {},
-        });
+        await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        await start({ run: { ...run, taskId: null }, access: "read-only", operation: "customDetached", options: {} });
         expect(jobs.map((j) => j.env?.GIT_CONFIG_PARAMETERS)).toEqual([undefined, undefined]);
       });
 
       it("with a null repo, still tells the agent not to push to the default branch", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
-        await start({
-          run: { ...run, taskId: null },
-          operation: "customDetached",
-          options: {},
-          repo: null,
-        });
+        await start({ run: { ...run, taskId: null }, operation: "customDetached", options: {}, repo: null });
         expect(jobs[0]!.prompt).toContain("never push to the default branch");
         expect(jobs[0]!.args.join(" ")).not.toContain("git push * main");
       });
@@ -2064,13 +1585,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           run: { ...run, taskId: null },
           access: "read-only",
           untrustedInput: true,
-          runTools: {
-            board: {
-              tools: ["get_task", "add_note"],
-              projectId: "p1",
-              actor: "orchestrate",
-            },
-          },
+          runTools: { board: { tools: ["get_task", "add_note"], projectId: "p1", actor: "orchestrate" } },
           operation: "customDetached",
           options: {},
           repo: null,
@@ -2101,12 +1616,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       it("never uses T3 Code or a nudge, and removes its folder when the agent fails", async () => {
         const { run, jobs, launches, start } = setup({
           t3: T3_UP,
-          agent: async () =>
-            result({
-              is_error: true,
-              subtype: "error_max_budget_usd",
-              total_cost_usd: 0.5,
-            }),
+          agent: async () => result({ is_error: true, subtype: "error_max_budget_usd", total_cost_usd: 0.5 }),
         });
         const detached = { ...run, taskId: null };
         await expect(start({ run: detached, options: { runner: "t3" } })).rejects.toThrow("can't run in T3 Code");

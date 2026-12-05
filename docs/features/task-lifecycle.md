@@ -39,7 +39,7 @@ default branch), it can't be closed, and it can't be archived while any of its t
   automatically; agents take a wrong one off with `unlink`.
 - MCP tools find the project by `projectId` or by `workspacePath`: the project whose folder contains the
   path, deepest first. For a path inside a linked git worktree (T3 Code's, Claude Code's, `git worktree
-add`) the same path in the main checkout is matched instead, so `<worktree>/apps/web` finds a project at
+  add`) the same path in the main checkout is matched instead, so `<worktree>/apps/web` finds a project at
   `<main>/apps/web` or `<main>`. A project bound to the worktree itself (or a folder in it) still wins; any
   other match of the literal path doesn't, since Claude Code's worktrees sit inside the repo and would
   otherwise always land in its root project. `mainCheckoutOf` reads git's files rather than running git: a `.git` file whose
@@ -109,11 +109,11 @@ be blocked by them, and live in any project, General included. The rules are in 
 
 `close_task` (MCP), `POST /api/tasks/:id/close`, or the task menu in the panel:
 
-| Resolution  | Meaning                           | `byTask`          |
-| ----------- | --------------------------------- | ----------------- |
-| `completed` | Another task already delivered it | Required          |
-| `duplicate` | Another task covers the same work | Required          |
-| `wont_do`   | No longer wanted                  | Must not be given |
+| Resolution  | Meaning                           | `byTask`             |
+| ----------- | --------------------------------- | -------------------- |
+| `completed` | Another task already delivered it | Required             |
+| `duplicate` | Another task covers the same work | Required             |
+| `wont_do`   | No longer wanted                  | Must not be given    |
 
 - The task moves to Done with no plan needed, and logs `closed`.
 - It can't be closed against itself, or against a task that is itself closed against it.
@@ -168,7 +168,7 @@ reference to a trashed task (`#N` or its id) fails with `NOT_FOUND: Task #N was 
   `resolver_deleted`, tasks it blocked or was blocked by log `blocker_deleted` / `blocked_deleted`, and its pasted
   images go after the commit. The scheduled purge acts as `trash`.
 - **Retention** is the board setting `trashRetentionDays` (default 30, 1–365, exported in backups). `GET
-/api/tasks/trash` lists the trash, newest first, with each task's `purgeAt` and the epic it went with.
+  /api/tasks/trash` lists the trash, newest first, with each task's `purgeAt` and the epic it went with.
 
 ### Numbering
 
@@ -238,15 +238,15 @@ thread's usage still counts). Every reason carries a `key` (what raised it) and 
 raised it). A dismissal stores both (`attention_dismissals`, one row per task and key) and hides the reason only while
 its fingerprint is unchanged, so a new failure brings the flag back. Nothing is hidden for good.
 
-| Reason                                    | Key                                     | Fingerprint                                            |
-| ----------------------------------------- | --------------------------------------- | ------------------------------------------------------ |
-| Session failed or waiting                 | `link:<linkId>`                         | The status and the session's last activity             |
+| Reason                                    | Key                                  | Fingerprint                                          |
+| ----------------------------------------- | ------------------------------------ | ---------------------------------------------------- |
+| Session failed or waiting                 | `link:<linkId>`                      | The status and the session's last activity           |
 | PR checks, changes requested, conflict    | `pr:<linkId>:checks\|changes\|conflict` | The head commit (`headOid`), else the PR's `updatedAt` |
-| Blocked steps                             | `steps`                                 | The blocked steps' ids, sorted                         |
-| Review stalled, stuck, failed, unattended | `review`                                | The state and the round                                |
-| Import failed                             | `import`                                | The error and when the import last changed             |
-| Agent request                             | `request`                               | When it was asked                                      |
-| Autopilot                                 | `autopilot`                             | The message                                            |
+| Blocked steps                             | `steps`                              | The blocked steps' ids, sorted                       |
+| Review stalled, stuck, failed, unattended | `review`                             | The state and the round                              |
+| Import failed                             | `import`                             | The error and when the import last changed           |
+| Agent request                             | `request`                            | When it was asked                                    |
+| Autopilot                                 | `autopilot`                          | The message                                          |
 
 - `deriveAttention` returns the standing reasons and the dismissed ones apart. `TaskSummary.attention` has only the
   standing ones, so the card, the sidebar, the Needs attention filter, MCP results and Orchestrate
@@ -309,21 +309,21 @@ reliably than on instructions they read once.
 
 ## Code map
 
-| File                                                                                                                     | What it does                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/services/tasks.ts`                                                                                      | `create`, `update`, `move`, `close`, `delete` / `restore` / `purge` (the trash), `addNote`, `resolveId`, search |
-| `apps/server/src/services/core.ts`                                                                                       | `write` (transaction, events, publish) and `positionAmong`                                                      |
-| `apps/server/src/services/projects.ts`                                                                                   | Project resolution from a workspace path                                                                        |
-| `apps/server/src/db/repos/tasks.ts`                                                                                      | Task SQL (skipping trashed rows), `nextNumber`, `lane`, `resolvedBy`, the trash queries                         |
-| `apps/server/src/db/migrations/042_task_trash.sql`                                                                       | `deleted_at`, the trash's stamp                                                                                 |
-| `apps/server/src/db/migrations/002_task_resolution.sql`, `003_task_number_counter.sql`                                   | Resolution columns and the number counter                                                                       |
-| `apps/server/src/db/migrations/006_status_backlog.sql`                                                                   | Renames the `idea` status to `backlog` (rebuilds `tasks`)                                                       |
-| `apps/server/src/mcp/tools/tasks.ts`                                                                                     | `add_to_backlog`, `create_task`, `move_task`, `close_task`, `update_task`, `add_note`                           |
-| `packages/contracts/src/schemas.ts`                                                                                      | `TaskStatus`, `TaskStatusInput`, `TaskResolution`, `CloseTaskInput`, `MoveTaskInput`                            |
-| `packages/contracts/src/derive.ts`                                                                                       | `deriveAttention`, progress, current step                                                                       |
-| `packages/contracts/src/sessionHealth.ts`                                                                                | `sessionHealth`: a session link's state, whatever runs it                                                       |
-| `apps/web/src/components/task/AttentionFlags.tsx`, `attentionFlags.logic.ts`                                             | The panel's flags, their Dismiss, and the dismissed list                                                        |
-| `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags                                                                                  |
-| `apps/web/src/components/task/CloseTaskDialog.tsx`, `ResolutionCallout.tsx`                                              | Closing and "Also resolved" in the panel                                                                        |
-| `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts`                                               | The delete confirmation and its Undo toast                                                                      |
-| `apps/web/src/components/settings/RecentlyDeletedSection.tsx`                                                            | Settings → Recently deleted and the retention setting                                                           |
+| File                                        | What it does                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------ |
+| `apps/server/src/services/tasks.ts`         | `create`, `update`, `move`, `close`, `delete` / `restore` / `purge` (the trash), `addNote`, `resolveId`, search  |
+| `apps/server/src/services/core.ts`          | `write` (transaction, events, publish) and `positionAmong`                     |
+| `apps/server/src/services/projects.ts`      | Project resolution from a workspace path                                       |
+| `apps/server/src/db/repos/tasks.ts`         | Task SQL (skipping trashed rows), `nextNumber`, `lane`, `resolvedBy`, the trash queries |
+| `apps/server/src/db/migrations/042_task_trash.sql` | `deleted_at`, the trash's stamp |
+| `apps/server/src/db/migrations/002_task_resolution.sql`, `003_task_number_counter.sql` | Resolution columns and the number counter |
+| `apps/server/src/db/migrations/006_status_backlog.sql` | Renames the `idea` status to `backlog` (rebuilds `tasks`) |
+| `apps/server/src/mcp/tools/tasks.ts`        | `add_to_backlog`, `create_task`, `move_task`, `close_task`, `update_task`, `add_note` |
+| `packages/contracts/src/schemas.ts`         | `TaskStatus`, `TaskStatusInput`, `TaskResolution`, `CloseTaskInput`, `MoveTaskInput`              |
+| `packages/contracts/src/derive.ts`          | `deriveAttention`, progress, current step                                      |
+| `packages/contracts/src/sessionHealth.ts`   | `sessionHealth`: a session link's state, whatever runs it                      |
+| `apps/web/src/components/task/AttentionFlags.tsx`, `attentionFlags.logic.ts` | The panel's flags, their Dismiss, and the dismissed list |
+| `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags |
+| `apps/web/src/components/task/CloseTaskDialog.tsx`, `ResolutionCallout.tsx` | Closing and "Also resolved" in the panel           |
+| `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts` | The delete confirmation and its Undo toast |
+| `apps/web/src/components/settings/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |

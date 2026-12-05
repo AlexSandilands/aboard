@@ -97,10 +97,7 @@ export function resolvePath(path: string): string {
 /** Decides one request. Pure: paths come resolved. */
 export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
   if (deniesTool(policy, request.tool))
-    return {
-      allow: false,
-      reason: `${request.tool} may change something, so this run can't call it`,
-    };
+    return { allow: false, reason: `${request.tool} may change something, so this run can't call it` };
   // A run tool is an MCP call, which no agent files under a kind that acts on files or runs a command: one that does
   // is judged by its kind, whatever it is named.
   if ((request.kind === "other" || request.kind === null) && namesTool(policy.tools, request.tool)) {
@@ -111,20 +108,14 @@ export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
     if (policy.readRoots.length === 0) return { allow: false, reason: "this run reads no files" };
     const outside = request.paths.find((p) => !policy.readRoots.some((root) => isInside(root, p)));
     return outside
-      ? {
-          allow: false,
-          reason: `${outside} is outside the folders this run may read`,
-        }
+      ? { allow: false, reason: `${outside} is outside the folders this run may read` }
       : { allow: true, reason: "a read inside the run's folders" };
   }
   if (request.kind === "execute") return { allow: false, reason: "this run runs no commands" };
   if (request.kind === "edit" || request.kind === "delete" || request.kind === "move") {
     return { allow: false, reason: "this run changes no files" };
   }
-  return {
-    allow: false,
-    reason: `${request.tool} isn't one of this run's tools`,
-  };
+  return { allow: false, reason: `${request.tool} isn't one of this run's tools` };
 }
 
 /** A call as an agent's PreToolUse hook gets it: the tool's name and its arguments. */

@@ -89,10 +89,7 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     handle(async (c) => {
       const { refresh, parts } = parseQuery(
         c,
-        z.object({
-          refresh: z.string().optional(),
-          parts: z.enum(["all", "cli"]).optional(),
-        }),
+        z.object({ refresh: z.string().optional(), parts: z.enum(["all", "cli"]).optional() }),
       );
       return c.json(await integrations.providers(refresh === "1", parts));
     }),
@@ -112,9 +109,7 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
   app.post(
     "/api/providers/antigravity/t3-links/repair",
     handle(async (c) =>
-      c.json({
-        t3Links: integrations.repairT3AntigravityLink(await parseBody(c, RepairT3AntigravityLinkInput)),
-      }),
+      c.json({ t3Links: integrations.repairT3AntigravityLink(await parseBody(c, RepairT3AntigravityLinkInput)) }),
     ),
   );
 
@@ -159,12 +154,7 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
 
   app.get(
     "/api/integrations/status",
-    handle((c) =>
-      c.json({
-        t3: integrations.t3Status(),
-        gitHosts: integrations.gitHostStatuses(),
-      }),
-    ),
+    handle((c) => c.json({ t3: integrations.t3Status(), gitHosts: integrations.gitHostStatuses() })),
   );
   app.get(
     "/api/integrations/t3/status",

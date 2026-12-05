@@ -20,28 +20,10 @@ const on = (...ids: ProviderSetting["id"][]): ProviderSetting[] => ids.map((id) 
 const settings = (over: Partial<OperationSettings> = {}): OperationSettings => ({
   modelTiers: {
     light: { description: null, t3: null, cli: { "claude-code": "haiku" } },
-    standard: {
-      description: "Sonnet",
-      t3: null,
-      cli: { "claude-code": "sonnet", codex: "gpt-5.5" },
-    },
-    deep: {
-      description: null,
-      t3: null,
-      cli: { codex: "gpt-5.5" },
-      cliEffort: { codex: "high" },
-      provider: "codex",
-    },
+    standard: { description: "Sonnet", t3: null, cli: { "claude-code": "sonnet", codex: "gpt-5.5" } },
+    deep: { description: null, t3: null, cli: { codex: "gpt-5.5" }, cliEffort: { codex: "high" }, provider: "codex" },
   },
-  modelProfiles: [
-    {
-      id: "codex61",
-      name: "Codex 6.1",
-      labels: ["codex61"],
-      description: null,
-      t3: null,
-    },
-  ],
+  modelProfiles: [{ id: "codex61", name: "Codex 6.1", labels: ["codex61"], description: null, t3: null }],
   operationModels: {},
   providers: on("claude-code", "codex"),
   ...over,
@@ -52,25 +34,14 @@ const scanned: AgentModels = {
     {
       harness: "claude-code",
       models: [
-        {
-          value: "opus",
-          label: "Opus",
-          description: "Most capable",
-          effortLevels: ["low", "high", "max"],
-        },
+        { value: "opus", label: "Opus", description: "Most capable", effortLevels: ["low", "high", "max"] },
         { value: "haiku", label: "Haiku", description: null, effortLevels: [] },
       ],
       cliVersion: null,
       scannedAt: null,
       error: null,
     },
-    {
-      harness: "codex",
-      models: [],
-      cliVersion: null,
-      scannedAt: null,
-      error: "codex isn't scanned",
-    },
+    { harness: "codex", models: [], cliVersion: null, scannedAt: null, error: "codex isn't scanned" },
   ],
 };
 
@@ -110,12 +81,7 @@ describe("choicePickerModel", () => {
 
   it("offers every provider that can do what the operation needs, with Codex's note", () => {
     const model = choicePickerModel(
-      input({
-        op: "digest",
-        settings: settings({
-          providers: on("claude-code", "codex", "antigravity"),
-        }),
-      }),
+      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
     // Over ACP, Antigravity runs a no-tools run in full, with no note.
     const agy = model.tabs.find((t) => t.id === "antigravity")!;
@@ -143,10 +109,7 @@ describe("choicePickerModel", () => {
     expect(pr.tabs.find((t) => t.id === "claude-code")!.warning).toBeNull();
     // For issue import, a ticket runs on the provider chosen for the user's own MCP servers, and the note says so.
     const withMcp = (over: Partial<ChoicePickerInput>) =>
-      input({
-        ...over,
-        settings: { ...input().settings, mcpProvider: "claude-code" },
-      });
+      input({ ...over, settings: { ...input().settings, mcpProvider: "claude-code" } });
     expect(choicePickerModel(withMcp({ op: "issueImport" })).tabs.find((t) => t.id === "codex")!.warning).toMatch(
       /A ticket import runs on Claude Code instead, the provider for your own MCP servers/,
     );
@@ -172,12 +135,7 @@ describe("choicePickerModel", () => {
   });
 
   it("keeps a saved model the scan doesn't list, and a saved model's provider that isn't added", () => {
-    const model = choicePickerModel(
-      input({
-        op: "taskRun",
-        value: { provider: "copilot-cli", model: "gpt-x" },
-      }),
-    );
+    const model = choicePickerModel(input({ op: "taskRun", value: { provider: "copilot-cli", model: "gpt-x" } }));
     expect(model.tabs.at(-1)!.id).toBe("copilot-cli");
     expect(model.tabs.at(-1)!.disabledReason).toBe("Copilot CLI isn't added. Add it in Settings → Agents → Providers.");
     expect(model.selectedKey).toBe("model:copilot-cli:gpt-x");
@@ -197,20 +155,10 @@ describe("choicePickerModel", () => {
 
   it("locked to one CLI, lists only its tab with the default row first", () => {
     const model = choicePickerModel(
-      input({
-        choices: false,
-        inherit: null,
-        op: null,
-        lockedProvider: "claude-code",
-        defaultLabel: "CLI default",
-      }),
+      input({ choices: false, inherit: null, op: null, lockedProvider: "claude-code", defaultLabel: "CLI default" }),
     );
     expect(model.tabs.map((t) => t.id)).toEqual(["claude-code"]);
-    expect(model.rows[0]).toMatchObject({
-      key: "default:claude-code",
-      name: "CLI default",
-      closes: true,
-    });
+    expect(model.rows[0]).toMatchObject({ key: "default:claude-code", name: "CLI default", closes: true });
     expect(model.selectedKey).toBe("default:claude-code");
     // A model that takes no effort closes the popup when picked; one with levels leaves the column open.
     expect(model.rows.find((r) => r.value === "haiku")?.closes).toBe(true);
@@ -218,55 +166,23 @@ describe("choicePickerModel", () => {
   });
 
   it("names a provider switched off, and one another provider is locked out by", () => {
-    const off = settings({
-      providers: [{ id: "claude-code", enabled: false }],
-    });
-    expect(
-      providerDisabledReason("claude-code", {
-        settings: off,
-        op: null,
-        lockedProvider: null,
-      }),
-    ).toBe("Claude Code is switched off in Settings → Agents → Providers.");
-    expect(
-      providerDisabledReason("codex", {
-        settings: settings(),
-        op: null,
-        lockedProvider: "claude-code",
-      }),
-    ).toBe("Only Claude Code models can be picked here.");
+    const off = settings({ providers: [{ id: "claude-code", enabled: false }] });
+    expect(providerDisabledReason("claude-code", { settings: off, op: null, lockedProvider: null })).toBe(
+      "Claude Code is switched off in Settings → Agents → Providers.",
+    );
+    expect(providerDisabledReason("codex", { settings: settings(), op: null, lockedProvider: "claude-code" })).toBe(
+      "Only Claude Code models can be picked here.",
+    );
   });
 
   it("offers Antigravity for task runs and for runs that must be read-only", () => {
     const agy = settings({ providers: [{ id: "antigravity", enabled: true }] });
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "taskRun", lockedProvider: null })).toBeNull();
     expect(
-      providerDisabledReason("antigravity", {
-        settings: agy,
-        op: "taskRun",
-        lockedProvider: null,
-      }),
+      providerDisabledReason("antigravity", { settings: agy, op: "boardReviewer", lockedProvider: null }),
     ).toBeNull();
-    expect(
-      providerDisabledReason("antigravity", {
-        settings: agy,
-        op: "boardReviewer",
-        lockedProvider: null,
-      }),
-    ).toBeNull();
-    expect(
-      providerDisabledReason("antigravity", {
-        settings: agy,
-        op: "prReview",
-        lockedProvider: null,
-      }),
-    ).toBeNull();
-    expect(
-      providerDisabledReason("antigravity", {
-        settings: agy,
-        op: null,
-        lockedProvider: null,
-      }),
-    ).toBeNull();
+    expect(providerDisabledReason("antigravity", { settings: agy, op: "prReview", lockedProvider: null })).toBeNull();
+    expect(providerDisabledReason("antigravity", { settings: agy, op: null, lockedProvider: null })).toBeNull();
   });
 });
 
@@ -300,12 +216,7 @@ describe("typedRows", () => {
 
   it("lists the providers that can run the operation, and refuses what can't be a model", () => {
     const model = choicePickerModel(
-      input({
-        op: "digest",
-        settings: settings({
-          providers: on("claude-code", "codex", "antigravity"),
-        }),
-      }),
+      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
     expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual([
       "claude-code",
@@ -320,35 +231,20 @@ describe("picks", () => {
   it("reads each kind of key back", () => {
     expect(parsePickKey("inherit")).toEqual({ kind: "inherit" });
     expect(parsePickKey("tier:deep")).toEqual({ kind: "tier", tier: "deep" });
-    expect(parsePickKey("profile:codex61")).toEqual({
-      kind: "profile",
-      id: "codex61",
-    });
+    expect(parsePickKey("profile:codex61")).toEqual({ kind: "profile", id: "codex61" });
     expect(parsePickKey("model:codex:gpt-5.5:fast")).toEqual({
       kind: "model",
       provider: "codex",
       model: "gpt-5.5:fast",
     });
-    expect(parsePickKey("typed:codex:x")).toEqual({
-      kind: "model",
-      provider: "codex",
-      model: "x",
-    });
-    expect(parsePickKey("default:codex")).toEqual({
-      kind: "model",
-      provider: "codex",
-      model: null,
-    });
+    expect(parsePickKey("typed:codex:x")).toEqual({ kind: "model", provider: "codex", model: "x" });
+    expect(parsePickKey("default:codex")).toEqual({ kind: "model", provider: "codex", model: null });
     expect(parsePickKey("legacy:codex")).toBeNull();
     expect(choiceRowKey({ provider: "codex", model: "gpt-5.5", effort: "high" })).toBe("model:codex:gpt-5.5");
   });
 
   it("keeps the effort on the same provider while the new model takes it", () => {
-    const current = {
-      provider: "claude-code" as const,
-      model: "sonnet",
-      effort: "high" as const,
-    };
+    const current = { provider: "claude-code" as const, model: "sonnet", effort: "high" as const };
     expect(choiceForPick({ kind: "model", provider: "claude-code", model: "opus" }, current, scanned)).toEqual({
       provider: "claude-code",
       model: "opus",
@@ -392,12 +288,7 @@ describe("choiceEffortColumn", () => {
               isDefault: true,
               defaultEffort: "low",
             },
-            {
-              value: "gpt-6-luna",
-              label: "GPT-6-Luna",
-              description: null,
-              effortLevels: ["low"],
-            },
+            { value: "gpt-6-luna", label: "GPT-6-Luna", description: null, effortLevels: ["low"] },
           ],
           cliVersion: null,
           scannedAt: null,
@@ -453,11 +344,7 @@ describe("resolvesTo", () => {
     expect(resolvesTo("boardReviewer", {}, settings()).text).toBe(
       "Resolves to Claude Code · sonnet, from the Standard tier (the default).",
     );
-    const typed = settings({
-      operationModels: {
-        digest: { provider: "claude-code", model: "opus", effort: "max" },
-      },
-    });
+    const typed = settings({ operationModels: { digest: { provider: "claude-code", model: "opus", effort: "max" } } });
     expect(resolvesTo("digest", {}, typed).text).toBe("Resolves to Claude Code · opus (max), set under Operations.");
   });
 

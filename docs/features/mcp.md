@@ -1,5 +1,4 @@
-| `tools/social.ts` | `social_read`, `social_post`: registered only while the hidden social network setting is on, and mentioned nowhere else agents look (see [social.md](social.md)) |
-
+| `tools/social.ts`  | `social_read`, `social_post`: registered only while the hidden social network setting is on, and mentioned nowhere else agents look (see [social.md](social.md)) |
 # MCP
 
 Agents use the board through an MCP server at `/mcp` on the board's port. The tools cover what an agent
@@ -22,18 +21,18 @@ steps current, group large features into epics, link the task's ticket and the T
 
 ### Tools
 
-| File                   | Tools                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools/read.ts`        | `board_overview`, `board_activity`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only)                                                                                                                                                                                                                                                                                                                                                                                   |
-| `tools/tasks.ts`       | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention`                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `tools/plans.ts`       | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `tools/links.ts`       | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id)                                                                                                                                                                                                                                                                                 |
-| `tools/merge.ts`       | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr))                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `tools/reviews.ts`     | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts))                                                                                                                                                                                                                                                                                                                                                        |
-| `tools/threads.ts`     | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads))                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `tools/autopilot.ts`   | `retry_autopilot_run`: hands a task's failed or skipped Autopilot run back to the engine (see [autopilot.md](autopilot.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([autopilot.md](autopilot.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [autopilot.md](autopilot.md#drafts)) |
-| `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md))                                                                                                                                                                                                                                                                                                                                                                  |
+| File               | Tools                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `tools/read.ts`    | `board_overview`, `board_activity`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
+| `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
+| `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
+| `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
+| `tools/merge.ts`   | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
+| `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
+| `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
+| `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
+| `tools/autopilot.ts` | `retry_autopilot_run`: hands a task's failed or skipped Autopilot run back to the engine (see [autopilot.md](autopilot.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([autopilot.md](autopilot.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [autopilot.md](autopilot.md#drafts)) |
+| `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
 
 A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numbered by `"#E7"` or `"E7"`
 ([numbering](task-lifecycle.md#numbering)); results print numbers with `taskLabel`, so they read `#E7` too. A task
@@ -187,7 +186,6 @@ text when both are present.
 
   Renderings that aren't for the implementing agent (the reviewer's `taskText`) leave it out: it is opt-in
   through `renderTaskDetail`'s `progress` option.
-
 - **Missing labels** appears in `set_plan`, `create_task` and `get_task` results when the task has no
   labels and is still open. It names the labels in use and asks the agent to suggest 1–3 and wait for
   the user before calling `update_task`. Other mutation results leave it out (`taskResult`'s
@@ -360,17 +358,17 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 
 ## Code map
 
-| File                                                     | What it does                                                                                                                                    |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/mcp/server.ts`                          | `registerMcp`, transport, `INSTRUCTIONS`, actor resolution                                                                                      |
-| `apps/server/src/mcp/shared.ts`                          | `run` (error mapping), shared fields, `planFromArgs`, project lookup                                                                            |
-| `apps/server/src/mcp/format.ts`                          | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `autopilotFlagHint`, `renderTranscript` |
-| `apps/server/src/mcp/tools/*.ts`                         | The tools                                                                                                                                       |
-| `apps/server/src/mcp/runTools.ts`, `runTokens.ts`        | The run tools' server at `/mcp/run`, its tool sets and its tokens                                                                               |
-| `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools                                                                                                |
-| `apps/server/src/mcp/mcp.test.ts`, `reviews.mcp.test.ts` | End-to-end tests through the MCP SDK client                                                                                                     |
-| `skills/aboard/`                                         | The skill and `AGENTS.md` snippet shipped to agents                                                                                             |
-| `skills/aboard-automations/`                             | The skill for writing custom automations, shipped and synced like the board skill                                                               |
-| `packages/contracts/src/boardSkill.ts`                   | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS`                                                                  |
-| `apps/server/src/services/skillSync.ts`                  | Installs the skills into harnesses' skill folders and keeps them current                                                                        |
-| `skills/aboard-review/SKILL.md`                          | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`                                                                                 |
+| File                                  | What it does                                                         |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| `apps/server/src/mcp/server.ts`       | `registerMcp`, transport, `INSTRUCTIONS`, actor resolution           |
+| `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
+| `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `autopilotFlagHint`, `renderTranscript` |
+| `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
+| `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
+| `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |
+| `apps/server/src/mcp/mcp.test.ts`, `reviews.mcp.test.ts` | End-to-end tests through the MCP SDK client           |
+| `skills/aboard/`                      | The skill and `AGENTS.md` snippet shipped to agents                  |
+| `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |
+| `packages/contracts/src/boardSkill.ts` | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS` |
+| `apps/server/src/services/skillSync.ts` | Installs the skills into harnesses' skill folders and keeps them current |
+| `skills/aboard-review/SKILL.md`       | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`      |

@@ -183,11 +183,7 @@ export function providerWarning(
 
 /** The picker's override for the user's own MCP servers, as the resolver takes it. */
 const mcpContext = (input: Pick<ChoicePickerInput, "mcpProvider">) =>
-  input.mcpProvider
-    ? {
-        mcpProvider: { provider: input.mcpProvider, set: "on this automation" },
-      }
-    : {};
+  input.mcpProvider ? { mcpProvider: { provider: input.mcpProvider, set: "on this automation" } } : {};
 
 /**
  * The provider tabs: the providers the user added, in their order (switched-off ones greyed out), plus the saved
@@ -398,11 +394,7 @@ export function choicePickerModel(input: ChoicePickerInput): PickerModel {
         ? defaultRowKey(harnesses[0])
         : null
       : choiceRowKey(value, !!input.unset, !!input.inherit);
-  return {
-    tabs,
-    rows,
-    selectedKey: rows.some((row) => row.key === selectedKey) ? selectedKey : null,
-  };
+  return { tabs, rows, selectedKey: rows.some((row) => row.key === selectedKey) ? selectedKey : null };
 }
 
 /** What the search offers to use as typed, or why the text can't be a model. */
@@ -426,10 +418,7 @@ export function typedRows(model: PickerModel, query: string, openTab: string): T
   );
   if (tabs.length === 0) return { rows: [], error: null };
   if (!CliModel.safeParse(text).success) {
-    return {
-      rows: [],
-      error: "A model name has only letters, digits and . : @ / [ ] -",
-    };
+    return { rows: [], error: "A model name has only letters, digits and . : @ / [ ] -" };
   }
   const rows = tabs.flatMap((tab): PickerRow[] => {
     const harness = AgentHarness.parse(tab.id);
@@ -481,11 +470,7 @@ export function choiceForPick(
           ? current.effort
           : undefined;
       const keep = effort && modelLevels(scanned, pick.provider, pick.model).includes(effort);
-      return {
-        provider: pick.provider,
-        model: pick.model,
-        ...(keep ? { effort } : {}),
-      };
+      return { provider: pick.provider, model: pick.model, ...(keep ? { effort } : {}) };
     }
   }
 }
@@ -511,12 +496,7 @@ export function choiceEffortColumn(
   scanned: AgentModels | undefined,
   modelLabel: string,
 ): EffortColumnModel {
-  const empty = (note: string): EffortColumnModel => ({
-    modelLabel,
-    groups: [],
-    toggles: [],
-    note,
-  });
+  const empty = (note: string): EffortColumnModel => ({ modelLabel, groups: [], toggles: [], note });
   if (!pick) return empty("Pick a model to set its effort.");
   if (pick.kind === "inherit" || pick.kind === "unset") return empty("The setting it comes down to sets the effort.");
   if (pick.kind !== "model") return empty("A tier or custom model sets its own effort under Models.");
@@ -533,10 +513,7 @@ export function choiceEffortColumn(
         id: "effort",
         label: "Effort",
         options: [
-          {
-            id: null,
-            label: fallback ? `Default (${effortLabel(fallback)})` : "Default",
-          },
+          { id: null, label: fallback ? `Default (${effortLabel(fallback)})` : "Default" },
           ...shown.map((level) => ({ id: level, label: effortLabel(level) })),
         ],
         value: effort,
@@ -591,11 +568,7 @@ export function resolvesTo(op: OperationId, ctx: OperationContext, settings: Ope
         ? `custom model ${profile.name}`
         : null;
   const why = named ? `from ${named} (${SOURCE_WORDS[resolution.source]})` : SOURCE_WORDS[resolution.source];
-  return {
-    ok: true,
-    text: `Resolves to ${shortResolution(resolution)}, ${why}.`,
-    note: resolution.note,
-  };
+  return { ok: true, text: `Resolves to ${shortResolution(resolution)}, ${why}.`, note: resolution.note };
 }
 
 /** The inherit row's detail: what the operation runs on when this level sets nothing. */

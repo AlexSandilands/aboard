@@ -68,11 +68,7 @@ export const TicketSystems = z.array(TicketSystem).superRefine((systems, ctx) =>
   const seen = new Set<string>();
   systems.forEach((system, index) => {
     if (seen.has(system.id)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Another ticket system has the id "${system.id}"`,
-        path: [index, "id"],
-      });
+      ctx.addIssue({ code: "custom", message: `Another ticket system has the id "${system.id}"`, path: [index, "id"] });
     }
     seen.add(system.id);
   });

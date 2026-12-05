@@ -15,11 +15,11 @@ it. `normalizeLabel` (`packages/contracts/src/labels.ts`) makes `"UI"`, `" ui "`
 trimmed, lowercased, leading `#`s dropped, runs of whitespace and commas turned into one `-`, and
 leading or trailing `-` removed (so `"ui,"` is `ui`).
 
-| Rule            | Limit                                      |
-| --------------- | ------------------------------------------ |
-| Length          | 1–32 characters after normalising          |
-| Labels per task | at most 10, deduped, stored sorted by name |
-| Invalid input   | `VALIDATION` error naming the bad label    |
+| Rule              | Limit                                       |
+| ----------------- | ------------------------------------------- |
+| Length            | 1–32 characters after normalising           |
+| Labels per task   | at most 10, deduped, stored sorted by name  |
+| Invalid input     | `VALIDATION` error naming the bad label     |
 
 A task's labels are replaced whole: `labels` on `PATCH /api/tasks/:id` or `update_task` is the new list,
 and `[]` clears it. `create_task`, `add_to_backlog` and `POST /api/tasks` take an initial list. A change logs
@@ -37,11 +37,11 @@ The colour picker opens from the dot on a chip in the panel: twelve suggested hu
 shuffle (at least 40° from the current hue) and **Reset to auto**. Overrides are board-wide, kept in
 `label_colors`, and stay when the label falls out of use, so a reused label keeps its colour.
 
-| Route                            | Does                                         |
-| -------------------------------- | -------------------------------------------- |
-| `GET /api/labels`                | Labels in use, with task counts and override |
-| `PUT /api/labels/:name/color`    | `{hue}` (0–359) sets an override             |
-| `DELETE /api/labels/:name/color` | Drops the override                           |
+| Route                             | Does                                         |
+| --------------------------------- | -------------------------------------------- |
+| `GET /api/labels`                 | Labels in use, with task counts and override |
+| `PUT /api/labels/:name/color`     | `{hue}` (0–359) sets an override             |
+| `DELETE /api/labels/:name/color`  | Drops the override                           |
 
 Both writes return all overrides. `PUT` publishes `labels.colors_changed`, which carries the whole map;
 `DELETE` publishes it only when there was an override to remove
@@ -90,24 +90,24 @@ Cards show the first three labels and `+N` for the rest.
 
 ## Alternatives considered
 
-| Option                                  | Why not chosen                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------ |
-| A managed label list with fixed colours | Extra admin for a personal board; free-form labels plus suggestions cover it         |
-| Storing full colours per label          | Picked colours could clash with a theme; a hue with fixed lightness and chroma can't |
-| A label hint on every mutation result   | Noise; set_plan, create_task and get_task are where labelling is decided             |
+| Option                                   | Why not chosen                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| A managed label list with fixed colours  | Extra admin for a personal board; free-form labels plus suggestions cover it     |
+| Storing full colours per label           | Picked colours could clash with a theme; a hue with fixed lightness and chroma can't |
+| A label hint on every mutation result    | Noise; set_plan, create_task and get_task are where labelling is decided         |
 
 ## Code map
 
-| File                                                                | What it does                                                     |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `packages/contracts/src/labels.ts`                                  | `normalizeLabel(s)`, limits, `LabelHue`, `LabelUsage` (tested)   |
-| `apps/server/src/db/migrations/005_task_labels.sql`                 | `task_labels` and `label_colors`                                 |
-| `apps/server/src/db/repos/labels.ts`                                | Labels per task, usage counts, colour overrides                  |
-| `apps/server/src/services/labels.ts`                                | `setIn` (used by task create/update), usage, colour overrides    |
-| `apps/server/src/services/tasks.ts`                                 | Label filter and label matching in `matchesQuery`                |
-| `apps/server/src/http/routes/labels.ts`                             | `/api/labels` routes                                             |
-| `apps/server/src/mcp/format.ts`                                     | Labels in renders, `labelHint` (Missing labels)                  |
-| `apps/web/src/components/labels/labels.logic.ts`                    | Hashed hue, chip style, suggestions, `?labels=` parsing (tested) |
-| `apps/web/src/components/labels/LabelChip.tsx`, `LabelsSection.tsx` | Chips, the colour picker, the panel's Labels section             |
-| `apps/web/src/components/board/BoardHeader.tsx`                     | Label filter menu and active filter chips                        |
-| `apps/web/src/state/mutations.ts`                                   | `useSetTaskLabels`, `useSetLabelColor`                           |
+| File                                                        | What it does                                                        |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| `packages/contracts/src/labels.ts`                          | `normalizeLabel(s)`, limits, `LabelHue`, `LabelUsage` (tested)       |
+| `apps/server/src/db/migrations/005_task_labels.sql`         | `task_labels` and `label_colors`                                     |
+| `apps/server/src/db/repos/labels.ts`                        | Labels per task, usage counts, colour overrides                      |
+| `apps/server/src/services/labels.ts`                        | `setIn` (used by task create/update), usage, colour overrides        |
+| `apps/server/src/services/tasks.ts`                         | Label filter and label matching in `matchesQuery`                    |
+| `apps/server/src/http/routes/labels.ts`                     | `/api/labels` routes                                                 |
+| `apps/server/src/mcp/format.ts`                             | Labels in renders, `labelHint` (Missing labels)                      |
+| `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing (tested)     |
+| `apps/web/src/components/labels/LabelChip.tsx`, `LabelsSection.tsx` | Chips, the colour picker, the panel's Labels section        |
+| `apps/web/src/components/board/BoardHeader.tsx`             | Label filter menu and active filter chips                            |
+| `apps/web/src/state/mutations.ts`                           | `useSetTaskLabels`, `useSetLabelColor`                               |

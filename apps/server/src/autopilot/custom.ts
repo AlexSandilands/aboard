@@ -83,25 +83,13 @@ function taskEvents(
     case "status_change": {
       if (task.status !== trigger.to || !after(task.statusChangedAt, ctx.armedAt)) return [];
       if (trigger.from && ctx.from.get(task.id) !== trigger.from) return [];
-      return [
-        {
-          key: `status:${task.id}:${task.statusChangedAt}`,
-          data: {},
-          what: `moved to ${trigger.to}`,
-        },
-      ];
+      return [{ key: `status:${task.id}:${task.statusChangedAt}`, data: {}, what: `moved to ${trigger.to}` }];
     }
     case "stale": {
       // A state, not an event: a task that was already stuck when the automation was made counts.
       if (task.status !== trigger.status) return [];
       if (Date.parse(task.statusChangedAt) > ctx.now.getTime() - trigger.hours * 3_600_000) return [];
-      return [
-        {
-          key: `stale:${task.id}:${task.statusChangedAt}`,
-          data: {},
-          what: `stale in ${trigger.status}`,
-        },
-      ];
+      return [{ key: `stale:${task.id}:${task.statusChangedAt}`, data: {}, what: `stale in ${trigger.status}` }];
     }
     case "blocker_finished": {
       if (task.blockedBy.length === 0 || task.blocked || task.status === "done") return [];
@@ -111,13 +99,7 @@ function taskEvents(
         .sort()
         .at(-1)!;
       if (!after(lastDoneAt, ctx.armedAt)) return [];
-      return [
-        {
-          key: `unblocked:${task.id}:${lastDoneAt}`,
-          data: {},
-          what: "unblocked",
-        },
-      ];
+      return [{ key: `unblocked:${task.id}:${lastDoneAt}`, data: {}, what: "unblocked" }];
     }
     case "pr_event":
       return prLinksOf(task).flatMap((link) => {
@@ -130,33 +112,15 @@ function taskEvents(
             return after(link.createdAt, ctx.armedAt) ? [{ key: `pr_linked:${link.id}`, data, what: "PR linked" }] : [];
           case "new_head":
             return snap?.headOid && after(changes.newHead, ctx.armedAt)
-              ? [
-                  {
-                    key: `pr_head:${link.id}:${snap.headOid}`,
-                    data,
-                    what: "new commits",
-                  },
-                ]
+              ? [{ key: `pr_head:${link.id}:${snap.headOid}`, data, what: "new commits" }]
               : [];
           case "checks_failing":
             return snap?.checks === "failing" && after(changes.checksFailing, ctx.armedAt)
-              ? [
-                  {
-                    key: `pr_checks:${link.id}:${changes.checksFailing}`,
-                    data,
-                    what: "checks failing",
-                  },
-                ]
+              ? [{ key: `pr_checks:${link.id}:${changes.checksFailing}`, data, what: "checks failing" }]
               : [];
           case "conflict":
             return snap?.mergeable === "conflicting" && after(changes.conflict, ctx.armedAt)
-              ? [
-                  {
-                    key: `pr_conflict:${link.id}:${changes.conflict}`,
-                    data,
-                    what: "merge conflict",
-                  },
-                ]
+              ? [{ key: `pr_conflict:${link.id}:${changes.conflict}`, data, what: "merge conflict" }]
               : [];
           case "merged":
             return snap?.state === "merged" && after(changes.merged, ctx.armedAt)
@@ -237,12 +201,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const varsOf = (project: Project) => effectiveVariables(deps.boardVariables(), project);
   const lacking = (project: Project): string[] => (named.length > 0 ? missingVariables(action, varsOf(project)) : []);
   const scopeOf = async (project: Project | null): Promise<CustomScope> =>
-    project
-      ? {
-          vars: varsOf(project),
-          repoUrl: await deps.repoUrl(project.workspaceRoot),
-        }
-      : {};
+    project ? { vars: varsOf(project), repoUrl: await deps.repoUrl(project.workspaceRoot) } : {};
 
   const preview = (values: CustomValues, task: TaskSummary | null, services: Services, handover?: string | null) => {
     if (action.kind === "shell") return describeShellRun(action.command, values);
@@ -505,9 +464,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       });
     }
     // The same for every project, so read once per pass.
-    const ownEpics = services.autopilot.epicsWithOwnSetting({
-      key: customAutomationKey(custom.id),
-    });
+    const ownEpics = services.autopilot.epicsWithOwnSetting({ key: customAutomationKey(custom.id) });
     const self = services.autopilot.automations().find((a) => a.key === customAutomationKey(custom.id));
     return scoped.flatMap(({ project, dryRun }) => {
       // Whether a task's run would be a dry run: its own epic's setting when it has one, else the project's (which may
@@ -561,9 +518,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             taskId: task.id,
             data,
             ...(fresh && dry
-              ? {
-                  preview: preview(customValues(custom, project, task, data, scopes.get(project.id)), task, services),
-                }
+              ? { preview: preview(customValues(custom, project, task, data, scopes.get(project.id)), task, services) }
               : {}),
           };
         }),
@@ -585,12 +540,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
     ...(named.length > 0
       ? {
           needs: (projects: readonly Project[]) =>
-            describeMissingVariables(
-              projects.map((project) => ({
-                project: project.title,
-                names: lacking(project),
-              })),
-            ),
+            describeMissingVariables(projects.map((project) => ({ project: project.title, names: lacking(project) }))),
         }
       : {}),
     schema: isAgent ? AgentConfig : z.object({}),
@@ -642,11 +592,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
                   access: "read-only",
                   untrustedInput: true,
                   runTools: {
-                    board: {
-                      tools: CHECK_ITEM_BOARD_TOOLS,
-                      projectId: project?.id ?? null,
-                      actor: ctx.actor,
-                    },
+                    board: { tools: CHECK_ITEM_BOARD_TOOLS, projectId: project?.id ?? null, actor: ctx.actor },
                   },
                 }
               : tools.length > 0
@@ -654,10 +600,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
                 : {}),
           });
           const { result: _final, output: _output, ...patch } = result;
-          return {
-            ...patch,
-            summary: `Started an agent for ${data.item.key} in ${where}`,
-          };
+          return { ...patch, summary: `Started an agent for ${data.item.key} in ${where}` };
         }
         if (!task) {
           // A schedule: no task, so the runner starts it headless in an empty temp folder (never the project's own
@@ -714,10 +657,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           ...(branch ? { workspace: { branch } } : {}),
         });
         const { result: _final, output: _output, ...patch } = result;
-        return {
-          ...patch,
-          summary: `Started an agent on ${taskLabel(task)} for "${custom.name}"`,
-        };
+        return { ...patch, summary: `Started an agent on ${taskLabel(task)} for "${custom.name}"` };
       }
 
       if (!project?.workspaceRoot) {

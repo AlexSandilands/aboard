@@ -396,7 +396,12 @@ export function createCustomAutomationsService(
         );
         // A schedule has no task, so it can't skip any.
         const epicTasks = trigger.kind === "schedule" || current.filters.epicTasks;
-        return { name, trigger, filters: { ...filters, epicTasks }, action };
+        // So is the provider for its own MCP servers: a draft never carries one (bundleToDefinition drops it).
+        const kept =
+          action.kind === "agent" && current.action.kind === "agent" && current.action.mcpProvider
+            ? { ...action, mcpProvider: current.action.mcpProvider }
+            : action;
+        return { name, trigger, filters: { ...filters, epicTasks }, action: kept };
       };
       // A skill the draft carries is written only with consent, and never over one of the user's (installSkill keeps a
       // taken name apart). Without it the automation keeps naming its own skill when the draft names the same one, and

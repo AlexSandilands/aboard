@@ -14,21 +14,21 @@ to its TanStack Query cache.
 - `GET /events` (`apps/server/src/sse.ts`) sends `event: ready` first, then each event as a default
   `message` with JSON data, and `event: ping` after 25 seconds idle. Every client gets every event.
 
-| Event                   | Carries                              | Client does                                                                                                                                            |
-| ----------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `project.upserted`      | the project                          | Upserts it; an archived project drops its lane                                                                                                         |
-| `project.deleted`       | `projectId`                          | Removes the lane and its tasks                                                                                                                         |
-| `task.upserted`         | the full `TaskSummary` (card)        | Replaces the card; an archived task is removed                                                                                                         |
-| `task.deleted`          | `taskId`                             | Removes the card, resets an open panel's query; sent when a task goes to the trash (a restore sends `task.upserted`)                                   |
-| `task.detail_changed`   | `taskId`                             | Invalidates that task's detail query                                                                                                                   |
-| `integrations.changed`  | T3 Code status                       | Patches the board's T3 status, invalidates the integrations query                                                                                      |
-| `labels.colors_changed` | every label colour override          | Replaces the board's `labelColors`                                                                                                                     |
-| `autopilot.changed`     | Autopilot's pause and runs in flight | Replaces the board's `autopilot`, refetches recurring rules, custom automations and project Autopilot switches ([autopilot](autopilot.md))             |
-| `notification.created`  | the notification, `unread`, `popup`  | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md))                                                   |
-| `notifications.changed` | `unread`                             | Invalidates the inbox query                                                                                                                            |
-| `providers.changed`     | the whole `providers` list           | Patches the settings query's `providers`, refetches `/api/providers` and the model scans ([agent sessions](agent-sessions.md#providers-and-detection)) |
-| `machines.changed`      | nothing                              | Invalidates Settings' machines query ([remote machines](remote-machines.md#the-machines-page))                                                         |
-| `board.reset`           | nothing                              | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings))                                              |
+| Event                  | Carries                       | Client does                                         |
+| ---------------------- | ----------------------------- | --------------------------------------------------- |
+| `project.upserted`     | the project                   | Upserts it; an archived project drops its lane      |
+| `project.deleted`      | `projectId`                   | Removes the lane and its tasks                      |
+| `task.upserted`        | the full `TaskSummary` (card) | Replaces the card; an archived task is removed      |
+| `task.deleted`         | `taskId`                      | Removes the card, resets an open panel's query; sent when a task goes to the trash (a restore sends `task.upserted`) |
+| `task.detail_changed`  | `taskId`                      | Invalidates that task's detail query                |
+| `integrations.changed` | T3 Code status                | Patches the board's T3 status, invalidates the integrations query |
+| `labels.colors_changed` | every label colour override  | Replaces the board's `labelColors`                  |
+| `autopilot.changed`    | Autopilot's pause and runs in flight | Replaces the board's `autopilot`, refetches recurring rules, custom automations and project Autopilot switches ([autopilot](autopilot.md)) |
+| `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
+| `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
+| `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans ([agent sessions](agent-sessions.md#providers-and-detection)) |
+| `machines.changed`     | nothing                     | Invalidates Settings' machines query ([remote machines](remote-machines.md#the-machines-page)) |
+| `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
 
 `task.upserted` is always followed by `task.detail_changed`. Changes that only affect a task's detail send
 `task.detail_changed` alone.
@@ -95,15 +95,15 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 
 ## Code map
 
-| File                                   | What it does                                              |
-| -------------------------------------- | --------------------------------------------------------- |
-| `apps/server/src/bus.ts`               | `EventBus`                                                |
-| `apps/server/src/services/core.ts`     | `write` and `flush`: which events a write produces        |
-| `apps/server/src/sse.ts`               | `GET /events`                                             |
-| `packages/contracts/src/schemas.ts`    | `BoardEvent`, `TaskSummary`                               |
-| `apps/web/src/state/queries.ts`        | Queries and `useBoardEvents`                              |
-| `apps/web/src/state/boardReducer.ts`   | `applyBoardEvent`, optimistic moves and rollback (tested) |
-| `apps/web/src/state/mutations.ts`      | Mutations, `useMoveTask`, `useSetLabelColor`              |
-| `apps/web/src/state/settingsWrites.ts` | Optimistic, ordered settings writes (tested)              |
-| `apps/web/src/state/ui.ts`             | zustand UI stores                                         |
-| `apps/web/src/lib/api.ts`              | `api()` fetch wrapper, token capture, `eventsUrl()`       |
+| File                                     | What it does                                                    |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| `apps/server/src/bus.ts`                 | `EventBus`                                                      |
+| `apps/server/src/services/core.ts`       | `write` and `flush`: which events a write produces              |
+| `apps/server/src/sse.ts`                 | `GET /events`                                                   |
+| `packages/contracts/src/schemas.ts`      | `BoardEvent`, `TaskSummary`                                     |
+| `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
+| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, optimistic moves and rollback (tested)       |
+| `apps/web/src/state/mutations.ts`        | Mutations, `useMoveTask`, `useSetLabelColor`                    |
+| `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes (tested)                    |
+| `apps/web/src/state/ui.ts`               | zustand UI stores                                               |
+| `apps/web/src/lib/api.ts`                | `api()` fetch wrapper, token capture, `eventsUrl()`             |

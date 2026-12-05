@@ -89,20 +89,12 @@ describe("each offered provider, chosen for the user's own MCP servers, runs eve
       };
       for (const id of usesThem) {
         const resolved = resolveOperationModel(REQUEST_SHAPES[id].operation, { needs: requestNeeds(id) }, all);
-        expect(resolved, `${harness} and ${id}`).toMatchObject({
-          ok: true,
-          provider: harness,
-        });
+        expect(resolved, `${harness} and ${id}`).toMatchObject({ ok: true, provider: harness });
         for (const other of HEADLESS_HARNESSES.filter((h) => h !== harness)) {
           const typed = resolveOperationModel(
             REQUEST_SHAPES[id].operation,
             { needs: requestNeeds(id) },
-            {
-              ...all,
-              operationModels: {
-                [REQUEST_SHAPES[id].operation]: { provider: other, model: "m" },
-              },
-            },
+            { ...all, operationModels: { [REQUEST_SHAPES[id].operation]: { provider: other, model: "m" } } },
           );
           expect(typed, `${id} typed on ${other}`).toMatchObject({
             ok: false,
@@ -150,18 +142,10 @@ describe("the request shapes", () => {
     expect(requestShapeMismatch("digest", "digest", { access: "none" })).toBeNull();
     // A request's own tools stand for its shape's USER_TOOL.
     expect(
-      requestShapeMismatch("customTaskTools", "customTask", {
-        access: "edit",
-        tools: ["mcp__jira__get_issue"],
-      }),
+      requestShapeMismatch("customTaskTools", "customTask", { access: "edit", tools: ["mcp__jira__get_issue"] }),
     ).toBeNull();
     // A built-in tool's rule asks nothing more of an edit run.
-    expect(
-      requestShapeMismatch("customTask", "customTask", {
-        access: "edit",
-        tools: ["WebFetch"],
-      }),
-    ).toBeNull();
+    expect(requestShapeMismatch("customTask", "customTask", { access: "edit", tools: ["WebFetch"] })).toBeNull();
     expect(requestShapeMismatch("digest", "digest", { access: "read-only" })).toBe(
       "it needs nothing, and digest says noTools",
     );

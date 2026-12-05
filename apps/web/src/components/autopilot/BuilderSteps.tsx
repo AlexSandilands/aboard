@@ -191,13 +191,7 @@ function ChoiceCards<T extends string>({
 }: {
   label: string;
   value: T;
-  items: ReadonlyArray<{
-    value: T;
-    title: string;
-    description: string;
-    icon: LucideIcon;
-    tint: string;
-  }>;
+  items: ReadonlyArray<{ value: T; title: string; description: string; icon: LucideIcon; tint: string }>;
   onChange: (value: T) => void;
 }) {
   return (
@@ -702,8 +696,8 @@ function AgentDetails({ form, patch, setForm, projects, boardVariables }: StepPr
             info={
               <>
                 A server (<code className="font-mono">mcp__issue-tracker</code>) or one tool (
-                <code className="font-mono">mcp__issue-tracker__search_jira</code>
-                ). The board&apos;s own tools are always allowed.
+                <code className="font-mono">mcp__issue-tracker__search_jira</code>). The board&apos;s own tools are
+                always allowed.
               </>
             }
           >
@@ -776,32 +770,23 @@ const BOARD_MCP = "board";
  * another, with a warning when that provider doesn't list a server the tools name.
  */
 function McpProviderField({ form, onChange }: { form: CustomForm; onChange: (provider: AgentHarness | null) => void }) {
-  const settings = useSettingsSelect((s) => ({
-    providers: s.providers,
-    mcpProvider: s.mcpProvider,
-  }));
+  const settings = useSettingsSelect((s) => ({ providers: s.providers, mcpProvider: s.mcpProvider }));
   const board = settings ? mcpProviderOf({}, settings)?.provider : undefined;
   const runsOn = form.mcpProvider ?? board ?? null;
   const listed = useUserMcpServers(runsOn).data?.servers;
   const missing = serversMissing(formToolRules(form), listed);
   const items = [
-    {
-      value: BOARD_MCP,
-      label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice",
-    },
+    { value: BOARD_MCP, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
     ...(settings ? mcpProviderItems(settings) : []),
   ];
   if (form.mcpProvider && !items.some((item) => item.value === form.mcpProvider)) {
-    items.push({
-      value: form.mcpProvider,
-      label: `${PROVIDERS[form.mcpProvider].label} (off)`,
-    });
+    items.push({ value: form.mcpProvider, label: `${PROVIDERS[form.mcpProvider].label} (off)` });
   }
   return (
     <>
       <Field
         label="Provider for your MCP servers"
-        hint="Its tools name a server of yours: the agent runs on the provider that has it."
+        hint="Its tools name a server of yours, so the agent runs on this provider. Set the server up in its CLI."
         info="The board never installs a server. Set it up yourself in that provider's CLI; the board's choice is in Settings → Agents → Providers."
       >
         <Select
@@ -1271,17 +1256,7 @@ function ActionModelPicker({
         label: "Inherit",
         detail: inheritDetail(
           op,
-          {
-            needs,
-            ...(mcpProvider
-              ? {
-                  mcpProvider: {
-                    provider: mcpProvider,
-                    set: "on this automation",
-                  },
-                }
-              : {}),
-          },
+          { needs, ...(mcpProvider ? { mcpProvider: { provider: mcpProvider, set: "on this automation" } } : {}) },
           settings,
         ),
       }}

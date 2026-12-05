@@ -131,7 +131,7 @@ agent itself only reads the pull request and reports its findings; Autopilot pos
   "FYI (no action needed)" section. On the last round only major and blocking points count.
 - The findings stay on GitHub, not on the board, so they don't mix with local review findings. The task gets a
   note "Autopilot reviewed PR #N at …" linking the review. **All runs** on an automation (and in a scheduled custom automation's editor) opens the same list for that
-  automation alone.
+automation alone.
 - Points at or above the **fix threshold** (Fix PRs' **Fix findings at or above**, major by default) are the ones a
   fix would address. When the last
   round still has some, the card says "Autopilot gave up" under Needs attention and you get a notification.

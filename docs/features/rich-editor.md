@@ -75,21 +75,21 @@ input falls back to the textarea and says the editor couldn't load; the next edi
 
 ## Alternatives considered
 
-| Option                                 | Why not chosen                                                                     |
-| -------------------------------------- | ---------------------------------------------------------------------------------- |
-| Keep the textarea, overlay pills       | A textarea can't hold an element; the overlay would drift with wrapping and scroll |
-| TipTap with its Markdown extension     | Normalizes the Markdown, so untouched text would change on save                    |
-| A Markdown preview beside the textarea | Doesn't make the typing nicer, which is what was asked                             |
+| Option                                   | Why not chosen                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| Keep the textarea, overlay pills         | A textarea can't hold an element; the overlay would drift with wrapping and scroll |
+| TipTap with its Markdown extension       | Normalizes the Markdown, so untouched text would change on save                 |
+| A Markdown preview beside the textarea   | Doesn't make the typing nicer, which is what was asked                          |
 
 ## Code map
 
-| File                                                        | What it does                                                           |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `apps/web/src/components/editor/inlineMarkdown.logic.ts`    | Emphasis, code and links in a line (adapted from T3 Code)              |
-| `apps/web/src/components/editor/richMarkdown.logic.ts`      | Markdown ↔ document, `canRoundTrip`, clipboard (adapted from T3 Code)  |
+| File                                                     | What it does                                                          |
+| -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `apps/web/src/components/editor/inlineMarkdown.logic.ts` | Emphasis, code and links in a line (adapted from T3 Code)             |
+| `apps/web/src/components/editor/richMarkdown.logic.ts`   | Markdown ↔ document, `canRoundTrip`, clipboard (adapted from T3 Code) |
 | `apps/web/src/components/editor/richMarkdown.extensions.ts` | The schema: TipTap extensions with source attributes, attachment nodes |
-| `apps/web/src/components/editor/RichMarkdownEditor.tsx`     | The TipTap editor: keys, paste, drop, upload pills, syncing the value  |
-| `apps/web/src/components/editor/MarkdownInput.tsx`          | Rich editor or textarea, image paste for both                          |
-| `apps/web/src/components/editor/loadRichEditor.ts`          | Loading the editor's chunk                                             |
-| `apps/web/src/components/task/MarkdownEditor.tsx`           | Save on blur or Ctrl/⌘+Enter, cancel on Esc, for the task panel        |
-| `apps/web/src/index.css` (`.rich-markdown`)                 | The editor's spacing, checkboxes and placeholder                       |
+| `apps/web/src/components/editor/RichMarkdownEditor.tsx`  | The TipTap editor: keys, paste, drop, upload pills, syncing the value |
+| `apps/web/src/components/editor/MarkdownInput.tsx`       | Rich editor or textarea, image paste for both                         |
+| `apps/web/src/components/editor/loadRichEditor.ts`       | Loading the editor's chunk                                            |
+| `apps/web/src/components/task/MarkdownEditor.tsx`        | Save on blur or Ctrl/⌘+Enter, cancel on Esc, for the task panel       |
+| `apps/web/src/index.css` (`.rich-markdown`)              | The editor's spacing, checkboxes and placeholder                      |

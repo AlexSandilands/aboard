@@ -306,18 +306,8 @@ export interface OperationInfo {
 
 /** Every operation that runs a model, in the order a settings page lists them. */
 export const OPERATIONS: Record<OperationId, OperationInfo> = {
-  taskRun: {
-    label: "Task runs",
-    needs: ["edit"],
-    taskScoped: true,
-    default: INHERIT,
-  },
-  launch: {
-    label: "New sessions",
-    needs: [],
-    taskScoped: true,
-    default: INHERIT,
-  },
+  taskRun: { label: "Task runs", needs: ["edit"], taskScoped: true, default: INHERIT },
+  launch: { label: "New sessions", needs: [], taskScoped: true, default: INHERIT },
   reviewer: {
     label: "Reviewer subagent",
     needs: [],
@@ -339,12 +329,7 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: true,
     default: { tier: "standard" },
   },
-  prFix: {
-    label: "PR fix",
-    needs: ["edit"],
-    taskScoped: true,
-    default: INHERIT,
-  },
+  prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT },
   orchestrate: {
     label: "Orchestrate",
     // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
@@ -361,18 +346,8 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: false,
     default: { tier: "deep" },
   },
-  digest: {
-    label: "Digest",
-    needs: ["noTools"],
-    taskScoped: false,
-    default: { tier: "light" },
-  },
-  customTask: {
-    label: "Custom automations on a task",
-    needs: ["edit"],
-    taskScoped: true,
-    default: INHERIT,
-  },
+  digest: { label: "Digest", needs: ["noTools"], taskScoped: false, default: { tier: "light" } },
+  customTask: { label: "Custom automations on a task", needs: ["edit"], taskScoped: true, default: INHERIT },
   customDetached: {
     label: "Custom automations without a task",
     needs: [],
@@ -388,12 +363,7 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     default: { tier: "light" },
   },
   // The user's own question, answered with no tools from the settings list in its prompt.
-  ask: {
-    label: "Ask",
-    needs: ["outputSchema", "noTools"],
-    taskScoped: false,
-    default: { tier: "light" },
-  },
+  ask: { label: "Ask", needs: ["outputSchema", "noTools"], taskScoped: false, default: { tier: "light" } },
   projectChecklist: {
     label: "Project checklists",
     // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.
@@ -433,10 +403,7 @@ export interface OperationSettings extends ModelSettings {
 
 /** What the operation is run for, each level optional. */
 export interface OperationContext {
-  task?: {
-    labels: readonly string[];
-    suggestedModel: SuggestedModel | null;
-  } | null;
+  task?: { labels: readonly string[]; suggestedModel: SuggestedModel | null } | null;
   /** The task's and the project's reviewer overrides (only read for operations they apply to). */
   taskOverride?: ModelChoice | null;
   projectOverride?: ModelChoice | null;
@@ -473,26 +440,12 @@ export function mcpProviderOf(
   settings: Pick<OperationSettings, "mcpProvider" | "providers">,
 ): McpProviderChoice | null {
   if (ctx.mcpProvider)
-    return {
-      provider: ctx.mcpProvider.provider,
-      from: "override",
-      where: `set ${ctx.mcpProvider.set}`,
-    };
+    return { provider: ctx.mcpProvider.provider, from: "override", where: `set ${ctx.mcpProvider.set}` };
   if (settings.mcpProvider) {
-    return {
-      provider: settings.mcpProvider,
-      from: "board",
-      where: `set in ${MCP_PROVIDER_SETTING}`,
-    };
+    return { provider: settings.mcpProvider, from: "board", where: `set in ${MCP_PROVIDER_SETTING}` };
   }
   const active = activeHarnesses(settings);
-  return active.length === 1
-    ? {
-        provider: active[0]!,
-        from: "only",
-        where: "the only provider switched on",
-      }
-    : null;
+  return active.length === 1 ? { provider: active[0]!, from: "only", where: "the only provider switched on" } : null;
 }
 
 /**
@@ -532,26 +485,13 @@ export function resolveOperationChoice(
     }
     if ("profile" in choice) {
       const profile = settings.modelProfiles.find((p) => p.id === choice.profile);
-      if (profile)
-        return {
-          profile: customProfile(profile),
-          explicit: null,
-          source,
-          label: null,
-          note: note(),
-        };
+      if (profile) return { profile: customProfile(profile), explicit: null, source, label: null, note: note() };
       notes.push(
         `The model "${choice.profile}" set for ${info.label} no longer exists in Settings → Agents → Models, so the next setting was used.`,
       );
       continue;
     }
-    return {
-      profile: null,
-      explicit: choice,
-      source,
-      label: null,
-      note: note(),
-    };
+    return { profile: null, explicit: choice, source, label: null, note: note() };
   }
   return resolveTaskModel(info.taskScoped ? (ctx.task ?? null) : null, settings, note());
 }
@@ -742,10 +682,7 @@ export function resolveOperationModel(
   if (capable.length === 0) {
     const wanted = needs.filter((n) => NEED_CAPABILITY[n] !== null);
     const can = wanted.length > 0 ? ` that can ${listWords(wanted.map((n) => NEED_WORDS[n]))}` : "";
-    return {
-      ok: false,
-      reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.`,
-    };
+    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.` };
   }
 
   let provider: AgentHarness;

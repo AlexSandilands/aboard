@@ -344,10 +344,7 @@ export function loadSettings(repos: Repos): StoredSettings {
     keybindings: sanitizeKeybindingOverrides(stored.get("keybindings")),
     // A hand-edited value that no longer parses prices nothing rather than failing every read.
     modelPriceOverrides: ModelPriceOverrides.safeParse(stored.get("modelPriceOverrides") ?? {}).data ?? {},
-    handoffMenus: {
-      ...DEFAULT_HANDOFF_MENUS,
-      ...(stored.get("handoffMenus") as StoredSettings["handoffMenus"]),
-    },
+    handoffMenus: { ...DEFAULT_HANDOFF_MENUS, ...(stored.get("handoffMenus") as StoredSettings["handoffMenus"]) },
   };
 }
 
@@ -423,10 +420,7 @@ export function createSettingsService(core: Core): SettingsService {
           repos.settings.set("mcpProvider", input.mcpProvider);
         }
         if (input.handoffMenus !== undefined) {
-          repos.settings.set("handoffMenus", {
-            ...load().handoffMenus,
-            ...input.handoffMenus,
-          });
+          repos.settings.set("handoffMenus", { ...load().handoffMenus, ...input.handoffMenus });
         }
         if (input.customHandoffs !== undefined) {
           repos.settings.set("customHandoffs", input.customHandoffs.map(normalizeHandoff));

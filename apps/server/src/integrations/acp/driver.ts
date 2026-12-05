@@ -177,10 +177,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
             `${profile.label}'s lockdown hook asks ${BRAND.name} about each call, and its run tools aren't available here`,
           );
         }
-        hook = job.mintHook({
-          policy,
-          readTools: profile.lockdownHook.readTools,
-        });
+        hook = job.mintHook({ policy, readTools: profile.lockdownHook.readTools });
       }
       // The agent's own workspace is an empty folder: a checkout's own agent config (hooks that run without asking)
       // is never loaded, and the checkout is reached by absolute path, under the policy.
@@ -267,12 +264,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
                     name: RUN_SERVER_NAME,
                     url: job.runTools.url,
                     // In a header, never in the URL, the argv or the environment.
-                    headers: [
-                      {
-                        name: "Authorization",
-                        value: `Bearer ${job.runTools.token}`,
-                      },
-                    ],
+                    headers: [{ name: "Authorization", value: `Bearer ${job.runTools.token}` }],
                   },
                 ]
               : []),
@@ -425,11 +417,7 @@ export function answerPermission(
   // A call with no name the agent vouches for is no tool the run has: it is refused.
   const tool = nameOf(call) ?? "an unnamed tool";
   const kind = field(call, "kind");
-  const verdict = judge(policy, {
-    tool,
-    kind: typeof kind === "string" ? kind : null,
-    paths: pathsOf(call),
-  });
+  const verdict = judge(policy, { tool, kind: typeof kind === "string" ? kind : null, paths: pathsOf(call) });
   if (!verdict.allow) refused.set(tool, (refused.get(tool) ?? 0) + 1);
   const options = field(params, "options");
   // Once, not always: each call is judged on its own (the config folder that would keep an "always" is removed anyway).

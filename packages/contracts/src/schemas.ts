@@ -38,10 +38,7 @@ export type TaskStatus = z.infer<typeof TaskStatus>;
  */
 export const TaskStatusInput = z.preprocess((value) => (value === "idea" ? "backlog" : value), TaskStatus);
 
-export const TASK_STATUSES: ReadonlyArray<{
-  value: TaskStatus;
-  label: string;
-}> = [
+export const TASK_STATUSES: ReadonlyArray<{ value: TaskStatus; label: string }> = [
   { value: "backlog", label: "Backlog" },
   { value: "planned", label: "Planned" },
   { value: "in_progress", label: "In Progress" },
@@ -117,10 +114,7 @@ export const ProjectIcon = z.discriminatedUnion("kind", [
       .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
     color: ProjectIconColor,
   }),
-  z.object({
-    kind: z.literal("emoji"),
-    emoji: z.string().trim().min(1).max(32),
-  }),
+  z.object({ kind: z.literal("emoji"), emoji: z.string().trim().min(1).max(32) }),
   z.object({
     kind: z.literal("monogram"),
     text: z
@@ -223,11 +217,7 @@ export const PlanPhase = z.object({
 });
 export type PlanPhase = z.infer<typeof PlanPhase>;
 
-export const PrRef = z.object({
-  host: z.string(),
-  repo: z.string(),
-  number: z.number().int(),
-});
+export const PrRef = z.object({ host: z.string(), repo: z.string(), number: z.number().int() });
 export type PrRef = z.infer<typeof PrRef>;
 
 /**
@@ -243,11 +233,7 @@ export const IntegrationMerge = z.object({
 export type IntegrationMerge = z.infer<typeof IntegrationMerge>;
 
 /** A GitHub issue. Shaped like a PR ref, since both live at `<host>/<owner>/<repo>/<kind>/<n>`. */
-export const IssueRef = z.object({
-  host: z.string(),
-  repo: z.string(),
-  number: z.number().int(),
-});
+export const IssueRef = z.object({ host: z.string(), repo: z.string(), number: z.number().int() });
 export type IssueRef = z.infer<typeof IssueRef>;
 
 /** What was last read of a GitHub issue when it was imported. It isn't polled afterwards. */
@@ -483,12 +469,7 @@ const LinkBase = {
 };
 
 export const TaskLink = z.discriminatedUnion("kind", [
-  z.object({
-    ...LinkBase,
-    kind: z.literal("pr"),
-    ref: PrRef.nullable(),
-    snapshot: PrSnapshot.nullable(),
-  }),
+  z.object({ ...LinkBase, kind: z.literal("pr"), ref: PrRef.nullable(), snapshot: PrSnapshot.nullable() }),
   z.object({ ...LinkBase, kind: z.literal("ticket"), ref: TicketRef }),
   z.object({
     ...LinkBase,
@@ -501,12 +482,7 @@ export const TaskLink = z.discriminatedUnion("kind", [
      */
     role: z.literal("followup").nullish(),
   }),
-  z.object({
-    ...LinkBase,
-    kind: z.literal("issue"),
-    ref: IssueRef,
-    snapshot: IssueSnapshot.nullable(),
-  }),
+  z.object({ ...LinkBase, kind: z.literal("issue"), ref: IssueRef, snapshot: IssueSnapshot.nullable() }),
   z.object({
     ...LinkBase,
     kind: z.literal("agent_session"),
@@ -548,16 +524,11 @@ export const AttentionReason = z.object({
 export type AttentionReason = z.infer<typeof AttentionReason>;
 
 /** A reason the user dismissed, hidden while the state that raised it stands; restoring it shows it again. */
-export const DismissedAttention = AttentionReason.extend({
-  dismissedAt: IsoDate,
-  dismissedBy: z.string(),
-});
+export const DismissedAttention = AttentionReason.extend({ dismissedAt: IsoDate, dismissedBy: z.string() });
 export type DismissedAttention = z.infer<typeof DismissedAttention>;
 
 /** Which flag to dismiss or restore, by its reason's key; absent for every flag on the task. */
-export const AttentionDismissalInput = z.object({
-  key: z.string().min(1).optional(),
-});
+export const AttentionDismissalInput = z.object({ key: z.string().min(1).optional() });
 export type AttentionDismissalInput = z.infer<typeof AttentionDismissalInput>;
 
 /** A stored dismissal: `key` and `fingerprint` are the dismissed reason's (see AttentionReason). */
@@ -693,9 +664,7 @@ export const WaitingOnHeld = z.object({
 export type WaitingOnHeld = z.infer<typeof WaitingOnHeld>;
 
 /** `DELETE /api/tasks/:id/held-intents`: takes back what waits to be done to the task, of one action or all. */
-export const CancelHeldIntentsQuery = z.object({
-  action: HeldIntentAction.optional(),
-});
+export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
 export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
 
 /** The machine holding a task (remote-machines.md#held-tasks), on the task's summary. */
@@ -864,20 +833,11 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("task.upserted"), task: TaskSummary }),
   z.object({ type: z.literal("task.deleted"), taskId: z.string() }),
   z.object({ type: z.literal("task.detail_changed"), taskId: z.string() }),
-  z.object({
-    type: z.literal("integrations.changed"),
-    t3: T3IntegrationStatus,
-  }),
+  z.object({ type: z.literal("integrations.changed"), t3: T3IntegrationStatus }),
   /** Label colours are board-wide, so a change is sent whole rather than per task. */
-  z.object({
-    type: z.literal("labels.colors_changed"),
-    labelColors: z.record(z.string(), LabelHue),
-  }),
+  z.object({ type: z.literal("labels.colors_changed"), labelColors: z.record(z.string(), LabelHue) }),
   /** A run started or finished, or Autopilot settings or pause changed. Sent whole: it is small and board-wide. */
-  z.object({
-    type: z.literal("autopilot.changed"),
-    autopilot: AutopilotStatus,
-  }),
+  z.object({ type: z.literal("autopilot.changed"), autopilot: AutopilotStatus }),
   /**
    * Something worth the user's attention happened. `unread` counts every unread notification; `popup` is false when
    * quiet hours keep it to the inbox. The window shows the OS notification and badge from this.
@@ -893,10 +853,7 @@ export const BoardEvent = z.discriminatedUnion("type", [
   /** A suggested change was made, accepted, rejected or went stale; Settings refetches. `open` counts the open ones. */
   z.object({ type: z.literal("suggestions.changed"), open: z.number() }),
   /** Providers were added, removed, switched or given a new CLI path. Sent whole: the list is short. */
-  z.object({
-    type: z.literal("providers.changed"),
-    providers: ProviderSettings,
-  }),
+  z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
   /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
@@ -1086,9 +1043,7 @@ export type DeleteTaskInput = z.infer<typeof DeleteTaskInput>;
  * Several tasks (references: uuid, "#42" or "42") for one trash action in one write: a bulk delete (one confirm, one
  * Undo), a restore, or a purge.
  */
-export const TaskRefsInput = z.object({
-  tasks: z.array(z.string().trim().min(1)).min(1).max(500),
-});
+export const TaskRefsInput = z.object({ tasks: z.array(z.string().trim().min(1)).min(1).max(500) });
 export type TaskRefsInput = z.infer<typeof TaskRefsInput>;
 
 /** What a delete put in the trash: the ids to pass back to restore for Undo. */
@@ -1332,10 +1287,7 @@ export type UpdateSettingsInput = z.infer<typeof UpdateSettingsInput>;
 export const ConnectT3Input = z.object({ value: z.string().trim().min(1) });
 export type ConnectT3Input = z.infer<typeof ConnectT3Input>;
 
-export const IntegrationsStatus = z.object({
-  t3: T3IntegrationStatus,
-  gitHosts: z.array(GitHostStatus),
-});
+export const IntegrationsStatus = z.object({ t3: T3IntegrationStatus, gitHosts: z.array(GitHostStatus) });
 export type IntegrationsStatus = z.infer<typeof IntegrationsStatus>;
 
 /**
@@ -1373,11 +1325,7 @@ export const ApiErrorCode = z.enum(["NOT_FOUND", "PLAN_REQUIRED", "VALIDATION", 
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
 export const ApiErrorBody = z.object({
-  error: z.object({
-    code: ApiErrorCode,
-    message: z.string(),
-    details: z.unknown().optional(),
-  }),
+  error: z.object({ code: ApiErrorCode, message: z.string(), details: z.unknown().optional() }),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 

@@ -23,10 +23,10 @@ The install appears in the list with its steps. When it finishes, the machine ta
 
 If it fails, the row says why and what to do. The two common ones:
 
-| It says                                           | Do this                                                                             |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| It says                                         | Do this                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
 | SSH couldn't log in without asking for a password | Set up key login (`ssh-copy-id <the machine>`), or unlock your key in the SSH agent |
-| This machine has never connected to it            | Run `ssh <the machine>` once in a terminal and accept its key                       |
+| This machine has never connected to it          | Run `ssh <the machine>` once in a terminal and accept its key        |
 
 ## Add a machine with a pairing code
 
@@ -42,12 +42,12 @@ Use this for a machine this computer can't SSH to but can reach over [Tailscale]
 Each machine is one line: a coloured dot, its name and prefix, how it is connected, and its version. Click it to
 open it. A machine that needs something from you opens by itself.
 
-| The row says     | What it means                                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Connected        | The board can talk to it. It also says which route is in use and how many runs are going                                         |
-| Can't be reached | No route works right now. The board keeps trying, and **Try now** tries at once. The machine carries on with its tasks meanwhile |
-| Needs updating   | It runs a version the board can't talk to. Nothing is exchanged until it has updated                                             |
-| Not paired       | It no longer accepts this board. Run `aboard-server pair` on it and enter the new code                                           |
+| The row says       | What it means                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| Connected          | The board can talk to it. It also says which route is in use and how many runs are going |
+| Can't be reached   | No route works right now. The board keeps trying, and **Try now** tries at once. The machine carries on with its tasks meanwhile |
+| Needs updating     | It runs a version the board can't talk to. Nothing is exchanged until it has updated   |
+| Not paired         | It no longer accepts this board. Run `aboard-server pair` on it and enter the new code |
 
 ### Projects
 
@@ -89,8 +89,8 @@ button to copy it. **Show all checks** lists everything that was checked.
 - **T3 Code threads** need T3 Code running on the machine and connected to it (see below).
 - **CLI sessions** need this board to log in over SSH without a password prompt, `tmux`, and each CLI you use there.
   A missing one comes with the command for that machine's system, such as `sudo pacman -S tmux`, `sudo apt install
-tmux` or `brew install tmux` (for Antigravity's `agy`, Google's own installer, `curl -fsSL
-https://antigravity.google/cli/install.sh | bash`), and `ssh-copy-id` (run on this machine) for a login that asks for a password.
+  tmux` or `brew install tmux` (for Antigravity's `agy`, Google's own installer, `curl -fsSL
+  https://antigravity.google/cli/install.sh | bash`), and `ssh-copy-id` (run on this machine) for a login that asks for a password.
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
 menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card

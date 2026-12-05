@@ -54,27 +54,16 @@ export function ProvidersSection({ settings }: { settings: ProviderEditorSetting
   const t3 = useIntegrationsStatus().data?.t3;
   const updateProviders = useUpdateProviders();
   const navigate = useNavigate();
-  const requested = useSearch({
-    strict: false,
-    select: (search) => search.provider,
-  });
+  const requested = useSearch({ strict: false, select: (search) => search.provider });
   const [adding, setAdding] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    id: ProviderId;
-    action: "disable" | "remove";
-  } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: ProviderId; action: "disable" | "remove" } | null>(null);
 
   // Every change below goes through the stored list, hidden entries included; only the offered ones are shown.
   const added = shownProviders(settings.providers);
   const selected = selectedProvider(added, requested);
   const statusOf = (id: ProviderId) => providers.data?.providers.find((p) => p.id === id);
   const select = (id: ProviderId) =>
-    void navigate({
-      to: "/settings/$group",
-      params: { group: "agents" },
-      search: { provider: id },
-      replace: true,
-    });
+    void navigate({ to: "/settings/$group", params: { group: "agents" }, search: { provider: id }, replace: true });
   // Each change is applied to the latest list, edits not yet saved included (useUpdateProviders), not to this render's.
   const save = (change: (current: AppSettings["providers"]) => AppSettings["providers"]) =>
     updateProviders.mutate(change);
@@ -259,10 +248,7 @@ function OwnMcpServers({ settings }: { settings: ProviderEditorSettings }) {
   const options = [{ value: UNSET, label: "Not chosen" }, ...items];
   // A stored choice that isn't switched on still shows, so the warning names what is chosen.
   if (settings.mcpProvider && !items.some((item) => item.value === settings.mcpProvider)) {
-    options.push({
-      value: settings.mcpProvider,
-      label: `${PROVIDERS[settings.mcpProvider].label} (off)`,
-    });
+    options.push({ value: settings.mcpProvider, label: `${PROVIDERS[settings.mcpProvider].label} (off)` });
   }
   return (
     <SettingsGroup>
@@ -292,9 +278,7 @@ function OwnMcpServers({ settings }: { settings: ProviderEditorSettings }) {
             value={settings.mcpProvider ?? UNSET}
             onValueChange={(value) => {
               const parsed = AgentHarness.safeParse(value);
-              updateSettings.mutate({
-                mcpProvider: parsed.success ? parsed.data : null,
-              });
+              updateSettings.mutate({ mcpProvider: parsed.success ? parsed.data : null });
             }}
           >
             <SelectTrigger size="sm" className="sm:w-56" aria-label="Provider for your own MCP servers">

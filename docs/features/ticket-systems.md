@@ -102,14 +102,14 @@ A backup taken before 036 still restores: the restore loads its `jiraBaseUrl` an
 
 ## Code map
 
-| Where                                                       | What                                                            |
-| ----------------------------------------------------------- | --------------------------------------------------------------- |
-| `packages/contracts/src/ticketSystems.ts`                   | Schema, `ticketHref`, `ticketLabel`, matching, `findTicketKeys` |
-| `packages/contracts/src/ticketPresets.ts`                   | Jira and Linear presets                                         |
-| `packages/contracts/src/links.ts`                           | `classifyLink`, `parseImportSource`                             |
-| `apps/server/src/db/migrations/036_ticket_systems.sql`      | Table rebuilds and the `jira` conversion                        |
-| `apps/server/src/db/codeMigrations.ts`                      | Jira settings into a system                                     |
-| `apps/server/src/services/settings.ts`                      | Normalizing, export, retired keys                               |
-| `apps/server/src/services/links.ts`                         | Classification and de-duplication on add                        |
-| `apps/web/src/components/settings/TicketSystemsSection.tsx` | The settings editor (`ticketSystems.logic.ts`)                  |
-| `apps/web/src/components/task/LinksSection.tsx`             | Ticket rows and the add-link preview                            |
+| Where                                                    | What                                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| `packages/contracts/src/ticketSystems.ts`                | Schema, `ticketHref`, `ticketLabel`, matching, `findTicketKeys` |
+| `packages/contracts/src/ticketPresets.ts`                | Jira and Linear presets                                      |
+| `packages/contracts/src/links.ts`                        | `classifyLink`, `parseImportSource`                           |
+| `apps/server/src/db/migrations/036_ticket_systems.sql`   | Table rebuilds and the `jira` conversion                     |
+| `apps/server/src/db/codeMigrations.ts`                   | Jira settings into a system                                  |
+| `apps/server/src/services/settings.ts`                   | Normalizing, export, retired keys                            |
+| `apps/server/src/services/links.ts`                      | Classification and de-duplication on add                     |
+| `apps/web/src/components/settings/TicketSystemsSection.tsx` | The settings editor (`ticketSystems.logic.ts`)            |
+| `apps/web/src/components/task/LinksSection.tsx`          | Ticket rows and the add-link preview                         |

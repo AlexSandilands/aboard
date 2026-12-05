@@ -29,37 +29,19 @@ const BODY_PROMPT_MAX = 30_000;
 export const IMPORT_OUTPUT_SCHEMA = {
   type: "object",
   properties: {
-    found: {
-      type: "boolean",
-      description: "False when the issue could not be read.",
-    },
-    reason: {
-      type: "string",
-      description: "Why the issue could not be read. Only when found is false.",
-    },
-    title: {
-      type: "string",
-      description: "A concise task title, at most 80 characters.",
-    },
-    description: {
-      type: "string",
-      description: "Markdown summary of what is asked and why.",
-    },
+    found: { type: "boolean", description: "False when the issue could not be read." },
+    reason: { type: "string", description: "Why the issue could not be read. Only when found is false." },
+    title: { type: "string", description: "A concise task title, at most 80 characters." },
+    description: { type: "string", description: "Markdown summary of what is asked and why." },
     labels: { type: "array", items: { type: "string" }, maxItems: 10 },
-    isEpic: {
-      type: "boolean",
-      description: "True when the ticket is an epic.",
-    },
+    isEpic: { type: "boolean", description: "True when the ticket is an epic." },
     children: {
       type: "array",
       items: { type: "string" },
       maxItems: IMPORT_CHILDREN_MAX,
       description: "Keys of the epic's child issues. Only for an epic.",
     },
-    childTotal: {
-      type: "integer",
-      description: "How many child issues the epic has. Only for an epic.",
-    },
+    childTotal: { type: "integer", description: "How many child issues the epic has. Only for an epic." },
   },
   required: ["found"],
 } as const;
@@ -76,24 +58,9 @@ const ImportOutput = z.object({
 });
 
 export type IssueSource =
-  | {
-      kind: "issue";
-      repo: string;
-      number: number;
-      url: string;
-      title: string;
-      body: string;
-      labels: string[];
-    }
+  | { kind: "issue"; repo: string; number: number; url: string; title: string; body: string; labels: string[] }
   /** A GitHub milestone, which becomes an epic: its title and description as the board read them. */
-  | {
-      kind: "milestone";
-      repo: string;
-      number: number;
-      url: string;
-      title: string;
-      body: string;
-    }
+  | { kind: "milestone"; repo: string; number: number; url: string; title: string; body: string }
   | {
       kind: "ticket";
       key: string;
@@ -145,9 +112,7 @@ export type RunImport = (job: ImportJob) => Promise<ImportOutcome>;
 
 /** What a ticket run's permissions are: the tools it may call and the ones denied whatever else allows them. */
 export function importSettings(job: Pick<ImportJob, "importTools" | "denyTools">): string {
-  return JSON.stringify({
-    permissions: { allow: job.importTools, deny: job.denyTools },
-  });
+  return JSON.stringify({ permissions: { allow: job.importTools, deny: job.denyTools } });
 }
 
 /**
@@ -156,9 +121,7 @@ export function importSettings(job: Pick<ImportJob, "importTools" | "denyTools">
  * can't take a command line past 8191.
  */
 export function importArgs(
-  job: Pick<ImportJob, "model" | "effort" | "budgetUsd" | "source"> & {
-    settingsPath: string | null;
-  },
+  job: Pick<ImportJob, "model" | "effort" | "budgetUsd" | "source"> & { settingsPath: string | null },
 ): string[] {
   const args = [
     "-p",
@@ -315,10 +278,7 @@ async function runImportOnDriver(
     schema: ImportOutput,
     what: "import",
   });
-  return {
-    ...importOutcome(output, source.kind, costUsd, driver.label),
-    usage,
-  };
+  return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
 }
 
 async function runTicketOnDriver(
@@ -353,10 +313,7 @@ async function runTicketOnDriver(
       schema: ImportOutput,
       what: "import",
     });
-    return {
-      ...importOutcome(output, source.kind, costUsd, driver.label),
-      usage,
-    };
+    return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -539,12 +496,21 @@ export function writeToolDenyRules(servers: readonly string[], allowed: readonly
   );
 }
 
-/** The MCP servers the user has connected, as `claude mcp list` shows them from `cwd`. */
-export async function listConnectedMcpServers(cli: string | null, cwd: string): Promise<string[]> {
-  return parseConnectedMcpServers(
-    await claudeOutput(cli, ["mcp", "list"], {
-      timeoutMs: MCP_LIST_TIMEOUT_MS,
-      cwd,
-    }),
-  );
+/** Claude Code's MCP servers from one `claude mcp list`: every one it lists, and the ones that connected. */
+export interface ClaudeMcpListing {
+  all: string[];
+  connected: string[];
+}
+
+/**
+ * The MCP servers the user has, as `claude mcp list` shows them from `cwd`, from one run of it: it starts every server
+ * to check it, which takes seconds.
+ */
+export async function listConnectedMcpServers(cli: string | null, cwd: string): Promise<ClaudeMcpListing> {
+  const stdout = await claudeOutput(cli, ["mcp", "list"], { timeoutMs: MCP_LIST_TIMEOUT_MS, cwd });
+  const all = stdout.split(/\r?\n/).flatMap((line) => {
+    const split = line.indexOf(": ");
+    return split > 0 && / - /.test(line) ? [line.slice(0, split)] : [];
+  });
+  return { all, connected: parseConnectedMcpServers(stdout) };
 }

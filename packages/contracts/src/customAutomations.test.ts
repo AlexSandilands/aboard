@@ -83,20 +83,8 @@ describe("a script action", () => {
   it("refuses an unknown language, a blank or oversized body and a bad timeout", () => {
     expect(parse({ kind: "script", language: "ruby", body: "x" }).success).toBe(false);
     expect(parse({ kind: "script", language: "sh", body: " \n " }).success).toBe(false);
-    expect(
-      parse({
-        kind: "script",
-        language: "sh",
-        body: "x".repeat(CUSTOM_SCRIPT_MAX),
-      }).success,
-    ).toBe(true);
-    expect(
-      parse({
-        kind: "script",
-        language: "sh",
-        body: "x".repeat(CUSTOM_SCRIPT_MAX + 1),
-      }).success,
-    ).toBe(false);
+    expect(parse({ kind: "script", language: "sh", body: "x".repeat(CUSTOM_SCRIPT_MAX) }).success).toBe(true);
+    expect(parse({ kind: "script", language: "sh", body: "x".repeat(CUSTOM_SCRIPT_MAX + 1) }).success).toBe(false);
     expect(parse({ kind: "script", language: "sh", body: "x", timeoutSeconds: 0 }).success).toBe(false);
     expect(parse({ kind: "script", language: "sh", body: "x", timeoutSeconds: 3601 }).success).toBe(false);
   });
@@ -110,11 +98,7 @@ describe("a script action", () => {
       task: { id: "t1", number: 42, title: "Fix it", status: "review" },
       pr: { url: "https://github.com/o/r/pull/1" },
     });
-    expect(customScriptContext({ automation: "x" })).toMatchObject({
-      project: null,
-      task: null,
-      pr: null,
-    });
+    expect(customScriptContext({ automation: "x" })).toMatchObject({ project: null, task: null, pr: null });
     const preview = describeScriptRun({ language: "node", body: "run()" }, values);
     expect(preview).toContain("run()");
     expect(preview).toContain(`${brandEnv("TASK_TITLE")}="Fix it"`);
@@ -123,50 +107,27 @@ describe("a script action", () => {
 
 describe("checkCustomDefinition", () => {
   const filters = { labels: [], epicTasks: true };
-  const shell = {
-    kind: "shell" as const,
-    command: "make",
-    timeoutSeconds: 60,
-    inputs: [],
-  };
+  const shell = { kind: "shell" as const, command: "make", timeoutSeconds: 60, inputs: [] };
   const agent = CustomAction.parse({ kind: "agent", prompt: "Go" }) as Extract<CustomAction, { kind: "agent" }>;
-  const schedule = CustomTrigger.parse({
-    kind: "schedule",
-    schedule: { kind: "hourly", everyHours: 4 },
-  });
+  const schedule = CustomTrigger.parse({ kind: "schedule", schedule: { kind: "hourly", everyHours: 4 } });
 
   it("allows a schedule with a shell command or an agent, and no task filters", () => {
     expect(checkCustomDefinition({ trigger: schedule, filters, action: shell })).toBeNull();
     expect(checkCustomDefinition({ trigger: schedule, filters, action: agent })).toBeNull();
     expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters: { ...filters, epicTasks: false },
-        action: shell,
-      }),
+      checkCustomDefinition({ trigger: schedule, filters: { ...filters, epicTasks: false }, action: shell }),
     ).toMatch(/can't filter by label or skip tasks in epics/);
-    expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters: { ...filters, labels: ["x"] },
-        action: agent,
-      }),
-    ).toMatch(/can't filter by label/);
-    expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters,
-        action: { ...agent, onPrBranch: true },
-      }),
-    ).toMatch(/no pull request/);
+    expect(checkCustomDefinition({ trigger: schedule, filters: { ...filters, labels: ["x"] }, action: agent })).toMatch(
+      /can't filter by label/,
+    );
+    expect(checkCustomDefinition({ trigger: schedule, filters, action: { ...agent, onPrBranch: true } })).toMatch(
+      /no pull request/,
+    );
   });
 
   it("holds a minutes schedule to 5 minutes through a day", () => {
     const minutes = (everyMinutes: number) =>
-      CustomTrigger.safeParse({
-        kind: "schedule",
-        schedule: { kind: "minutes", everyMinutes },
-      }).success;
+      CustomTrigger.safeParse({ kind: "schedule", schedule: { kind: "minutes", everyMinutes } }).success;
     expect(minutes(5)).toBe(true);
     expect(minutes(1440)).toBe(true);
     expect(minutes(4)).toBe(false);
@@ -176,53 +137,32 @@ describe("checkCustomDefinition", () => {
 
   it("refuses placeholders in a shell command and unknown ones in a prompt", () => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: { ...shell, command: "echo {{task.title}}" },
-      }),
-    ).toMatch(brandEnv("TASK_TITLE"));
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: { ...agent, prompt: "{{task.body}}" },
-      }),
-    ).toMatch(/isn't a placeholder/);
+    expect(checkCustomDefinition({ trigger, filters, action: { ...shell, command: "echo {{task.title}}" } })).toMatch(
+      brandEnv("TASK_TITLE"),
+    );
+    expect(checkCustomDefinition({ trigger, filters, action: { ...agent, prompt: "{{task.body}}" } })).toMatch(
+      /isn't a placeholder/,
+    );
   });
 
   it("refuses placeholders in a script body like in a shell command", () => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
-    const script = CustomAction.parse({
-      kind: "script",
-      language: "node",
-      body: "console.log(1)",
-    }) as Extract<CustomAction, { kind: "script" }>;
+    const script = CustomAction.parse({ kind: "script", language: "node", body: "console.log(1)" }) as Extract<
+      CustomAction,
+      { kind: "script" }
+    >;
     expect(checkCustomDefinition({ trigger, filters, action: script })).toBeNull();
     // `{{count}}` isn't a placeholder: in a script it is text (an f-string escape, a template).
     expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: { ...script, body: 'print(f"{{count}} of {{ total }}")' },
-      }),
+      checkCustomDefinition({ trigger, filters, action: { ...script, body: 'print(f"{{count}} of {{ total }}")' } }),
     ).toBeNull();
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: { ...script, body: "echo({{task.title}})" },
-      }),
-    ).toMatch(/Scripts aren't filled in.*TASK_TITLE/);
+    expect(checkCustomDefinition({ trigger, filters, action: { ...script, body: "echo({{task.title}})" } })).toMatch(
+      /Scripts aren't filled in.*TASK_TITLE/,
+    );
   });
 
   it("refuses a status change from and to the same column", () => {
-    const trigger = CustomTrigger.parse({
-      kind: "status_change",
-      from: "review",
-      to: "review",
-    });
+    const trigger = CustomTrigger.parse({ kind: "status_change", from: "review", to: "review" });
     expect(checkCustomDefinition({ trigger, filters, action: shell })).toMatch(/different column/);
   });
 });
@@ -230,16 +170,9 @@ describe("checkCustomDefinition", () => {
 describe("inputs and tool slots", () => {
   const agent = (extra: Record<string, unknown> = {}) => CustomAction.parse({ kind: "agent", prompt: "Go", ...extra });
   const filters = { labels: [], epicTasks: true };
-  const trigger = CustomTrigger.parse({
-    kind: "schedule",
-    schedule: { kind: "hourly", everyHours: 1 },
-  });
+  const trigger = CustomTrigger.parse({ kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } });
   const check = (action: CustomAction) => checkCustomDefinition({ trigger, filters, action });
-  const jira = {
-    name: "jira",
-    label: "Jira tools",
-    description: "search issues by JQL",
-  };
+  const jira = { name: "jira", label: "Jira tools", description: "search issues by JQL" };
 
   it("default to none, so an action saved before they existed still parses", () => {
     expect(agent()).toMatchObject({ inputs: [], slots: [] });
@@ -255,20 +188,14 @@ describe("inputs and tool slots", () => {
     });
     if (action.kind !== "agent") throw new Error("agent");
     expect(action.inputs[1]).toMatchObject({ value: "14", default: "14" });
-    expect(customValues({ name: "x", action }, null, null).inputs).toEqual({
-      jql: "type = Bug",
-      look_back: "14",
-    });
+    expect(customValues({ name: "x", action }, null, null).inputs).toEqual({ jql: "type = Bug", look_back: "14" });
     expect(renderCustomPrompt(action.prompt, customValues({ name: "x", action }, null, null))).toBe(
       "Run type = Bug for 14 days {{inputs.nope}}",
     );
     // A value that looks like a placeholder is data, not filled in again.
-    expect(
-      renderCustomPrompt("{{inputs.a}}", {
-        automation: "x",
-        inputs: { a: "{{task.title}}" },
-      }),
-    ).toBe("{{task.title}}");
+    expect(renderCustomPrompt("{{inputs.a}}", { automation: "x", inputs: { a: "{{task.title}}" } })).toBe(
+      "{{task.title}}",
+    );
   });
 
   it("refuses a prompt that names an input nobody declared, repeats and values that don't fit", () => {
@@ -277,33 +204,13 @@ describe("inputs and tool slots", () => {
     expect(check(agent({ prompt: "{{inputs.a}}", inputs }))).toBeNull();
     expect(check(agent({ inputs: [...inputs, ...inputs] }))).toMatch(/declared twice/);
     expect(check(agent({ slots: [jira, jira] }))).toMatch(/declared twice/);
+    expect(check(agent({ inputs: [{ name: "n", label: "N", type: "number", value: "soon" }] }))).toMatch(
+      /enter a number/,
+    );
+    expect(check(agent({ inputs: [{ name: "b", label: "B", type: "boolean", value: "maybe" }] }))).toMatch(/yes or no/);
+    expect(check(agent({ inputs: [{ name: "b", label: "B", type: "boolean", value: "false" }] }))).toBeNull();
     expect(
-      check(
-        agent({
-          inputs: [{ name: "n", label: "N", type: "number", value: "soon" }],
-        }),
-      ),
-    ).toMatch(/enter a number/);
-    expect(
-      check(
-        agent({
-          inputs: [{ name: "b", label: "B", type: "boolean", value: "maybe" }],
-        }),
-      ),
-    ).toMatch(/yes or no/);
-    expect(
-      check(
-        agent({
-          inputs: [{ name: "b", label: "B", type: "boolean", value: "false" }],
-        }),
-      ),
-    ).toBeNull();
-    expect(
-      CustomAction.safeParse({
-        kind: "agent",
-        prompt: "Go",
-        inputs: [{ name: "Bad Name", label: "x" }],
-      }).success,
+      CustomAction.safeParse({ kind: "agent", prompt: "Go", inputs: [{ name: "Bad Name", label: "x" }] }).success,
     ).toBe(false);
   });
 
@@ -326,36 +233,21 @@ describe("inputs and tool slots", () => {
   it("says what is missing while a slot is empty", () => {
     expect(customBlockedReason(agent())).toBeNull();
     expect(
-      customBlockedReason(
-        agent({
-          slots: [jira, { ...jira, name: "b", label: "Chat", tools: ["mcp__chat"] }],
-        }),
-      ),
+      customBlockedReason(agent({ slots: [jira, { ...jira, name: "b", label: "Chat", tools: ["mcp__chat"] }] })),
     ).toBe("Won't work until you fill in: Jira tools");
     expect(customBlockedReason(agent({ slots: [{ ...jira, tools: ["mcp__j"] }] }))).toBeNull();
-    expect(
-      CustomAction.safeParse({
-        kind: "agent",
-        prompt: "Go",
-        slots: [{ ...jira, tools: ["Bash"] }],
-      }).success,
-    ).toBe(false);
+    expect(CustomAction.safeParse({ kind: "agent", prompt: "Go", slots: [{ ...jira, tools: ["Bash"] }] }).success).toBe(
+      false,
+    );
   });
 });
 
 describe("an agent action's allowed tools", () => {
   const parse = (allowedTools?: string[]) =>
-    CustomAction.safeParse({
-      kind: "agent",
-      prompt: "Go",
-      ...(allowedTools ? { allowedTools } : {}),
-    });
+    CustomAction.safeParse({ kind: "agent", prompt: "Go", ...(allowedTools ? { allowedTools } : {}) });
 
   it("defaults to none, so an action saved before the field existed still parses", () => {
-    expect(parse()).toMatchObject({
-      success: true,
-      data: { allowedTools: [] },
-    });
+    expect(parse()).toMatchObject({ success: true, data: { allowedTools: [] } });
   });
 
   it("takes MCP servers, MCP tools and built-in tools, trimmed and without repeats", () => {
@@ -403,24 +295,15 @@ describe("an agent action's allowed tools", () => {
 
 describe("triggers", () => {
   it("describes each kind in a line", () => {
-    expect(
-      describeCustomTrigger(
-        CustomTrigger.parse({
-          kind: "status_change",
-          from: "done",
-          to: "in_progress",
-        }),
-      ),
-    ).toBe("When a task moves from Done into In Progress");
+    expect(describeCustomTrigger(CustomTrigger.parse({ kind: "status_change", from: "done", to: "in_progress" }))).toBe(
+      "When a task moves from Done into In Progress",
+    );
     expect(describeCustomTrigger(CustomTrigger.parse({ kind: "pr_event", event: "checks_failing" }))).toBe(
       "When a pull request's checks fail",
     );
     expect(
       describeCustomTrigger(
-        CustomTrigger.parse({
-          kind: "schedule",
-          schedule: { kind: "weekly", days: [1, 3], time: "09:00" },
-        }),
+        CustomTrigger.parse({ kind: "schedule", schedule: { kind: "weekly", days: [1, 3], time: "09:00" } }),
       ),
     ).toBe("Mon, Wed at 09:00");
     expect(describeCustomTrigger(CustomTrigger.parse({ kind: "stale", hours: 1 }))).toBe(
@@ -467,12 +350,7 @@ describe("triggers", () => {
 
   it("describes a minutes schedule", () => {
     expect(
-      describeCustomTrigger(
-        CustomTrigger.parse({
-          kind: "schedule",
-          schedule: { kind: "minutes", everyMinutes: 15 },
-        }),
-      ),
+      describeCustomTrigger(CustomTrigger.parse({ kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } })),
     ).toBe("Every 15 minutes");
   });
 });
@@ -536,18 +414,10 @@ describe("nextPrChanges", () => {
 
 describe("check scripts", () => {
   const filters = { labels: [], epicTasks: true };
-  const schedule = CustomTrigger.parse({
-    kind: "schedule",
-    schedule: { kind: "hourly", everyHours: 1 },
-  });
+  const schedule = CustomTrigger.parse({ kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } });
   const check = { language: "node", body: 'console.log(\'{"key":"a"}\')' };
   const agent = (extra: Record<string, unknown> = {}) =>
-    CustomAction.parse({
-      kind: "agent",
-      prompt: "Look at {{item.title}}",
-      check,
-      ...extra,
-    });
+    CustomAction.parse({ kind: "agent", prompt: "Look at {{item.title}}", check, ...extra });
 
   describe("parseCheckOutput", () => {
     it("reads one object per line, skipping blank lines and repeated keys", () => {
@@ -568,14 +438,8 @@ describe("check scripts", () => {
         ok: false,
         error: expect.stringMatching(/^Line 2 /),
       });
-      expect(parseCheckOutput("[1]")).toMatchObject({
-        ok: false,
-        error: "Line 1 isn't a JSON object",
-      });
-      expect(parseCheckOutput('"text"')).toMatchObject({
-        ok: false,
-        error: "Line 1 isn't a JSON object",
-      });
+      expect(parseCheckOutput("[1]")).toMatchObject({ ok: false, error: "Line 1 isn't a JSON object" });
+      expect(parseCheckOutput('"text"')).toMatchObject({ ok: false, error: "Line 1 isn't a JSON object" });
       expect(parseCheckOutput('\n{"title":"no key"}')).toMatchObject({
         ok: false,
         error: expect.stringMatching(/^Line 2 has no "key"/),
@@ -598,23 +462,12 @@ describe("check scripts", () => {
   });
 
   it("defaults to no check, with untrusted items, so an action saved before them still parses", () => {
-    expect(CustomAction.parse({ kind: "agent", prompt: "Go" })).toMatchObject({
-      check: null,
-      untrustedItems: true,
-    });
-    expect(agent()).toMatchObject({
-      check: { language: "node", timeoutSeconds: 300 },
-    });
+    expect(CustomAction.parse({ kind: "agent", prompt: "Go" })).toMatchObject({ check: null, untrustedItems: true });
+    expect(agent()).toMatchObject({ check: { language: "node", timeoutSeconds: 300 } });
   });
 
   it("fills {{item}} and {{item.<field>}} as data, once", () => {
-    const item = {
-      key: "pr-1",
-      title: "Say {{inputs.x}}",
-      pr: { number: 7, labels: ["a"] },
-      n: 0,
-      none: null,
-    };
+    const item = { key: "pr-1", title: "Say {{inputs.x}}", pr: { number: 7, labels: ["a"] }, n: 0, none: null };
     const render = (template: string) => renderCustomPrompt(template, { ...values, inputs: { x: "X" }, item });
     expect(render("{{item.title}}")).toBe("Say {{inputs.x}}");
     expect(render("{{ item.pr.number }}/{{item.pr.labels}}/{{item.n}}")).toBe('7/["a"]/0');
@@ -626,31 +479,17 @@ describe("check scripts", () => {
 
   it("allows item placeholders only with a check, and a check only on a schedule", () => {
     expect(checkCustomDefinition({ trigger: schedule, filters, action: agent() })).toBeNull();
-    expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters,
-        action: agent({ prompt: "{{item}}" }),
-      }),
-    ).toBeNull();
-    expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters,
-        action: agent({ check: null }),
-      }),
-    ).toMatch(/only an agent with a check script has items/);
+    expect(checkCustomDefinition({ trigger: schedule, filters, action: agent({ prompt: "{{item}}" }) })).toBeNull();
+    expect(checkCustomDefinition({ trigger: schedule, filters, action: agent({ check: null }) })).toMatch(
+      /only an agent with a check script has items/,
+    );
     const stale = CustomTrigger.parse({ kind: "stale", hours: 2 });
     expect(checkCustomDefinition({ trigger: stale, filters, action: agent() })).toMatch(/Only a schedule/);
   });
 
   it("refuses other tools for untrusted items, and placeholders in the check script", () => {
     expect(
-      checkCustomDefinition({
-        trigger: schedule,
-        filters,
-        action: agent({ allowedTools: ["mcp__jira"] }),
-      }),
+      checkCustomDefinition({ trigger: schedule, filters, action: agent({ allowedTools: ["mcp__jira"] }) }),
     ).toMatch(/only the board's tools/);
     expect(
       checkCustomDefinition({
@@ -709,21 +548,12 @@ describe("variables", () => {
       { name: "jira_key", value: "BRD" },
       { name: "team", value: "core" },
     ];
-    expect(
-      effectiveVariables(board, {
-        variables: [{ name: "jira_key", value: "BILL" }],
-      }),
-    ).toEqual({
+    expect(effectiveVariables(board, { variables: [{ name: "jira_key", value: "BILL" }] })).toEqual({
       jira_key: "BILL",
       team: "core",
     });
-    expect(effectiveVariables(board, null)).toEqual({
-      jira_key: "BRD",
-      team: "core",
-    });
-    const blanked = effectiveVariables(board, {
-      variables: [{ name: "team", value: "" }],
-    });
+    expect(effectiveVariables(board, null)).toEqual({ jira_key: "BRD", team: "core" });
+    const blanked = effectiveVariables(board, { variables: [{ name: "team", value: "" }] });
     expect(missingVariables(shell(`echo $${variableEnvName("team")}`), blanked)).toEqual(["team"]);
   });
 
@@ -753,19 +583,14 @@ describe("variables", () => {
   });
 
   it("fills {{vars.x}} in a prompt once, a missing one empty, and passes them to scripts", () => {
-    const withVars: CustomValues = {
-      ...values,
-      vars: { jira_key: "{{task.title}}" },
-    };
+    const withVars: CustomValues = { ...values, vars: { jira_key: "{{task.title}}" } };
     expect(renderCustomPrompt("[{{vars.jira_key}}] [{{vars.none}}]", withVars)).toBe("[{{task.title}}] []");
     expect(customShellEnv({ ...withVars, inputs: { look_back: "7" } })).toMatchObject({
       [variableEnvName("jira_key")]: "{{task.title}}",
       [inputEnvName("look_back")]: "7",
     });
     expect(variableEnvName("jira_key")).toBe(brandEnv("VAR_JIRA_KEY"));
-    expect(customScriptContext(withVars).vars).toEqual({
-      jira_key: "{{task.title}}",
-    });
+    expect(customScriptContext(withVars).vars).toEqual({ jira_key: "{{task.title}}" });
   });
 
   it("gives the repository URL as a placeholder, a variable and on stdin", () => {
@@ -798,27 +623,13 @@ describe("variables", () => {
   it("accepts {{vars.x}} in a prompt and refuses it in a script or command", () => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
     const filters = { labels: [], epicTasks: true };
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: agent("Key {{vars.jira_key}}"),
-      }),
-    ).toBeNull();
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: script("print({{vars.jira_key}})"),
-      }),
-    ).toMatch(variableEnvName("jira_key"));
-    expect(
-      checkCustomDefinition({
-        trigger,
-        filters,
-        action: shell("echo {{inputs.days}}"),
-      }),
-    ).toMatch(inputEnvName("days"));
+    expect(checkCustomDefinition({ trigger, filters, action: agent("Key {{vars.jira_key}}") })).toBeNull();
+    expect(checkCustomDefinition({ trigger, filters, action: script("print({{vars.jira_key}})") })).toMatch(
+      variableEnvName("jira_key"),
+    );
+    expect(checkCustomDefinition({ trigger, filters, action: shell("echo {{inputs.days}}") })).toMatch(
+      inputEnvName("days"),
+    );
   });
 
   it("says which projects need which variables", () => {
@@ -841,28 +652,12 @@ describe("inputs on shell and script actions", () => {
     const trigger = CustomTrigger.parse({ kind: "blocker_finished" });
     const filters = { labels: [], epicTasks: true };
     const input = { name: "days", label: "Days", type: "number", default: "7" };
-    const action = CustomAction.parse({
-      kind: "shell",
-      command: "make",
-      inputs: [input, input],
-    });
+    const action = CustomAction.parse({ kind: "shell", command: "make", inputs: [input, input] });
     expect(checkCustomDefinition({ trigger, filters, action })).toMatch(/declared twice/);
-    const bad = CustomAction.parse({
-      kind: "script",
-      language: "sh",
-      body: "x",
-      inputs: [{ ...input, value: "x" }],
-    });
+    const bad = CustomAction.parse({ kind: "script", language: "sh", body: "x", inputs: [{ ...input, value: "x" }] });
     expect(checkCustomDefinition({ trigger, filters, action: bad })).toMatch(/Days: enter a number/);
-    const ok = CustomAction.parse({
-      kind: "script",
-      language: "sh",
-      body: "x",
-      inputs: [input],
-    });
-    expect(customValues({ name: "n", action: ok }, null, null).inputs).toEqual({
-      days: "7",
-    });
+    const ok = CustomAction.parse({ kind: "script", language: "sh", body: "x", inputs: [input] });
+    expect(customValues({ name: "n", action: ok }, null, null).inputs).toEqual({ days: "7" });
   });
 });
 
@@ -897,21 +692,12 @@ describe("customAgentNeeds", () => {
     expect(customAgentNeeds("status_change", agent({ allowedTools: ["mcp__jira"] }))).toEqual(["edit", "userMcp"]);
     // A built-in tool's rule is Claude Code's; an edit run elsewhere has its CLI's own tools anyway.
     expect(customAgentNeeds("status_change", agent({ allowedTools: ["WebFetch"] }))).toEqual(["edit"]);
-    const slot = {
-      name: "tracker",
-      label: "Tracker",
-      description: "",
-      tools: ["mcp__linear__get_issue"],
-    };
+    const slot = { name: "tracker", label: "Tracker", description: "", tools: ["mcp__linear__get_issue"] };
     expect(customAgentNeeds("status_change", agent({ slots: [slot] }))).toEqual(["edit", "userMcp"]);
   });
 
   it("serves a check's untrusted items their tools, and runs trusted ones like any scheduled agent", () => {
-    const check = {
-      language: "node",
-      body: "console.log('[]')",
-      timeoutSeconds: 30,
-    };
+    const check = { language: "node", body: "console.log('[]')", timeoutSeconds: 30 };
     // No tools of the user's: the item's agent is served its board tools, so any provider with run tools can run it.
     expect(customAgentNeeds("schedule", agent({ check, allowedTools: ["WebFetch"] } as never))).toEqual([
       "untrusted",
@@ -919,14 +705,7 @@ describe("customAgentNeeds", () => {
     ]);
     expect(customAgentNeeds("schedule", agent({ check, untrustedItems: false } as never))).toEqual(["edit"]);
     expect(
-      customAgentNeeds(
-        "schedule",
-        agent({
-          check,
-          untrustedItems: false,
-          allowedTools: ["mcp__jira"],
-        } as never),
-      ),
+      customAgentNeeds("schedule", agent({ check, untrustedItems: false, allowedTools: ["mcp__jira"] } as never)),
     ).toEqual(["edit", "userMcp"]);
   });
 });

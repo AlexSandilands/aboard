@@ -225,10 +225,7 @@ const boardQuery = {
 
 /** The board's project ids in lane order; re-renders only when they change. */
 export function useProjectIds(): ReadonlyArray<string> | undefined {
-  return useQuery({
-    ...boardQuery,
-    select: (board) => board.projects.map((p) => p.id),
-  }).data;
+  return useQuery({ ...boardQuery, select: (board) => board.projects.map((p) => p.id) }).data;
 }
 
 const NO_PROJECTS: never[] = [];
@@ -247,10 +244,7 @@ export function useAutopilotStatus(): AutopilotStatus | undefined {
 /** Whether the project has a task Orchestrate would look at, for the lane pill's timer. */
 export function useProjectHasOrchestrateWork(projectId: string): boolean {
   return (
-    useQuery({
-      ...boardQuery,
-      select: (board) => projectHasOrchestrateWork(board.tasks, projectId),
-    }).data ?? false
+    useQuery({ ...boardQuery, select: (board) => projectHasOrchestrateWork(board.tasks, projectId) }).data ?? false
   );
 }
 
@@ -261,20 +255,12 @@ export function useProjectHasOrchestrateWork(projectId: string): boolean {
 export function useFollowupEpicBranch(
   task: Pick<TaskSummary, "kind" | "status" | "resolution" | "integrationBranch" | "parent">,
 ): string | null {
-  return (
-    useQuery({
-      ...boardQuery,
-      select: (board) => followupEpicBranch(task, board.tasks),
-    }).data ?? null
-  );
+  return useQuery({ ...boardQuery, select: (board) => followupEpicBranch(task, board.tasks) }).data ?? null;
 }
 
 /** The run in flight on a task, for its card badge. The reducer keeps run objects stable between events. */
 export function useTaskActiveRun(taskId: string): AutopilotActiveRun | undefined {
-  return useQuery({
-    ...boardQuery,
-    select: (board) => taskActiveRun(board.autopilot, taskId),
-  }).data;
+  return useQuery({ ...boardQuery, select: (board) => taskActiveRun(board.autopilot, taskId) }).data;
 }
 
 /**
@@ -323,11 +309,7 @@ export function useTaskDetail(taskId: string | null | undefined) {
 export function usePrefetchTaskDetail() {
   const queryClient = useQueryClient();
   return useCallback(
-    (taskId: string) =>
-      void queryClient.prefetchQuery({
-        ...taskDetailQuery(taskId),
-        staleTime: 5_000,
-      }),
+    (taskId: string) => void queryClient.prefetchQuery({ ...taskDetailQuery(taskId), staleTime: 5_000 }),
     [queryClient],
   );
 }
@@ -624,11 +606,7 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on
  * usePrefetchSessionLaunchOptions) but always refreshed when the dialog opens.
  */
 export function useSessionLaunchOptions(taskId: string | null, handoffId?: string | null, on?: string | null) {
-  return useQuery({
-    ...sessionLaunchOptionsQuery(taskId ?? "", handoffId, on),
-    enabled: !!taskId,
-    staleTime: 0,
-  });
+  return useQuery({ ...sessionLaunchOptionsQuery(taskId ?? "", handoffId, on), enabled: !!taskId, staleTime: 0 });
 }
 
 /**
@@ -661,16 +639,8 @@ export function usePrefetchT3LaunchOptions() {
   const queryClient = useQueryClient();
   return (target: { taskId: string } | { projectId: string }) => {
     const staleTime = LAUNCH_OPTIONS_PREFETCH_STALE_MS;
-    if ("taskId" in target)
-      void queryClient.prefetchQuery({
-        ...t3LaunchOptionsQuery(target.taskId),
-        staleTime,
-      });
-    else
-      void queryClient.prefetchQuery({
-        ...projectT3LaunchOptionsQuery(target.projectId),
-        staleTime,
-      });
+    if ("taskId" in target) void queryClient.prefetchQuery({ ...t3LaunchOptionsQuery(target.taskId), staleTime });
+    else void queryClient.prefetchQuery({ ...projectT3LaunchOptionsQuery(target.projectId), staleTime });
   };
 }
 
@@ -704,10 +674,7 @@ export function useT3ModelCatalog(enabled: boolean) {
 export function useFsBrowse(path: string, enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.fsBrowse(path),
-    queryFn: ({ signal }) =>
-      api<FsBrowseResult>(`/api/fs/browse?path=${encodeURIComponent(path)}`, {
-        signal,
-      }),
+    queryFn: ({ signal }) => api<FsBrowseResult>(`/api/fs/browse?path=${encodeURIComponent(path)}`, { signal }),
     enabled,
     staleTime: 10_000,
     retry: false,
@@ -734,24 +701,14 @@ export function useBoardEvents() {
       failures = 0;
       if (connectedOnce) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.board });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.archivedTasks,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
         void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
         void queryClient.invalidateQueries({ queryKey: ["task"] });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotScopeAll,
-        });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotRunsAll,
-        });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotOrchestrateAll,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotRunsAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
         void queryClient.invalidateQueries({ queryKey: queryKeys.autopilot });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.notifications,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
       }
       connectedOnce = true;
@@ -765,57 +722,37 @@ export function useBoardEvents() {
       );
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.task(event.taskId),
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.task(event.taskId) });
       }
       // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
       if (event.type === "task.deleted") {
-        void queryClient.resetQueries({
-          queryKey: queryKeys.task(event.taskId),
-        });
+        void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
         // Its notifications went with it, read or not.
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.notifications,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
       }
       // Inactive (Show archived off) queries are only marked stale, not refetched.
       if (event.type === "task.upserted" || event.type === "task.deleted") {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.archivedTasks,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
         void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
         // A rule's "last task" line follows that task (done, archived).
         void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
         // Whether Orchestrate has anything to look at follows the project's tasks.
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotOrchestrateAll,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
       }
       // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes.
       if (event.type === "autopilot.changed") {
         // Each write of a Where it runs edit publishes this; refetching the scopes between them would show the edit
         // half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
         if (queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
-          void queryClient.invalidateQueries({
-            queryKey: queryKeys.autopilotScopeAll,
-          });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
         }
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotRunsAll,
-        });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.autopilotOrchestrateAll,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotRunsAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
         void queryClient.invalidateQueries({ queryKey: queryKeys.autopilot });
         void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.customAutomations,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
         // An agent drafted an automation, or one was imported or dismissed.
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.automationDrafts,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.automationDrafts });
         // A digest is made, read or dropped.
         void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
       }
@@ -825,22 +762,16 @@ export function useBoardEvents() {
             list ? withCreated(list, event.notification, event.unread) : list,
           );
         } else {
-          void queryClient.invalidateQueries({
-            queryKey: queryKeys.notifications,
-          });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         }
         deliverNotification(event.notification, event.popup);
       }
       // Read elsewhere (another window, the REST API), or removed with their task.
       if (event.type === "notifications.changed") {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.notifications,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
       }
       if (event.type === "integrations.changed") {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.integrations,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.integrations });
         // Patched rather than invalidated: refetching would re-run the CLI and MCP checks on every flip of T3's status.
         queryClient.setQueryData<ProvidersStatus>(queryKeys.providers, (status) => withT3Status(status, event.t3));
       }
@@ -851,25 +782,16 @@ export function useBoardEvents() {
       if (event.type === "machines.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.machines });
         // A machine connecting or dropping changes what Autopilot settings say of it.
-        void queryClient.invalidateQueries({
-          queryKey: [...queryKeys.autopilot, "machines"],
-        });
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.autopilot, "machines"] });
       }
       if (event.type === "runner.changed") {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.hostedRunner,
-        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });
       }
       // Added, removed or switched elsewhere (another window, the migration's detection pass): the list follows, and
       // detection runs again since a new CLI path or provider changes what it checks.
       if (event.type === "providers.changed") {
         queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
-          settings
-            ? withPendingSettingsWrites(queryClient, {
-                ...settings,
-                providers: event.providers,
-              })
-            : settings,
+          settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
         );
         void queryClient.invalidateQueries({ queryKey: queryKeys.providers });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });

@@ -24,6 +24,7 @@ import {
   listConnectedMcpServers,
   runIssueImport,
   writeToolDenyRules,
+  type ClaudeMcpListing,
   type ImportOutcome,
   type IssueSource,
   type RunImport,
@@ -69,7 +70,8 @@ export function createIssueImporter(deps: {
   };
   executor?: HeadlessExecutor;
   runImport?: RunImport;
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[]>;
+  /** Claude Code's servers; a plain list stands for both every listed one and the connected ones. */
+  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
   /** The MCP servers in a provider's CLI (listUserMcpServers), or null when it can't say. */
   listUserMcpServers?: (provider: AgentHarness, cli: string | null) => Promise<string[] | null>;
   /** Where the CLIs keep the user's MCP servers (Antigravity's mcp_config.json). */
@@ -99,7 +101,7 @@ export function createIssueImporter(deps: {
   };
   const log = deps.log ?? console;
   /** `claude mcp list` health-checks every server, which takes seconds; the answer is kept for a while. */
-  let listing: { at: number; list: Promise<string[]> } | null = null;
+  let listing: { at: number; list: Promise<ClaudeMcpListing> } | null = null;
   const queue: string[] = [];
   const running = new Set<string>();
   let idleWaiters: Array<() => void> = [];
@@ -168,12 +170,7 @@ export function createIssueImporter(deps: {
         title: milestone.title,
         body: milestone.description,
       },
-      {
-        epic: {
-          children: issues.slice(0, IMPORT_CHILDREN_MAX),
-          total: issues.length,
-        },
-      },
+      { epic: { children: issues.slice(0, IMPORT_CHILDREN_MAX), total: issues.length } },
     );
   };
 
@@ -237,12 +234,7 @@ export function createIssueImporter(deps: {
         denyTools: [],
       });
       recordUsage(record.taskId, resolved, outcome);
-      return {
-        title: outcome.title,
-        description: outcome.description,
-        labels: outcome.labels,
-        ...epic,
-      };
+      return { title: outcome.title, description: outcome.description, labels: outcome.labels, ...epic };
     } catch (error) {
       log.warn(
         `[import] ${record.sourceUrl}: summarising failed, using the ${source.kind} as written: ${messageOf(error)}`,
@@ -252,20 +244,21 @@ export function createIssueImporter(deps: {
   };
 
   /**
-   * The connected MCP servers, or none when the CLI can't list them. Imports that start together share one
-   * listing, and a failed one isn't kept, so the next import asks again.
+   * Claude Code's MCP servers, every one it lists and the connected ones, or none when the CLI can't list them. Imports
+   * that start together share one listing, and a failed one isn't kept, so the next import asks again.
    */
-  const connectedServers = (cli: string | null): Promise<string[]> => {
+  const connectedServers = (cli: string | null): Promise<ClaudeMcpListing> => {
     if (listing && Date.now() - listing.at < SERVERS_TTL_MS) return listing.list;
     const entry = {
       at: Date.now(),
       list: listServers(cli, tmpdir())
-        .catch((error: unknown) => {
+        .then((list): ClaudeMcpListing => (Array.isArray(list) ? { all: list, connected: list } : list))
+        .catch((error: unknown): ClaudeMcpListing => {
           log.warn(`[import] couldn't list Claude Code's MCP servers: ${messageOf(error)}`);
-          return [];
+          return { all: [], connected: [] };
         })
         .then((list) => {
-          if (list.length === 0 && listing === entry) listing = null;
+          if (list.all.length === 0 && listing === entry) listing = null;
           return list;
         }),
     };
@@ -298,12 +291,7 @@ export function createIssueImporter(deps: {
       {
         needs: requestNeeds("ticketImport"),
         ...(system.mcpProvider
-          ? {
-              mcpProvider: {
-                provider: system.mcpProvider,
-                set: `on the ticket system ${system.name}`,
-              },
-            }
+          ? { mcpProvider: { provider: system.mcpProvider, set: `on the ticket system ${system.name}` } }
           : {}),
       },
       settings,
@@ -313,9 +301,11 @@ export function createIssueImporter(deps: {
     const cli = harnessCliSetting(settings, provider);
     // The board never installs a server: one the tools name that the provider doesn't list refuses, saying so. A list
     // it couldn't read refuses nothing; the run says what it found.
-    // Claude Code's deny rules cover every connected server; elsewhere, the ones the provider lists.
-    const connected = provider === "claude-code" ? connectedServers(cli) : null;
-    const installed = await installedServers(provider, cli);
+    // Claude Code's one `claude mcp list` (it starts every server to check it) gives both: its connected servers are
+    // what the deny rules cover and what the run can use. An empty or failed listing says nothing. Elsewhere, the
+    // servers the provider's own list has.
+    const claude = provider === "claude-code" ? await connectedServers(cli) : null;
+    const installed = claude ? (claude.all.length > 0 ? claude.all : null) : await installedServers(provider, cli);
     const missing = installed ? userMcpServers(system.importTools, BRAND.id).filter((n) => !installed.includes(n)) : [];
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, provider));
     const builtIns = system.importTools.filter((rule) => !mcpRuleOf(rule));
@@ -324,7 +314,7 @@ export function createIssueImporter(deps: {
         `[import] ${record.sourceUrl}: ${builtIns.join(", ")} ${builtIns.length === 1 ? "is a Claude Code tool" : "are Claude Code tools"}, so ${AGENT_HARNESSES[provider].label} reads the ticket without ${builtIns.length === 1 ? "it" : "them"}.`,
       );
     }
-    const servers = connected ? await connected : (installed ?? []);
+    const servers = claude ? claude.connected : (installed ?? []);
     const outcome = await runImport({
       provider,
       cli,
@@ -337,10 +327,7 @@ export function createIssueImporter(deps: {
         kind: "ticket",
         key: source.ref.key,
         url: source.url,
-        system: {
-          name: system.name,
-          importInstructions: system.importInstructions,
-        },
+        system: { name: system.name, importInstructions: system.importInstructions },
       },
       boardLabels: s.labels.usage().map((l) => l.name),
       importTools: system.importTools,

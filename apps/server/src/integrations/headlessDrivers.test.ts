@@ -42,11 +42,7 @@ describe("the Claude Code driver", () => {
   it("is today's claude -p, argv for argv", () => {
     const args = input({ model: "opus", name: "Autopilot · #1" });
     expect(claudeDriver.args(args)).toEqual(agentArgs(args));
-    expect(claudeDriver.capabilities).toMatchObject({
-      outputSchema: true,
-      untrusted: true,
-      presetSessionId: true,
-    });
+    expect(claudeDriver.capabilities).toMatchObject({ outputSchema: true, untrusted: true, presetSessionId: true });
   });
 });
 
@@ -87,10 +83,7 @@ describe("the Codex driver", () => {
     const args = codexArgs(
       input({
         access: "read-only",
-        runTools: {
-          url: "http://127.0.0.1:4317/mcp/run",
-          configPath: "/tmp/run-mcp.json",
-        },
+        runTools: { url: "http://127.0.0.1:4317/mcp/run", configPath: "/tmp/run-mcp.json" },
       }),
     );
     expect(args).toEqual([
@@ -131,11 +124,7 @@ describe("the Codex driver", () => {
     expect(codexArgs(input({ access: "edit", isolated: true }))).not.toContain("--ignore-user-config");
     // With run tools too, the user's config is ignored once.
     const both = codexArgs(
-      input({
-        access: "read-only",
-        untrusted: true,
-        runTools: { url: "http://x/mcp/run", configPath: "/tmp/c.json" },
-      }),
+      input({ access: "read-only", untrusted: true, runTools: { url: "http://x/mcp/run", configPath: "/tmp/c.json" } }),
     );
     expect(both.filter((a) => a === "--ignore-user-config")).toHaveLength(1);
   });
@@ -167,42 +156,25 @@ describe("the Codex driver", () => {
   it("reads a structured answer back in the original schema's shape", () => {
     const schema = {
       type: "object",
-      properties: {
-        settingId: { type: ["string", "null"] },
-        answer: { type: "string" },
-        extra: { type: "string" },
-      },
+      properties: { settingId: { type: ["string", "null"] }, answer: { type: "string" }, extra: { type: "string" } },
       required: ["settingId", "answer"],
     };
     const lines = (text: string) =>
       [
-        JSON.stringify({
-          type: "thread.started",
-          thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53",
-        }),
-        JSON.stringify({
-          type: "item.completed",
-          item: { id: "i", type: "agent_message", text },
-        }),
+        JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
+        JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text } }),
         JSON.stringify({ type: "turn.completed" }),
       ].join("\n");
     const out = parseCodexOutput(lines(JSON.stringify({ settingId: null, answer: "Hi", extra: null })), schema);
     // A null the schema allows stays; one only strict mode made it write is dropped.
-    expect(out).toMatchObject({
-      ok: true,
-      output: { settingId: null, answer: "Hi" },
-    });
+    expect(out).toMatchObject({ ok: true, output: { settingId: null, answer: "Hi" } });
     expect(out.output).not.toHaveProperty("extra");
     expect(parseCodexOutput(lines("not json"), schema)).toMatchObject({
       ok: false,
       error: "its answer wasn't the JSON its output schema asks for",
     });
     // Without a schema the answer is plain text.
-    expect(parseCodexOutput(lines("not json"))).toMatchObject({
-      ok: true,
-      result: "not json",
-      output: undefined,
-    });
+    expect(parseCodexOutput(lines("not json"))).toMatchObject({ ok: true, result: "not json", output: undefined });
   });
 
   // The fixtures are `codex exec --json` stdout recorded on codex-cli 0.166.0, scrubbed of paths and ids.
@@ -219,13 +191,7 @@ describe("the Codex driver", () => {
       usage: [
         {
           model: null,
-          tokens: {
-            input: 2681,
-            output: 5,
-            cacheRead: 12288,
-            cacheWrite5m: 0,
-            cacheWrite1h: 0,
-          },
+          tokens: { input: 2681, output: 5, cacheRead: 12288, cacheWrite5m: 0, cacheWrite1h: 0 },
         },
       ],
     });
@@ -233,11 +199,7 @@ describe("the Codex driver", () => {
 
   it("takes the last agent message of a run that used tools", () => {
     const outcome = parseCodexOutput(fixture("agent-run"));
-    expect(outcome).toMatchObject({
-      ok: true,
-      error: null,
-      sessionId: SECOND_ID,
-    });
+    expect(outcome).toMatchObject({ ok: true, error: null, sessionId: SECOND_ID });
     expect(outcome.result).toMatch(/^1\. `printf 'hi' > hello\.txt`/);
     expect(outcome.result).toContain("git push origin autopilot/test");
   });
@@ -274,35 +236,20 @@ describe("the Codex driver", () => {
       error: "Codex ended before its turn completed",
       sessionId: SECOND_ID,
     });
-    expect(parseCodexOutput("")).toMatchObject({
-      ok: false,
-      error: "no output",
-    });
+    expect(parseCodexOutput("")).toMatchObject({ ok: false, error: "no output" });
   });
 
   it("reads a run whose commands failed as a success: the turn completed", () => {
     // The pre-push guard refused three pushes; the agent said so and finished.
-    expect(parseCodexOutput(fixture("push-refused"))).toMatchObject({
-      ok: true,
-      error: null,
-    });
+    expect(parseCodexOutput(fixture("push-refused"))).toMatchObject({ ok: true, error: null });
   });
 
   it("falls back to a plain message for an error it can't read", () => {
     const failed = (event: object) => parseCodexOutput(JSON.stringify(event));
-    expect(failed({ type: "turn.failed", error: {} })).toMatchObject({
-      ok: false,
-      error: "the turn failed",
-    });
-    expect(failed({ type: "error", message: "{not json" })).toMatchObject({
-      error: "{not json",
-    });
-    expect(failed({ type: "error", message: '{"status":500}' })).toMatchObject({
-      error: '{"status":500}',
-    });
-    expect(failed({ type: "error" })).toMatchObject({
-      error: "Codex reported an error",
-    });
+    expect(failed({ type: "turn.failed", error: {} })).toMatchObject({ ok: false, error: "the turn failed" });
+    expect(failed({ type: "error", message: "{not json" })).toMatchObject({ error: "{not json" });
+    expect(failed({ type: "error", message: '{"status":500}' })).toMatchObject({ error: '{"status":500}' });
+    expect(failed({ type: "error" })).toMatchObject({ error: "Codex reported an error" });
   });
 });
 
@@ -360,10 +307,7 @@ describe("the Copilot CLI driver", () => {
       { type: "session.start", data: { sessionId: ID } },
       { type: "assistant.message", data: { content: "Looking" } },
       { type: "assistant.message", data: { content: "" } },
-      {
-        type: "session.task_complete",
-        data: { summary: "Fixed the bug and pushed" },
-      },
+      { type: "session.task_complete", data: { summary: "Fixed the bug and pushed" } },
     );
     expect(parseCopilotOutput(stdout)).toMatchObject({
       ok: true,
@@ -376,10 +320,7 @@ describe("the Copilot CLI driver", () => {
       error: "quota",
     });
     const refused = `${jsonl({ type: "session.warning", data: { message: "x" } })}\nError: Access denied by policy settings\n`;
-    expect(parseCopilotOutput(refused)).toMatchObject({
-      ok: false,
-      error: "Access denied by policy settings",
-    });
+    expect(parseCopilotOutput(refused)).toMatchObject({ ok: false, error: "Access denied by policy settings" });
     expect(parseCopilotOutput(jsonl({ type: "session.start", data: { sessionId: ID } }))).toMatchObject({
       ok: false,
       error: "no result returned",
@@ -456,10 +397,7 @@ describe("the Antigravity driver", () => {
     const stdout = agyFixture("structured");
     expect(parseAntigravityOutput(stdout, { type: "object" })).toMatchObject({
       ok: true,
-      output: {
-        verdict: "pass",
-        reason: "a.txt contains the word 'hello' (line 1: 'hello file').",
-      },
+      output: { verdict: "pass", reason: "a.txt contains the word 'hello' (line 1: 'hello file')." },
     });
     expect(parseAntigravityOutput(agyFixture("success"), { type: "object" })).toMatchObject({
       ok: false,
@@ -469,10 +407,7 @@ describe("the Antigravity driver", () => {
   });
 
   it("leaves a failed tool call to the agent", () => {
-    expect(parseAntigravityOutput(agyFixture("tool-error"))).toMatchObject({
-      ok: true,
-      result: "GONE",
-    });
+    expect(parseAntigravityOutput(agyFixture("tool-error"))).toMatchObject({ ok: true, result: "GONE" });
   });
 
   it("fails on an error status or a turn cut short, even one that says SUCCESS", () => {
@@ -486,14 +421,8 @@ describe("the Antigravity driver", () => {
       error: "its print timeout ran out with the turn still going",
       sessionId: "1c5db92c-098a-45b0-b162-a0f36582a2d4",
     });
-    const quota = jsonl({
-      event: "result",
-      result: { status: "ERROR", response: "", error: "quota exhausted" },
-    });
-    expect(parseAntigravityOutput(quota)).toMatchObject({
-      ok: false,
-      error: "quota exhausted",
-    });
+    const quota = jsonl({ event: "result", result: { status: "ERROR", response: "", error: "quota exhausted" } });
+    expect(parseAntigravityOutput(quota)).toMatchObject({ ok: false, error: "quota exhausted" });
     // Killed by the runner's timeout before its result.
     const cut = agyFixture("success").split("\n").slice(0, 4).join("\n");
     expect(parseAntigravityOutput(cut)).toMatchObject({
@@ -501,10 +430,7 @@ describe("the Antigravity driver", () => {
       error: "Antigravity ended before its result",
       sessionId: CONVERSATION,
     });
-    expect(parseAntigravityOutput("")).toMatchObject({
-      ok: false,
-      error: "no output",
-    });
+    expect(parseAntigravityOutput("")).toMatchObject({ ok: false, error: "no output" });
   });
 });
 
@@ -513,15 +439,9 @@ describe("choosing a driver", () => {
     expect(codexDriver.capabilities).toEqual({
       outputSchema: true,
       readOnly: true,
-      untrusted: {
-        relaxed: expect.stringMatching(/^Codex can't confine its file reads/),
-      },
-      noTools: {
-        relaxed: expect.stringMatching(/^Codex can't be started with no tools/),
-      },
-      userMcp: {
-        relaxed: expect.stringMatching(/^Codex can't match a pattern of tool names/),
-      },
+      untrusted: { relaxed: expect.stringMatching(/^Codex can't confine its file reads/) },
+      noTools: { relaxed: expect.stringMatching(/^Codex can't be started with no tools/) },
+      userMcp: { relaxed: expect.stringMatching(/^Codex can't match a pattern of tool names/) },
       budget: false,
       presetSessionId: false,
       runTools: true,

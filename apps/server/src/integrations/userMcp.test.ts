@@ -37,67 +37,35 @@ describe("the user's own MCP servers in each CLI", () => {
         ]),
       ),
     ).toEqual(["jira", BRAND.id]);
-    expect(parseCodexMcpList("not json")).toEqual([]);
+    // Output it can't read is no list at all, so nothing reads as "not installed".
+    expect(parseCodexMcpList("not json")).toBeNull();
+    expect(parseCodexMcpList('{"servers":[]}')).toBeNull();
+    expect(parseCodexMcpList("[]")).toEqual([]);
   });
 
   it("reads Antigravity's from its own config, by the names rules use, and never needs its CLI", async () => {
-    const userHome = agyHome({
-      "my.jira": { command: "jira" },
-      off: { command: "x", disabled: true },
-    });
-    expect(
-      await listUserMcpServers("antigravity", {
-        cli: null,
-        cwd: tmpdir(),
-        userHome,
-      }),
-    ).toEqual(["my_jira"]);
+    const userHome = agyHome({ "my.jira": { command: "jira" }, off: { command: "x", disabled: true } });
+    expect(await listUserMcpServers("antigravity", { cli: null, cwd: tmpdir(), userHome })).toEqual(["my_jira"]);
     // A home with no config has none; Copilot is no provider for them.
-    expect(
-      await listUserMcpServers("antigravity", {
-        cli: null,
-        cwd: tmpdir(),
-        userHome: tmpdir(),
-      }),
-    ).toEqual([]);
-    expect(
-      await listUserMcpServers("copilot-cli", {
-        cli: null,
-        cwd: tmpdir(),
-        userHome,
-      }),
-    ).toBeNull();
+    expect(await listUserMcpServers("antigravity", { cli: null, cwd: tmpdir(), userHome: tmpdir() })).toEqual([]);
+    expect(await listUserMcpServers("copilot-cli", { cli: null, cwd: tmpdir(), userHome })).toBeNull();
   });
 
   it("hands ACP an agy entry as it is: stdio with its env, http with its headers", async () => {
-    expect(
-      acpServerOf("jira", {
-        command: "jira-mcp",
-        args: ["-v", 3],
-        env: { T: "x" },
-      }),
-    ).toEqual({
+    expect(acpServerOf("jira", { command: "jira-mcp", args: ["-v", 3], env: { T: "x" } })).toEqual({
       name: "jira",
       command: "jira-mcp",
       args: ["-v"],
       env: [{ name: "T", value: "x" }],
     });
-    expect(
-      acpServerOf("gh", {
-        serverUrl: "https://example.com/mcp",
-        headers: { A: "b" },
-      }),
-    ).toEqual({
+    expect(acpServerOf("gh", { serverUrl: "https://example.com/mcp", headers: { A: "b" } })).toEqual({
       type: "http",
       name: "gh",
       url: "https://example.com/mcp",
       headers: [{ name: "A", value: "b" }],
     });
     expect(acpServerOf("bad", {})).toBeNull();
-    const userHome = agyHome({
-      jira: { command: "jira" },
-      off: { command: "x", disabled: true },
-    });
+    const userHome = agyHome({ jira: { command: "jira" }, off: { command: "x", disabled: true } });
     await expect(antigravityAcpServers(userHome, ["off"])).rejects.toThrow(
       'The MCP server "off" isn\'t installed in Antigravity',
     );
@@ -111,10 +79,7 @@ describe("the user's own MCP servers in each CLI", () => {
       `mcp__${BRAND.id}__get_task`,
       "WebFetch",
     ];
-    const readOnly = codexUserMcpArgs(rules, {
-      readOnly: true,
-      otherServers: ["jira", "linear", "github", BRAND.id],
-    });
+    const readOnly = codexUserMcpArgs(rules, { readOnly: true, otherServers: ["jira", "linear", "github", BRAND.id] });
     expect(readOnly).toEqual([
       "-c",
       'mcp_servers.jira.enabled_tools=["get_issue","search"]',
@@ -129,12 +94,10 @@ describe("the user's own MCP servers in each CLI", () => {
       `mcp_servers.${BRAND.id}.enabled=false`,
     ]);
     // An edit run keeps every server, as it always has, and approves a whole server's tools.
-    expect(
-      codexUserMcpArgs(["mcp__jira__get_*"], {
-        readOnly: false,
-        otherServers: ["github"],
-      }),
-    ).toEqual(["-c", 'mcp_servers.jira.default_tools_approval_mode="approve"']);
+    expect(codexUserMcpArgs(["mcp__jira__get_*"], { readOnly: false, otherServers: ["github"] })).toEqual([
+      "-c",
+      'mcp_servers.jira.default_tools_approval_mode="approve"',
+    ]);
   });
 
   it("gives an automation's edit run on Codex the approvals, and keeps its config", () => {

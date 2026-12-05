@@ -317,6 +317,20 @@ describe("draft_automation with replaces", () => {
     expect((await apply(draft!.id, {})).status).toBe(200);
   });
 
+  it("keeps the automation's own provider for its MCP servers: a draft never sets or clears it", async () => {
+    const { custom } = flakyReport();
+    h.services.customAutomations.update(custom.id, {
+      action: { ...custom.action, kind: "agent", mcpProvider: "codex" } as typeof custom.action,
+    });
+    await call({
+      automation: { ...changed, action: { ...changed.action, check: { language: "node", body: "// v1\n" } } },
+      replaces: "Flaky test report",
+    });
+    const [draft] = await drafts();
+    expect((await apply(draft!.id, {})).status).toBe(200);
+    expect(h.services.customAutomations.get(custom.id).action).toMatchObject({ kind: "agent", mcpProvider: "codex" });
+  });
+
   it("keeps the automation's own skill unless the reader saves the draft's, which is kept apart", async () => {
     const { custom, key } = flakyReport();
     h.services.customAutomations.update(custom.id, {

@@ -197,16 +197,8 @@ export function formFromCustom(custom: CustomDefinition & { projectIds?: readonl
       Object.assign(form, { days: t.schedule.days, time: t.schedule.time });
     } else {
       form.scheduleKind = "interval";
-      if (t.schedule.kind === "hourly")
-        Object.assign(form, {
-          every: String(t.schedule.everyHours),
-          unit: "hours",
-        });
-      else
-        Object.assign(form, {
-          every: String(t.schedule.everyMinutes),
-          unit: "minutes",
-        });
+      if (t.schedule.kind === "hourly") Object.assign(form, { every: String(t.schedule.everyHours), unit: "hours" });
+      else Object.assign(form, { every: String(t.schedule.everyMinutes), unit: "minutes" });
     }
   }
   const a = custom.action;
@@ -235,16 +227,9 @@ export function formFromCustom(custom: CustomDefinition & { projectIds?: readonl
         : {}),
     });
   } else if (a.kind === "script") {
-    Object.assign(form, {
-      language: a.language,
-      body: a.body,
-      timeoutSeconds: String(a.timeoutSeconds),
-    });
+    Object.assign(form, { language: a.language, body: a.body, timeoutSeconds: String(a.timeoutSeconds) });
   } else {
-    Object.assign(form, {
-      command: a.command,
-      timeoutSeconds: String(a.timeoutSeconds),
-    });
+    Object.assign(form, { command: a.command, timeoutSeconds: String(a.timeoutSeconds) });
   }
   return form;
 }
@@ -279,21 +264,12 @@ export function triggerOf(form: CustomForm): CustomTrigger | string {
           if (every === null || every < CUSTOM_MINUTES_MIN || every > CUSTOM_MINUTES_MAX) {
             return `Run every ${CUSTOM_MINUTES_MIN} to ${CUSTOM_MINUTES_MAX} minutes`;
           }
-          return {
-            kind: "schedule",
-            schedule: { kind: "minutes", everyMinutes: every },
-          };
+          return { kind: "schedule", schedule: { kind: "minutes", everyMinutes: every } };
         }
         if (every === null || every < 1 || every > 24) return "Run every 1 to 24 hours";
-        return {
-          kind: "schedule",
-          schedule: { kind: "hourly", everyHours: every },
-        };
+        return { kind: "schedule", schedule: { kind: "hourly", everyHours: every } };
       }
-      return {
-        kind: "schedule",
-        schedule: { kind: "weekly", days: form.days, time: form.time },
-      };
+      return { kind: "schedule", schedule: { kind: "weekly", days: form.days, time: form.time } };
     }
   }
 }
@@ -310,10 +286,7 @@ export function customFormToInput(form: CustomForm): { ok: true; input: CreateIn
   const checking = form.actionKind === "agent" && form.triggerKind === "schedule" && form.checkOn;
   const checkTimeout = wholeNumber(form.checkTimeoutSeconds);
   if (checking && checkTimeout === null) {
-    return {
-      ok: false,
-      error: "Enter the check's timeout in seconds, a whole number",
-    };
+    return { ok: false, error: "Enter the check's timeout in seconds, a whole number" };
   }
   let labels: string[];
   try {
@@ -341,33 +314,15 @@ export function customFormToInput(form: CustomForm): { ok: true; input: CreateIn
             ...(form.mcpProvider && formUserMcpServers(form).length > 0 ? { mcpProvider: form.mcpProvider } : {}),
             allowedTools: parseAllowedTools(form.allowedTools),
             inputs: form.inputs,
-            slots: form.slots.map((slot) => ({
-              ...slot,
-              tools: parseAllowedTools(slot.tools),
-            })),
+            slots: form.slots.map((slot) => ({ ...slot, tools: parseAllowedTools(slot.tools) })),
             check: checking
-              ? {
-                  language: form.checkLanguage,
-                  body: form.checkBody,
-                  timeoutSeconds: checkTimeout,
-                }
+              ? { language: form.checkLanguage, body: form.checkBody, timeoutSeconds: checkTimeout }
               : null,
             untrustedItems: form.untrustedItems,
           }
         : form.actionKind === "script"
-          ? {
-              kind: "script",
-              language: form.language,
-              body: form.body,
-              timeoutSeconds,
-              inputs: form.inputs,
-            }
-          : {
-              kind: "shell",
-              command: form.command,
-              timeoutSeconds,
-              inputs: form.inputs,
-            },
+          ? { kind: "script", language: form.language, body: form.body, timeoutSeconds, inputs: form.inputs }
+          : { kind: "shell", command: form.command, timeoutSeconds, inputs: form.inputs },
   });
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
@@ -414,21 +369,13 @@ export function customFormToInput(form: CustomForm): { ok: true; input: CreateIn
 /** The form with another kind of action picked: a script with nothing written yet starts from its language's starter. */
 export function withActionKind(form: CustomForm, actionKind: CustomForm["actionKind"]): CustomForm {
   const seed = actionKind === "script" && form.body.trim() === "";
-  return {
-    ...form,
-    actionKind,
-    ...(seed ? { body: scriptStarter(form.language, "action") } : {}),
-  };
+  return { ...form, actionKind, ...(seed ? { body: scriptStarter(form.language, "action") } : {}) };
 }
 
 /** The form with the check switched on or off: switching it on with nothing written starts from the starter. */
 export function withCheck(form: CustomForm, checkOn: boolean): CustomForm {
   const seed = checkOn && form.checkBody.trim() === "";
-  return {
-    ...form,
-    checkOn,
-    ...(seed ? { checkBody: scriptStarter(form.checkLanguage, "check") } : {}),
-  };
+  return { ...form, checkOn, ...(seed ? { checkBody: scriptStarter(form.checkLanguage, "check") } : {}) };
 }
 
 /**
@@ -440,11 +387,7 @@ export function withLanguage(form: CustomForm, role: ScriptRole, language: Custo
     const checkBody = isStarter(form.checkBody, "check") ? scriptStarter(language, "check") : form.checkBody;
     return { ...form, checkLanguage: language, checkBody };
   }
-  return {
-    ...form,
-    language,
-    body: isStarter(form.body, "action") ? scriptStarter(language, "action") : form.body,
-  };
+  return { ...form, language, body: isStarter(form.body, "action") ? scriptStarter(language, "action") : form.body };
 }
 
 /**
@@ -470,20 +413,13 @@ export function testScriptRequest(
     prompt: check ? form.prompt : "",
     skill: check ? form.skill : "",
     script: check
-      ? {
-          language: form.checkLanguage,
-          body: form.checkBody,
-          timeoutSeconds: timeout,
-        }
+      ? { language: form.checkLanguage, body: form.checkBody, timeoutSeconds: timeout }
       : { language: form.language, body: form.body, timeoutSeconds: timeout },
   });
   if (parsed.success) return { ok: true, input: parsed.data };
   const issue = parsed.error.issues[0]!;
   if (issue.path.at(-1) === "body")
-    return {
-      ok: false,
-      error: tooLong(issue) ? SCRIPT_TOO_LONG : "Write the script first",
-    };
+    return { ok: false, error: tooLong(issue) ? SCRIPT_TOO_LONG : "Write the script first" };
   if (issue.path.at(-1) === "timeoutSeconds") return { ok: false, error: "The timeout is 1 to 3600 seconds" };
   return { ok: false, error: issue.message };
 }
@@ -491,19 +427,8 @@ export function testScriptRequest(
 const SCRIPT_TOO_LONG = `The script is over ${CUSTOM_SCRIPT_MAX} characters`;
 const tooLong = (issue: { code: string }) => issue.code === "too_big";
 
-export const blankInput = (): FormInput => ({
-  name: "",
-  label: "",
-  type: "text",
-  value: "",
-  default: "",
-});
-export const blankSlot = (): FormSlot => ({
-  name: "",
-  label: "",
-  description: "",
-  tools: "",
-});
+export const blankInput = (): FormInput => ({ name: "", label: "", type: "text", value: "", default: "" });
+export const blankSlot = (): FormSlot => ({ name: "", label: "", description: "", tools: "" });
 
 /** The tool slots in the editor with no tools yet: the automation can't be switched on until they have. */
 export const emptyFormSlots = (form: Pick<CustomForm, "slots">): FormSlot[] =>
@@ -535,10 +460,7 @@ export function formSampleTask(form: CustomForm, tasks: readonly TaskSummary[]):
     // Labels typed so far that don't parse narrow nothing: the preview and save report them.
   }
   return sampleTask(
-    {
-      filters: { labels, epicTasks: form.epicTasks },
-      projectIds: form.everywhere ? [] : form.projectIds,
-    },
+    { filters: { labels, epicTasks: form.epicTasks }, projectIds: form.everywhere ? [] : form.projectIds },
     tasks,
   );
 }

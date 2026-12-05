@@ -86,14 +86,7 @@ const runContext = (
 ) => ({
   task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
   automation: [options.modelChoice, request.modelChoice],
-  ...(request.mcpProvider
-    ? {
-        mcpProvider: {
-          provider: request.mcpProvider,
-          set: "on this automation",
-        },
-      }
-    : {}),
+  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
 });
 
 /**
@@ -265,10 +258,7 @@ export function createAutopilotRunner(deps: {
   const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
     log.warn(`[autopilot] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
     if (!task) {
-      update({
-        needsAttention: true,
-        detail: [detail, note].filter(Boolean).join("\n"),
-      });
+      update({ needsAttention: true, detail: [detail, note].filter(Boolean).join("\n") });
       return;
     }
     update({ needsAttention: true });
@@ -316,11 +306,7 @@ export function createAutopilotRunner(deps: {
       {},
       request.stillWanted,
     );
-    return {
-      runner: "t3",
-      threadUrl: thread.url,
-      result: null,
-    } satisfies RunnerResult;
+    return { runner: "t3", threadUrl: thread.url, result: null } satisfies RunnerResult;
   };
 
   /**
@@ -364,9 +350,7 @@ export function createAutopilotRunner(deps: {
     } catch (error) {
       if (isT3Unavailable(error)) throw error;
       // T3 only prepares again a run whose preparation failed: this thread failed for another reason.
-      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, {
-        cause: error,
-      });
+      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, { cause: error });
     }
     const second = await prepared(link, first);
     if (second?.runStatus === "failed") {
@@ -409,12 +393,7 @@ export function createAutopilotRunner(deps: {
     const described = fallback ? null : describeRunModel(model);
     // T3 Code runs a tier's or custom model's T3 model; a model typed for a CLI provider has none.
     const t3Model = fallback ? null : (model.profile?.setting.t3?.selection.model ?? null);
-    const record = (ran: string | null) => ({
-      provider: "t3-code",
-      model: ran,
-      effort: null,
-      source: model.source,
-    });
+    const record = (ran: string | null) => ({ provider: "t3-code", model: ran, effort: null, source: model.source });
     // What the run says about its model, and why T3's default ran instead when the model's T3 model couldn't be used.
     const t3Note = (unavailable: string | null) =>
       [
@@ -446,9 +425,7 @@ export function createAutopilotRunner(deps: {
           // again as a new session (the "launch" operation), and the board's model for those would win. A typed CLI
           // model or the light fallback has no T3 model, so T3's default runs, as the run's detail says.
           ...(model.profile && !fallback
-            ? {
-                modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id },
-              }
+            ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
             : { defaultModel: true }),
           // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
           // (`fromOrigin`) every base is origin's, since only what was pushed is there.
@@ -544,11 +521,7 @@ export function createAutopilotRunner(deps: {
     const { driver, resolved } = plan;
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;
-    update({
-      ...started,
-      model: runModelRecord(resolved),
-      ...(preset ? { sessionId: preset } : {}),
-    });
+    update({ ...started, model: runModelRecord(resolved), ...(preset ? { sessionId: preset } : {}) });
     if (preset) link(driver.harness, preset);
     update({ detail: plan.note });
     const found = (id: string) => {
@@ -570,9 +543,7 @@ export function createAutopilotRunner(deps: {
           branch: where.pushTo,
         });
       } catch (error) {
-        update({
-          detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n"),
-        });
+        update({ detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n") });
       }
     }
     try {
@@ -603,10 +574,7 @@ export function createAutopilotRunner(deps: {
       });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
       // How the driver ran it (a conversation that can't be reopened, tool calls it refused), after the model's note.
-      if (outcome.notes?.length)
-        update({
-          detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n"),
-        });
+      if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
         deps.services().usage.recordRun({
@@ -709,9 +677,7 @@ export function createAutopilotRunner(deps: {
       if (ownMcpDir) {
         const own = deps.boardMcp!();
         const configPath = join(ownMcpDir, "mcp.json");
-        await writeFile(configPath, boardMcpConfig(own.url, own.token), {
-          mode: 0o600,
-        });
+        await writeFile(configPath, boardMcpConfig(own.url, own.token), { mode: 0o600 });
         ownMcp = { url: own.url, configPath, token: own.token !== null };
       }
       ({ outcome, sessionId } = await runOnDriver(
@@ -735,12 +701,7 @@ export function createAutopilotRunner(deps: {
             s.links.add(
               task.id,
               {
-                agentSession: {
-                  harness,
-                  sessionId: id,
-                  cwd: worktree.path,
-                  ...(machine ? { machine } : {}),
-                },
+                agentSession: { harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) },
                 label: autopilotSessionName(request.label, task),
               },
               AUTOPILOT_ACTOR,

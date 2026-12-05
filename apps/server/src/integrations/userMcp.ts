@@ -78,17 +78,17 @@ export async function antigravityAcpServers(
 export const notInstalled = (server: string, provider: AgentHarness): string =>
   `The MCP server "${server}" isn't installed in ${AGENT_HARNESSES[provider].label}. Set it up there yourself (${BRAND.name} never installs one), or choose the provider that has it in Settings → Agents → Providers.`;
 
-/** The servers `codex mcp list --json` reports switched on. */
-export function parseCodexMcpList(stdout: string): string[] {
+/** The servers `codex mcp list --json` reports switched on, or null when its output isn't the list it should be. */
+export function parseCodexMcpList(stdout: string): string[] | null {
   try {
     const list = JSON.parse(stdout) as unknown;
     return Array.isArray(list)
       ? list.flatMap((s: { name?: unknown; enabled?: unknown }) =>
           typeof s?.name === "string" && s.enabled !== false ? [s.name] : [],
         )
-      : [];
+      : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -105,13 +105,10 @@ export async function listUserMcpServers(
     let names: string[];
     if (provider === "claude-code") {
       names = parseClaudeMcpList(
-        await claudeOutput(opts.cli, ["mcp", "list"], {
-          timeoutMs: MCP_LIST_TIMEOUT_MS,
-          cwd: opts.cwd,
-        }),
+        await claudeOutput(opts.cli, ["mcp", "list"], { timeoutMs: MCP_LIST_TIMEOUT_MS, cwd: opts.cwd }),
       ).map((entry) => entry.name);
     } else if (provider === "codex") {
-      names = parseCodexMcpList(
+      const listed = parseCodexMcpList(
         await claudeOutput(opts.cli, ["mcp", "list", "--json"], {
           timeoutMs: MCP_LIST_TIMEOUT_MS,
           cwd: opts.cwd,
@@ -119,6 +116,9 @@ export async function listUserMcpServers(
           label: "Codex",
         }),
       );
+      // Output it can't read says nothing: an unreadable list refuses nothing.
+      if (listed === null) return null;
+      names = listed;
     } else if (provider === "antigravity") {
       const entries = await antigravityEntries(opts.userHome);
       if (entries === null) return null;

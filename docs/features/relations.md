@@ -17,15 +17,15 @@ blockers isn't in Done. Any resolution counts as finished, so closing a blocker 
 blocked, and reopening it blocks them again. A blocker that is archived but not Done still blocks; the panel
 greys it and says "archived", and the board has no card for it.
 
-| Rule               | Behaviour                                                                                                                                                                          |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Self-relation      | Refused (`VALIDATION`); the table also has a `CHECK`                                                                                                                               |
-| Cycles             | Refused with the chain: `#5 cannot block #1: that would make a cycle (#1 blocks #4 blocks #5 blocks #1)`                                                                           |
-| Archived task      | Neither end may be archived when a relation is added; removing one is always allowed                                                                                               |
-| Done tasks         | Can be either end. A Done task never shows as blocked on its card                                                                                                                  |
-| Adding twice       | A no-op: no event, no error                                                                                                                                                        |
+| Rule               | Behaviour                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Self-relation      | Refused (`VALIDATION`); the table also has a `CHECK`                                                           |
+| Cycles             | Refused with the chain: `#5 cannot block #1: that would make a cycle (#1 blocks #4 blocks #5 blocks #1)`      |
+| Archived task      | Neither end may be archived when a relation is added; removing one is always allowed                           |
+| Done tasks         | Can be either end. A Done task never shows as blocked on its card                                              |
+| Adding twice       | A no-op: no event, no error                                                                                    |
 | Deleting a task    | In the trash its relations are hidden, and come back if it is restored; purging it drops them (`ON DELETE CASCADE`) and the other tasks log `blocker_deleted` or `blocked_deleted` |
-| Deleting a project | Tasks elsewhere related to its tasks lose the relation and are refreshed                                                                                                           |
+| Deleting a project | Tasks elsewhere related to its tasks lose the relation and are refreshed                                       |
 
 `TaskSummary` carries `blockedBy` and `blocks` (each `{id, number, title, status, archived}`, by number) and
 `blocked`, derived by `isBlocked` in `packages/contracts/src/derive.ts`. Nothing is stored except the rows.
@@ -108,24 +108,24 @@ Starting blocked tasks automatically is the autopilot's job and reads `blocked`;
 
 ## Alternatives considered
 
-| Option                                          | Why not chosen                                                                           |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| General relation types (relates to, duplicates) | Closing already covers duplicates; blocking is the one that changes what an agent does   |
+| Option                                          | Why not chosen                                                                         |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| General relation types (relates to, duplicates) | Closing already covers duplicates; blocking is the one that changes what an agent does |
 | A separate `blocked` status or column           | A task is blocked by what others are doing, so it follows them; stored it would go stale |
-| Lines drawn per card in the DOM                 | They would re-render with every card and can't cross lanes or columns                    |
+| Lines drawn per card in the DOM                 | They would re-render with every card and can't cross lanes or columns                  |
 
 ## Code map
 
-| File                                                   | What it does                                                                      |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| `apps/server/src/db/migrations/011_task_relations.sql` | The table                                                                         |
-| `apps/server/src/db/repos/relations.ts`                | Rows, neighbours and `path` (the cycle check)                                     |
-| `apps/server/src/services/relations.ts`                | Add and remove with cycle detection, activity on both tasks                       |
-| `apps/server/src/services/summaries.ts`, `core.ts`     | `blockedBy`, `blocks`, `blocked`; neighbours refreshed on publish                 |
-| `apps/server/src/services/backup/*`                    | Dump, folder file and restore of relations                                        |
-| `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                                |
-| `packages/contracts/src/derive.ts`                     | `isBlocked`                                                                       |
-| `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested)           |
+| File                                                   | What it does                                                            |
+| ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `apps/server/src/db/migrations/011_task_relations.sql` | The table                                                               |
+| `apps/server/src/db/repos/relations.ts`                | Rows, neighbours and `path` (the cycle check)                           |
+| `apps/server/src/services/relations.ts`                | Add and remove with cycle detection, activity on both tasks             |
+| `apps/server/src/services/summaries.ts`, `core.ts`     | `blockedBy`, `blocks`, `blocked`; neighbours refreshed on publish       |
+| `apps/server/src/services/backup/*`                    | Dump, folder file and restore of relations                              |
+| `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |
+| `packages/contracts/src/derive.ts`                     | `isBlocked`                                                             |
+| `apps/web/src/components/board/dependencies.logic.ts`  | Chain traversal, picker candidates, colours and curve geometry (tested) |
 | `apps/web/src/components/board/DependencyLines.tsx`    | The overlay: hover and Shift, measuring, stubs, the fade after a board transition |
-| `apps/web/src/components/board/TaskCard.tsx`           | The lock                                                                          |
-| `apps/web/src/components/task/RelationsSection.tsx`    | The panel section and picker                                                      |
+| `apps/web/src/components/board/TaskCard.tsx`           | The lock                                                                |
+| `apps/web/src/components/task/RelationsSection.tsx`    | The panel section and picker                                            |

@@ -47,62 +47,30 @@ const t3 = (patch: Partial<NonNullable<ProviderStatus["t3"]>> = {}): ProviderSta
 });
 
 const agent = (
-  patch: {
-    cli?: Partial<NonNullable<ProviderStatus["cli"]>>;
-    mcp?: Partial<NonNullable<ProviderStatus["mcp"]>>;
-  } = {},
+  patch: { cli?: Partial<NonNullable<ProviderStatus["cli"]>>; mcp?: Partial<NonNullable<ProviderStatus["mcp"]>> } = {},
 ): ProviderStatus => ({
   id: "claude-code",
-  cli: {
-    found: true,
-    path: "/bin/claude",
-    version: "2.1.30 (Claude Code)",
-    error: null,
-    ...patch.cli,
-  },
-  mcp: {
-    registered: true,
-    connected: true,
-    scope: "user",
-    name: "aboard",
-    detail: "Connected",
-    ...patch.mcp,
-  },
+  cli: { found: true, path: "/bin/claude", version: "2.1.30 (Claude Code)", error: null, ...patch.cli },
+  mcp: { registered: true, connected: true, scope: "user", name: "aboard", detail: "Connected", ...patch.mcp },
   t3: null,
   models: null,
 });
 
-const on = (id: ProviderSetting["id"], enabled = true): ProviderSetting => ({
-  id,
-  enabled,
-  cliPath: null,
-});
+const on = (id: ProviderSetting["id"], enabled = true): ProviderSetting => ({ id, enabled, cliPath: null });
 
 describe("provider dots", () => {
   it("T3 Code is green only once a saved token connects", () => {
     expect(t3Dot(undefined).tone).toBe("muted");
     expect(t3Dot(t3({ detected: false }).t3).tone).toBe("muted");
     expect(t3Dot(t3({ tokenSet: false }).t3).tone).toBe("muted");
-    expect(t3Dot(t3({ liveStatus: "error", error: "Bad token" }).t3)).toEqual({
-      tone: "warning",
-      label: "Bad token",
-    });
+    expect(t3Dot(t3({ liveStatus: "error", error: "Bad token" }).t3)).toEqual({ tone: "warning", label: "Bad token" });
     expect(t3Dot(t3().t3).tone).toBe("success");
   });
 
   it("a CLI provider is green only when its CLI runs and the board's MCP is registered", () => {
-    expect(cliDot("Claude Code", undefined)).toEqual({
-      tone: "muted",
-      label: "Checking",
-    });
-    expect(cliDot("Claude Code", undefined, true)).toEqual({
-      tone: "warning",
-      label: "Couldn't check Claude Code",
-    });
-    expect(cliDot("Claude Code", agent())).toEqual({
-      tone: "success",
-      label: "Ready",
-    });
+    expect(cliDot("Claude Code", undefined)).toEqual({ tone: "muted", label: "Checking" });
+    expect(cliDot("Claude Code", undefined, true)).toEqual({ tone: "warning", label: "Couldn't check Claude Code" });
+    expect(cliDot("Claude Code", agent())).toEqual({ tone: "success", label: "Ready" });
     expect(cliDot("Claude Code", agent({ cli: { found: false, error: "claude isn't on PATH" } }))).toEqual({
       tone: "warning",
       label: "Claude Code CLI not working: claude isn't on PATH",
@@ -123,10 +91,7 @@ describe("provider dots", () => {
   });
 
   it("a provider switched off is grey whatever detection says", () => {
-    expect(providerDot("claude-code", agent(), { enabled: false })).toEqual({
-      tone: "muted",
-      label: "Off",
-    });
+    expect(providerDot("claude-code", agent(), { enabled: false })).toEqual({ tone: "muted", label: "Off" });
     expect(providerDot("claude-code", agent(), { enabled: true }).tone).toBe("success");
     expect(providerDot("t3-code", t3(), { enabled: true }).tone).toBe("success");
     expect(providerDot("t3-code", undefined, undefined, true).tone).toBe("warning");
@@ -165,11 +130,9 @@ describe("the provider list", () => {
   });
 
   it("offers the offered harnesses that are added and on to the model pickers", () => {
-    expect(
-      activeHarnesses({
-        providers: [on("t3-code"), on("antigravity"), on("codex", false)],
-      }),
-    ).toEqual(["antigravity"]);
+    expect(activeHarnesses({ providers: [on("t3-code"), on("antigravity"), on("codex", false)] })).toEqual([
+      "antigravity",
+    ]);
     // The Copilot CLI isn't offered (ADR 0022): a stored entry never reaches a picker.
     expect(activeHarnesses({ providers: [on("copilot-cli")] })).toEqual([]);
     expect(activeHarnesses(undefined)).toEqual([]);
@@ -191,10 +154,7 @@ describe("the Add provider dialog", () => {
   });
 
   it("says whether each is installed here", () => {
-    expect(detectionLabel("claude-code", agent())).toEqual({
-      tone: "success",
-      label: "Installed · v2.1.30",
-    });
+    expect(detectionLabel("claude-code", agent())).toEqual({ tone: "success", label: "Installed · v2.1.30" });
     expect(detectionLabel("claude-code", agent({ cli: { found: false } }))).toEqual({
       tone: "muted",
       label: "Not found",
@@ -297,11 +257,7 @@ describe("withT3Status", () => {
 
   it("flips T3 Code to detected when the event says it appeared", () => {
     const next = withT3Status(cached(), live());
-    expect(next?.providers[0]?.t3).toMatchObject({
-      detected: true,
-      origin: "http://127.0.0.1:3773",
-      liveStatus: "ok",
-    });
+    expect(next?.providers[0]?.t3).toMatchObject({ detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" });
   });
 
   it("flips it back when T3 Code goes away", () => {
@@ -309,11 +265,7 @@ describe("withT3Status", () => {
       cached({ detected: true, origin: "http://127.0.0.1:3773" }),
       live({ detected: false, origin: null, label: null, liveStatus: "off" }),
     );
-    expect(next?.providers[0]?.t3).toMatchObject({
-      detected: false,
-      origin: null,
-      liveStatus: "off",
-    });
+    expect(next?.providers[0]?.t3).toMatchObject({ detected: false, origin: null, liveStatus: "off" });
   });
 
   it("keeps the saved-token flag from the cache, which the event doesn't carry", () => {
@@ -348,25 +300,14 @@ describe("the provider for the user's own MCP servers", () => {
       detail: "Codex, the only provider switched on.",
       tone: "success",
     });
-    expect(
-      mcpProviderState({
-        providers: switchedOn("codex", "claude-code"),
-        mcpProvider: null,
-      }),
-    ).toMatchObject({
+    expect(mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: null })).toMatchObject({
       provider: null,
       tone: "warning",
       detail: expect.stringContaining("refuse until you choose one"),
     });
     expect(
-      mcpProviderState({
-        providers: switchedOn("codex", "claude-code"),
-        mcpProvider: "claude-code",
-      }),
-    ).toMatchObject({
-      provider: "claude-code",
-      tone: "success",
-    });
+      mcpProviderState({ providers: switchedOn("codex", "claude-code"), mcpProvider: "claude-code" }),
+    ).toMatchObject({ provider: "claude-code", tone: "success" });
     expect(mcpProviderState({ providers: switchedOn("codex"), mcpProvider: "antigravity" })).toMatchObject({
       tone: "warning",
       detail: "Antigravity isn't switched on, so they refuse.",

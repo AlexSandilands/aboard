@@ -137,23 +137,13 @@ function choiceTrigger(
   scanned: AgentModels | undefined,
   inheritLabel: string | null,
 ): { label: string | null; icon: PickerIcon | null } {
-  if (!value || value === INHERIT)
-    return {
-      label: inheritLabel,
-      icon: inheritLabel ? { kind: "inherit" } : null,
-    };
+  if (!value || value === INHERIT) return { label: inheritLabel, icon: inheritLabel ? { kind: "inherit" } : null };
   if ("tier" in value) {
-    return {
-      label: `${MODEL_TIERS.find((t) => t.value === value.tier)!.label} tier`,
-      icon: { kind: "tier" },
-    };
+    return { label: `${MODEL_TIERS.find((t) => t.value === value.tier)!.label} tier`, icon: { kind: "tier" } };
   }
   if ("profile" in value) {
     const profile = settings.modelProfiles.find((p) => p.id === value.profile);
-    return {
-      label: profile?.name ?? `${value.profile} (deleted)`,
-      icon: { kind: "custom" },
-    };
+    return { label: profile?.name ?? `${value.profile} (deleted)`, icon: { kind: "custom" } };
   }
   const label = findScanned(scanned, value.provider, value.model)?.label ?? value.model;
   return { label, icon: { kind: "harness", harness: value.provider } };

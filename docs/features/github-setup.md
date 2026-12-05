@@ -13,13 +13,13 @@ with nothing to bypass. The settings live in the repo and a script applies them.
 
 `.github/rulesets/main.json` targets the default branch:
 
-| Rule                       | Effect                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------- |
-| Pull request, 0 approvals  | Every change goes through a PR, so CI runs on it first. Squash or rebase, no merge commits        |
+| Rule                       | Effect                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| Pull request, 0 approvals  | Every change goes through a PR, so CI runs on it first. Squash or rebase, no merge commits    |
 | Required checks            | `check (ubuntu-latest)`, `check (windows-latest)` and `commitlint` must pass, from GitHub Actions |
-| No deletion, no force-push | History on `main` is never rewritten or lost                                                      |
-| Linear history             | No merge commits                                                                                  |
-| No bypass actors           | The rules apply to everyone, so nothing gets admin-bypassed                                       |
+| No deletion, no force-push | History on `main` is never rewritten or lost                                                |
+| Linear history             | No merge commits                                                                            |
+| No bypass actors           | The rules apply to everyone, so nothing gets admin-bypassed                                 |
 
 The checks are tied to the GitHub Actions app (`integration_id` 15368), so a status posted under the same name
 by anything else doesn't count. Branches don't have to be up to date with `main` before merging: with one person
@@ -134,26 +134,26 @@ back on. The same goes for deleting a release tag.
 
 ## Alternatives considered
 
-| Option                                 | Why not chosen                                                                             |
-| -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Required review with an admin bypass   | Every merge is a bypass, so the review protects nothing and the board can't merge          |
-| No protection at all                   | A direct or force push to `main` skips CI or loses history                                 |
-| Merge commits for integration branches | Break linear history; a rebase merge gives the same per-task commits on a straight line    |
-| Squashing integration branches         | One commit for a whole epic: bisect, revert and blame can't tell its task PRs apart        |
-| Classic branch protection              | Rulesets do the same, export as JSON, and can cover tags                                   |
-| Requiring branches to be up to date    | A rebase and a full CI run before most merges, for conflicts one maintainer rarely has     |
-| A merge queue                          | Built for many people merging at once                                                      |
-| CodeQL                                 | Slow on every PR for a local app with few untrusted inputs; Dependabot covers dependencies |
-| A settings app (Probot `settings.yml`) | A third-party app with admin rights on the repo, where a script run by hand is enough      |
+| Option                                 | Why not chosen                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Required review with an admin bypass   | Every merge is a bypass, so the review protects nothing and the board can't merge                |
+| No protection at all                   | A direct or force push to `main` skips CI or loses history                                       |
+| Merge commits for integration branches | Break linear history; a rebase merge gives the same per-task commits on a straight line        |
+| Squashing integration branches         | One commit for a whole epic: bisect, revert and blame can't tell its task PRs apart             |
+| Classic branch protection              | Rulesets do the same, export as JSON, and can cover tags                                         |
+| Requiring branches to be up to date    | A rebase and a full CI run before most merges, for conflicts one maintainer rarely has           |
+| A merge queue                          | Built for many people merging at once                                                            |
+| CodeQL                                 | Slow on every PR for a local app with few untrusted inputs; Dependabot covers dependencies       |
+| A settings app (Probot `settings.yml`) | A third-party app with admin rights on the repo, where a script run by hand is enough            |
 
 ## Code map
 
-| File                                 | What it does                                                                 |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| `.github/rulesets/main.json`         | The `main` ruleset                                                           |
-| `.github/rulesets/release-tags.json` | The release tags ruleset                                                     |
+| File                                 | What it does                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| `.github/rulesets/main.json`         | The `main` ruleset                                                            |
+| `.github/rulesets/release-tags.json` | The release tags ruleset                                                      |
 | `scripts/github-setup.ts`            | Applies the rulesets and repo options; `--check` checks required check names |
-| `.github/workflows/ci.yml`           | The `check (…)` jobs                                                         |
-| `.github/workflows/commitlint.yml`   | The `commitlint` job: commits and PR title                                   |
-| `.github/dependabot.yml`             | Dependabot version updates                                                   |
-| `commitlint.config.js`               | Commit rules, and skipping Dependabot's commits                              |
+| `.github/workflows/ci.yml`           | The `check (…)` jobs                                                          |
+| `.github/workflows/commitlint.yml`   | The `commitlint` job: commits and PR title                                    |
+| `.github/dependabot.yml`             | Dependabot version updates                                                    |
+| `commitlint.config.js`               | Commit rules, and skipping Dependabot's commits                               |
