@@ -36,6 +36,7 @@ export const CODE_MIGRATIONS: Readonly<Record<string, (db: Db) => void>> = {
   "047_reminder_notifications": reminderNotifications,
   "048_recurring_without_switch": recurringWithoutSwitch,
   "049_custom_filters_to_scopes": customFiltersToScopes,
+  "067_mcp_provider": mcpProvider,
 };
 
 /**
@@ -139,7 +140,11 @@ function seedProviders(db: Db): void {
   ];
   for (const model of models) {
     if (!model || typeof model !== "object") continue;
-    const { t3, cli, headless } = model as { t3?: unknown; cli?: unknown; headless?: unknown };
+    const { t3, cli, headless } = model as {
+      t3?: unknown;
+      cli?: unknown;
+      headless?: unknown;
+    };
     if (t3) used.add("t3-code");
     if (cli && typeof cli === "object") {
       for (const [harness, value] of Object.entries(cli as Record<string, unknown>)) {
@@ -250,7 +255,12 @@ function operationModels(db: Db): void {
   const claudeOnly = new Set([AUTOPILOT_REVIEW_PRS, AUTOPILOT_ORCHESTRATE, AUTOPILOT_DIGEST]);
   const configs = db
     .prepare("SELECT scope_kind, scope_id, automation, config_json FROM autopilot_settings")
-    .all() as Array<{ scope_kind: string; scope_id: string; automation: string; config_json: string }>;
+    .all() as Array<{
+    scope_kind: string;
+    scope_id: string;
+    automation: string;
+    config_json: string;
+  }>;
   const updateConfig = db.prepare(
     "UPDATE autopilot_settings SET config_json = ? WHERE scope_kind = ? AND scope_id = ? AND automation = ?",
   );
@@ -308,7 +318,12 @@ function operationModels(db: Db): void {
  * merges is the point. The stored May merge values are dropped.
  */
 function mergeReadyPrs(db: Db): void {
-  type Row = { scope_kind: string; scope_id: string; mode: string; config_json: string };
+  type Row = {
+    scope_kind: string;
+    scope_id: string;
+    mode: string;
+    config_json: string;
+  };
   const rows = (automation: string) =>
     db
       .prepare("SELECT scope_kind, scope_id, mode, config_json FROM autopilot_settings WHERE automation = ?")
@@ -440,7 +455,11 @@ function autopilotAgentDefaults(db: Db): void {
 function projectsWhereOn(db: Db, automation: string, withEpics: boolean): string[] {
   const rows = db
     .prepare("SELECT scope_kind, scope_id, mode FROM autopilot_settings WHERE automation = ?")
-    .all(automation) as Array<{ scope_kind: string; scope_id: string; mode: string }>;
+    .all(automation) as Array<{
+    scope_kind: string;
+    scope_id: string;
+    mode: string;
+  }>;
   const board = rows.find((r) => r.scope_kind === "board")?.mode === "on";
   const own = new Map(rows.filter((r) => r.scope_kind === "project").map((r) => [r.scope_id, r.mode]));
   const viaEpic = new Set(
@@ -456,7 +475,9 @@ function projectsWhereOn(db: Db, automation: string, withEpics: boolean): string
         ).map((r) => r.project_id)
       : [],
   );
-  const projects = db.prepare("SELECT id FROM projects").all() as Array<{ id: string }>;
+  const projects = db.prepare("SELECT id FROM projects").all() as Array<{
+    id: string;
+  }>;
   return projects
     .filter(({ id }) => {
       const mode = own.get(id) ?? "inherit";
@@ -480,10 +501,17 @@ function reminderNotifications(db: Db): void {
   const row = db.prepare("SELECT value_json FROM settings WHERE key = 'notifications'").get() as
     | { value_json: string }
     | undefined;
-  const stored = (row ? JSON.parse(row.value_json) : {}) as { kinds?: Record<string, boolean> };
+  const stored = (row ? JSON.parse(row.value_json) : {}) as {
+    kinds?: Record<string, boolean>;
+  };
   const next = {
     ...stored,
-    kinds: { ...stored.kinds, thread_waited: unstickOn, task_quiet: unstickOn, task_unblocked: unblockOn },
+    kinds: {
+      ...stored.kinds,
+      thread_waited: unstickOn,
+      task_quiet: unstickOn,
+      task_unblocked: unblockOn,
+    },
   };
   db.prepare(
     "INSERT INTO settings (key, value_json) VALUES ('notifications', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
@@ -502,7 +530,9 @@ function reminderNotifications(db: Db): void {
 function recurringWithoutSwitch(db: Db): void {
   const on = new Set(projectsWhereOn(db, AUTOPILOT_RECURRING, false));
   const disable = db.prepare("UPDATE autopilot_recurring SET enabled = 0 WHERE project_id = ? AND enabled = 1");
-  for (const { id } of db.prepare("SELECT id FROM projects").all() as Array<{ id: string }>) {
+  for (const { id } of db.prepare("SELECT id FROM projects").all() as Array<{
+    id: string;
+  }>) {
     if (!on.has(id)) disable.run(id);
   }
   db.prepare("DELETE FROM autopilot_settings WHERE automation = ?").run(AUTOPILOT_RECURRING);
@@ -593,4 +623,31 @@ function customFiltersToScopes(db: Db): void {
       if (!epic || !projectIds.includes(epic.project_id)) set("epic", row.scope_id, "off");
     }
   }
+}
+
+/**
+ * Ticket imports and automations whose tools name an MCP server of the user's ran on Claude Code only, so where Claude
+ * Code is on it starts as the board-wide provider for them (ADR 0022): adding Codex later doesn't move them. Without
+ * it, the setting stays unset and the only provider switched on runs them.
+ */
+function mcpProvider(db: Db): void {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = 'providers'").get() as
+    | { value_json: string }
+    | undefined;
+  let providers: unknown;
+  try {
+    providers = row ? JSON.parse(row.value_json) : [];
+  } catch {
+    return;
+  }
+  const claudeOn =
+    Array.isArray(providers) &&
+    providers.some(
+      (p: unknown) =>
+        !!p && typeof p === "object" && (p as ProviderSetting).id === "claude-code" && (p as ProviderSetting).enabled,
+    );
+  if (!claudeOn) return;
+  db.prepare("INSERT INTO settings (key, value_json) VALUES ('mcpProvider', ?) ON CONFLICT(key) DO NOTHING").run(
+    JSON.stringify("claude-code"),
+  );
 }

@@ -1,7 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, modelNamesItsEffort, type AgentHarness } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  BRAND,
+  HEADLESS_CAPABILITIES,
+  modelNamesItsEffort,
+  userMcpServers,
+  type AgentHarness,
+} from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import {
   claudeDriver,
@@ -14,6 +21,7 @@ import { antigravityAcpProfile } from "./acp/antigravity.ts";
 import { createAcpDriver } from "./acp/driver.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
+import { antigravityAcpServers, codexUserMcpArgs } from "./userMcp.ts";
 
 // Autopilot's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy`.
 // None can be held to as much as `claude -p` (the untrusted-input lockdown, tool rules, a budget): what each can do is
@@ -64,6 +72,12 @@ const clip = (message: string) =>
 export function codexArgs(input: AgentArgsInput): string[] {
   const edit = input.access === "edit";
   const isolated = !edit && Boolean(input.isolated || input.untrusted);
+  // Tools of the user's own MCP servers (a ticket import's, an automation's): a read-only run keeps their config, where
+  // the server and its login are, with every other server of theirs switched off (codexUserMcpArgs).
+  const userTools = userMcpServers(input.tools, BRAND.id).length > 0;
+  if (userTools && !edit && !input.otherMcpServers) {
+    throw new Error("Codex can't run with your own MCP servers until the board has listed them (codex mcp list)");
+  }
   return [
     "exec",
     "--json",
@@ -71,7 +85,13 @@ export function codexArgs(input: AgentArgsInput): string[] {
     "--skip-git-repo-check",
     "--sandbox",
     edit ? "danger-full-access" : "read-only",
-    ...(isolated ? codexIsolationArgs() : []),
+    ...(isolated ? codexIsolationArgs({ keepConfig: userTools }) : []),
+    ...(userTools
+      ? codexUserMcpArgs(input.tools ?? [], {
+          readOnly: !edit,
+          otherServers: input.otherMcpServers ?? [],
+        })
+      : []),
     ...(input.ephemeral ? ["--ephemeral"] : []),
     ...(input.outputSchemaPath ? ["--output-schema", input.outputSchemaPath] : []),
     ...(input.model ? ["--model", input.model] : []),
@@ -89,10 +109,19 @@ export function codexArgs(input: AgentArgsInput): string[] {
 /**
  * A read-only `codex exec` held apart from the user's setup: none of their `config.toml` (so none of their MCP
  * servers) or exec-policy rules, no hosted web search (a tool of the model's, outside the sandbox) and no apps
- * connector. Its read-only sandbox still reads any file the user can, so it isn't the untrusted lockdown.
+ * connector. Its read-only sandbox still reads any file the user can, so it isn't the untrusted lockdown. A run with
+ * tools of the user's own MCP servers keeps the config (`keepConfig`), which is where those servers and their logins
+ * are, and switches off every server it doesn't name instead (codexUserMcpArgs).
  */
-export function codexIsolationArgs(): string[] {
-  return ["--ignore-user-config", "--ignore-rules", "-c", 'web_search="disabled"', "--disable", "apps"];
+export function codexIsolationArgs(opts: { keepConfig?: boolean } = {}): string[] {
+  return [
+    ...(opts.keepConfig ? [] : ["--ignore-user-config"]),
+    "--ignore-rules",
+    "-c",
+    'web_search="disabled"',
+    "--disable",
+    "apps",
+  ];
 }
 
 /**
@@ -405,7 +434,10 @@ export const antigravityDriver: ArgvHeadlessDriver = {
   stdin: antigravityStdin,
   parse: parseAntigravityOutput,
   sessionIdOf: antigravitySessionId,
-  run: createAcpDriver(antigravityAcpProfile),
+  run: createAcpDriver({
+    ...antigravityAcpProfile,
+    userMcpServers: antigravityAcpServers,
+  }),
   runs: (input) => input.access !== "edit",
   serves: { workspace: true, result: true },
 };

@@ -24,28 +24,56 @@ export const REQUEST_SHAPES = {
     where: "Start planned tasks and task sessions, run headless",
     shape: { access: "edit" },
   },
-  prFix: { operation: "prFix", where: "Fix PRs (autopilot/automations/fixPrs.ts)", shape: { access: "edit" } },
+  prFix: {
+    operation: "prFix",
+    where: "Fix PRs (autopilot/automations/fixPrs.ts)",
+    shape: { access: "edit" },
+  },
   prReview: {
     operation: "prReview",
     where: "Review PRs (autopilot/automations/reviewPrs.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: {
+      access: "read-only",
+      untrusted: true,
+      runTools: true,
+      outputSchema: true,
+    },
   },
   repoPrReview: {
     operation: "prReview",
     where: "Review a repository's PRs (autopilot/automations/repoPrs.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: {
+      access: "read-only",
+      untrusted: true,
+      runTools: true,
+      outputSchema: true,
+    },
   },
   orchestrate: {
     operation: "orchestrate",
     where: "Orchestrate (autopilot/automations/orchestrate.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: {
+      access: "read-only",
+      untrusted: true,
+      runTools: true,
+      outputSchema: true,
+    },
   },
   improve: {
     operation: "improve",
     where: "Improve automations (autopilot/automations/improveAutomations.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: {
+      access: "read-only",
+      untrusted: true,
+      runTools: true,
+      outputSchema: true,
+    },
   },
-  digest: { operation: "digest", where: "The digest (autopilot/digest.ts)", shape: { access: "none" } },
+  digest: {
+    operation: "digest",
+    where: "The digest (autopilot/digest.ts)",
+    shape: { access: "none" },
+  },
   customTask: {
     operation: "customTask",
     where: "A custom automation's agent on a task (autopilot/custom.ts)",
@@ -89,7 +117,13 @@ export const REQUEST_SHAPES = {
   ticketImport: {
     operation: "issueImport",
     where: "Importing a ticket through the user's MCP servers (integrations/headlessImport.ts)",
-    shape: { access: "read-only", untrusted: true, outputSchema: true, tools: [USER_TOOL], deniedTools: [USER_TOOL] },
+    shape: {
+      access: "read-only",
+      untrusted: true,
+      outputSchema: true,
+      tools: [USER_TOOL],
+      deniedTools: [USER_TOOL],
+    },
   },
   ask: {
     operation: "ask",
@@ -104,7 +138,12 @@ export const REQUEST_SHAPES = {
   projectChecklist: {
     operation: "projectChecklist",
     where: "Generating a project's checklist (integrations/projectChecklist.ts)",
-    shape: { access: "read-only", isolated: true, untrusted: true, outputSchema: true },
+    shape: {
+      access: "read-only",
+      isolated: true,
+      untrusted: true,
+      outputSchema: true,
+    },
   },
 } as const satisfies Record<string, RequestShape>;
 
@@ -160,18 +199,9 @@ export interface NotYet {
   task: string;
 }
 
-/** The shapes whose tools are the user's own, which only Claude Code's tool rules hold a run to until #285. */
-const USER_TOOL_SHAPES = [
-  "customTaskTools",
-  "customScheduledTools",
-  "customTrustedItemTools",
-  "ticketImport",
-] as const satisfies readonly RequestShapeId[];
-
 /**
  * The pairs an offered provider can't run yet, each with the task that removes it. A developer's list, not something a
- * user accepts: it must be empty when epic #282 ends, and an entry whose pair now runs fails the proof test.
+ * user accepts: epic #282 emptied it (#285 the last, the requests with the user's own MCP servers), and it stays empty.
+ * An entry whose pair runs fails the proof test.
  */
-export const NOT_YET: readonly NotYet[] = USER_TOOL_SHAPES.flatMap((shape) =>
-  (["codex", "antigravity"] as const).map((harness) => ({ harness, shape, task: "#285" })),
-);
+export const NOT_YET: readonly NotYet[] = [];

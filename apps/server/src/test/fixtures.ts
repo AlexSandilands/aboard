@@ -30,6 +30,7 @@ export const defaultSettings: AppSettings = {
   headlessReviewEnabled: false,
   agentT3Threads: false,
   providers: [],
+  mcpProvider: null,
   handoffMenus: DEFAULT_HANDOFF_MENUS,
   customHandoffs: [],
   headlessReviewBudgetUsd: 2,

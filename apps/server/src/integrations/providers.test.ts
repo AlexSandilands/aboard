@@ -148,7 +148,12 @@ function service(
   const settings = {
     providers: [] as ProviderSetting[],
     t3TokenSet: false,
-    handoffMenus: { "t3-code": true, "claude-code": true, codex: true, "copilot-cli": true },
+    handoffMenus: {
+      "t3-code": true,
+      "claude-code": true,
+      codex: true,
+      "copilot-cli": true,
+    },
   };
   let seedPending = false;
   const update = vi.fn<(input: { providers?: ProviderSetting[] }) => void>((input) => {
@@ -293,7 +298,13 @@ describe("providers: Claude Code local scope", () => {
     mcpServers: {},
     projects: {
       "/work/app": {
-        mcpServers: { aboard: { type: "http", url: "http://localhost:4317/mcp", headers: { A: "secret" } } },
+        mcpServers: {
+          aboard: {
+            type: "http",
+            url: "http://localhost:4317/mcp",
+            headers: { A: "secret" },
+          },
+        },
       },
     },
   });
@@ -304,7 +315,12 @@ describe("providers: Claude Code local scope", () => {
       readFile: (path) => (path.endsWith(".claude.json") ? stored : null),
     });
     const mcp = claudeOf(await svc.status()).mcp;
-    expect(mcp).toMatchObject({ registered: true, connected: null, scope: "local", name: "aboard" });
+    expect(mcp).toMatchObject({
+      registered: true,
+      connected: null,
+      scope: "local",
+      name: "aboard",
+    });
     expect(mcp?.detail).toContain("--scope user");
     expect(JSON.stringify(mcp)).not.toContain("secret");
   });
@@ -373,9 +389,16 @@ describe("providers: Codex", () => {
     const { svc } = service({ readFile: read }, { env: { CODEX_HOME: "/x" } });
     const codex = providerOf(await svc.status(), "codex");
     expect(codex.cli).toMatchObject({ found: true, path: "/bin/codex" });
-    expect(codex.mcp).toMatchObject({ registered: true, name: "my board", scope: "user" });
+    expect(codex.mcp).toMatchObject({
+      registered: true,
+      name: "my board",
+      scope: "user",
+    });
     const none = providerOf(await service({}).svc.status(), "codex");
-    expect(none.mcp).toMatchObject({ registered: false, detail: "No Codex config yet" });
+    expect(none.mcp).toMatchObject({
+      registered: false,
+      detail: "No Codex config yet",
+    });
   });
 });
 
@@ -409,12 +432,19 @@ describe("providers: Antigravity", () => {
     const read = vi.fn<ProviderProbes["readFile"]>((path) =>
       path === join("/home/u", ".gemini", "config", "mcp_config.json")
         ? JSON.stringify({
-            mcpServers: { tasks: { serverUrl: "http://localhost:4317/mcp/" }, other: { command: "x" } },
+            mcpServers: {
+              tasks: { serverUrl: "http://localhost:4317/mcp/" },
+              other: { command: "x" },
+            },
           })
         : null,
     );
     const { svc } = service({ readFile: read }, { env: { GEMINI_HOME: "/gem" } });
-    expect(agyOf(await svc.status()).mcp).toMatchObject({ registered: true, name: "tasks", scope: "user" });
+    expect(agyOf(await svc.status()).mcp).toMatchObject({
+      registered: true,
+      name: "tasks",
+      scope: "user",
+    });
   });
 
   it("reads an empty or missing mcp_config.json as nothing set up yet, and another server as not the board", async () => {
@@ -428,7 +458,9 @@ describe("providers: Antigravity", () => {
     const { svc } = service({
       readFile: (path) =>
         path === join("/home/u", ".gemini", "config", "mcp_config.json")
-          ? JSON.stringify({ mcpServers: { else: { serverUrl: "http://localhost:9999/mcp" } } })
+          ? JSON.stringify({
+              mcpServers: { else: { serverUrl: "http://localhost:9999/mcp" } },
+            })
           : null,
     });
     expect(agyOf(await svc.status()).mcp).toMatchObject({ registered: false });
@@ -439,10 +471,17 @@ describe("providers: Antigravity", () => {
     let mtime = 1;
     const version = vi.fn<(exe: string) => Promise<string>>(() => Promise.resolve("1.5.14"));
     const { svc } = service(
-      { version: (exe, label) => (exe.endsWith("/agy") ? version(exe) : Promise.resolve(label)), mtime: () => mtime },
+      {
+        version: (exe, label) => (exe.endsWith("/agy") ? version(exe) : Promise.resolve(label)),
+        mtime: () => mtime,
+      },
       { now: () => time },
     );
-    expect(agyOf(await svc.status()).cli).toMatchObject({ found: true, path: "/bin/agy", version: "1.5.14" });
+    expect(agyOf(await svc.status()).cli).toMatchObject({
+      found: true,
+      path: "/bin/agy",
+      version: "1.5.14",
+    });
     time = 10 * 61_000;
     await svc.status();
     expect(version).toHaveBeenCalledTimes(1);
@@ -479,7 +518,14 @@ describe("providers: T3 Code and models", () => {
   it("lists every provider in order, with T3 Code's live status and whether a token is saved", async () => {
     const { svc, settings } = service(
       {},
-      { t3: { ...T3_OFF, detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" } },
+      {
+        t3: {
+          ...T3_OFF,
+          detected: true,
+          origin: "http://127.0.0.1:3773",
+          liveStatus: "ok",
+        },
+      },
     );
     settings.t3TokenSet = true;
     const result = await svc.status();
@@ -494,21 +540,37 @@ describe("providers: T3 Code and models", () => {
       cli: null,
       mcp: null,
       models: null,
-      t3: { detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok", tokenSet: true },
+      t3: {
+        detected: true,
+        origin: "http://127.0.0.1:3773",
+        liveStatus: "ok",
+        tokenSet: true,
+      },
     });
   });
 
   it("checks T3 Code again on a re-check only, and shows what that found", async () => {
-    const opts: { t3?: T3IntegrationStatus; t3Refresh?: () => Promise<unknown> } = {};
+    const opts: {
+      t3?: T3IntegrationStatus;
+      t3Refresh?: () => Promise<unknown>;
+    } = {};
     const t3Refresh = vi.fn<() => Promise<unknown>>(() => {
-      opts.t3 = { ...T3_OFF, detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" };
+      opts.t3 = {
+        ...T3_OFF,
+        detected: true,
+        origin: "http://127.0.0.1:3773",
+        liveStatus: "ok",
+      };
       return Promise.resolve(opts.t3);
     });
     opts.t3Refresh = t3Refresh;
     const { svc } = service({}, opts);
     expect(providerOf(await svc.status(), "t3-code").t3?.detected).toBe(false);
     expect(t3Refresh).not.toHaveBeenCalled();
-    expect(providerOf(await svc.status(true), "t3-code").t3).toMatchObject({ detected: true, liveStatus: "ok" });
+    expect(providerOf(await svc.status(true), "t3-code").t3).toMatchObject({
+      detected: true,
+      liveStatus: "ok",
+    });
     expect(t3Refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -535,7 +597,11 @@ describe("providers: T3 Code and models", () => {
       { id: "copilot-cli", enabled: false, cliPath: null },
     ];
     const result = await svc.status();
-    expect(claudeOf(result).models).toEqual({ count: 1, scannedAt: "2026-11-03T00:00:00.000Z", error: null });
+    expect(claudeOf(result).models).toEqual({
+      count: 1,
+      scannedAt: "2026-11-03T00:00:00.000Z",
+      error: null,
+    });
     expect(copilotOf(result).models).toBeNull();
     expect(models.mock.calls.map(([harness]) => harness)).toEqual(["claude-code"]);
   });
@@ -570,7 +636,12 @@ describe("providers: seeding from detection", () => {
       { t3: { ...T3_OFF, detected: true } },
     );
     // Codex had no hand-off entry before providers were opt-in, so its CLI alone doesn't add it.
-    settings.handoffMenus = { "t3-code": true, "claude-code": false, codex: true, "copilot-cli": false };
+    settings.handoffMenus = {
+      "t3-code": true,
+      "claude-code": false,
+      codex: true,
+      "copilot-cli": false,
+    };
     pendSeed();
     expect(await svc.seedFromDetection()).toEqual([]);
     expect(update).not.toHaveBeenCalled();
@@ -602,6 +673,19 @@ describe("GET /api/providers", () => {
   });
 });
 
+describe("GET /api/providers/:id/mcp-servers", () => {
+  it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
+    const h = createTestHarness({
+      integrations: {
+        listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
+      },
+    });
+    expect(await (await h.request("/api/providers/codex/mcp-servers")).json()).toEqual({ servers: ["jira", "github"] });
+    expect(await (await h.request("/api/providers/antigravity/mcp-servers")).json()).toEqual({ servers: null });
+    expect((await h.request("/api/providers/nope/mcp-servers")).status).toBe(400);
+  });
+});
+
 describe("GET /api/providers: T3 Code started after the board", () => {
   const homes: string[] = [];
   afterEach(() => {
@@ -616,7 +700,11 @@ describe("GET /api/providers: T3 Code started after the board", () => {
     const h = createTestHarness({
       t3Home,
       integrations: {
-        providerProbes: { resolve: () => null, version: () => Promise.resolve("2.0.0"), readFile: () => null },
+        providerProbes: {
+          resolve: () => null,
+          version: () => Promise.resolve("2.0.0"),
+          readFile: () => null,
+        },
         fetch: (url) =>
           Promise.resolve(
             url.endsWith("/.well-known/t3/environment")
@@ -642,7 +730,10 @@ describe("GET /api/providers: T3 Code started after the board", () => {
       }),
     );
     expect((await t3Of("/api/providers")).detected).toBe(false);
-    expect(await t3Of("/api/providers?refresh=1")).toMatchObject({ detected: true, origin });
+    expect(await t3Of("/api/providers?refresh=1")).toMatchObject({
+      detected: true,
+      origin,
+    });
     expect((await t3Of("/api/providers")).detected).toBe(true);
   });
 });
@@ -657,7 +748,11 @@ describe("providers: the CLI-only answer", () => {
     const { svc, settings } = service({ claudeMcp, version }, { models });
     settings.providers = [{ id: "claude-code", enabled: true, cliPath: null }];
     const quick = await svc.status(false, "cli");
-    expect(claudeOf(quick)).toMatchObject({ cli: { found: true, version: "2.0.0" }, mcp: null, models: null });
+    expect(claudeOf(quick)).toMatchObject({
+      cli: { found: true, version: "2.0.0" },
+      mcp: null,
+      models: null,
+    });
     expect(quick.providers.map((p) => p.id)).toEqual(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
     expect(claudeMcp).not.toHaveBeenCalled();
     expect(models).not.toHaveBeenCalled();
@@ -675,17 +770,28 @@ describe("providers: T3 Code's Antigravity profiles", () => {
     try {
       const t3Home = join(root, "t3");
       const userHome = join(root, "home");
-      mkdirSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
+      mkdirSync(join(userHome, ".gemini", "config", "skills"), {
+        recursive: true,
+      });
       const profile = join(t3Home, "userdata", "providers", "antigravity", "abcdef0123456789");
       mkdirSync(join(profile, "config"), { recursive: true });
       writeFileSync(join(profile, "config", "skills"), "IntxLNK\x01");
       const { svc } = service({}, { t3Home, userHome });
       expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([
-        { profile: "abcdef0123456789", path: "config/skills", kind: "placeholder" },
+        {
+          profile: "abcdef0123456789",
+          path: "config/skills",
+          kind: "placeholder",
+        },
       ]);
       expect(providerOf(await svc.status(), "claude-code").t3Links).toBeUndefined();
       expect(providerOf(await svc.status(false, "cli"), "antigravity").t3Links).toBeUndefined();
-      expect(svc.repairT3AntigravityLink({ profile: "abcdef0123456789", path: "config/skills" })).toEqual([]);
+      expect(
+        svc.repairT3AntigravityLink({
+          profile: "abcdef0123456789",
+          path: "config/skills",
+        }),
+      ).toEqual([]);
       // Still inside the minute's cache of the other checks.
       expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([]);
     } finally {

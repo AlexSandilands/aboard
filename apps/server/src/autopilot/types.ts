@@ -1,4 +1,5 @@
 import type {
+  AgentHarness,
   AutopilotEngineSettings,
   AutopilotRunDeferral,
   AutopilotField,
@@ -283,6 +284,11 @@ export interface RunnerRequest {
   shape?: RequestShapeId;
   /** The action's own choice of model (a custom automation's), below the automation's Model setting. */
   modelChoice?: ModelChoice | null;
+  /**
+   * The provider the action chose for the user's own MCP servers its tools name, over the board's (mcpProviderOf). Only
+   * read when the run's tools name one.
+   */
+  mcpProvider?: AgentHarness | undefined;
   /** The automation's config; the runner reads its RunnerOptions fields (runner choice, budget, timeout, access). */
   options: AutomationConfig;
   /** `start` (default) begins a new session; `nudge` posts the prompt into the task's live T3 thread. */

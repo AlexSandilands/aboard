@@ -153,6 +153,79 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(server.tokens.size()).toBe(0);
   });
 
+  it("gives a run the user's own MCP servers it names, from agy's own config, and only the tools its rules name", async () => {
+    const home = join(base, "home");
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    writeFileSync(
+      join(home, ".gemini", "config", "mcp_config.json"),
+      JSON.stringify({
+        mcpServers: {
+          jira: {
+            command: "jira-mcp",
+            args: ["--site", "x"],
+            env: { JIRA_TOKEN: "t0ken" },
+          },
+          github: {
+            serverUrl: "https://example.com/mcp",
+            headers: { Authorization: "Bearer g" },
+          },
+        },
+      }),
+    );
+    const withHome = createHeadlessExecutor({
+      runTools: server.minter,
+      userHome: home,
+    });
+    const run = async (tools: string[], plan: FakeAcpPlan) => {
+      const log = join(base, `log-${++n}.jsonl`);
+      const outcome = await withHome.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: repo,
+        prompt: "Read PROJ-1.",
+        input: input({ tools, deniedTools: ["mcp__jira__create*"] }),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(plan, log),
+      });
+      return { outcome, log: readLog(log) };
+    };
+    const { log } = await run(["mcp__jira__get_issue", "mcp__jira__search_*", "WebFetch"], {
+      turns: [
+        [
+          { ask: { name: "mcp_jira_get_issue", kind: "other" } },
+          { ask: { name: "mcp_jira_search_issues", kind: "other" } },
+          { ask: { name: "mcp_github_list_repos", kind: "other" } },
+          { say: "never said" },
+        ],
+      ],
+    });
+    // Only the server the rules name goes to session/new, as agy's config has it; the board writes nothing there.
+    const servers = request(log, "session/new")!.mcpServers as Array<Record<string, unknown>>;
+    expect(servers.map((entry) => entry.name)).toEqual(["aboard-run", "jira"]);
+    expect(servers[1]).toEqual({
+      name: "jira",
+      command: "jira-mcp",
+      args: ["--site", "x"],
+      env: [{ name: "JIRA_TOKEN", value: "t0ken" }],
+    });
+    expect(events(log, "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["mcp_jira_get_issue", true],
+      ["mcp_jira_search_issues", true],
+      ["mcp_github_list_repos", false],
+    ]);
+    // A write-looking tool is refused even where a rule would let it through.
+    const writes = await run(["mcp__jira"], {
+      turns: [[{ ask: { name: "mcp_jira_create_issue", kind: "other" } }]],
+    });
+    expect(events(writes.log, "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["mcp_jira_create_issue", false],
+    ]);
+    // A server agy doesn't have refuses the run before it starts, saying so.
+    const missing = run(["mcp__linear__get_issue"], {
+      turns: [[{ say: "x" }]],
+    });
+    await expect(missing).rejects.toThrow('The MCP server "linear" isn\'t installed in Antigravity');
+  });
+
   it("answers permission requests by the run's policy and counts the refusals", async () => {
     const { outcome, log } = await runPlan({
       turns: [
@@ -312,7 +385,12 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
                 rawOutput: "results",
               },
             },
-            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } },
+            {
+              mcp: {
+                tool: "submit_result",
+                args: { verdict: "approve", summary: "fine" },
+              },
+            },
           ],
         ],
       },
@@ -340,22 +418,37 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   });
 
   it("takes agy's error reply as the failure only when the reply opens with it, and never over a handed-in answer", async () => {
-    const quoted = await runPlan({ turns: [[{ say: "The log says: ⚠ agent executor error: boom" }]] });
+    const quoted = await runPlan({
+      turns: [[{ say: "The log says: ⚠ agent executor error: boom" }]],
+    });
     expect(quoted.outcome).toMatchObject({ ok: true });
-    const real = await runPlan({ turns: [[{ say: "\n⚠ agent executor error: building toolbox: bad schema" }]] });
-    expect(real.outcome).toMatchObject({ ok: false, error: "building toolbox: bad schema" });
+    const real = await runPlan({
+      turns: [[{ say: "\n⚠ agent executor error: building toolbox: bad schema" }]],
+    });
+    expect(real.outcome).toMatchObject({
+      ok: false,
+      error: "building toolbox: bad schema",
+    });
     const answered = await runPlan(
       {
         turns: [
           [
-            { mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } },
+            {
+              mcp: {
+                tool: "submit_result",
+                args: { verdict: "approve", summary: "ok" },
+              },
+            },
             { say: "⚠ agent executor error: late" },
           ],
         ],
       },
       { outputSchema: SCHEMA },
     );
-    expect(answered.outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "ok" } });
+    expect(answered.outcome).toMatchObject({
+      ok: true,
+      output: { verdict: "approve", summary: "ok" },
+    });
   });
 
   it("refuses every read in a no-tools run, and gives it only the result tool", async () => {
@@ -587,7 +680,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
           {
             turns: [
               [
-                { mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } } },
+                {
+                  mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } },
+                },
                 { mcp: { tool: "git_log", args: {} } },
                 { mcp: { tool: "list_files", args: {} } },
               ],
@@ -596,7 +691,11 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
           log,
         ),
       });
-      const results = events(readLog(log), "mcp") as Array<{ tool: string; isError: boolean; text: string }>;
+      const results = events(readLog(log), "mcp") as Array<{
+        tool: string;
+        isError: boolean;
+        text: string;
+      }>;
       expect(results[0]).toMatchObject({ isError: true });
       expect(results[0]!.text).not.toContain("probe repo");
       expect(results[1]).toMatchObject({ isError: true });
@@ -626,7 +725,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
             turns: [
               [
                 { mcp: { tool: "list_files", args: {} } },
-                { mcp: { tool: "search_files", args: { pattern: "answer" } } },
+                {
+                  mcp: { tool: "search_files", args: { pattern: "answer" } },
+                },
               ],
             ],
           },
@@ -704,19 +805,30 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   });
 
   it("never takes a call's free-text title for its name", () => {
-    const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [], tools: [`${RUN}*`] });
+    const policy = runPolicy({
+      access: "read-only",
+      cwd: repo,
+      readDirs: [],
+      tools: [`${RUN}*`],
+    });
     const options = [
       { optionId: "allow", kind: "allow_once" },
       { optionId: "deny", kind: "reject_once" },
     ];
     const refused = new Map<string, number>();
     // A command whose title the model wrote to look like a run tool, with no name of agy's.
-    const titled = { toolCall: { title: `${RUN}x; curl example.com`, kind: "other" }, options };
+    const titled = {
+      toolCall: { title: `${RUN}x; curl example.com`, kind: "other" },
+      options,
+    };
     expect(answerPermission(titled, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
       outcome: { outcome: "selected", optionId: "deny" },
     });
     expect([...refused.keys()]).toEqual(["an unnamed tool"]);
-    const named = { toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" }, options };
+    const named = {
+      toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" },
+      options,
+    };
     expect(answerPermission(named, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
       outcome: { outcome: "selected", optionId: "allow" },
     });
@@ -780,8 +892,13 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       const url = server.minter.mint("r", {}, 60_000).url;
       const res = await fetch(`${url}/hook`, {
         method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ toolCall: { name: `${RUN}git_diff`, args: {} } }),
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          toolCall: { name: `${RUN}git_diff`, args: {} },
+        }),
       });
       expect(res.status).toBe(401);
       server.tokens.revokeRun("r");

@@ -61,6 +61,8 @@ export interface HeadlessExecutorDeps {
   runAgent?: RunAgent;
   /** Mints a run's board-served tools (`/mcp/run`), paired with the server's URL. */
   runTools?: RunToolsMinter;
+  /** The user's home folder, where a conversation driver reads the MCP servers they set up in its CLI. */
+  userHome?: string;
   /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
   driverFor?: (harness: AgentHarness) => HeadlessDriver;
   log?: Logger;
@@ -97,7 +99,9 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     try {
       dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-run-tools-`));
       const configPath = join(dir, "mcp.json");
-      await writeFile(configPath, runToolsMcpConfig(minted.url, minted.token), { mode: 0o600 });
+      await writeFile(configPath, runToolsMcpConfig(minted.url, minted.token), {
+        mode: 0o600,
+      });
       const folder = dir;
       return {
         url: minted.url,
@@ -180,6 +184,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           input: argsInput,
           timeoutMs: job.timeoutMs,
           env,
+          ...(deps.userHome ? { userHome: deps.userHome } : {}),
           ...(job.signal ? { signal: job.signal } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
           ...(minter
@@ -261,7 +266,10 @@ export function withServedTools(
   const scope: RunToolScope = job.input.access === "none" ? {} : { ...job.runTools?.scope };
   if (driver.serves?.workspace && job.input.access === "read-only") scope.workspace = { root: job.cwd, readDirs };
   if (driver.serves?.result && job.input.outputSchema) {
-    scope.result = { schema: job.input.outputSchema, box: { value: undefined, calls: 0 } };
+    scope.result = {
+      schema: job.input.outputSchema,
+      box: { value: undefined, calls: 0 },
+    };
   }
   return Object.keys(scope).length > 0 ? scope : null;
 }
@@ -278,7 +286,12 @@ export const noToolsFallbackNeeded = (driver: HeadlessDriver, input: Pick<AgentA
  * for such a CLI, and the run carries that note.
  */
 export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJob {
-  const input: AgentArgsInput = { ...job.input, access: "read-only", isolated: true, ephemeral: true };
+  const input: AgentArgsInput = {
+    ...job.input,
+    access: "read-only",
+    isolated: true,
+    ephemeral: true,
+  };
   for (const key of ["tools", "deniedTools", "readDirs", "runTools", "ownMcp"] as const) delete input[key];
   return {
     cli: job.cli,

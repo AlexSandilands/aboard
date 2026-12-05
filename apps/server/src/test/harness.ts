@@ -19,6 +19,7 @@ const NO_PROCESSES: IntegrationOverrides = {
   runShell: () => Promise.reject(new Error("Shell commands don't run in tests")),
   runScript: () => Promise.reject(new Error("Scripts don't run in tests")),
   listMcpServers: () => Promise.resolve([]),
+  listUserMcpServers: () => Promise.resolve(null),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
 };
 

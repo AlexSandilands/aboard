@@ -24,7 +24,9 @@ import {
   modelTierLabel,
   type SuggestedModel,
 } from "./modelTiers.ts";
+import { BRAND } from "./brand.ts";
 import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers.ts";
+import { userMcpServers } from "./toolRules.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
 // the model and the provider (docs/features/autopilot.md#models, ADR 0012). No provider or model is a default anywhere:
@@ -49,10 +51,11 @@ export const DriverCapability = z.enum([
   /** A run with no tools at all (`access: "none"`). */
   "noTools",
   /**
-   * Extra allow and deny rules in Claude Code's syntax (`tools`, `deniedTools`): a custom automation's own tools and a
-   * ticket import's. A run that reads untrusted text is held by the tools it is served (`runTools`) instead.
+   * The user's own MCP servers, as they set them up in this CLI, with the run held to the tools its rules name
+   * (`tools`, `deniedTools`, as `mcp__<server>__<tool>`): a ticket import's, a custom automation's. Only the provider
+   * the user chose runs these (mcpProviderOf); the board never installs a server anywhere.
    */
-  "toolRules",
+  "userMcp",
   /** A spending cap per run. */
   "budget",
   /** The board gives the session its id before the run starts; otherwise the CLI reports it. */
@@ -82,15 +85,15 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
   readOnly: false,
   untrusted: false,
   noTools: false,
-  toolRules: false,
+  userMcp: false,
   budget: false,
 };
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
  * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
- * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's `agy` does everything but tool
- * rules and a budget, over ACP for anything but an edit; the Copilot CLI only does work in a folder. Each claim was
+ * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's `agy` does everything but a budget,
+ * over ACP for anything but an edit; the Copilot CLI only does work in a folder. Each claim was
  * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
@@ -99,7 +102,7 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     readOnly: true,
     untrusted: true,
     noTools: true,
-    toolRules: true,
+    userMcp: true,
     budget: true,
     presetSessionId: true,
     runTools: true,
@@ -121,6 +124,12 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
       relaxed:
         "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
     },
+    // Keeps the user's config.toml with every other server switched off, and only the named tools enabled and approved
+    // (`enabled_tools`, `tools.<tool>.approval_mode`). Those take exact names only.
+    userMcp: {
+      relaxed:
+        "Codex can't match a pattern of tool names, so a rule naming a whole MCP server or a pattern (mcp__jira__search_*) lets a read-only run, such as a ticket import, call any of that server's tools it marks read-only, and an edit run any of its tools.",
+    },
     presetSessionId: false,
     runTools: true,
   },
@@ -137,6 +146,9 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     readOnly: true,
     untrusted: true,
     noTools: true,
+    // Over ACP, the server's entry from the user's mcp_config.json in session/new, and each call answered by the run's
+    // policy, which names the rules' tools; an edit (print mode) loads the user's servers itself.
+    userMcp: true,
     presetSessionId: false,
     runTools: true,
   },
@@ -148,7 +160,7 @@ export const OperationNeed = z.enum([
   "readOnly",
   "untrusted",
   "noTools",
-  "toolRules",
+  "userMcp",
   "runTools",
   "edit",
 ]);
@@ -160,7 +172,7 @@ const NEED_CAPABILITY: Record<OperationNeed, DriverCapability | null> = {
   readOnly: "readOnly",
   untrusted: "untrusted",
   noTools: "noTools",
-  toolRules: "toolRules",
+  userMcp: "userMcp",
   runTools: "runTools",
   edit: null,
 };
@@ -171,7 +183,7 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
   readOnly: "run read-only, apart from your own setup",
   untrusted: "lock a run down to read untrusted input",
   noTools: "run with no tools",
-  toolRules: "follow tool rules of its own",
+  userMcp: "use your own MCP servers",
   runTools: "use the board's run tools",
   edit: "edit code",
 };
@@ -186,9 +198,13 @@ export interface RunShape {
   /** A read-only run held apart from the user's setup (the user's own input: a task's diff). Untrusted implies it. */
   isolated?: boolean | undefined;
   untrusted?: boolean | undefined;
-  /** Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. */
+  /**
+   * Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. One that names an MCP server
+   * of the user's makes the run need it (userMcp); a built-in tool's (`WebFetch`) is Claude Code's alone, and an edit
+   * run elsewhere has its CLI's own tools anyway.
+   */
   tools?: readonly string[] | undefined;
-  /** Deny rules in Claude Code's syntax: a ticket import's. */
+  /** Deny rules in Claude Code's syntax for the user's MCP tools: a ticket import's. */
   deniedTools?: readonly string[] | undefined;
   /** It is served the board's run tools (`/mcp/run`). */
   runTools?: boolean | undefined;
@@ -204,7 +220,7 @@ export function runNeeds(shape: RunShape): OperationNeed[] {
   if (shape.access === "read-only" && shape.isolated && !shape.untrusted) out.push("readOnly");
   if (shape.untrusted) out.push("untrusted");
   if (shape.runTools) out.push("runTools");
-  if ((shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
+  if (userMcpServers(shape.tools, BRAND.id).length > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("userMcp");
   return out;
 }
 
@@ -290,8 +306,18 @@ export interface OperationInfo {
 
 /** Every operation that runs a model, in the order a settings page lists them. */
 export const OPERATIONS: Record<OperationId, OperationInfo> = {
-  taskRun: { label: "Task runs", needs: ["edit"], taskScoped: true, default: INHERIT },
-  launch: { label: "New sessions", needs: [], taskScoped: true, default: INHERIT },
+  taskRun: {
+    label: "Task runs",
+    needs: ["edit"],
+    taskScoped: true,
+    default: INHERIT,
+  },
+  launch: {
+    label: "New sessions",
+    needs: [],
+    taskScoped: true,
+    default: INHERIT,
+  },
   reviewer: {
     label: "Reviewer subagent",
     needs: [],
@@ -313,7 +339,12 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: true,
     default: { tier: "standard" },
   },
-  prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT },
+  prFix: {
+    label: "PR fix",
+    needs: ["edit"],
+    taskScoped: true,
+    default: INHERIT,
+  },
   orchestrate: {
     label: "Orchestrate",
     // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
@@ -330,8 +361,18 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: false,
     default: { tier: "deep" },
   },
-  digest: { label: "Digest", needs: ["noTools"], taskScoped: false, default: { tier: "light" } },
-  customTask: { label: "Custom automations on a task", needs: ["edit"], taskScoped: true, default: INHERIT },
+  digest: {
+    label: "Digest",
+    needs: ["noTools"],
+    taskScoped: false,
+    default: { tier: "light" },
+  },
+  customTask: {
+    label: "Custom automations on a task",
+    needs: ["edit"],
+    taskScoped: true,
+    default: INHERIT,
+  },
   customDetached: {
     label: "Custom automations without a task",
     needs: [],
@@ -340,14 +381,19 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   },
   issueImport: {
     label: "Issue import",
-    // runImport: a GitHub issue (text anyone can write) in the prompt, with a schema. A ticket also needs tool rules
-    // for the user's MCP servers (IMPORT_TICKET_NEEDS).
+    // runImport: a GitHub issue (text anyone can write) in the prompt, with a schema. A ticket also needs the user's
+    // own MCP servers (IMPORT_TICKET_NEEDS).
     needs: ["outputSchema", "untrusted"],
     taskScoped: false,
     default: { tier: "light" },
   },
   // The user's own question, answered with no tools from the settings list in its prompt.
-  ask: { label: "Ask", needs: ["outputSchema", "noTools"], taskScoped: false, default: { tier: "light" } },
+  ask: {
+    label: "Ask",
+    needs: ["outputSchema", "noTools"],
+    taskScoped: false,
+    default: { tier: "light" },
+  },
   projectChecklist: {
     label: "Project checklists",
     // generateChecklist: reads the project's checkout, whose files anyone with commit access wrote, with a schema.
@@ -357,8 +403,8 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   },
 };
 
-/** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to tool rules. */
-export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["toolRules"];
+/** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
+export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];
 
 /** The board's model per operation; one left out takes its default. */
 export const OperationModels = z.partialRecord(OperationId, ModelChoiceSchema);
@@ -381,11 +427,16 @@ export function readOperationModels(stored: unknown): OperationModels {
 export interface OperationSettings extends ModelSettings {
   operationModels: OperationModels;
   providers: readonly ProviderSetting[];
+  /** The provider that runs requests using the user's own MCP servers, board-wide (Settings → Agents → Providers). */
+  mcpProvider?: AgentHarness | null | undefined;
 }
 
 /** What the operation is run for, each level optional. */
 export interface OperationContext {
-  task?: { labels: readonly string[]; suggestedModel: SuggestedModel | null } | null;
+  task?: {
+    labels: readonly string[];
+    suggestedModel: SuggestedModel | null;
+  } | null;
   /** The task's and the project's reviewer overrides (only read for operations they apply to). */
   taskOverride?: ModelChoice | null;
   projectOverride?: ModelChoice | null;
@@ -393,6 +444,55 @@ export interface OperationContext {
   automation?: ReadonlyArray<ModelChoice | null | undefined>;
   /** What this run asks beyond the operation's needs (a custom automation's tools). */
   needs?: readonly OperationNeed[];
+  /**
+   * The provider chosen for this run's own MCP servers over the board-wide one (a ticket system's, an automation's), and
+   * where it was set, as words after "set" ("on the ticket system Jira"). Only read when the run needs `userMcp`.
+   */
+  mcpProvider?: { provider: AgentHarness; set: string } | null | undefined;
+}
+
+/** The provider that runs a request using the user's own MCP servers, and where that choice came from. */
+export interface McpProviderChoice {
+  provider: AgentHarness;
+  from: "override" | "board" | "only";
+  /** Where it was set, in words a refusal or note can carry. */
+  where: string;
+}
+
+/** Where the board-wide choice is made. */
+export const MCP_PROVIDER_SETTING = "Settings → Agents → Providers";
+
+/**
+ * The provider for a request that uses the user's own MCP servers (ADR 0022): the override (a ticket system's, an
+ * automation's), then the board-wide choice, then the only provider switched on. Null when none of those says: the
+ * board never picks "whichever provider has the server", since it doesn't know, and the user may have put a server in
+ * one CLI on purpose.
+ */
+export function mcpProviderOf(
+  ctx: Pick<OperationContext, "mcpProvider">,
+  settings: Pick<OperationSettings, "mcpProvider" | "providers">,
+): McpProviderChoice | null {
+  if (ctx.mcpProvider)
+    return {
+      provider: ctx.mcpProvider.provider,
+      from: "override",
+      where: `set ${ctx.mcpProvider.set}`,
+    };
+  if (settings.mcpProvider) {
+    return {
+      provider: settings.mcpProvider,
+      from: "board",
+      where: `set in ${MCP_PROVIDER_SETTING}`,
+    };
+  }
+  const active = activeHarnesses(settings);
+  return active.length === 1
+    ? {
+        provider: active[0]!,
+        from: "only",
+        where: "the only provider switched on",
+      }
+    : null;
 }
 
 /**
@@ -432,13 +532,26 @@ export function resolveOperationChoice(
     }
     if ("profile" in choice) {
       const profile = settings.modelProfiles.find((p) => p.id === choice.profile);
-      if (profile) return { profile: customProfile(profile), explicit: null, source, label: null, note: note() };
+      if (profile)
+        return {
+          profile: customProfile(profile),
+          explicit: null,
+          source,
+          label: null,
+          note: note(),
+        };
       notes.push(
         `The model "${choice.profile}" set for ${info.label} no longer exists in Settings → Agents → Models, so the next setting was used.`,
       );
       continue;
     }
-    return { profile: null, explicit: choice, source, label: null, note: note() };
+    return {
+      profile: null,
+      explicit: choice,
+      source,
+      label: null,
+      note: note(),
+    };
   }
   return resolveTaskModel(info.taskScoped ? (ctx.task ?? null) : null, settings, note());
 }
@@ -548,7 +661,38 @@ export function resolveOperationModel(
   const choice = resolveOperationChoice(op, ctx, settings);
   const needs = [...new Set([...info.needs, ...(ctx.needs ?? [])])];
   const active = activeHarnesses(settings);
-  const capable = active.filter((h) => missingNeeds(h, needs).length === 0);
+  // A request that uses the user's own MCP servers runs on the provider chosen for them, or not at all.
+  const mcp = needs.includes("userMcp") ? mcpProviderOf(ctx, settings) : null;
+  if (needs.includes("userMcp") && active.length > 0) {
+    if (!mcp) {
+      return {
+        ok: false,
+        reason: `${info.label} uses your own MCP servers, and more than one provider is switched on: choose the one that runs them in ${MCP_PROVIDER_SETTING}.`,
+      };
+    }
+    const runsThem = `your own MCP servers, which run on ${harnessLabel(mcp.provider)} (${mcp.where})`;
+    if (!active.includes(mcp.provider)) {
+      return {
+        ok: false,
+        reason: `${info.label} uses ${runsThem}, and ${harnessLabel(mcp.provider)} isn't added and switched on in ${MCP_PROVIDER_SETTING}.`,
+      };
+    }
+    const missing = missingNeeds(mcp.provider, needs);
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        reason: `${info.label} uses ${runsThem}, and ${harnessLabel(mcp.provider)} can't ${listWords(missing.map((n) => NEED_WORDS[n]))}.`,
+      };
+    }
+    if (choice.explicit && choice.explicit.provider !== mcp.provider) {
+      return {
+        ok: false,
+        reason: `${info.label} is set to run ${choice.explicit.model} on ${harnessLabel(choice.explicit.provider)}, but it uses ${runsThem}.`,
+      };
+    }
+  }
+  // Checked above whenever a provider is on; with none on, nothing is capable either way.
+  const capable = mcp && active.length > 0 ? [mcp.provider] : active.filter((h) => missingNeeds(h, needs).length === 0);
   const notes = [choice.note];
   const done = (provider: AgentHarness, model: string | null, effort: CliEffort | null): ResolvedModel => {
     const warning = needsNote(provider, needs);
@@ -598,14 +742,21 @@ export function resolveOperationModel(
   if (capable.length === 0) {
     const wanted = needs.filter((n) => NEED_CAPABILITY[n] !== null);
     const can = wanted.length > 0 ? ` that can ${listWords(wanted.map((n) => NEED_WORDS[n]))}` : "";
-    return { ok: false, reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.` };
+    return {
+      ok: false,
+      reason: `${info.label} needs a provider${can}; add one in Settings → Agents → Providers.`,
+    };
   }
 
   let provider: AgentHarness;
   if (preferredRuns) provider = preferred;
   else {
     provider = capable.find((h) => profileModelOn(profile, h)) ?? capable[0]!;
-    if (preferred) {
+    if (preferred && mcp && active.includes(preferred)) {
+      notes.push(
+        `${named} prefers ${harnessLabel(preferred)}, but your own MCP servers run on ${harnessLabel(provider)} (${mcp.where}), so ${harnessLabel(provider)} ran it.`,
+      );
+    } else if (preferred) {
       const why = !active.includes(preferred)
         ? "isn't added and switched on in Settings → Agents → Providers"
         : `can't ${listWords(missingNeeds(preferred, needs).map((n) => NEED_WORDS[n]))}`;

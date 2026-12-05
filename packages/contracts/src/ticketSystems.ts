@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentHarness } from "./agentSessions.ts";
 import { CustomToolRule } from "./toolRules.ts";
 
 // Ticket systems: the issue trackers the user configured (docs/features/ticket-systems.md). The board knows none
@@ -54,6 +55,11 @@ export const TicketSystem = z.object({
   importTools: z.array(CustomToolRule).max(TICKET_IMPORT_TOOLS_MAX),
   /** What an import is told about reading this system's tickets: the tool to use, how to find an epic's children. */
   importInstructions: z.string().max(TICKET_INSTRUCTIONS_MAX),
+  /**
+   * The provider whose MCP servers read this system's tickets, over the board-wide choice (mcpProviderOf). Absent
+   * follows the board.
+   */
+  mcpProvider: AgentHarness.optional(),
 });
 export type TicketSystem = z.infer<typeof TicketSystem>;
 
@@ -62,7 +68,11 @@ export const TicketSystems = z.array(TicketSystem).superRefine((systems, ctx) =>
   const seen = new Set<string>();
   systems.forEach((system, index) => {
     if (seen.has(system.id)) {
-      ctx.addIssue({ code: "custom", message: `Another ticket system has the id "${system.id}"`, path: [index, "id"] });
+      ctx.addIssue({
+        code: "custom",
+        message: `Another ticket system has the id "${system.id}"`,
+        path: [index, "id"],
+      });
     }
     seen.add(system.id);
   });
