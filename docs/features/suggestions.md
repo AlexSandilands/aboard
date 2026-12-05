@@ -17,12 +17,12 @@ User-facing: [guide/settings.md](../guide/settings.md#suggested-changes).
 uses right now. Each target has a key agents pass around (`editableTargetKey` in
 `packages/contracts/src/suggestions.ts`):
 
-| Target                                                     | Key                         | Accepting writes                       |
-| ---------------------------------------------------------- | --------------------------- | -------------------------------------- |
-| A review or planning skill on disk, on the board or a project | `skill:<path to SKILL.md>`  | The file                               |
-| The built-in review or planning skill, where it is used     | `builtin:review`, `builtin:plan` | A new global skill (see below)    |
-| A custom automation's agent prompt                          | `automation:<id>`           | The automation's prompt                |
-| A skill a custom automation names                           | `skill:<path to SKILL.md>`  | The file                               |
+| Target                                                        | Key                              | Accepting writes               |
+| ------------------------------------------------------------- | -------------------------------- | ------------------------------ |
+| A review or planning skill on disk, on the board or a project | `skill:<path to SKILL.md>`       | The file                       |
+| The built-in review or planning skill, where it is used       | `builtin:review`, `builtin:plan` | A new global skill (see below) |
+| A custom automation's agent prompt                            | `automation:<id>`                | The automation's prompt        |
+| A skill a custom automation names                             | `skill:<path to SKILL.md>`       | The file                       |
 
 A custom automation names its skill, not a path, so the board looks for it the way the agent would
 (`discoverSkills`): in the user's global skill folders and in the folders of the projects the automation covers. A
@@ -53,11 +53,11 @@ opens the Suggestions section.
 
 Only the user decides, over REST (`apps/server/src/http/routes/suggestions.ts`); there is no MCP tool for it.
 
-| Route                                 | Does                                                                        |
-| ------------------------------------- | --------------------------------------------------------------------------- |
-| `GET /api/suggestions`                | Open ones (oldest first), then the newest 30 decided, and the open count     |
-| `POST /api/suggestions/:id/accept`    | Applies it, or marks it stale; returns the suggestion either way             |
-| `POST /api/suggestions/:id/reject`    | Marks it rejected                                                           |
+| Route                              | Does                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `GET /api/suggestions`             | Open ones (oldest first), then the newest 30 decided, and the open count |
+| `POST /api/suggestions/:id/accept` | Applies it, or marks it stale; returns the suggestion either way         |
+| `POST /api/suggestions/:id/reject` | Marks it rejected                                                        |
 
 Accepting re-resolves the target and compares the current text's hash with the base hash. A target that is no
 longer in use or can't be read, or a text that changed since the agent read it, marks the suggestion `stale` and
@@ -137,24 +137,24 @@ how it runs as an automation: [autopilot.md](autopilot.md#automations).
 
 ## Alternatives considered
 
-| Option                                              | Why not chosen                                                                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Let agents edit skill files directly                | Changes nobody reviewed, to text that steers every later agent                                 |
-| An MCP tool to accept                               | Deciding is the user's; an agent accepting its own suggestion defeats the point                |
+| Option                                                | Why not chosen                                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Let agents edit skill files directly                  | Changes nobody reviewed, to text that steers every later agent                                                           |
+| An MCP tool to accept                                 | Deciding is the user's; an agent accepting its own suggestion defeats the point                                          |
 | Edit the built-in skills in place (a stored override) | The built-ins ship with the board and change with it; a separate global skill is the user's own and works in any harness |
 
 ## Code map
 
-| File                                                     | What it does                                                              |
-| -------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `packages/contracts/src/suggestions.ts`                  | `EditableTarget` and its keys, `Suggestion`, `SuggestionView`, `SuggestChangeInput` |
-| `apps/server/src/db/migrations/030_suggestions.sql`      | The `suggestions` table; a partial unique index keeps one open per target |
-| `apps/server/src/db/repos/suggestions.ts`                | Typed SQL                                                                 |
-| `apps/server/src/services/suggestions.ts`                | Targets, hashing, suggest, accept (with the built-in fork), reject       |
-| `apps/server/src/autopilot/automations/improveAutomations.ts` | The built-in weekly agent that writes suggestions |
-| `packages/contracts/src/improveSkill.ts`                 | Its skill text                                                            |
-| `apps/server/src/mcp/tools/suggestions.ts`               | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`          |
-| `apps/server/src/http/routes/suggestions.ts`             | List, accept, reject                                                      |
-| `apps/web/src/components/settings/SuggestionsSection.tsx` | The Settings section                                                     |
-| `apps/web/src/components/settings/suggestions.logic.ts`  | Line diff, folding, evidence parsing                                      |
-| `apps/web/src/state/suggestions.ts`                      | Query and mutations                                                       |
+| File                                                          | What it does                                                                        |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `packages/contracts/src/suggestions.ts`                       | `EditableTarget` and its keys, `Suggestion`, `SuggestionView`, `SuggestChangeInput` |
+| `apps/server/src/db/migrations/030_suggestions.sql`           | The `suggestions` table; a partial unique index keeps one open per target           |
+| `apps/server/src/db/repos/suggestions.ts`                     | Typed SQL                                                                           |
+| `apps/server/src/services/suggestions.ts`                     | Targets, hashing, suggest, accept (with the built-in fork), reject                  |
+| `apps/server/src/autopilot/automations/improveAutomations.ts` | The built-in weekly agent that writes suggestions                                   |
+| `packages/contracts/src/improveSkill.ts`                      | Its skill text                                                                      |
+| `apps/server/src/mcp/tools/suggestions.ts`                    | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`                    |
+| `apps/server/src/http/routes/suggestions.ts`                  | List, accept, reject                                                                |
+| `apps/web/src/components/settings/SuggestionsSection.tsx`     | The Settings section                                                                |
+| `apps/web/src/components/settings/suggestions.logic.ts`       | Line diff, folding, evidence parsing                                                |
+| `apps/web/src/state/suggestions.ts`                           | Query and mutations                                                                 |

@@ -49,7 +49,7 @@ one tab, and only while you're not looking at the board. The tab's icon shows th
 
 **Settings → Board → Notifications** has a switch for each type, including the three reminders: **A thread has waited on
 me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker finished**. They used to be the
-Autopilot automations *Remind me about stuck tasks* and *Unblock dependents*; they need no agent and no Autopilot
+Autopilot automations _Remind me about stuck tasks_ and _Unblock dependents_; they need no agent and no Autopilot
 switch, work in every project, and aren't held back by Pause all. Everything is on except **Autopilot updates**
 (digests) and **A task's last blocker finished**, which are news rather than something that needs you. When you
 upgraded, each reminder started on only if its automation was on somewhere, so nothing new started talking to you. A type that is off isn't recorded at all,

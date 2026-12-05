@@ -60,6 +60,7 @@ says what to fix.
 
      On a schedule, an agent can also **check first with a script**, which decides whether it runs at all, and for
      what: [Check scripts](#check-scripts).
+
    - **Run a command** in the project's folder, with a timeout. The command is never filled in. It reads the task
      from environment variables instead: `ABOARD_TASK_NUMBER`, `ABOARD_TASK_TITLE`, `ABOARD_TASK_ID`,
      `ABOARD_TASK_STATUS`, `ABOARD_PR_URL`, `ABOARD_PROJECT_NAME`, `ABOARD_PROJECT_PATH`, `ABOARD_PROJECT_REPO_URL` and `ABOARD_AUTOMATION`, plus
@@ -157,6 +158,7 @@ run.
   the trigger has them (a schedule has neither). The same values are also in `ABOARD_*` environment variables, which is
   the way to read them in sh. Nothing is ever filled into the script's text: a `{{…}}` that names a placeholder is
   refused when you save, so a task title can't change your code.
+
 - **Out**: the script's **exit code** and what it printed. A script action keeps the end of its output with the run;
   a [check script](#check-scripts) prints its answer on stdout and keeps stderr for you: when a check fails, what it
   wrote there is kept with the run.
@@ -231,11 +233,11 @@ branching on the project's name: a Jira key, a team, a board id. Set them for ev
 Autopilot → Limits & safety → Variables**, and override them for one project on the same page by picking that project
 in the section's menu, where you also see the board's value each override replaces.
 
-| Where           | How to read `jira_key`                                                   |
-| --------------- | ------------------------------------------------------------------------ |
-| A prompt        | `{{vars.jira_key}}`                                                      |
-| A command       | `$ABOARD_VAR_JIRA_KEY` in sh, `$env:ABOARD_VAR_JIRA_KEY` in PowerShell   |
-| A script        | `vars` in the JSON on stdin (`ctx["vars"]["jira_key"]`), or the variable |
+| Where     | How to read `jira_key`                                                   |
+| --------- | ------------------------------------------------------------------------ |
+| A prompt  | `{{vars.jira_key}}`                                                      |
+| A command | `$ABOARD_VAR_JIRA_KEY` in sh, `$env:ABOARD_VAR_JIRA_KEY` in PowerShell   |
+| A script  | `vars` in the JSON on stdin (`ctx["vars"]["jira_key"]`), or the variable |
 
 For example, a Python script that greets the project it runs in:
 

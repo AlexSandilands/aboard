@@ -31,10 +31,10 @@ Everything else is the same server: the same database and migrations, and by def
 runner has its own defaults, so it can run on a machine that also has the desktop app without sharing its database
 or locking it out of its port:
 
-| Setting                       | Board     | Runner           |
-| ----------------------------- | --------- | ---------------- |
-| Data dir, `brandEnv("HOME")`  | `~/.<id>` | `~/.<id>-runner` |
-| Port, `brandEnv("PORT")`      | 4317      | 4318             |
+| Setting                      | Board     | Runner           |
+| ---------------------------- | --------- | ---------------- |
+| Data dir, `brandEnv("HOME")` | `~/.<id>` | `~/.<id>-runner` |
+| Port, `brandEnv("PORT")`     | 4317      | 4318             |
 
 Either variable still overrides the default.
 
@@ -133,10 +133,10 @@ Running it again installs over what is there, which is also how a runner is upda
 A runner has to outlive the SSH session or terminal that started it, and the board that talks to it.
 `<id>-server service install` makes it a background service of the user's, with no root needed:
 
-| OS    | What it installs                                                    | Keeps running                                             |
-| ----- | ------------------------------------------------------------------- | --------------------------------------------------------- |
-| Linux | a systemd user unit, `~/.config/systemd/user/<id>-runner.service`   | after logout and across reboots, with linger on           |
-| macOS | a launchd agent, `~/Library/LaunchAgents/<id>.runner.plist`         | while the user is logged in at the Mac's desktop; it stops at logout |
+| OS    | What it installs                                                  | Keeps running                                                        |
+| ----- | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Linux | a systemd user unit, `~/.config/systemd/user/<id>-runner.service` | after logout and across reboots, with linger on                      |
+| macOS | a launchd agent, `~/Library/LaunchAgents/<id>.runner.plist`       | while the user is logged in at the Mac's desktop; it stops at logout |
 
 Both run the launcher with `--runner` and restart it after a crash but not after a clean stop. The service gets
 `PATH` from the shell that installed it, so the runner finds `git`, `gh` and the agent CLIs, plus
@@ -171,13 +171,13 @@ A running server, board or runner, starts each line it writes with the time in I
 (`2026-11-29T08:15:30.123Z [git] …`), then a tag naming the part that wrote it (`[machines]`, `[autopilot]`, `[git]`).
 Where each one goes:
 
-| Server                                   | Its log                                                                                   |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| The desktop app's board                  | `server.log` in the app's logs folder (`~/.config/<Name>/logs` on Linux), appended per boot |
-| A runner the desktop board hosts         | the same `server.log`, its lines marked `[runner]` after the time                         |
-| A runner as a service, Linux             | `journalctl --user -u <id>-runner.service` (journald adds its own time too)              |
-| A runner as a service, macOS             | `<data dir>/logs/runner.log`                                                              |
-| Started by hand (`<id>-server`, `--runner`) | the terminal                                                                           |
+| Server                                      | Its log                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| The desktop app's board                     | `server.log` in the app's logs folder (`~/.config/<Name>/logs` on Linux), appended per boot |
+| A runner the desktop board hosts            | the same `server.log`, its lines marked `[runner]` after the time                           |
+| A runner as a service, Linux                | `journalctl --user -u <id>-runner.service` (journald adds its own time too)                 |
+| A runner as a service, macOS                | `<data dir>/logs/runner.log`                                                                |
+| Started by hand (`<id>-server`, `--runner`) | the terminal                                                                                |
 
 `installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `main.ts` starts a server, and only then:
 `--version` (which self-update compares exactly), `pair --json` (which the SSH install parses) and the other one-shot
@@ -203,20 +203,20 @@ never for a repeat of the same state: the board's 8-second long polls and a rout
 write nothing. Tasks are named by `taskLabel`, jobs and runs by their kind, id and task, never by their prompt; a
 span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
 
-| Side   | Tag            | Lines                                                                                                                                                                                                                                                                                                       |
-| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Board  | `[machines]`   | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                           |
-| Board  | `[machines]`   | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                             |
-| Board  | `[machines]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
-| Board  | `[machines]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
-| Board  | `[machines]`   | The board's settings, Autopilot's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Autopilot's settings                                                                                                                                        |
-| Both   | `[autopilot]`  | Each Autopilot run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
-| Runner | `[machines]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/machine.ts`)                                                                                                                                       |
-| Runner | `[machines]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
-| Runner | `[machines]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Autopilot's taken, and projects cloned for a pinned automation                                                                                                                  |
-| Runner | `[update]`     | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                  |
-| Runner | `[t3]`         | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                 |
-| Runner | `[logins]`     | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                  |
+| Side   | Tag           | Lines                                                                                                                                                                                                                                                                                                            |
+| ------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Board  | `[machines]`  | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                                |
+| Board  | `[machines]`  | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                                   |
+| Board  | `[machines]`  | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                             |
+| Board  | `[machines]`  | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
+| Board  | `[machines]`  | The board's settings, Autopilot's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Autopilot's settings                                                                                                                                              |
+| Both   | `[autopilot]` | Each Autopilot run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                                   |
+| Runner | `[machines]`  | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/machine.ts`)                                                                                                                            |
+| Runner | `[machines]`  | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                                  |
+| Runner | `[machines]`  | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Autopilot's taken, and projects cloned for a pinned automation                                                                                                                        |
+| Runner | `[update]`    | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                        |
+| Runner | `[t3]`        | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                       |
+| Runner | `[logins]`    | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                         |
 
 ### Identity
 
@@ -229,33 +229,33 @@ and nothing else identifies a runner: not its address, which moves, and not its 
 What a board says to a runner is under `/machine/`, apart from the board's own API. Schemas and paths are in
 `packages/contracts/src/machines.ts`.
 
-| Route                      | Token | What it does                                                                |
-| -------------------------- | ----- | --------------------------------------------------------------------------- |
-| `GET /machine/descriptor`  | no    | Who this server is. Served by a board too, to its own machine only          |
-| `POST /machine/pair`       | no    | Trades a pairing code for a token                                           |
-| `GET /machine/session`     | yes   | What the token is good for: the paired board, since when, and the descriptor |
-| `DELETE /machine/session`  | yes   | The board unpairing itself: its token stops working                         |
-| `GET /machine/status`      | yes   | Version, platform, runs in flight, logins, what a CLI session there would find, and where an update is ([below](#status-and-logins)) |
-| `POST /machine/update`     | yes   | The board asking the runner to update to a version ([below](#updates))      |
-| `POST /machine/tasks`      | yes   | The board handing a task over ([held tasks](#held-tasks))                   |
-| `DELETE /machine/tasks/:id` | yes  | The board taking a task back                                                |
-| `GET /machine/changes`     | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it |
-| `POST /machine/edits`      | yes   | An edit made on the board to a task the runner holds                        |
-| `POST /machine/replies`    | yes   | The board's answer to something the runner asked                            |
-| `POST /machine/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
-| `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
-| `PUT /machine/settings`    | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for)) |
-| `POST /machine/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
-| `PUT /machine/attachments/:id` | yes | One of a held task's pasted images                                        |
-| `POST /machine/t3`         | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine)) |
-| `POST /machine/t3/connect` | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board)) |
-| `POST /machine/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
-| `PUT /machine/autopilot`   | yes   | The board's Autopilot, for the machine's own engine ([below](#autopilot-on-the-machine)) |
-| `PUT /machine/references`  | yes   | The tasks held ones point at, as the board has them now                     |
-| `GET /machine/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
-| `PUT /machine/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
-| `GET /machine/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
-| `POST /machine/projects/:id/t3` | yes | Add the checkout to its T3 Code, unless it has a project for it already |
+| Route                           | Token | What it does                                                                                                                                                     |
+| ------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /machine/descriptor`       | no    | Who this server is. Served by a board too, to its own machine only                                                                                               |
+| `POST /machine/pair`            | no    | Trades a pairing code for a token                                                                                                                                |
+| `GET /machine/session`          | yes   | What the token is good for: the paired board, since when, and the descriptor                                                                                     |
+| `DELETE /machine/session`       | yes   | The board unpairing itself: its token stops working                                                                                                              |
+| `GET /machine/status`           | yes   | Version, platform, runs in flight, logins, what a CLI session there would find, and where an update is ([below](#status-and-logins))                             |
+| `POST /machine/update`          | yes   | The board asking the runner to update to a version ([below](#updates))                                                                                           |
+| `POST /machine/tasks`           | yes   | The board handing a task over ([held tasks](#held-tasks))                                                                                                        |
+| `DELETE /machine/tasks/:id`     | yes   | The board taking a task back                                                                                                                                     |
+| `GET /machine/changes`          | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it                                                                              |
+| `POST /machine/edits`           | yes   | An edit made on the board to a task the runner holds                                                                                                             |
+| `POST /machine/replies`         | yes   | The board's answer to something the runner asked                                                                                                                 |
+| `POST /machine/jobs`            | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
+| `GET /machine/jobs/:id`         | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going                                          |
+| `PUT /machine/settings`         | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for))                                                              |
+| `POST /machine/transcript`      | yes   | A page of the transcript of a session that ran on the machine                                                                                                    |
+| `PUT /machine/attachments/:id`  | yes   | One of a held task's pasted images                                                                                                                               |
+| `POST /machine/t3`              | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine))                                                                     |
+| `POST /machine/t3/connect`      | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))                                             |
+| `POST /machine/sessions`        | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine))                                                         |
+| `PUT /machine/autopilot`        | yes   | The board's Autopilot, for the machine's own engine ([below](#autopilot-on-the-machine))                                                                         |
+| `PUT /machine/references`       | yes   | The tasks held ones point at, as the board has them now                                                                                                          |
+| `GET /machine/projects`         | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                                                             |
+| `PUT /machine/projects/:id`     | yes   | Check a folder for a project's checkout there, and record it unless a dry run                                                                                    |
+| `GET /machine/projects/:id/t3`  | yes   | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code))                                                                                |
+| `POST /machine/projects/:id/t3` | yes   | Add the checkout to its T3 Code, unless it has a project for it already                                                                                          |
 
 ```json
 {
@@ -301,7 +301,11 @@ typed in any case with or without the dashes.
 The board sends it to `POST /machine/pair` with its own instance id and name, and gets a token back, once:
 
 ```json
-{ "token": "<token id>.<secret>", "tokenId": "MYu8FofG2L5j", "instanceId": "bf549746-…" }
+{
+  "token": "<token id>.<secret>",
+  "tokenId": "MYu8FofG2L5j",
+  "instanceId": "bf549746-…"
+}
 ```
 
 - The runner keeps the token's id and the SHA-256 of its secret (`machine_tokens`). The board keeps the token in
@@ -411,10 +415,10 @@ user is told to do is written once, where the cause is known.
 
 A machine has an ordered list of routes (`MachineRoute`), the first being the one preferred:
 
-| Kind     | What it is                                                                                         |
-| -------- | -------------------------------------------------------------------------------------------------- |
+| Kind     | What it is                                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ssh`    | `ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<runner port> <target>`: the runner stays on its own loopback and the board reaches it at a loopback port of its own |
-| `direct` | The runner's own URL: its Tailscale address or name over http, or an https URL                      |
+| `direct` | The runner's own URL: its Tailscale address or name over http, or an https URL                                                                                  |
 
 `integrations/machines/link.ts` is one machine's connection:
 
@@ -428,12 +432,12 @@ A machine has an ordered list of routes (`MachineRoute`), the first being the on
 
 What a machine's `connection` says:
 
-| Connection     | Meaning                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| `connected`    | Reachable, paired and on the board's protocol version                                         |
-| `connecting`   | No route has been tried yet                                                                   |
-| `unreachable`  | No route works now; they keep being retried. `error` is the first route's reason              |
-| `needs-update` | Reachable, on another protocol version ([below](#updates))                                    |
+| Connection     | Meaning                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| `connected`    | Reachable, paired and on the board's protocol version                                                   |
+| `connecting`   | No route has been tried yet                                                                             |
+| `unreachable`  | No route works now; they keep being retried. `error` is the first route's reason                        |
+| `needs-update` | Reachable, on another protocol version ([below](#updates))                                              |
 | `unpaired`     | Reachable, but it no longer accepts the board's token. `POST /api/machines/:id/pair {code}` pairs again |
 
 `routeStates` has each route's own state (`active`, `standby`, `connecting`, `failed` with its error and next try).
@@ -451,9 +455,17 @@ While a machine is connected the board reads `GET /machine/status` on every chec
   "runsInFlight": 0,
   "logins": [
     { "name": "claude", "state": "ok", "detail": null },
-    { "name": "codex", "state": "missing", "detail": "`codex` isn't on the runner's PATH." },
+    {
+      "name": "codex",
+      "state": "missing",
+      "detail": "`codex` isn't on the runner's PATH."
+    },
     { "name": "gh", "state": "ok", "detail": null },
-    { "name": "git", "state": "logged-out", "detail": "git has no way to push to GitHub. Run `gh auth setup-git` on the machine, or add an SSH key to GitHub." }
+    {
+      "name": "git",
+      "state": "logged-out",
+      "detail": "git has no way to push to GitHub. Run `gh auth setup-git` on the machine, or add an SSH key to GitHub."
+    }
   ],
   "update": { "state": "idle", "targetVersion": null, "error": null },
   "selfUpdate": true,
@@ -471,11 +483,28 @@ While a machine is connected the board reads `GET /machine/status` on every chec
   ],
   "os": { "id": "arch", "name": "Arch Linux", "packageManager": "pacman" },
   "readiness": [
-    { "id": "tmux", "group": "cli", "state": "missing", "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.", "fix": { "command": "sudo pacman -S tmux", "where": "machine" } },
-    { "id": "cli:claude-code", "group": "cli", "state": "ok", "detail": null, "fix": null }
+    {
+      "id": "tmux",
+      "group": "cli",
+      "state": "missing",
+      "detail": "CLI sessions run in tmux there, so they keep going when the terminal closes.",
+      "fix": { "command": "sudo pacman -S tmux", "where": "machine" }
+    },
+    {
+      "id": "cli:claude-code",
+      "group": "cli",
+      "state": "ok",
+      "detail": null,
+      "fix": null
+    }
   ],
   "checkouts": [
-    { "projectId": "<the board's id>", "title": "aboard", "path": "~/Projects/aboard", "state": "ready" }
+    {
+      "projectId": "<the board's id>",
+      "title": "aboard",
+      "path": "~/Projects/aboard",
+      "state": "ready"
+    }
   ]
 }
 ```
@@ -483,11 +512,11 @@ While a machine is connected the board reads `GET /machine/status` on every chec
 A runner needs its own logins; the board only reports what is missing. `integrations/machines/logins.ts` checks
 them on the runner, with the service's `PATH`, at most once a minute:
 
-| Login    | How it is checked                                                                               |
-| -------- | ----------------------------------------------------------------------------------------------- |
-| `claude` | `claude auth status` exits 0                                                                    |
-| `codex`  | `codex login status` exits 0                                                                    |
-| `gh`     | `gh auth status` exits 0                                                                        |
+| Login    | How it is checked                                                                                                                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude` | `claude auth status` exits 0                                                                                                                                                                                   |
+| `codex`  | `codex login status` exits 0                                                                                                                                                                                   |
+| `gh`     | `gh auth status` exits 0                                                                                                                                                                                       |
 | `git`    | git has a credential helper (gh's counts only while gh is logged in), or `ssh -T git@github.com` is greeted; replaced on the card by [each project's push](#pushing-from-each-project) once there are projects |
 
 Each is `ok`, `logged-out`, `missing` (not on the `PATH`) or `unknown` (the check didn't finish), with a sentence
@@ -535,10 +564,10 @@ A machine runs three kinds of work, and each needs different things there. The c
 (`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: a tile per kind,
 then only what needs the user, each with the command that fixes it, and every check behind **Show all checks**.
 
-| Kind            | Unlocked by                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| Headless runs   | Each provider's login, `gh`, and git push per project ([above](#status-and-logins))               |
-| T3 Code threads | The machine's T3 Code connected, with a token that allows starting threads                        |
+| Kind            | Unlocked by                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| Headless runs   | Each provider's login, `gh`, and git push per project ([above](#status-and-logins))                 |
+| T3 Code threads | The machine's T3 Code connected, with a token that allows starting threads                          |
 | CLI sessions    | The board's ssh key login on the way in for terminals, `tmux`, and each CLI on a login shell's PATH |
 
 `machineReadiness` (`packages/contracts/src/machineReadiness.ts`) builds the groups from what the machine reported and
@@ -597,7 +626,7 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
   (`GIT_TERMINAL_PROMPT=0`, `DEBIAN_FRONTEND=noninteractive`, `SUDO_ASKPASS=/bin/false`, Homebrew's auto-update off).
   Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`: `command -v
-  tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
+tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with the end
   of the output, secrets taken out.
 - **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
   the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
@@ -788,13 +817,13 @@ On a runner, every write that touches a held task appends one entry to `change_l
 (`core.beforeCommit`, `services/workingCopies.ts` `logChanges`), so a change and its entry are one transaction. An
 entry is **the task's whole state after the change**, plus the activity entries the change wrote:
 
-| Kind       | When                                           | Carries                                                    |
-| ---------- | ---------------------------------------------- | ---------------------------------------------------------- |
-| `state`    | A held task changed                            | The state, the new activity, and what its sessions and runs there have used |
-| `created`  | A task was made on the runner                  | Its identity, project and references too; it is held at once |
-| `released` | The board took the task back                   | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
-| `run`      | A run of the machine's own Autopilot was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
-| `notice`   | A notification was raised on the runner (format 2) | Its kind, task, title, body and dedupe key          |
+| Kind       | When                                                        | Carries                                                                                                                                                               |
+| ---------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`    | A held task changed                                         | The state, the new activity, and what its sessions and runs there have used                                                                                           |
+| `created`  | A task was made on the runner                               | Its identity, project and references too; it is held at once                                                                                                          |
+| `released` | The board took the task back                                | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
+| `run`      | A run of the machine's own Autopilot was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task                                                                     |
+| `notice`   | A notification was raised on the runner (format 2)          | Its kind, task, title, body and dedupe key                                                                                                                            |
 
 A write that changed nothing logs nothing (the state last logged is kept beside the copy). Entry ids are the
 runner's own counter. `epoch` names the log: a random id made with the runner's database, so a board can tell a
@@ -979,6 +1008,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
   planned is the one way it goes to a machine: a thread or session from the hand-off window runs on this machine, so the
   window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
   threads and sessions start there ([interactive work](#interactive-work)).
+
 - **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session
   started from the hand-off window, or a custom hand-off, on a **Backlog** task no machine holds that resolves to a
   machine hands the task there first (`integrations/machines/launchOn.ts`, around `startT3Thread`, `startSession` and
@@ -1171,11 +1201,11 @@ records it with its copy of the project (`copied_projects.checkout`, as resolved
 truth; the board keeps what the runner last reported in memory, from `checkouts` in `/machine/status`, beside
 `pushes`, so it is in no backup.
 
-| State        | Means                                                                                        |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| `ready`      | The folder the user chose is there                                                            |
-| `missing`    | It was chosen and isn't there any more                                                        |
-| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019             |
+| State        | Means                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `ready`      | The folder the user chose is there                                                             |
+| `missing`    | It was chosen and isn't there any more                                                         |
+| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019               |
 | `unknown`    | The board's only: not heard from the machine since it started, or a runner without `checkouts` |
 
 **Setting one up** (`integrations/machines/projects.ts` on the board, `projectFolders.ts` on the runner):
@@ -1238,16 +1268,16 @@ repository and the board then runs on every machine the project is set up on, wi
 
 **A check** (`ProjectCheck` in `packages/contracts/src/projectChecks.ts`) is typed, never a command line:
 
-| Field                  | Means                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `label`                | What it checks, in a few words ("pnpm 11")                                                  |
-| `program`              | A bare name on the PATH (`CHECK_PROGRAM`): no folder, so nothing from the checkout runs      |
-| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ + , -`, so no path)    |
-| `expect.exitCode`      | The exit code it must end with                                                              |
-| `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none         |
-| `expect.stdoutMatches` | A regular expression what it printed must match (stdout, else stderr); null for none        |
-| `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it    |
-| `accepted`             | False for the agent's drafts, which never run                                               |
+| Field                  | Means                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `label`                | What it checks, in a few words ("pnpm 11")                                                |
+| `program`              | A bare name on the PATH (`CHECK_PROGRAM`): no folder, so nothing from the checkout runs   |
+| `args`                 | Up to 8 plain arguments (`CHECK_ARG`: letters, digits and `. _ : = @ + , -`, so no path)  |
+| `expect.exitCode`      | The exit code it must end with                                                            |
+| `expect.minVersion`    | The lowest version the first `x.y.z` it prints may be ("24", "11.2"); null for none       |
+| `expect.stdoutMatches` | A regular expression what it printed must match (stdout, else stderr); null for none      |
+| `fix`                  | Text the user copies to fix it, shown only while it doesn't pass; the board never runs it |
+| `accepted`             | False for the agent's drafts, which never run                                             |
 
 Beyond its shape, a check **only asks a tool for its version or a package manager for one setting** (`checkRefusal`,
 an allowlist by program and arguments): `<program> --version` or `-version`, `<program> version` for `go`, `docker`,
@@ -1308,12 +1338,12 @@ checklist was proposed from, the view says it may be out of date (`stale`). Only
 what Regenerate reads, so Regenerate clears it; a machine's checkout on another branch is that machine's business.
 Nothing proposes checks again by itself.
 
-| Route                                       | Does                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------ |
+| Route                                       | Does                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `GET /api/projects/:id/checklist`           | `ProjectChecklistView`: the checklist, the agent's run, `stale`, each machine's rows |
-| `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new |
-| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                     |
-| `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                             |
+| `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new     |
+| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                                |
+| `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                                         |
 
 `GET /api/machines/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
@@ -1374,11 +1404,11 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
   before anything is sent, with "update it first". The board's own review watchdog keeps looking after such a
   machine's tasks.
 
-| Kind     | What runs                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| `run`    | A headless agent run: the `RunnerRequest` the board's runner would have taken                      |
-| `shell`  | A custom automation's command, in the project's folder on the machine                              |
-| `script` | A custom automation's script, the same way                                                         |
+| Kind     | What runs                                                                     |
+| -------- | ----------------------------------------------------------------------------- |
+| `run`    | A headless agent run: the `RunnerRequest` the board's runner would have taken |
+| `shell`  | A custom automation's command, in the project's folder on the machine         |
+| `script` | A custom automation's script, the same way                                    |
 
 #### Jobs without a task
 
@@ -1402,7 +1432,7 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
   it runs in, a zod schema of its arguments, its longest run) is shared: the board checks the arguments before
   sending, the runner again before running. A feature that needs one adds its spec and what it does.
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
-  "project", projectId}` (the board's id) runs in the project's folder on the machine
+"project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no copy of, or one with no repository there, is refused with a
   CONFLICT saying so.
 - **Timeout and cancel.** Each job runs for at most the shorter of what the board asks and its spec's time (an hour
@@ -1435,13 +1465,13 @@ A job that is gone from the runner's memory (the runner restarted or updated sin
 kept are out) is answered from the runner's record of the run (`autopilot.adopted`, the row `runnerWork` keeps under
 the board's id):
 
-| On the runner                                    | It answers                                   | The board's run                                       |
-| ------------------------------------------------ | -------------------------------------------- | ----------------------------------------------------- |
-| The job, going or ended                          | The job                                      | Ends as below                                         |
-| A finished record, no job                        | `done` or `failed`, from the record          | Ends as below                                         |
-| A record its own restart failed (or still going) | `failed`: "<machine> restarted while this run was going, so it was cut short" | Failed and flagged |
-| No record                                        | `unknown` with `started: false`              | Nothing ran: retired as a hand retry, no flag         |
-| (an older runner) nothing                        | a plain `unknown`                            | Failed and flagged: it may have run                   |
+| On the runner                                    | It answers                                                                    | The board's run                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------- |
+| The job, going or ended                          | The job                                                                       | Ends as below                                 |
+| A finished record, no job                        | `done` or `failed`, from the record                                           | Ends as below                                 |
+| A record its own restart failed (or still going) | `failed`: "<machine> restarted while this run was going, so it was cut short" | Failed and flagged                            |
+| No record                                        | `unknown` with `started: false`                                               | Nothing ran: retired as a hand retry, no flag |
+| (an older runner) nothing                        | a plain `unknown`                                                             | Failed and flagged: it may have run           |
 
 A run that never started is retired (`autopilot.retireUnstarted`, key `retried:<id>:<key>`), so the engine starts the
 work again; unless a restart already cut the same work short, when it is flagged, as `recover` does. A machine that
@@ -1456,11 +1486,11 @@ the run ends through `autopilot.finish` and the engine's `runEnded` listener, an
 The automation's `act`, which would have judged the answer, is gone after a restart, so each automation says how a
 re-attached run that ended well ends (`afterRestart` on `Automation`):
 
-| `afterRestart`  | Automations                                        | A job that ended well                                    |
-| --------------- | -------------------------------------------------- | -------------------------------------------------------- |
-| a function      | Start planned                                      | Succeeded, or failed and flagged if the task is still in Planned |
-| `finish`        | A custom automation that starts an agent           | Succeeded, with what the job recorded                    |
-| `flag` (default)| Everything else                                    | Failed and flagged: "It finished on <machine>, but what it answered wasn't acted on" |
+| `afterRestart`   | Automations                              | A job that ended well                                                                |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| a function       | Start planned                            | Succeeded, or failed and flagged if the task is still in Planned                     |
+| `finish`         | A custom automation that starts an agent | Succeeded, with what the job recorded                                                |
+| `flag` (default) | Everything else                          | Failed and flagged: "It finished on <machine>, but what it answered wasn't acted on" |
 
 A job that failed fails the run and flags it, whatever the automation. In practice only Start planned lands here:
 a machine that runs Autopilot runs every other automation on the tasks it holds itself
@@ -1555,11 +1585,11 @@ There is no age limit: a run job is answered from the runner's record of the run
 A session's files are on the machine it ran on. A link made there says so: `ref.machine` is the runner's instance
 id and name, set by the runner's run and by `link` on a runner's MCP.
 
-| What                | Where it is read                         | How the board gets it                                          |
-| ------------------- | ---------------------------------------- | -------------------------------------------------------------- |
-| Status and title    | The runner's session poll, which runs with no browser connected | In the task's state: `links[].snapshot`       |
-| Token usage         | The runner's usage readers and its runs' own output | Beside the state in each entry: `usage`, the task's rows whole |
-| Transcript          | On the runner, by session id and folder  | `POST /machine/transcript`, when `get_session_transcript` asks |
+| What             | Where it is read                                                | How the board gets it                                          |
+| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------- |
+| Status and title | The runner's session poll, which runs with no browser connected | In the task's state: `links[].snapshot`                        |
+| Token usage      | The runner's usage readers and its runs' own output             | Beside the state in each entry: `usage`, the task's rows whole |
+| Transcript       | On the runner, by session id and folder                         | `POST /machine/transcript`, when `get_session_transcript` asks |
 
 The board never reads or polls a session whose link names another machine, and opens it there over ssh
 ([terminals](#terminals-on-the-machine)). A T3 Code thread started on the machine is the same: `ref.machine` on the
@@ -1700,14 +1730,14 @@ shows in the user's T3 app like any thread there, when all of these hold, checke
 
 Otherwise the run goes headless and its detail's first line says why, above what the run records itself:
 
-| Detail                                                                                              | When                                  |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Ran headless on engine: its T3 Code isn't connected.                                                | No token                              |
-| Ran headless on engine: T3 Code isn't running there.                                                | Not found, or not answering           |
-| Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
-| Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
-| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
-| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
+| Detail                                                                                                                                                     | When                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Ran headless on engine: its T3 Code isn't connected.                                                                                                       | No token                                                                                        |
+| Ran headless on engine: T3 Code isn't running there.                                                                                                       | Not found, or not answering                                                                     |
+| Ran headless on engine: its T3 Code connection can only read, so it can't start threads.                                                                   | A read-only pairing                                                                             |
+| Ran headless on engine: its T3 Code refused the connection (…).                                                                                            | A token T3 refuses                                                                              |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects.                                             | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint                                       |
 
 A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
 may not run T3 Code there at all and the work still gets done. A run that can only be headless (read-only, with tools
@@ -1789,12 +1819,12 @@ connected.
 On the board, `withMachineThreads` (`integrations/machines/remoteT3.ts`) wraps its T3 integration, so everything that
 acts on a task's thread reaches the right T3 Code without knowing there is a machine:
 
-| On the board                                              | For a held task                                                             |
-| --------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The launch dialog's options, starting from it             | `POST /machine/t3 {op: "options" \| "start"}`; the dialog's images are sent first, as the task's, and claimed here once it starts |
-| A custom hand-off's thread (`launchTaskThread`)           | `{op: "launch"}`                                                            |
-| Messaging a thread with `ref.machine` (nudges, the review loop, `message_task_thread`) | `{op: "message", linkId}` to the machine that holds the task |
-| A thread's workspace, retrying its preparation            | Not known here: none, and "retry it there"                                  |
+| On the board                                                                           | For a held task                                                                                                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The launch dialog's options, starting from it                                          | `POST /machine/t3 {op: "options" \| "start"}`; the dialog's images are sent first, as the task's, and claimed here once it starts |
+| A custom hand-off's thread (`launchTaskThread`)                                        | `{op: "launch"}`                                                                                                                  |
+| Messaging a thread with `ref.machine` (nudges, the review loop, `message_task_thread`) | `{op: "message", linkId}` to the machine that holds the task                                                                      |
+| A thread's workspace, retrying its preparation                                         | Not known here: none, and "retry it there"                                                                                        |
 
 After a start the board reads the machine's log at once (`pump`), so the link is on the board when the dialog's call
 returns. A refusal comes back as the machine's own sentence, prefixed "On devbox:". The board's own T3 poll skips
@@ -1811,12 +1841,12 @@ the field shows, an info hover by the part's title gives the steps: the desktop 
 (often an SSH one, with no T3 app installed there), `t3 auth pairing create` on the machine as the alternative, and
 `t3 service install` to keep a server running once the app that started it over SSH disconnects.
 
-| State           | When                                                                           |
-| --------------- | ------------------------------------------------------------------------------ |
-| `connected`     | A token that works and allows starting threads, or isn't known not to         |
-| `read-only`     | A token that works but can't start threads                                     |
-| `not-connected` | No token                                                                       |
-| `not-running`   | T3 Code isn't found on the machine, or doesn't answer (its sentence is in `detail`) |
+| State           | When                                                                                           |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `connected`     | A token that works and allows starting threads, or isn't known not to                          |
+| `read-only`     | A token that works but can't start threads                                                     |
+| `not-connected` | No token                                                                                       |
+| `not-running`   | T3 Code isn't found on the machine, or doesn't answer (its sentence is in `detail`)            |
 | `error`         | T3 Code refuses the token (expired or revoked, or too few scopes); its sentence is in `detail` |
 
 **Connect** posts to `POST /api/machines/:id/t3/connect`, which `machines.connectT3` sends straight to the machine
@@ -1855,12 +1885,12 @@ one only when the user asks (`integrations/machines/t3Projects.ts`):
 Nothing else matches, so a project is never made twice. Choosing another folder for the checkout forgets the stored
 match.
 
-| State           | Means                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------- |
-| `in-t3`         | Found, with the T3 project's title and folder, and whether by folder or by repository       |
-| `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                    |
-| `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                         |
-| `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
+| State           | Means                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `in-t3`         | Found, with the T3 project's title and folder, and whether by folder or by repository          |
+| `not-in-t3`     | None; `canAdd` unless the connection is read-only (its `detail` says so)                       |
+| `gone`          | The stored one isn't in T3 Code any more (removed there); Add again                            |
+| `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told     |
 | `unavailable`   | The board can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
 
 `GET /machine/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
@@ -1913,14 +1943,14 @@ linked on the machine yet
 Agents on a runner call `127.0.0.1` as on a board, and get the same tools. `mcp/runnerTools.ts` looks at each call
 first:
 
-| The call                                                          | What happens                                                    |
-| ----------------------------------------------------------------- | --------------------------------------------------------------- |
-| Reads or changes a task the machine holds                         | Runs here: the copy is the newest there is                      |
-| Reads something else (`RUNNER_READ_TOOLS`: a task not held, a list, an overview) | Passed to the board, and its answer returned     |
-| The same while the board can't be reached                         | A task not held: an error saying so. A list: only what is held here, and a line saying that |
-| Changes a task the machine doesn't hold                           | Refused: it is changed on the board                             |
-| `add_to_backlog`, `create_task`                                   | Runs here; the task is held by this machine from the start      |
-| `create_epic`, merging, threads, Autopilot, suggestions, transcripts | Refused: those are the board's                               |
+| The call                                                                         | What happens                                                                                |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Reads or changes a task the machine holds                                        | Runs here: the copy is the newest there is                                                  |
+| Reads something else (`RUNNER_READ_TOOLS`: a task not held, a list, an overview) | Passed to the board, and its answer returned                                                |
+| The same while the board can't be reached                                        | A task not held: an error saying so. A list: only what is held here, and a line saying that |
+| Changes a task the machine doesn't hold                                          | Refused: it is changed on the board                                                         |
+| `add_to_backlog`, `create_task`                                                  | Runs here; the task is held by this machine from the start                                  |
+| `create_epic`, merging, threads, Autopilot, suggestions, transcripts             | Refused: those are the board's                                                              |
 
 A folder in a call passed on (`workspacePath`) is replaced by the board's id for that project. The board runs only
 the read tools for a machine (`createMachineToolCaller`), through its own `/mcp` endpoint, so the answer is the one
@@ -1992,14 +2022,14 @@ The desktop tray's **Run tasks for another board…** opens that row ([desktop](
 opened there for a held task uses whatever the user's MCP config names. So the board's `/mcp` looks at each tool call
 first (`routeMcpCall` in `http/hostedForward.ts`) and hands it to the runner over loopback when it names:
 
-| What the call names                                                        | Goes to                                |
-| -------------------------------------------------------------------------- | -------------------------------------- |
-| A folder (`workspacePath`, a session's `cwd`) in the runner's data dir, or a worktree of one of its clones wherever it is (T3 Code makes a thread's in its own folder) | The runner, whatever else it names |
-| A task (`task`, `epic`, `tasks`) only the runner has, held or one it refers to | The runner                         |
-| A task number both have, whether the runner holds its task or only refers to it | Refused, with both tasks' titles and ids |
-| Tasks of both boards                                                       | Refused: one call per board            |
-| A `projectId` only the runner has                                          | The runner                             |
-| Anything else (a list, an overview, a task only the board has)             | The board                              |
+| What the call names                                                                                                                                                    | Goes to                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| A folder (`workspacePath`, a session's `cwd`) in the runner's data dir, or a worktree of one of its clones wherever it is (T3 Code makes a thread's in its own folder) | The runner, whatever else it names       |
+| A task (`task`, `epic`, `tasks`) only the runner has, held or one it refers to                                                                                         | The runner                               |
+| A task number both have, whether the runner holds its task or only refers to it                                                                                        | Refused, with both tasks' titles and ids |
+| Tasks of both boards                                                                                                                                                   | Refused: one call per board              |
+| A `projectId` only the runner has                                                                                                                                      | The runner                               |
+| Anything else (a list, an overview, a task only the board has)                                                                                                         | The board                                |
 
 The runner then treats the call as one from an agent on it ([tools on a machine](#tools-on-a-machine)), so a read of
 a task it doesn't hold is passed to its board. While the runner runs, the board's server instructions end with
@@ -2136,123 +2166,123 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 ## Alternatives considered
 
-| Option                                   | Why not chosen                                                                       |
-| ---------------------------------------- | ------------------------------------------------------------------------------------ |
-| Cloning each project on demand into the runner's data dir | The user didn't choose the folder or know of it, and T3 Code there never saw it as their project (ADR 0019) |
-| Adopting a runner's old `repos/*` clones as its checkouts | Folders the user never picked; the user chose a clean start (ADR 0019) |
-| Publish the server to npm                | Needs Node 24 and npm on the machine, and a global install per user                  |
-| A single executable (Node SEA)           | Needs a build per platform on its own runner, and `migrations/` as embedded assets   |
-| Run the server from the desktop app      | Electron's run-as-node fuse is off, and a headless server has no display for Electron |
-| A system-wide systemd unit               | Needs root, and runs as a user who has none of the agent logins                      |
-| The shared `brandEnv("TOKEN")` for boards too | One secret for local agents and remote boards: it can't be revoked for one, and agents reading untrusted text would hold the board's way in |
-| SSH tunnels only, keeping the server loopback-only | Tailscale is a route from the start, and a tunnel dies with the session that opened it |
-| Mutual TLS between board and runner      | Certificates to issue, renew and trust on machines nobody administers; the transports in use already encrypt |
-| Binding to the Tailscale address only    | It doesn't exist until Tailscale is up, so a runner started at boot would fail; the peer filter gives the same reach |
-| Copying the tarball from the board over SSH | The board would need every platform's tarball, 45 MB each; the machine has to reach GitHub for updates anyway |
-| The board sends the checksum with the update request | The board would have to fetch the checksums for the runner's platform first, and it adds no trust: same source |
-| Rolling back when the new release fails to start | Needs a launcher that outlives the server and a database snapshot, as T3 Code's has; the previous release stays on disk for now |
-| Replaying operations (the service call and its arguments) on the board | Rules run on both sides, and ids and times differ between them; a state is the same wherever it is written |
-| The board proxying every edit to the machine and waiting | A card that can't be touched while its machine is off; the service layer would have to become asynchronous |
-| A WebSocket or SSE stream from the runner | A second kind of connection to authenticate, time out and keep alive, for a latency a long poll already gives |
-| The runner calling the board | The board would need an address the runner can reach and a credential for it; it has neither |
-| A run's progress as log entries | The log is a task's state; a run that fails before touching the task has none to write, and a run is the board's record, not the task's |
-| Syncing every setting to the runner | Most are about the board's own machine (terminal, CLI paths, backup); only what work on a task reads is sent |
-| Renumbering a machine's tasks when the board sees them | A number in a commit, a branch or a note would point at another task |
-| The board's engine starting runs on the machine (jobs) for every automation | Nothing would start while the board is off, which is when chains matter |
-| Syncing only the switches a held task needs | A task handed over later, or a scheduled automation pinned there, would find none until the next sync |
-| Runs as part of the task's state | A task-less run (a pinned automation) has no task, and a run's every update would rewrite the task |
-| The runner pausing automations by itself | The user couldn't resume it from the board, and the board wouldn't show it |
-| A runner role inside the board's own services, one database for both | Every query would need to tell the two boards' rows apart, and one missed would show another board's task here |
-| A second runner program (the release's tarball) beside the desktop app | A second updater, service and version to keep in step on a machine already running the app |
-| Routing an agent by the MCP session it opened | The endpoint is stateless, and a T3 Code thread or a CLI session gives no hint of whose task it is beyond what it names |
-| One limit on wrong pairing codes for everyone | Any machine that could reach the runner could keep pairing refused by sending wrong codes |
+| Option                                                                      | Why not chosen                                                                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloning each project on demand into the runner's data dir                   | The user didn't choose the folder or know of it, and T3 Code there never saw it as their project (ADR 0019)                                 |
+| Adopting a runner's old `repos/*` clones as its checkouts                   | Folders the user never picked; the user chose a clean start (ADR 0019)                                                                      |
+| Publish the server to npm                                                   | Needs Node 24 and npm on the machine, and a global install per user                                                                         |
+| A single executable (Node SEA)                                              | Needs a build per platform on its own runner, and `migrations/` as embedded assets                                                          |
+| Run the server from the desktop app                                         | Electron's run-as-node fuse is off, and a headless server has no display for Electron                                                       |
+| A system-wide systemd unit                                                  | Needs root, and runs as a user who has none of the agent logins                                                                             |
+| The shared `brandEnv("TOKEN")` for boards too                               | One secret for local agents and remote boards: it can't be revoked for one, and agents reading untrusted text would hold the board's way in |
+| SSH tunnels only, keeping the server loopback-only                          | Tailscale is a route from the start, and a tunnel dies with the session that opened it                                                      |
+| Mutual TLS between board and runner                                         | Certificates to issue, renew and trust on machines nobody administers; the transports in use already encrypt                                |
+| Binding to the Tailscale address only                                       | It doesn't exist until Tailscale is up, so a runner started at boot would fail; the peer filter gives the same reach                        |
+| Copying the tarball from the board over SSH                                 | The board would need every platform's tarball, 45 MB each; the machine has to reach GitHub for updates anyway                               |
+| The board sends the checksum with the update request                        | The board would have to fetch the checksums for the runner's platform first, and it adds no trust: same source                              |
+| Rolling back when the new release fails to start                            | Needs a launcher that outlives the server and a database snapshot, as T3 Code's has; the previous release stays on disk for now             |
+| Replaying operations (the service call and its arguments) on the board      | Rules run on both sides, and ids and times differ between them; a state is the same wherever it is written                                  |
+| The board proxying every edit to the machine and waiting                    | A card that can't be touched while its machine is off; the service layer would have to become asynchronous                                  |
+| A WebSocket or SSE stream from the runner                                   | A second kind of connection to authenticate, time out and keep alive, for a latency a long poll already gives                               |
+| The runner calling the board                                                | The board would need an address the runner can reach and a credential for it; it has neither                                                |
+| A run's progress as log entries                                             | The log is a task's state; a run that fails before touching the task has none to write, and a run is the board's record, not the task's     |
+| Syncing every setting to the runner                                         | Most are about the board's own machine (terminal, CLI paths, backup); only what work on a task reads is sent                                |
+| Renumbering a machine's tasks when the board sees them                      | A number in a commit, a branch or a note would point at another task                                                                        |
+| The board's engine starting runs on the machine (jobs) for every automation | Nothing would start while the board is off, which is when chains matter                                                                     |
+| Syncing only the switches a held task needs                                 | A task handed over later, or a scheduled automation pinned there, would find none until the next sync                                       |
+| Runs as part of the task's state                                            | A task-less run (a pinned automation) has no task, and a run's every update would rewrite the task                                          |
+| The runner pausing automations by itself                                    | The user couldn't resume it from the board, and the board wouldn't show it                                                                  |
+| A runner role inside the board's own services, one database for both        | Every query would need to tell the two boards' rows apart, and one missed would show another board's task here                              |
+| A second runner program (the release's tarball) beside the desktop app      | A second updater, service and version to keep in step on a machine already running the app                                                  |
+| Routing an agent by the MCP session it opened                               | The endpoint is stateless, and a T3 Code thread or a CLI session gives no hint of whose task it is beyond what it names                     |
+| One limit on wrong pairing codes for everyone                               | Any machine that could reach the runner could keep pairing refused by sending wrong codes                                                   |
 
 ## Code map
 
-| File                                    | What it does                                                         |
-| --------------------------------------- | -------------------------------------------------------------------- |
-| `apps/server/src/main.ts`               | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`   |
-| `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
-| `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
-| `apps/server/src/app.ts`                | `/api/health` with the role                                           |
-| `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`                              |
-| `packages/contracts/src/machines.ts`    | The machine API's schemas, paths and `MACHINE_PROTOCOL_VERSION`       |
-| `apps/server/src/http/routes/machine.ts` | The descriptor, the pairing exchange and the session                 |
-| `apps/server/src/http/guard.ts`         | The machine API's rules and the peer check                            |
-| `apps/server/src/http/addresses.ts`     | Loopback, tailnet, private or public; which connections a runner serves |
-| `apps/server/src/services/machineAuth.ts` | Pairing codes and tokens on the runner                              |
-| `apps/server/src/pairCli.ts`            | `pair`, `pair list`, `pair revoke`                                    |
-| `apps/server/src/integrations/machineClient.ts` | The board's client: address rule, id and protocol checks, no redirects |
-| `apps/server/src/integrations/machineSecrets.ts` | The board's tokens file                                       |
-| `apps/server/src/service/definitions.ts` | The systemd unit and launchd plist                                   |
-| `packages/contracts/src/runnerInstall.ts` | The release's file names and URL, and the install script            |
-| `apps/server/src/services/machines.ts`  | The machines a board is connected to, as stored; prefixes            |
-| `apps/server/src/integrations/machines/index.ts` | Connecting, the install job, one link per machine, status and update requests |
-| `apps/server/src/integrations/machines/bootstrap.ts` | The install over SSH and what it prints                  |
-| `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
-| `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
-| `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
-| `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer` |
-| `packages/contracts/src/machineFixes.ts` | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API |
-| `apps/server/src/integrations/machines/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
-| `apps/server/src/integrations/machines/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
-| `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
-| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
-| `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
-| `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
-| `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
-| `packages/contracts/src/workingCopies.ts` | The log entry formats, `readChangeLogEntry`, and what a board and a runner exchange about a held task |
-| `packages/contracts/src/taskNumbers.ts` | `taskLabel`, `parseTaskNumberRef`: a number with a machine's prefix  |
-| `apps/server/src/services/workingCopies.ts` | A runner's working copies and change log: taking a task, logging, releasing, applying the board's edits |
-| `apps/server/src/services/holds.ts`     | A board's holds: preparing a hand-over, applying log entries, settling edits |
-| `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
-| `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
-| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
-| `apps/server/src/integrations/machines/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
-| `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
-| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
-| `apps/server/src/integrations/machines/checkouts.ts` | A board's own runner's clones of the board's projects      |
-| `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
-| `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
-| `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
-| `packages/contracts/src/projectChecks.ts` | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the board's view |
-| `apps/server/src/integrations/projectChecklist.ts` | The agent that proposes a project's checks from its repository |
-| `apps/server/src/integrations/machines/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
-| `apps/server/src/integrations/stackFingerprint.ts` | What a checklist was made from: lockfiles, version files, CI workflows |
-| `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks |
-| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
-| `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
-| `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
-| `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
-| `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
-| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
-| `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
-| `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
-| `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
-| `apps/server/src/integrations/machines/t3Projects.ts` | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code)) |
-| `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: ssh route, tmux script, quoting, preflight (tested) |
-| `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
-| `apps/server/src/integrations/machines/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
-| `packages/contracts/src/machineAutopilot.ts` | What a board sends a machine of its Autopilot, limits, the settings page's view of each machine |
-| `apps/server/src/autopilot/placement.ts` | Which engine acts on which candidate: the board's or a machine's            |
-| `apps/server/src/integrations/machines/autopilotSync.ts` | The board sending its Autopilot to each machine, and what each has taken |
-| `apps/server/src/services/runnerAutopilot.ts` | A runner taking the board's Autopilot as its own                   |
-| `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`                              |
-| `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `PUT …/run-on` |
-| `packages/contracts/src/runOn.ts`       | `RUN_HERE`, `resolveRunOn`, `runOnLocked`                             |
-| `apps/server/src/services/runOn.ts`     | `taskRunsOn`: where a task runs, read on the server                   |
-| `apps/server/src/integrations/machines/startOn.ts` | Handing a task to its machine when Start planned starts it  |
-| `apps/server/src/integrations/machines/launchOn.ts` | Handing a Backlog task to its machine when a session starts on it (ADR 0020) |
-| `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts` | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks |
-| `apps/web/src/components/settings/ProjectRunOnRow.tsx` | Project settings › Runs on                               |
-| `apps/server/src/test/boardAndRunner.ts` | A paired board and runner for tests, with a link that can be cut    |
-| `apps/web/src/components/settings/machines/` | The Machines section (with its T3 Code part, `t3Line`), the add dialog and their logic |
-| `apps/web/src/state/machines.ts`        | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view |
-| `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts` | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code |
-| `apps/server/scripts/bundle.ts`         | The bundle, then the tarballs with `--tarballs`                       |
-| `apps/server/scripts/tarball.ts`        | The pinned Node, the launcher, the tarballs and their checksums       |
-| `apps/server/scripts/sandbox.ts`        | `--runner`; the board's free `brandEnv("RUNNER_PORT")`                |
-| `apps/server/src/hostedRunner.ts`       | A board's own runner: starting it, its status and pairing, which store a call belongs to |
-| `apps/server/src/http/hostedForward.ts` | Handing the board's MCP and REST calls about the hosted runner's tasks to it |
-| `apps/web/src/components/settings/machines/HostedRunnerSection.tsx`, `hostedRunner.logic.ts` | Settings' This machine |
-| `.github/workflows/release.yml`         | The `server` job                                                      |
+| File                                                                                         | What it does                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/main.ts`                                                                    | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`                                                                                                                                                                |
+| `apps/server/src/logging.ts`                                                                 | The log stamp, the hosted runner's `[runner]` scope, `scrub`                                                                                                                                                                       |
+| `apps/server/src/config.ts`                                                                  | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                                                                                                   |
+| `apps/server/src/app.ts`                                                                     | `/api/health` with the role                                                                                                                                                                                                        |
+| `apps/server/src/service/cli.ts`                                                             | `service install`, `uninstall`, `status`                                                                                                                                                                                           |
+| `packages/contracts/src/machines.ts`                                                         | The machine API's schemas, paths and `MACHINE_PROTOCOL_VERSION`                                                                                                                                                                    |
+| `apps/server/src/http/routes/machine.ts`                                                     | The descriptor, the pairing exchange and the session                                                                                                                                                                               |
+| `apps/server/src/http/guard.ts`                                                              | The machine API's rules and the peer check                                                                                                                                                                                         |
+| `apps/server/src/http/addresses.ts`                                                          | Loopback, tailnet, private or public; which connections a runner serves                                                                                                                                                            |
+| `apps/server/src/services/machineAuth.ts`                                                    | Pairing codes and tokens on the runner                                                                                                                                                                                             |
+| `apps/server/src/pairCli.ts`                                                                 | `pair`, `pair list`, `pair revoke`                                                                                                                                                                                                 |
+| `apps/server/src/integrations/machineClient.ts`                                              | The board's client: address rule, id and protocol checks, no redirects                                                                                                                                                             |
+| `apps/server/src/integrations/machineSecrets.ts`                                             | The board's tokens file                                                                                                                                                                                                            |
+| `apps/server/src/service/definitions.ts`                                                     | The systemd unit and launchd plist                                                                                                                                                                                                 |
+| `packages/contracts/src/runnerInstall.ts`                                                    | The release's file names and URL, and the install script                                                                                                                                                                           |
+| `apps/server/src/services/machines.ts`                                                       | The machines a board is connected to, as stored; prefixes                                                                                                                                                                          |
+| `apps/server/src/integrations/machines/index.ts`                                             | Connecting, the install job, one link per machine, status and update requests                                                                                                                                                      |
+| `apps/server/src/integrations/machines/bootstrap.ts`                                         | The install over SSH and what it prints                                                                                                                                                                                            |
+| `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts`                                  | `ssh`'s arguments and failures; opening a route                                                                                                                                                                                    |
+| `apps/server/src/integrations/machines/link.ts`                                              | Route order, waits and moving back                                                                                                                                                                                                 |
+| `apps/server/src/integrations/machines/logins.ts`                                            | The runner's login checks                                                                                                                                                                                                          |
+| `packages/contracts/src/machineReadiness.ts`                                                 | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer`                                                                                                                                                     |
+| `packages/contracts/src/machineFixes.ts`                                                     | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API                                                                                                                    |
+| `apps/server/src/integrations/machines/fixOperations.ts`                                     | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt                                                                                                                                               |
+| `apps/server/src/integrations/machines/fixes.ts`                                             | On a board: starting fixes, following them, checking they are offered                                                                                                                                                              |
+| `apps/server/src/integrations/machines/checkScript.ts`                                       | The one check script and its reading, for the runner and the preflight                                                                                                                                                             |
+| `apps/server/src/integrations/machines/readiness.ts`                                         | The runner's check of tmux, the CLIs in use, the OS and sudo                                                                                                                                                                       |
+| `apps/server/src/integrations/machines/providersInUse.ts`                                    | The providers in use, from the settings and Autopilot                                                                                                                                                                              |
+| `apps/server/src/integrations/machines/selfUpdate.ts`                                        | The runner updating itself                                                                                                                                                                                                         |
+| `apps/server/src/http/routes/machines.ts`                                                    | `/api/machines`                                                                                                                                                                                                                    |
+| `packages/contracts/src/workingCopies.ts`                                                    | The log entry formats, `readChangeLogEntry`, and what a board and a runner exchange about a held task                                                                                                                              |
+| `packages/contracts/src/taskNumbers.ts`                                                      | `taskLabel`, `parseTaskNumberRef`: a number with a machine's prefix                                                                                                                                                                |
+| `apps/server/src/services/workingCopies.ts`                                                  | A runner's working copies and change log: taking a task, logging, releasing, applying the board's edits                                                                                                                            |
+| `apps/server/src/services/holds.ts`                                                          | A board's holds: preparing a hand-over, applying log entries, settling edits                                                                                                                                                       |
+| `apps/server/src/services/heldEdits.ts`                                                      | The wrapper that queues edits to a held task, and what a held task refuses                                                                                                                                                         |
+| `apps/server/src/services/taskState.ts`                                                      | Reading a task's state out of a database and writing it into one                                                                                                                                                                   |
+| `apps/server/src/integrations/machines/sync.ts`                                              | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back                                                                                                                                |
+| `apps/server/src/integrations/machines/runnerRelease.ts`                                     | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees                                                                                                                                            |
+| `apps/server/src/integrations/machines/freshness.ts`                                         | Whether the board's copy of a machine's held tasks is current after a wake                                                                                                                                                         |
+| `apps/server/src/integrations/machines/bridgeChannel.ts`                                     | A runner's questions to its board, and whether it is away                                                                                                                                                                          |
+| `apps/server/src/integrations/machines/checkouts.ts`                                         | A board's own runner's clones of the board's projects                                                                                                                                                                              |
+| `apps/server/src/integrations/machines/projectFolders.ts`                                    | On a runner: checking a folder for a project's checkout, clone targets, suggestions                                                                                                                                                |
+| `apps/server/src/integrations/machines/projects.ts`                                          | On a board: each machine's Projects view, Set up and clones                                                                                                                                                                        |
+| `packages/contracts/src/machineProjects.ts`                                                  | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API                                                                                                                                              |
+| `packages/contracts/src/projectChecks.ts`                                                    | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the board's view                                                                                                                             |
+| `apps/server/src/integrations/projectChecklist.ts`                                           | The agent that proposes a project's checks from its repository                                                                                                                                                                     |
+| `apps/server/src/integrations/machines/projectChecks.ts`                                     | On a board: running each project's checks on its machines, the schedule, judging, `stale`                                                                                                                                          |
+| `apps/server/src/integrations/stackFingerprint.ts`                                           | What a checklist was made from: lockfiles, version files, CI workflows                                                                                                                                                             |
+| `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts`  | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                                                                                                       |
+| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx`                          | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`)                                                                                                   |
+| `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts`                    | The hand-off's T3 Code entry for a held task: on, or off with why                                                                                                                                                                  |
+| `apps/server/src/mcp/runnerTools.ts`                                                         | The tools on a runner: what runs here, what is passed on, what is refused                                                                                                                                                          |
+| `packages/contracts/src/machineJobs.ts`                                                      | Jobs, the settings, transcript and image requests                                                                                                                                                                                  |
+| `apps/server/src/integrations/machines/remoteWork.ts`                                        | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts                                                           |
+| `apps/server/src/integrations/machines/runnerWork.ts`                                        | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
+| `apps/server/src/integrations/machines/reattach.ts`                                          | After a board restart: reading a run's job again on its machine and ending the run by how it ended                                                                                                                                 |
+| `apps/server/src/integrations/machines/runnerInteractive.ts`                                 | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`)     |
+| `apps/server/src/integrations/machines/remoteT3.ts`                                          | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`)                                                                                                                                          |
+| `apps/server/src/integrations/machines/t3Projects.ts`                                        | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code))                                                                                   |
+| `apps/server/src/integrations/remoteTerminal.ts`                                             | A session on a machine: ssh route, tmux script, quoting, preflight (tested)                                                                                                                                                        |
+| `apps/server/src/integrations/machines/jobs.ts`                                              | A runner's jobs in memory, their timeout and cancel, and the errors that travel                                                                                                                                                    |
+| `apps/server/src/integrations/machines/operations.ts`                                        | The operations a task-less job may name, and the `exec` they run programs with                                                                                                                                                     |
+| `packages/contracts/src/machineAutopilot.ts`                                                 | What a board sends a machine of its Autopilot, limits, the settings page's view of each machine                                                                                                                                    |
+| `apps/server/src/autopilot/placement.ts`                                                     | Which engine acts on which candidate: the board's or a machine's                                                                                                                                                                   |
+| `apps/server/src/integrations/machines/autopilotSync.ts`                                     | The board sending its Autopilot to each machine, and what each has taken                                                                                                                                                           |
+| `apps/server/src/services/runnerAutopilot.ts`                                                | A runner taking the board's Autopilot as its own                                                                                                                                                                                   |
+| `apps/server/src/http/routes/tasks.ts`                                                       | `POST` and `DELETE /api/tasks/:id/hold`                                                                                                                                                                                            |
+| `apps/server/src/http/routes/tasks.ts`                                                       | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `PUT …/run-on`                                                                                                                                                        |
+| `packages/contracts/src/runOn.ts`                                                            | `RUN_HERE`, `resolveRunOn`, `runOnLocked`                                                                                                                                                                                          |
+| `apps/server/src/services/runOn.ts`                                                          | `taskRunsOn`: where a task runs, read on the server                                                                                                                                                                                |
+| `apps/server/src/integrations/machines/startOn.ts`                                           | Handing a task to its machine when Start planned starts it                                                                                                                                                                         |
+| `apps/server/src/integrations/machines/launchOn.ts`                                          | Handing a Backlog task to its machine when a session starts on it (ADR 0020)                                                                                                                                                       |
+| `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                   | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                                                                                                         |
+| `apps/web/src/components/settings/ProjectRunOnRow.tsx`                                       | Project settings › Runs on                                                                                                                                                                                                         |
+| `apps/server/src/test/boardAndRunner.ts`                                                     | A paired board and runner for tests, with a link that can be cut                                                                                                                                                                   |
+| `apps/web/src/components/settings/machines/`                                                 | The Machines section (with its T3 Code part, `t3Line`), the add dialog and their logic                                                                                                                                             |
+| `apps/web/src/state/machines.ts`                                                             | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view                                                                                                                               |
+| `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts`                    | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code                                                                                                                                                |
+| `apps/server/scripts/bundle.ts`                                                              | The bundle, then the tarballs with `--tarballs`                                                                                                                                                                                    |
+| `apps/server/scripts/tarball.ts`                                                             | The pinned Node, the launcher, the tarballs and their checksums                                                                                                                                                                    |
+| `apps/server/scripts/sandbox.ts`                                                             | `--runner`; the board's free `brandEnv("RUNNER_PORT")`                                                                                                                                                                             |
+| `apps/server/src/hostedRunner.ts`                                                            | A board's own runner: starting it, its status and pairing, which store a call belongs to                                                                                                                                           |
+| `apps/server/src/http/hostedForward.ts`                                                      | Handing the board's MCP and REST calls about the hosted runner's tasks to it                                                                                                                                                       |
+| `apps/web/src/components/settings/machines/HostedRunnerSection.tsx`, `hostedRunner.logic.ts` | Settings' This machine                                                                                                                                                                                                             |
+| `.github/workflows/release.yml`                                                              | The `server` job                                                                                                                                                                                                                   |

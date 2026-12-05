@@ -93,14 +93,14 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
 
 ## Code map
 
-| File                                                 | What it does                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------- |
-| `packages/contracts/src/attachments.ts`              | Token helpers, accepted types, limits                         |
-| `apps/server/src/services/attachments.ts`            | Upload (also from file paths), read, claim, resolve and claim a launch's images, delete files, sweep |
-| `apps/server/src/http/routes/attachments.ts`         | `POST /api/attachments`, `GET /api/attachments/:id`           |
-| `apps/server/src/db/migrations/024_task_attachments.sql` | The table                                                 |
-| `apps/server/src/services/backup/files.ts`           | Copying images into and out of a backup folder                |
-| `apps/web/src/lib/attachments.ts`, `.logic.ts`       | Shrinking before upload                                       |
-| `apps/web/src/components/attachments/`               | Paste hook, pill, thumbnails, inline image, preview dialog    |
-| `apps/web/src/components/handoff/LaunchImages.tsx`   | The launch dialogs' images (`launchImages.logic.ts`)          |
-| `apps/web/src/components/editor/`                    | The editor's attachment and upload nodes                      |
+| File                                                     | What it does                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `packages/contracts/src/attachments.ts`                  | Token helpers, accepted types, limits                                                                |
+| `apps/server/src/services/attachments.ts`                | Upload (also from file paths), read, claim, resolve and claim a launch's images, delete files, sweep |
+| `apps/server/src/http/routes/attachments.ts`             | `POST /api/attachments`, `GET /api/attachments/:id`                                                  |
+| `apps/server/src/db/migrations/024_task_attachments.sql` | The table                                                                                            |
+| `apps/server/src/services/backup/files.ts`               | Copying images into and out of a backup folder                                                       |
+| `apps/web/src/lib/attachments.ts`, `.logic.ts`           | Shrinking before upload                                                                              |
+| `apps/web/src/components/attachments/`                   | Paste hook, pill, thumbnails, inline image, preview dialog                                           |
+| `apps/web/src/components/handoff/LaunchImages.tsx`       | The launch dialogs' images (`launchImages.logic.ts`)                                                 |
+| `apps/web/src/components/editor/`                        | The editor's attachment and upload nodes                                                             |

@@ -124,15 +124,15 @@ An override equal to its column's setting is pruned, so any override present mea
 Every column header has a sort menu beside its collapse toggle (`ColumnSortMenu` in `Board.tsx`). The orders are in
 `columnSort.logic.ts`:
 
-| Sort | Order |
-| --- | --- |
-| Manual | By position, the order cards are dragged into. The default for Backlog to Review; Done doesn't offer it. |
-| Recently finished | Newest first by when cards entered the column (`statusChangedAt`). Done's default and only Done's. |
-| Newest created, Oldest created | `createdAt` |
-| Recently updated | `updatedAt`, newest first |
-| Needs a plan first | Tasks with no plan steps first; epics and manual tasks need none, so they count as planned |
-| Number, high to low / low to high | `number` |
-| Due date | Soonest first; tasks without one last |
+| Sort                              | Order                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Manual                            | By position, the order cards are dragged into. The default for Backlog to Review; Done doesn't offer it. |
+| Recently finished                 | Newest first by when cards entered the column (`statusChangedAt`). Done's default and only Done's.       |
+| Newest created, Oldest created    | `createdAt`                                                                                              |
+| Recently updated                  | `updatedAt`, newest first                                                                                |
+| Needs a plan first                | Tasks with no plan steps first; epics and manual tasks need none, so they count as planned               |
+| Number, high to low / low to high | `number`                                                                                                 |
+| Due date                          | Soonest first; tasks without one last                                                                    |
 
 Every sort but Manual and Recently finished breaks ties by newest created, then by position. The defaults are exactly
 the board's order before sorting existed.
@@ -167,7 +167,7 @@ reveal request in `useReveal` (`state/ui.ts`: `{ taskId, nonce, at, explicit }`,
 card that leads to another task). The request is made only when the `scrollToTask` appearance setting (browser-local,
 on by default) is on.
 
-The task panel's **Jump to card** action and the `j` shortcut (`task.reveal`) make an *explicit* request instead
+The task panel's **Jump to card** action and the `j` shortcut (`task.reveal`) make an _explicit_ request instead
 (`useJumpToTask` in `boardNavigation.ts`, `requestReveal(taskId, { explicit: true })`): it ignores `scrollToTask`, and
 when the card isn't on the board it says why in a toast (`revealHiddenMessage`: "The filters hide #N." for a task in the
 board snapshot, else a neutral "This task isn't on the board" that points at Show archived, since a task missing from
@@ -234,18 +234,18 @@ That text is the fallback and what screen readers read. Where there is something
 controls work on their own (clicking one never toggles or drags the section; the empty part of the header still
 toggles):
 
-| Section      | Rich summary                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Labels       | Coloured label chips, 3 then `+N`                                                                                  |
-| Sessions     | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per expanded row (sessions folded into a thread stay in its menu), 4 then `+N`         |
-| Usage        | The cost in a blue pill (the tokens when nothing had a price), then tokens and the cache share as text. "Not tracked" and "None" stay text |
-| Links        | PR chips coloured by state with a checks dot, 3 then `+N` for the rest. Without a PR the text stays                |
-| Relations    | `#N` chips, red for an open blocker, green once Done, outlined for what the task blocks; each opens its task       |
-| Automation   | Text only                                                                                                          |
-| Local review | The review badge                                                                                                   |
-| Autopilot    | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status |
-| Plan         | The step bar (grey to-do, blue current, green done) with done/total and the current step                           |
-| Details, Activity | Text only                                                                                                     |
+| Section           | Rich summary                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Labels            | Coloured label chips, 3 then `+N`                                                                                                                                                 |
+| Sessions          | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per expanded row (sessions folded into a thread stay in its menu), 4 then `+N` |
+| Usage             | The cost in a blue pill (the tokens when nothing had a price), then tokens and the cache share as text. "Not tracked" and "None" stay text                                        |
+| Links             | PR chips coloured by state with a checks dot, 3 then `+N` for the rest. Without a PR the text stays                                                                               |
+| Relations         | `#N` chips, red for an open blocker, green once Done, outlined for what the task blocks; each opens its task                                                                      |
+| Automation        | Text only                                                                                                                                                                         |
+| Local review      | The review badge                                                                                                                                                                  |
+| Autopilot         | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status                             |
+| Plan              | The step bar (grey to-do, blue current, green done) with done/total and the current step                                                                                          |
+| Details, Activity | Text only                                                                                                                                                                         |
 
 **The attention icon.** A collapsed section that holds one of the task's attention reasons draws an `AttentionIcon`
 (its severity's colour) right after the title, whether its summary is plain or rich, so a warning the rich summary
@@ -260,16 +260,16 @@ wins: the icon makes the warning visible, it never forces the section open.
 
 Until the user chooses, sections collapse by content (`collapsedByDefault`):
 
-| Section              | Starts collapsed when                             |
-| -------------------- | ------------------------------------------------- |
-| Labels, Plan         | Never: one row either way, and an empty plan is the prompt to write one |
-| Sessions             | The task has no T3 threads or agent sessions      |
-| Links                | The task has no PRs, issues, tickets or URLs      |
-| Relations            | The task blocks nothing and is blocked by nothing ([relations](relations.md)) |
-| Local review         | No review rounds                                  |
-| Autopilot            | A task: never, the settings are its content. An epic (runs only): no run needs attention |
-| Details              | No description and no plan context                |
-| Activity             | Always: it's a log, not a summary                 |
+| Section      | Starts collapsed when                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| Labels, Plan | Never: one row either way, and an empty plan is the prompt to write one                  |
+| Sessions     | The task has no T3 threads or agent sessions                                             |
+| Links        | The task has no PRs, issues, tickets or URLs                                             |
+| Relations    | The task blocks nothing and is blocked by nothing ([relations](relations.md))            |
+| Local review | No review rounds                                                                         |
+| Autopilot    | A task: never, the settings are its content. An epic (runs only): no run needs attention |
+| Details      | No description and no plan context                                                       |
+| Activity     | Always: it's a log, not a summary                                                        |
 
 A collapse choice is stored only when it differs from that default, so picking the default again lets
 the smart default apply. **Collapse all** and **Expand all** store a choice for every section, which pins
@@ -364,7 +364,7 @@ task drops it (`withClosedTask`).
   button at the end of the panel's top bar, and `panel.expand` (default `f`), a toggle for the open task. Nothing is
   added to the card. The two pointer gestures sit beside the Ctrl/⌘ pick in `boardSelection.logic.ts`
   (`cardClickOpens`): a plain click opens the docked panel at once, as before, and the second click of a double-click
-  (`event.detail === 2`, no `dblclick`, so single clicks wait for nothing) expands the task the *first* click opened
+  (`event.detail === 2`, no `dblclick`, so single clicks wait for nothing) expands the task the _first_ click opened
   (Board remembers it by id), whichever card is under the pointer by then. While the board narrows for the panel its
   View Transition snapshot takes that second click, which lands on `<html>`; a window listener in `Board`
   (`useDoubleClickOutsideCards`) catches it there. Alt+click opens the window in one step; an Alt or repeated press
@@ -641,11 +641,11 @@ The page shows the scope's project, or a prompt to pick one in All projects: Gen
 projects. The overrides are the project fields that beat the board's, each row with an **Overridden for this
 project** badge and a reset to the board's while one is set (`override` on `SettingsRow`):
 
-| Row | Project field | The board's row |
-| --- | --- | --- |
-| Planning skill (`project.overrides.plan-skill`) | `planSkill`, the project's folder skills listed first | Tasks › Planning skill |
-| Review skill (`project.overrides.review-skill`) | `reviewSkill` | Tasks › Review skill |
-| Reviewer model (`project.overrides.reviewer`) | `reviewModel`, both reviewers' resolves-to lines | Agents › Operations › Reviewer |
+| Row                                             | Project field                                         | The board's row                |
+| ----------------------------------------------- | ----------------------------------------------------- | ------------------------------ |
+| Planning skill (`project.overrides.plan-skill`) | `planSkill`, the project's folder skills listed first | Tasks › Planning skill         |
+| Review skill (`project.overrides.review-skill`) | `reviewSkill`                                         | Tasks › Review skill           |
+| Reviewer model (`project.overrides.reviewer`)   | `reviewModel`, both reviewers' resolves-to lines      | Agents › Operations › Reviewer |
 
 Every other page shows only the board's values. A board row some projects override has an **Overridden in N
 projects** line (`OverriddenInProjects`, fed by `useOverridingProjects(field)`, a board `select` so it re-renders only
@@ -741,7 +741,7 @@ redirect.
   (`harnessCliSetting`; Codex, which can't be started with no tools, runs it read-only in an empty folder, see
   [No-tools runs](autopilot.md#no-tools-runs)) and model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
   added provider can return structured output and run with no tools), with a $0.05 budget and a 60 s timeout, in an empty temp folder, and asks for `{ settingId | null,
-  answer }`. The question and the index are fenced as data with a random fence. A `settingId` that isn't one of the
+answer }`. The question and the index are fenced as data with a random fence. A `settingId` that isn't one of the
   request's ids becomes null (the answer stays). Only one question runs at a time (the page discards an edited pending question but can't stop its run), so a second
   one meanwhile gets "Another question is still being answered". A failed run, a timeout or an answer of the wrong shape comes back
   as `{ ok: false, error }` with status 200, so the row can show the message. The row holds the
@@ -878,43 +878,43 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 
 ## Code map
 
-| File                                                   | What it does                                                    |
-| ------------------------------------------------------ | --------------------------------------------------------------- |
-| `apps/web/src/components/board/columnCollapse.logic.ts` | Column and cell collapse state, mixed state (tested)           |
-| `apps/web/src/components/board/board.logic.ts`         | `COLUMN_PREVIEW_COUNT`, `visibleCellTasks` (tested)              |
-| `apps/web/src/components/board/columnSort.logic.ts`    | Column sorts: the orders, their labels, defaults and comparators (tested) |
-| `apps/web/src/components/board/Board.tsx`, `BoardCell.tsx` | Column toggles in the sticky header, cell toggle rows |
-| `apps/web/src/components/board/cardMotion.ts`, `cardMotion.logic.ts` | Card motion: the drop animation and the board FLIP (diff tested) |
-| `apps/web/src/components/board/PriorityLane.tsx`, `dnd.logic.ts` | The priority lane, and the drop rules in and out of it (tested) |
-| `apps/web/src/components/board/useStuck.ts`, `stuck.logic.ts` | Whether the pinned lane is stuck, how far it has folded, and keeping its footprint (`stuckHeight` is tested) |
-| `apps/web/src/components/board/cardLinks.logic.ts`     | Which links a card shows (tested)                                |
-| `apps/web/src/components/board/CardContextMenu.tsx`, `BulkMenuItems.tsx`, `bulkActions.ts`, `bulkMenu.logic.ts` | The card menu, its bulk variant, the bulk mutations and which cards each item fits (`bulkMenu.logic.ts` is tested) |
-| `apps/web/src/components/task/TaskMenuItems.tsx`, `TaskMenuDialogs.tsx` | The items shared by the panel's More menu and the card menu, and their dialogs |
-| `apps/web/src/components/task/TaskWindow.tsx`, `taskWindowExit.ts`, `taskLayout.ts`, `board/taskWindow.logic.ts` (tested) | The task window, how it is left (dock or close), the layout context its parts read, and its URL state |
-| `apps/web/src/components/markdown/CodeBlock.tsx`, `codeHighlight.ts`, `codeBlock.logic.ts` (tested) | Highlighted fenced code blocks |
-| `apps/web/src/components/board/reveal.logic.ts`, `revealCard.ts` | Revealing a task: the steps and scroll target (tested), the scroll and flash |
-| `apps/web/src/components/autopilot/autopilot.logic.ts` | Pill state, Inherit labels, config and limit parsing, run labels (tested) |
-| `apps/web/src/components/autopilot/AutopilotPill.tsx`, `AutopilotEpicButton.tsx`, `ScopePopover.tsx`, `PauseAllButton.tsx`, `AutopilotBadge.tsx`, `AutopilotSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
-| `apps/web/src/components/digest/` (`digest.logic.ts` is tested), `state/digests.ts` | The header button, the panel and the digest queries |
-| `apps/web/src/components/markdown/taskRefs.logic.ts` | Linking `#N` task numbers in rendered Markdown (tested) |
-| `apps/web/src/components/task/sections.logic.ts`       | Section ids, defaults, summaries, layout validation (tested)      |
-| `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx` | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested) |
-| `apps/web/src/components/task/ManagedSections.tsx`, `SectionsMenu.tsx`, `TaskSection.tsx` | Rendering, drag reorder, the customize popover |
-| `apps/web/src/state/boardView.logic.ts`                | Board view defaults and the version 0 and 1 migrations (tested)         |
-| `apps/web/src/state/ui.ts`                             | The persisted stores, and `useSettingsNav` (scroll-spy, scroll requests, `boardReturn`) |
-| `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx` | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts |
-| `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts` | The floating route window (Settings, Stats), `closeAppWindow`; which paths are windows and where the board reads its search |
-| `packages/contracts/src/keybindings.ts`               | The shortcut registry, `when` parser and evaluator, overrides schema, conflicts (tested) |
-| `apps/web/src/components/layout/keyboard.logic.ts`, `useKeybindings.ts` | Matching key events, recording and formatting shortcuts (tested), the resolved bindings hook |
-| `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts` | Settings → Keybindings: the page, grouping, search and the override edits (tested) |
-| `apps/web/src/components/settings/settingsNav.logic.ts` | Settings groups and section ids, targets, the project shown (tested) |
-| `apps/web/src/components/settings/SettingsShell.tsx`    | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller` |
-| `apps/web/src/components/settings/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts` | Settings search: the box and results, the index of every setting, matching and ranking (tested) |
-| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts` | The settings Ask: its row in the results, and the endpoint that asks Claude Code (server tested) |
-| `apps/web/src/components/settings/settingsNavigation.ts` | `useOpenSettings`, `useLeaveWindow`                              |
-| `apps/web/src/components/settings/pages/`              | The group pages, the project page and the editor sub-pages      |
-| `apps/web/src/components/settings/integrations.logic.ts` | GitHub's and the terminal's status dots (tested)                |
-| `apps/web/src/components/settings/agents/` | Settings → Agents: the page, the split card, Providers (list, Add provider dialog, empty state), Models (tiers, custom models), Custom hand-offs and Operations; `agents.logic.ts` is tested |
-| `apps/web/src/components/settings/ProviderEditors.tsx`, `providers.logic.ts` | Each provider's editor, its dots and the selected provider (logic tested) |
-| `apps/web/src/components/settings/OperationModelLink.tsx`, `ProjectModelsSection.tsx` | The one-line links to an operation's row, and a project's reviewer model |
-| `apps/web/src/components/models/` | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested) |
+| File                                                                                                                                                                     | What it does                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/components/board/columnCollapse.logic.ts`                                                                                                                  | Column and cell collapse state, mixed state (tested)                                                                                                                                          |
+| `apps/web/src/components/board/board.logic.ts`                                                                                                                           | `COLUMN_PREVIEW_COUNT`, `visibleCellTasks` (tested)                                                                                                                                           |
+| `apps/web/src/components/board/columnSort.logic.ts`                                                                                                                      | Column sorts: the orders, their labels, defaults and comparators (tested)                                                                                                                     |
+| `apps/web/src/components/board/Board.tsx`, `BoardCell.tsx`                                                                                                               | Column toggles in the sticky header, cell toggle rows                                                                                                                                         |
+| `apps/web/src/components/board/cardMotion.ts`, `cardMotion.logic.ts`                                                                                                     | Card motion: the drop animation and the board FLIP (diff tested)                                                                                                                              |
+| `apps/web/src/components/board/PriorityLane.tsx`, `dnd.logic.ts`                                                                                                         | The priority lane, and the drop rules in and out of it (tested)                                                                                                                               |
+| `apps/web/src/components/board/useStuck.ts`, `stuck.logic.ts`                                                                                                            | Whether the pinned lane is stuck, how far it has folded, and keeping its footprint (`stuckHeight` is tested)                                                                                  |
+| `apps/web/src/components/board/cardLinks.logic.ts`                                                                                                                       | Which links a card shows (tested)                                                                                                                                                             |
+| `apps/web/src/components/board/CardContextMenu.tsx`, `BulkMenuItems.tsx`, `bulkActions.ts`, `bulkMenu.logic.ts`                                                          | The card menu, its bulk variant, the bulk mutations and which cards each item fits (`bulkMenu.logic.ts` is tested)                                                                            |
+| `apps/web/src/components/task/TaskMenuItems.tsx`, `TaskMenuDialogs.tsx`                                                                                                  | The items shared by the panel's More menu and the card menu, and their dialogs                                                                                                                |
+| `apps/web/src/components/task/TaskWindow.tsx`, `taskWindowExit.ts`, `taskLayout.ts`, `board/taskWindow.logic.ts` (tested)                                                | The task window, how it is left (dock or close), the layout context its parts read, and its URL state                                                                                         |
+| `apps/web/src/components/markdown/CodeBlock.tsx`, `codeHighlight.ts`, `codeBlock.logic.ts` (tested)                                                                      | Highlighted fenced code blocks                                                                                                                                                                |
+| `apps/web/src/components/board/reveal.logic.ts`, `revealCard.ts`                                                                                                         | Revealing a task: the steps and scroll target (tested), the scroll and flash                                                                                                                  |
+| `apps/web/src/components/autopilot/autopilot.logic.ts`                                                                                                                   | Pill state, Inherit labels, config and limit parsing, run labels (tested)                                                                                                                     |
+| `apps/web/src/components/autopilot/AutopilotPill.tsx`, `AutopilotEpicButton.tsx`, `ScopePopover.tsx`, `PauseAllButton.tsx`, `AutopilotBadge.tsx`, `AutopilotSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section                                                                                                 |
+| `apps/web/src/components/digest/` (`digest.logic.ts` is tested), `state/digests.ts`                                                                                      | The header button, the panel and the digest queries                                                                                                                                           |
+| `apps/web/src/components/markdown/taskRefs.logic.ts`                                                                                                                     | Linking `#N` task numbers in rendered Markdown (tested)                                                                                                                                       |
+| `apps/web/src/components/task/sections.logic.ts`                                                                                                                         | Section ids, defaults, summaries, layout validation (tested)                                                                                                                                  |
+| `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx`                                                                                 | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested)                                                                       |
+| `apps/web/src/components/task/ManagedSections.tsx`, `SectionsMenu.tsx`, `TaskSection.tsx`                                                                                | Rendering, drag reorder, the customize popover                                                                                                                                                |
+| `apps/web/src/state/boardView.logic.ts`                                                                                                                                  | Board view defaults and the version 0 and 1 migrations (tested)                                                                                                                               |
+| `apps/web/src/state/ui.ts`                                                                                                                                               | The persisted stores, and `useSettingsNav` (scroll-spy, scroll requests, `boardReturn`)                                                                                                       |
+| `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx`                                                                                                            | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts                                                                         |
+| `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts`                                                                                                  | The floating route window (Settings, Stats), `closeAppWindow`; which paths are windows and where the board reads its search                                                                   |
+| `packages/contracts/src/keybindings.ts`                                                                                                                                  | The shortcut registry, `when` parser and evaluator, overrides schema, conflicts (tested)                                                                                                      |
+| `apps/web/src/components/layout/keyboard.logic.ts`, `useKeybindings.ts`                                                                                                  | Matching key events, recording and formatting shortcuts (tested), the resolved bindings hook                                                                                                  |
+| `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts`                                                                                        | Settings → Keybindings: the page, grouping, search and the override edits (tested)                                                                                                            |
+| `apps/web/src/components/settings/settingsNav.logic.ts`                                                                                                                  | Settings groups and section ids, targets, the project shown (tested)                                                                                                                          |
+| `apps/web/src/components/settings/SettingsShell.tsx`                                                                                                                     | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller`                                                                                                |
+| `apps/web/src/components/settings/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts`                                                               | Settings search: the box and results, the index of every setting, matching and ranking (tested)                                                                                               |
+| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts`                                                                     | The settings Ask: its row in the results, and the endpoint that asks Claude Code (server tested)                                                                                              |
+| `apps/web/src/components/settings/settingsNavigation.ts`                                                                                                                 | `useOpenSettings`, `useLeaveWindow`                                                                                                                                                           |
+| `apps/web/src/components/settings/pages/`                                                                                                                                | The group pages, the project page and the editor sub-pages                                                                                                                                    |
+| `apps/web/src/components/settings/integrations.logic.ts`                                                                                                                 | GitHub's and the terminal's status dots (tested)                                                                                                                                              |
+| `apps/web/src/components/settings/agents/`                                                                                                                               | Settings → Agents: the page, the split card, Providers (list, Add provider dialog, empty state), Models (tiers, custom models), Custom hand-offs and Operations; `agents.logic.ts` is tested  |
+| `apps/web/src/components/settings/ProviderEditors.tsx`, `providers.logic.ts`                                                                                             | Each provider's editor, its dots and the selected provider (logic tested)                                                                                                                     |
+| `apps/web/src/components/settings/OperationModelLink.tsx`, `ProjectModelsSection.tsx`                                                                                    | The one-line links to an operation's row, and a project's reviewer model                                                                                                                      |
+| `apps/web/src/components/models/`                                                                                                                                        | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested) |

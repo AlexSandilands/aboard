@@ -13,13 +13,13 @@ current step, and agents get the same plan as text from `get_task`.
 - **Plan context:** a Markdown field on the task (`plan_context`) for the approach and decisions, shown
   above the plan.
 
-| Step status   | Text mark | Meaning            |
-| ------------- | --------- | ------------------ |
-| `todo`        | `[ ]`     | Not started        |
-| `in_progress` | `[~]`     | Being worked on    |
-| `done`        | `[x]`     | Finished           |
+| Step status   | Text mark | Meaning                         |
+| ------------- | --------- | ------------------------------- |
+| `todo`        | `[ ]`     | Not started                     |
+| `in_progress` | `[~]`     | Being worked on                 |
+| `done`        | `[x]`     | Finished                        |
 | `blocked`     | `[!]`     | Stuck; the task needs attention |
-| `skipped`     | `[-]`     | Not needed; counts as complete |
+| `skipped`     | `[-]`     | Not needed; counts as complete  |
 
 Timestamps follow the status: moving to `in_progress` sets `startedAt` (kept if already set), back to
 `todo` clears it, and `done` or `skipped` set `completedAt` (other statuses clear it).
@@ -152,12 +152,12 @@ Phase 1: Structure
 
 ## Code map
 
-| File                                        | What it does                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------- |
-| `apps/server/src/services/plans.ts`         | `replacePlan` (with the `protectStarted` guard), `deletionsOf`, `updatePlan`, `gate`, phase and step edits, `resolveStepId`, `withStatus` |
-| `apps/server/src/mcp/tools/plans.ts`        | `set_plan`, `update_plan`, `add_steps`, `update_step`                |
-| `apps/server/src/http/routes/plans.ts`      | REST for phases and steps                                            |
-| `apps/server/src/http/routes/tasks.ts`      | `PUT /api/tasks/:id/plan` and `POST /api/tasks/:id/phases`           |
-| `packages/contracts/src/planMarkdown.ts`    | `parsePlanMarkdown`                                                  |
-| `packages/contracts/src/derive.ts`          | `deriveProgress`, `deriveCurrentStep`, `formatPlanText`              |
-| `apps/web/src/components/task/PlanTimeline.tsx`, `PlanPhaseGroup.tsx`, `PlanStepRow.tsx`, `PlanEditor.tsx` | The timeline and editor; logic in `plan.logic.ts` |
+| File                                                                                                       | What it does                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/services/plans.ts`                                                                        | `replacePlan` (with the `protectStarted` guard), `deletionsOf`, `updatePlan`, `gate`, phase and step edits, `resolveStepId`, `withStatus` |
+| `apps/server/src/mcp/tools/plans.ts`                                                                       | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                                                     |
+| `apps/server/src/http/routes/plans.ts`                                                                     | REST for phases and steps                                                                                                                 |
+| `apps/server/src/http/routes/tasks.ts`                                                                     | `PUT /api/tasks/:id/plan` and `POST /api/tasks/:id/phases`                                                                                |
+| `packages/contracts/src/planMarkdown.ts`                                                                   | `parsePlanMarkdown`                                                                                                                       |
+| `packages/contracts/src/derive.ts`                                                                         | `deriveProgress`, `deriveCurrentStep`, `formatPlanText`                                                                                   |
+| `apps/web/src/components/task/PlanTimeline.tsx`, `PlanPhaseGroup.tsx`, `PlanStepRow.tsx`, `PlanEditor.tsx` | The timeline and editor; logic in `plan.logic.ts`                                                                                         |

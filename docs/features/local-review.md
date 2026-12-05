@@ -63,12 +63,12 @@ up to 45 minutes after the round's submission or the last push, and for two minu
 
 ### Findings
 
-| Severity | Meaning | Sends the change back |
-|---|---|---|
-| blocking | Wrong behaviour, data loss, a security hole, or the task isn't done | Yes |
-| major | A likely bug, a risky edge case, or a changed path with no test | Yes |
-| minor | Maintainability: duplication, unclear code, a weak test | No |
-| nit | Small polish | No |
+| Severity | Meaning                                                             | Sends the change back |
+| -------- | ------------------------------------------------------------------- | --------------------- |
+| blocking | Wrong behaviour, data loss, a security hole, or the task isn't done | Yes                   |
+| major    | A likely bug, a risky edge case, or a changed path with no test     | Yes                   |
+| minor    | Maintainability: duplication, unclear code, a weak test             | No                    |
+| nit      | Small polish                                                        | No                    |
 
 Findings are labelled `R<round>.<n>` (`R2.3` is round 2, finding 3), which is how agents refer to them in
 `resolve_finding`. In the panel you can mark a finding fixed, decline it with a reason, or reopen it.
@@ -118,8 +118,8 @@ The reviewer follows a skill:
 
 ### The card
 
-The review state shows as a badge on the card, not as a column: *Reviewing*, *N open*, *Fixed, re-review*,
-*Fixed at round limit*, *Reviewed*, *Needs review*, *Stuck* or *Review failed*. While the loop runs it's the agent's business. The
+The review state shows as a badge on the card, not as a column: _Reviewing_, _N open_, _Fixed, re-review_,
+_Fixed at round limit_, _Reviewed_, _Needs review_, _Stuck_ or _Review failed_. While the loop runs it's the agent's business. The
 card only asks for your attention when the loop ended without a clean result:
 
 - **Stuck:** blocking or major findings are still open after the last round.
@@ -127,13 +127,13 @@ card only asks for your attention when the loop ended without a clean result:
 - **Review failed:** the board's reviewer couldn't finish (the reason is on the round).
 - **Board review: N to fix:** the board's own reviewer found problems that no agent is looping on.
 
-*Fixed, re-review* means the latest round's blocking or major findings are all resolved and the next round is
-due. When they are resolved in the last allowed round there is no next round, so the badge reads *Fixed at round
-limit* (a muted tone, with nothing to wait for or do) and the task counts as done with the loop: Review PRs and
+_Fixed, re-review_ means the latest round's blocking or major findings are all resolved and the next round is
+due. When they are resolved in the last allowed round there is no next round, so the badge reads _Fixed at round
+limit_ (a muted tone, with nothing to wait for or do) and the task counts as done with the loop: Review PRs and
 `merge_task_pr` don't wait on it. If Autopilot's [PR review](autopilot.md) then comes back clean (a real,
 succeeded Review PRs run with the hand-off `clean` and no blocking or major issues) that started after the last of
 those fixes was resolved, that review
-stands in for the re-review: the state becomes *Reviewed* (`verifiedOnPr` on the summary), and `get_task` says
+stands in for the re-review: the state becomes _Reviewed_ (`verifiedOnPr` on the summary), and `get_task` says
 the fixes were re-reviewed on the pull request. The match is on time, not on commits, so it needs no git
 calls; a PR review that asked for fixes, or one that started before the fixes were resolved, doesn't count.
 The fixes still have to be pushed before they're resolved on the board.
@@ -159,7 +159,7 @@ fallbacks in order:
    covers it. When blocking or major findings are open and a T3 thread is linked,
    it posts a "fix these findings" prompt into the thread. When the loop is over with nothing to fix and no PR
    is linked, it posts a message telling the agent to open the pull request. Otherwise the card asks for attention.
-4. **Otherwise** the round is marked stalled and the card shows *Needs review*. The panel's **Copy prompt**
+4. **Otherwise** the round is marked stalled and the card shows _Needs review_. The panel's **Copy prompt**
    copies the loop (or, after a board review, the fix instructions) for any harness.
 
 #### The board reviewer
@@ -185,7 +185,7 @@ and an isolated read-only run, not the untrusted lockdown.
 - **Structured output:** `--json-schema` makes Claude Code return the summary and findings as JSON, which
   the board records under the actor "board reviewer". The round's summary shows what the review cost.
 - **On Codex:** `codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
-  --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network; it reads any
+--disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network; it reads any
   file, so the screenshots need no extra folder. The findings schema goes in strict form (`strictSchema`). Codex
   reports no cost and takes no budget: only the 20-minute timeout stops it.
 - **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
@@ -230,7 +230,7 @@ The first idea was the reverse: the board runs `claude -p` as the reviewer whene
 and posts the findings into the task's T3 thread. It was set aside as the main path because of the
 direction findings have to travel:
 
-- The board can always *produce* findings. The hard part is getting the implementing agent to act on them.
+- The board can always _produce_ findings. The hard part is getting the implementing agent to act on them.
   The board can only push into **T3** threads. A plain Claude Code session or a Copilot session has no
   inbound channel: MCP lets the agent call the board, but nothing lets the board start a turn. Claude
   Code's SendMessage only reaches local Claude sessions.
@@ -279,17 +279,17 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 
 ## Code map
 
-| File | What it does |
-|---|---|
-| `packages/contracts/src/reviews.ts` | Schemas, `deriveReviewSummary` (the badge), severities, inputs |
-| `packages/contracts/src/reviewPrompt.ts` | The built-in skill, reviewer brief, loop and fix instructions |
-| `packages/contracts/src/operations.ts` | `reviewerModelLine`, `claudeAgentAlias` (the model line of the loop) |
-| `apps/server/src/db/migrations/039_review_model.sql` | `review_model_json` on projects and tasks; renames the settings key |
-| `apps/server/src/db/migrations/004_local_review.sql` | `task_reviews`, `review_findings`, overrides |
-| `apps/server/src/services/reviews.ts` | Rounds, submissions, resolutions, effective settings (`skillFor`, `modelFor`) |
-| `apps/server/src/mcp/tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` |
-| `apps/server/src/skills.ts` | Skill discovery |
-| `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
-| `apps/server/src/integrations/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
-| `apps/web/src/components/review/` | Card badge and the panel's Local review section |
-| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | Settings |
+| File                                                         | What it does                                                                  |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `packages/contracts/src/reviews.ts`                          | Schemas, `deriveReviewSummary` (the badge), severities, inputs                |
+| `packages/contracts/src/reviewPrompt.ts`                     | The built-in skill, reviewer brief, loop and fix instructions                 |
+| `packages/contracts/src/operations.ts`                       | `reviewerModelLine`, `claudeAgentAlias` (the model line of the loop)          |
+| `apps/server/src/db/migrations/039_review_model.sql`         | `review_model_json` on projects and tasks; renames the settings key           |
+| `apps/server/src/db/migrations/004_local_review.sql`         | `task_reviews`, `review_findings`, overrides                                  |
+| `apps/server/src/services/reviews.ts`                        | Rounds, submissions, resolutions, effective settings (`skillFor`, `modelFor`) |
+| `apps/server/src/mcp/tools/reviews.ts`                       | `start_review`, `submit_review`, `resolve_finding`                            |
+| `apps/server/src/skills.ts`                                  | Skill discovery                                                               |
+| `apps/server/src/integrations/reviewFallbacks.ts`            | The watchdog and fallback chain                                               |
+| `apps/server/src/integrations/headlessReview.ts`             | The board reviewer (`claude -p`, or another driver)                           |
+| `apps/web/src/components/review/`                            | Card badge and the panel's Local review section                               |
+| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | Settings                                                                      |

@@ -36,15 +36,15 @@ and a click tries again.
 
 ## The pages
 
-| Page             | Sections                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Autopilot countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
-| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
-| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
+| Page             | Sections                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Autopilot countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept)                                                          |
+| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                                                                                                                                                                                       |
+| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes)                                                                                                                                                                                                        |
 | **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex and Antigravity, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
-| **Autopilot**    | [Automations](autopilot.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](autopilot.md#run-history), [Limits & safety](autopilot.md#limits) (caps, quiet hours, Preview everything, variables) |
-| **Integrations** | GitHub, Ticket systems, Terminal, [Machines](remote-machines.md), Model prices |
-| **Projects**     | General (name, icon, folder), This project's overrides, Danger zone, for the project chosen at the top |
+| **Autopilot**    | [Automations](autopilot.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](autopilot.md#run-history), [Limits & safety](autopilot.md#limits) (caps, quiet hours, Preview everything, variables)                                                                                                                                                       |
+| **Integrations** | GitHub, Ticket systems, Terminal, [Machines](remote-machines.md), Model prices                                                                                                                                                                                                                                                                                                                                                  |
+| **Projects**     | General (name, icon, folder), This project's overrides, Danger zone, for the project chosen at the top                                                                                                                                                                                                                                                                                                                          |
 
 - **Projects → General → Choose icon → Image** lists the images already in the project's folder under **Found in
   project**: PNG, JPEG, WebP, GIF, SVG and ICO files under 2 MB, up to 60, with names like `favicon` and `logo` first,
@@ -166,6 +166,14 @@ under its name says so. Codex's: it can't confine its file reads, so text anyone
 repository's files) could make it copy a local file into what it returns, such as a review the board posts. It still
 runs PR review, issue import and project checklists, and the note is repeated on each such run. Which provider a job
 falls back to follows the order of this list.
+
+**Your own MCP servers**, under the list, picks the provider that runs work needing an MCP server you set up yourself:
+ticket imports (a Jira server, say) and custom automations whose tools name a server. Set the server up in that one
+CLI (`claude mcp add --scope user`, `codex mcp add` or `agy mcp add`); the board never installs, copies or writes a
+server, so a server you keep in one provider stays out of the others. Left on **Not chosen**, the only provider
+switched on runs them; with several on, such runs refuse until you choose. A ticket system or an automation can pick
+another provider for itself. The row shows which servers that provider's CLI lists, and the ticket system and
+automation editors warn when a server their tools name isn't among them.
 
 The dot is green when the CLI runs and the board's MCP server is registered with it (the board finds the server by its
 address, so it doesn't matter what you named it; `localhost` and `127.0.0.1` count as the same), or for T3 Code once a

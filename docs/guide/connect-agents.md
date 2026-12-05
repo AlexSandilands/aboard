@@ -16,7 +16,11 @@ agy mcp add --type http aboard http://127.0.0.1:4317/mcp                        
 To share it with a single repo instead, VS Code also reads `.vscode/mcp.json` (note the `servers` key):
 
 ```json
-{ "servers": { "aboard": { "type": "http", "url": "http://127.0.0.1:4317/mcp" } } }
+{
+  "servers": {
+    "aboard": { "type": "http", "url": "http://127.0.0.1:4317/mcp" }
+  }
+}
 ```
 
 If you've set an [access token](configuration.md#access-token), the agent must send it as a bearer

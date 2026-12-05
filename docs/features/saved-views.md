@@ -12,21 +12,21 @@ filters can be saved as a named view. This doc covers how filters are stored, ho
 Every filter is a param of the board's URL (`BoardFilterParams`, `packages/contracts/src/savedViews.ts`), so any
 filtered board can be bookmarked or shared, and Back undoes a filter. A default board has an empty search.
 
-| Param        | Filter                                                                                  |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `project`    | Scopes the board to some projects: ids, comma-separated ([The project scope](#the-project-scope)) |
-| `epic`       | Shows only that epic's band ([epics.md](epics.md#on-the-board))                         |
-| `labels`     | Comma-separated labels, any of them ([labels.md](labels.md))                            |
-| `status`     | Comma-separated statuses, any of them                                                   |
-| `tier`       | Comma-separated suggested model tiers (`light`, `standard`, `deep`, `none` for no tier) |
-| `autopilot`  | Comma-separated per-task Autopilot flags: `on`, `off`, `default`                        |
-| `q`          | Free text: title, `#number`, ticket key or label (the sidebar search box)                 |
-| `attention`  | `true`: only tasks that need attention                                                  |
-| `pr`         | `true`: only tasks with a pull request                                                  |
-| `blocked`    | `true`: only tasks blocked by an open task                                              |
-| `priority`   | `true`: only priority tasks                                                             |
+| Param        | Filter                                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `project`    | Scopes the board to some projects: ids, comma-separated ([The project scope](#the-project-scope))                |
+| `epic`       | Shows only that epic's band ([epics.md](epics.md#on-the-board))                                                  |
+| `labels`     | Comma-separated labels, any of them ([labels.md](labels.md))                                                     |
+| `status`     | Comma-separated statuses, any of them                                                                            |
+| `tier`       | Comma-separated suggested model tiers (`light`, `standard`, `deep`, `none` for no tier)                          |
+| `autopilot`  | Comma-separated per-task Autopilot flags: `on`, `off`, `default`                                                 |
+| `q`          | Free text: title, `#number`, ticket key or label (the sidebar search box)                                        |
+| `attention`  | `true`: only tasks that need attention                                                                           |
+| `pr`         | `true`: only tasks with a pull request                                                                           |
+| `blocked`    | `true`: only tasks blocked by an open task                                                                       |
+| `priority`   | `true`: only priority tasks                                                                                      |
 | `inprogress` | `true`: only In Progress tasks, from every project ([board-layout.md](board-layout.md#in-progress-all-projects)) |
-| `archived`   | `true`: include archived tasks                                                          |
+| `archived`   | `true`: include archived tasks                                                                                   |
 
 The router parses a param as JSON when it can (and writes a string that looks like JSON quoted, so the URLs the app
 makes round-trip), so a hand-typed `?q=1e3` reads as the number 1000. The schema accepts a number for text and a boolean or `"true"` for a
@@ -120,14 +120,14 @@ The open task isn't part of it.
 
 ## Code map
 
-| File                                                                 | What it does                                                          |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `packages/contracts/src/savedViews.ts`                               | `BoardFilterParams`, `SavedView`, limits                              |
-| `apps/web/src/components/board/boardFilters.logic.ts`                | Params ↔ filter state, equality, counts, task-level matching (tested) |
-| `apps/web/src/components/board/boardNavigation.ts`                   | The hooks that read and change filters in the URL                     |
-| `apps/web/src/components/board/board.logic.ts`                       | `buildLanes`' `taskFilters` (tested)                                  |
-| `apps/web/src/components/board/BoardHeader.tsx`                      | The filter menu, submenus and the "Filters active" pill               |
-| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx`     | Names, add, rename, remove, the active view (tested); the dialog      |
-| `apps/web/src/state/views.ts`                                        | `useSavedViews`, `useViewActions` over the settings query             |
-| `apps/web/src/components/sidebar/ViewsSection.tsx`                   | The sidebar list                                                      |
-| `apps/server/src/services/settings.ts`                               | Storing `savedViews`, the backup allow-list                           |
+| File                                                             | What it does                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `packages/contracts/src/savedViews.ts`                           | `BoardFilterParams`, `SavedView`, limits                              |
+| `apps/web/src/components/board/boardFilters.logic.ts`            | Params ↔ filter state, equality, counts, task-level matching (tested) |
+| `apps/web/src/components/board/boardNavigation.ts`               | The hooks that read and change filters in the URL                     |
+| `apps/web/src/components/board/board.logic.ts`                   | `buildLanes`' `taskFilters` (tested)                                  |
+| `apps/web/src/components/board/BoardHeader.tsx`                  | The filter menu, submenus and the "Filters active" pill               |
+| `apps/web/src/components/views/views.logic.ts`, `ViewDialog.tsx` | Names, add, rename, remove, the active view (tested); the dialog      |
+| `apps/web/src/state/views.ts`                                    | `useSavedViews`, `useViewActions` over the settings query             |
+| `apps/web/src/components/sidebar/ViewsSection.tsx`               | The sidebar list                                                      |
+| `apps/server/src/services/settings.ts`                           | Storing `savedViews`, the backup allow-list                           |

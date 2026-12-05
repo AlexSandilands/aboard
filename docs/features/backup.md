@@ -330,7 +330,6 @@ from; running tasks on another machine is #12.
   that another transfer already moved away (two boards took it from backups made before either move was applied, so
   it is open on both), is still archived, with a `backup_notice` on it ([notifications](notifications.md)).
 
-
 - **JSON in git, not a copy of the `.db`.** The database runs in WAL mode; sync tools copy the `.db`,
   `-wal` and `-shm` files independently and can capture an inconsistent set, and a binary file in git stores
   a near-full blob per commit. Text dumps diff cleanly and give a readable per-task history.
@@ -375,31 +374,31 @@ together: rows without their cursors would be read again and counted twice. See 
 
 ## Alternatives considered
 
-| Option                                      | Why not chosen                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Sync the data dir with OneDrive             | Copies WAL files independently, locks files, makes conflict copies                     |
-| `VACUUM INTO` a backup `.db` and commit it  | Consistent, but binary: no diffs, a large blob per commit, no single-task restore      |
-| One big JSON file                           | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
-| Store a GitHub token and push over the API  | A secret to keep; the system git already has working credentials                       |
+| Option                                     | Why not chosen                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Sync the data dir with OneDrive            | Copies WAL files independently, locks files, makes conflict copies                    |
+| `VACUUM INTO` a backup `.db` and commit it | Consistent, but binary: no diffs, a large blob per commit, no single-task restore     |
+| One big JSON file                          | Every change rewrites one huge file; diffs are noisy and restoring one task is harder |
+| Store a GitHub token and push over the API | A secret to keep; the system git already has working credentials                      |
 
 ## Code map
 
-| File                                              | What it does                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `packages/contracts/src/backup.ts`                | Dump, manifest, backup settings and status schemas; format version   |
-| `apps/server/src/services/backup/dump.ts`         | `dumpBoard`: the board as a `BoardDump`, minus the link cache        |
-| `apps/server/src/services/backup/files.ts`        | Folder layout, deterministic formatting, writing and reading dumps   |
-| `apps/server/src/services/backup/repo.ts`         | The backup repo: `backup.json`, machine folders, picking a dump to read |
-| `apps/server/src/instance.ts`                     | `instanceIdOf`: this board's id in the data dir                      |
-| `apps/server/src/services/backup/restore.ts`      | `restoreBoard`, `restoreBoardLive`, `upgradeDump`, manifest checks   |
-| `apps/server/src/services/backup/index.ts`        | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`    |
-| `apps/server/src/services/backup/transfers.ts`    | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds` |
-| `apps/server/src/integrations/backup.ts`          | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
-| `apps/server/src/backupCli.ts`                    | `pnpm backup export / import / restore-task`                         |
-| `apps/server/src/serverFile.ts`                   | `server.json` in the data dir, so the CLI can tell a server is up    |
-| `apps/server/src/db/database.ts`                  | `migrate(db, upTo)` and `schemaVersion`                              |
-| `apps/server/src/integrations/backupSetup.ts`     | Guided setup: setup info, making the repo on the git host, checking a remote |
-| `apps/web/src/components/settings/BackupSection.tsx` | The Settings → Board → Data section                                     |
-| `apps/web/src/components/settings/RestoreDialog.tsx` | The Restore dialog: machine and commit, tasks or the whole board        |
-| `apps/web/src/components/settings/MoveTasksDialog.tsx` | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts` |
-| `apps/web/src/components/settings/BackupSetupDialog.tsx` | The setup dialog; its wording and checks are in `backupSetup.logic.ts` |
+| File                                                     | What it does                                                                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/contracts/src/backup.ts`                       | Dump, manifest, backup settings and status schemas; format version                                                             |
+| `apps/server/src/services/backup/dump.ts`                | `dumpBoard`: the board as a `BoardDump`, minus the link cache                                                                  |
+| `apps/server/src/services/backup/files.ts`               | Folder layout, deterministic formatting, writing and reading dumps                                                             |
+| `apps/server/src/services/backup/repo.ts`                | The backup repo: `backup.json`, machine folders, picking a dump to read                                                        |
+| `apps/server/src/instance.ts`                            | `instanceIdOf`: this board's id in the data dir                                                                                |
+| `apps/server/src/services/backup/restore.ts`             | `restoreBoard`, `restoreBoardLive`, `upgradeDump`, manifest checks                                                             |
+| `apps/server/src/services/backup/index.ts`               | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`                                                              |
+| `apps/server/src/services/backup/transfers.ts`           | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds`                                          |
+| `apps/server/src/integrations/backup.ts`                 | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
+| `apps/server/src/backupCli.ts`                           | `pnpm backup export / import / restore-task`                                                                                   |
+| `apps/server/src/serverFile.ts`                          | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
+| `apps/server/src/db/database.ts`                         | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
+| `apps/server/src/integrations/backupSetup.ts`            | Guided setup: setup info, making the repo on the git host, checking a remote                                                   |
+| `apps/web/src/components/settings/BackupSection.tsx`     | The Settings → Board → Data section                                                                                            |
+| `apps/web/src/components/settings/RestoreDialog.tsx`     | The Restore dialog: machine and commit, tasks or the whole board                                                               |
+| `apps/web/src/components/settings/MoveTasksDialog.tsx`   | Moving or copying tasks from another machine; its rules in `moveTasks.logic.ts`                                                |
+| `apps/web/src/components/settings/BackupSetupDialog.tsx` | The setup dialog; its wording and checks are in `backupSetup.logic.ts`                                                         |

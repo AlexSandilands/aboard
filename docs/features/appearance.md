@@ -33,11 +33,11 @@ applies nothing. In code it is `null`; it is saved as `t3-code`, because a missi
 
 The user's choice is three things:
 
-| Choice     | Storage key (`storageKey()`) | Meaning                                                                       |
-| ---------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| Mode       | `theme`                      | `light`, `dark` or `system` (the key the old toggle used, so saves carry over) |
+| Choice     | Storage key (`storageKey()`) | Meaning                                                                                |
+| ---------- | ---------------------------- | -------------------------------------------------------------------------------------- |
+| Mode       | `theme`                      | `light`, `dark` or `system` (the key the old toggle used, so saves carry over)         |
 | Base theme | `theme-id`                   | The theme for both appearances; `t3-code` is T3 Code; absent or unknown is the default |
-| Halves     | `theme-halves`               | `{ light?, dark? }`: a theme for one appearance, overriding the base          |
+| Halves     | `theme-halves`               | `{ light?, dark? }`: a theme for one appearance, overriding the base                   |
 
 Clicking a card sets the base and clears the halves. Clicking one orb on a card sets only that half. Picking
 T3 Code's orb while a themed base is set turns the base into an explicit half on the other side, so that side
@@ -161,15 +161,15 @@ These are prefs in the `useAppearance` store (`state/ui.ts`, persisted under `ap
 `normalizeAppearancePrefs`). `theme/appearance.ts` turns them into inline styles and data attributes on
 `<html>` with `appearancePaint` (`theme/appearance.logic.ts`) and saves the same object as `appearance-paint`.
 
-| Setting          | Range       | Default | What it drives                                                                                    |
-| ---------------- | ----------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Contrast         | 50–200 %    | 100 %   | `--appearance-contrast-base/boost/border-boost`, read by the `--contrast-*` block                 |
-| Glass opacity    | 40–100 %    | 80 %    | `--glass-opacity`; at 100 % also `--glass-blur: 0px`                                              |
-| Panel animations | 0–400 ms    | 150 ms  | `--panel-animation-duration`, `--slide-duration` and `data-panel-animations` (`false` under reduced motion) |
-| Smooth board motion | on / off | on    | `data-board-motion`: `snapshot` or `reflow` ([Snapshot motion](#snapshot-motion))                  |
-| Zoom windows from their source | on / off | on | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom)) |
-| Interface font   | name; 12–20 px | system, 16 px | `--font-sans`; the size is the root font size, so every rem scales                         |
-| Monospace font   | name        | system  | `--font-mono`                                                                                     |
+| Setting                        | Range          | Default       | What it drives                                                                                              |
+| ------------------------------ | -------------- | ------------- | ----------------------------------------------------------------------------------------------------------- |
+| Contrast                       | 50–200 %       | 100 %         | `--appearance-contrast-base/boost/border-boost`, read by the `--contrast-*` block                           |
+| Glass opacity                  | 40–100 %       | 80 %          | `--glass-opacity`; at 100 % also `--glass-blur: 0px`                                                        |
+| Panel animations               | 0–400 ms       | 150 ms        | `--panel-animation-duration`, `--slide-duration` and `data-panel-animations` (`false` under reduced motion) |
+| Smooth board motion            | on / off       | on            | `data-board-motion`: `snapshot` or `reflow` ([Snapshot motion](#snapshot-motion))                           |
+| Zoom windows from their source | on / off       | on            | `data-window-zoom`: the task window grows out of its card or the panel ([Window zoom](#window-zoom))        |
+| Interface font                 | name; 12–20 px | system, 16 px | `--font-sans`; the size is the root font size, so every rem scales                                          |
+| Monospace font                 | name           | system        | `--font-mono`                                                                                               |
 
 **Contrast** uses T3 Code's formulas: below 100 % each foreground mixes toward its surface and each border
 toward transparent; above it they mix toward black or white (borders a quarter as fast). The `--contrast-*`
@@ -184,8 +184,8 @@ panel opening: fast start, long soft tail. The settings preview plays the same l
 
 With Smooth board motion off (or where the browser can't run it, see [Snapshot motion](#snapshot-motion)), both
 slides are `startSlide` in `lib/slide.ts`, with the board making room as they move. Two Web Animations share one
-start time: the width of the space beside the sidebar or panel (the *room*), which the main area lays out around every
-frame so the board's columns and cards move with it, and a `transform` on the sidebar or panel itself (the *mover*),
+start time: the width of the space beside the sidebar or panel (the _room_), which the main area lays out around every
+frame so the board's columns and cards move with it, and a `transform` on the sidebar or panel itself (the _mover_),
 which the compositor runs, so when React holds up the main thread the board waits a frame but the slide keeps going.
 From rest the slide holds its first frame and starts the clock two frames later: that frame carries React's work for
 the toggle, and the rAF that runs at its end has its stale start as the timeline's time. A toggle mid-slide turns
@@ -417,46 +417,46 @@ to capture. Judge performance on that production build: React's development buil
 
 ## Alternatives considered
 
-| Option                                                  | Why not chosen                                                            |
-| ------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Store theme choices in server settings                  | Per-browser like T3 Code's; the server has no use for them               |
-| A transition on the task panel's width                  | Dragging its edge would lag behind the pointer                           |
-| Lay the main area out once, then glide it with a transform | Its right edge (header controls, the docked panel) jumped a sidebar width |
-| The panel slides over the board, which resizes when it lands | The columns all snapped narrower at the end instead of moving with it |
-| Compositor-only slides (the board doesn't re-lay out) | Every frame at 280 Hz, but the columns snap at the start or end; chose moving together |
-| Inline the built-in palettes in the boot script          | Duplicated data that drifts, and no answer for custom themes             |
-| Proxy Open VSX through the server                       | Open VSX allows any origin; a proxy adds a route with nothing to guard   |
-| Keep T3 Code's palette as the fill for partial files    | T3 Code fills from T3 Chat's; a partial file would look different in each |
+| Option                                                       | Why not chosen                                                                         |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Store theme choices in server settings                       | Per-browser like T3 Code's; the server has no use for them                             |
+| A transition on the task panel's width                       | Dragging its edge would lag behind the pointer                                         |
+| Lay the main area out once, then glide it with a transform   | Its right edge (header controls, the docked panel) jumped a sidebar width              |
+| The panel slides over the board, which resizes when it lands | The columns all snapped narrower at the end instead of moving with it                  |
+| Compositor-only slides (the board doesn't re-lay out)        | Every frame at 280 Hz, but the columns snap at the start or end; chose moving together |
+| Inline the built-in palettes in the boot script              | Duplicated data that drifts, and no answer for custom themes                           |
+| Proxy Open VSX through the server                            | Open VSX allows any origin; a proxy adds a route with nothing to guard                 |
+| Keep T3 Code's palette as the fill for partial files         | T3 Code fills from T3 Chat's; a partial file would look different in each              |
 
 ## Code map
 
-| File                                                        | What it does                                                         |
-| ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| `apps/web/src/theme/palettes.ts`                            | Roles, types, T3 Code's colours and themes, the built-in order, role → variable |
-| `apps/web/src/theme/aboardPalettes.ts`                      | The board's own themes: Bridge (the default), Firefly, Tide          |
-| `apps/web/src/theme/themeFile.ts`                           | T3 Code's theme file: parse, serialize, stored themes               |
-| `apps/web/src/theme/color.ts`, `derive.ts`                  | Colour parsing and contrast; deriving palettes and colour families   |
-| `apps/web/src/theme/themeLibrary.logic.ts`                  | Install, update, remove, replace a collection in the saved list      |
-| `apps/web/src/theme/vscodeThemeImport.ts`, `openVsxThemes.ts` | VS Code theme conversion; Open VSX search and install              |
-| `apps/web/src/components/settings/ThemeEditorPanel.tsx`, `ThemeEditorHost.tsx`, `themeEditorStore.ts`, `themeEditor.logic.ts` | The theme editor |
-| `apps/web/src/components/settings/ThemeColorPicker.tsx`, `components/ui/color-picker.tsx` | A colour row and its picker |
-| `apps/web/src/components/settings/themeInspector.ts`        | Inspect: which role paints an element, and the spotlight             |
-| `apps/web/src/components/settings/ThemeImportDialog.tsx`, `ThemeSearchSection.tsx`, `themeImport.logic.ts` | Add theme |
-| `apps/web/src/theme/themeState.logic.ts`                    | Resolving the appearance and theme, halves, the paint snapshot       |
-| `apps/web/src/theme/applyTheme.ts`                          | Writing a palette to `<html>`; colour → hex for the shell            |
-| `apps/web/src/hooks/useTheme.ts`                            | The theme store: storage, apply, tabs, OS changes, the shell         |
-| `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`   | Contrast, glass, animation and font prefs and applying them          |
-| `apps/web/src/lib/slide.ts`, `slide.logic.ts`               | The sidebar and task panel slide: `startSlide`, its curve and maths  |
-| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`   | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransitionEnd` |
-| `apps/web/src/lib/urlHold.logic.ts`                         | Holding the browser's URL writes and making them later, in order     |
-| `scripts/flash-check.ts`                                    | Counts light frames while the panel or sidebar slides, in dark       |
-| `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`     | The task window's zoom: its source, the FLIP and its maths           |
-| `apps/web/src/theme/fonts.ts`                               | Whether a font family is installed / monospaced                      |
-| `apps/web/src/theme/themePreview.ts`                        | How a card's orbs are drawn                                          |
-| `apps/web/src/components/settings/AppearanceSection.tsx`    | The Appearance settings                                              |
-| `apps/web/src/components/settings/ThemeLibrary.tsx`         | Mode tiles and theme cards                                           |
-| `apps/web/src/components/settings/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
-| `apps/web/src/components/ui/slider.tsx`                     | The settings slider                                                  |
-| `apps/web/src/index.css`                                    | `html[data-theme-id]` mapping, `--contrast-*`, `.settings-slider`                 |
-| `apps/web/index.html`                                       | The boot script                                                      |
-| `apps/desktop/src/main.ts`, `titleBar.ts`, `preload.ts`     | `desktop:set-background` and the window colours                      |
+| File                                                                                                                          | What it does                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `apps/web/src/theme/palettes.ts`                                                                                              | Roles, types, T3 Code's colours and themes, the built-in order, role → variable           |
+| `apps/web/src/theme/aboardPalettes.ts`                                                                                        | The board's own themes: Bridge (the default), Firefly, Tide                               |
+| `apps/web/src/theme/themeFile.ts`                                                                                             | T3 Code's theme file: parse, serialize, stored themes                                     |
+| `apps/web/src/theme/color.ts`, `derive.ts`                                                                                    | Colour parsing and contrast; deriving palettes and colour families                        |
+| `apps/web/src/theme/themeLibrary.logic.ts`                                                                                    | Install, update, remove, replace a collection in the saved list                           |
+| `apps/web/src/theme/vscodeThemeImport.ts`, `openVsxThemes.ts`                                                                 | VS Code theme conversion; Open VSX search and install                                     |
+| `apps/web/src/components/settings/ThemeEditorPanel.tsx`, `ThemeEditorHost.tsx`, `themeEditorStore.ts`, `themeEditor.logic.ts` | The theme editor                                                                          |
+| `apps/web/src/components/settings/ThemeColorPicker.tsx`, `components/ui/color-picker.tsx`                                     | A colour row and its picker                                                               |
+| `apps/web/src/components/settings/themeInspector.ts`                                                                          | Inspect: which role paints an element, and the spotlight                                  |
+| `apps/web/src/components/settings/ThemeImportDialog.tsx`, `ThemeSearchSection.tsx`, `themeImport.logic.ts`                    | Add theme                                                                                 |
+| `apps/web/src/theme/themeState.logic.ts`                                                                                      | Resolving the appearance and theme, halves, the paint snapshot                            |
+| `apps/web/src/theme/applyTheme.ts`                                                                                            | Writing a palette to `<html>`; colour → hex for the shell                                 |
+| `apps/web/src/hooks/useTheme.ts`                                                                                              | The theme store: storage, apply, tabs, OS changes, the shell                              |
+| `apps/web/src/theme/appearance.logic.ts`, `appearance.ts`                                                                     | Contrast, glass, animation and font prefs and applying them                               |
+| `apps/web/src/lib/slide.ts`, `slide.logic.ts`                                                                                 | The sidebar and task panel slide: `startSlide`, its curve and maths                       |
+| `apps/web/src/lib/boardMotion.ts`, `boardMotion.logic.ts`                                                                     | Snapshot motion: naming, compositor-only animations, the URL hold, `onBoardTransitionEnd` |
+| `apps/web/src/lib/urlHold.logic.ts`                                                                                           | Holding the browser's URL writes and making them later, in order                          |
+| `scripts/flash-check.ts`                                                                                                      | Counts light frames while the panel or sidebar slides, in dark                            |
+| `apps/web/src/lib/windowZoom.ts`, `windowZoom.logic.ts`                                                                       | The task window's zoom: its source, the FLIP and its maths                                |
+| `apps/web/src/theme/fonts.ts`                                                                                                 | Whether a font family is installed / monospaced                                           |
+| `apps/web/src/theme/themePreview.ts`                                                                                          | How a card's orbs are drawn                                                               |
+| `apps/web/src/components/settings/AppearanceSection.tsx`                                                                      | The Appearance settings                                                                   |
+| `apps/web/src/components/settings/ThemeLibrary.tsx`                                                                           | Mode tiles and theme cards                                                                |
+| `apps/web/src/components/settings/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx`                | T3 Code's previews (the panel one plays the slide's curve)                                |
+| `apps/web/src/components/ui/slider.tsx`                                                                                       | The settings slider                                                                       |
+| `apps/web/src/index.css`                                                                                                      | `html[data-theme-id]` mapping, `--contrast-*`, `.settings-slider`                         |
+| `apps/web/index.html`                                                                                                         | The boot script                                                                           |
+| `apps/desktop/src/main.ts`, `titleBar.ts`, `preload.ts`                                                                       | `desktop:set-background` and the window colours                                           |

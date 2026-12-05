@@ -11,16 +11,16 @@ pass `template` to `add_to_backlog` or `create_task` and read them with `list_te
 
 ### The template
 
-| Field            | Meaning                                                                                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `name`           | Unique per scope, ignoring case                                                                      |
-| `projectId`      | The project it belongs to, or null for a board-wide template                                         |
-| `titlePattern`   | The title when none is given. May hold `{{date}}` and `{{project}}`                                  |
-| `description`    | Markdown; placeholders work here too                                                                 |
-| `labels`         | Normalised like any task's labels ([labels](labels.md))                                              |
-| `phases`         | The starting plan: phases of steps, each step with optional notes. Empty means no plan               |
-| `planContext`    | The plan's approach text                                                                             |
-| `suggestedTier`  | A model tier copied as the task's suggested model (without a reason)                                 |
+| Field           | Meaning                                                                                |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `name`          | Unique per scope, ignoring case                                                        |
+| `projectId`     | The project it belongs to, or null for a board-wide template                           |
+| `titlePattern`  | The title when none is given. May hold `{{date}}` and `{{project}}`                    |
+| `description`   | Markdown; placeholders work here too                                                   |
+| `labels`        | Normalised like any task's labels ([labels](labels.md))                                |
+| `phases`        | The starting plan: phases of steps, each step with optional notes. Empty means no plan |
+| `planContext`   | The plan's approach text                                                               |
+| `suggestedTier` | A model tier copied as the task's suggested model (without a reason)                   |
 
 `renderTemplateText` (`packages/contracts/src/templates.ts`) fills `{{date}}` (the local date as
 `YYYY-MM-DD`) and `{{project}}` (the project's title) when a task is created; any other `{{…}}` is left as
@@ -29,11 +29,11 @@ written. A phase without steps is dropped on save.
 Three starters are seeded by migration `012_task_templates.sql`, so they exist on every board and are
 edited or deleted like any other:
 
-| Name    | Labels    | Plan                                                  |
-| ------- | --------- | ----------------------------------------------------- |
-| Bug     | `bug`     | Reproduce, Fix, Regression test                       |
-| Spike   | `spike`   | Questions, Investigate, Write up findings             |
-| Feature | `feature` | Design, Implement, Tests, Docs                        |
+| Name    | Labels    | Plan                                      |
+| ------- | --------- | ----------------------------------------- |
+| Bug     | `bug`     | Reproduce, Fix, Regression test           |
+| Spike   | `spike`   | Questions, Investigate, Write up findings |
+| Feature | `feature` | Design, Implement, Tests, Docs            |
 
 ### Creating a task from one
 
@@ -79,13 +79,13 @@ title pattern, labels and plan. There is no tool to create or edit templates: th
 
 ### REST
 
-| Route                            | Does                                                          |
-| -------------------------------- | ------------------------------------------------------------- |
-| `GET /api/templates`             | All templates; `?projectId=` limits to board-wide and that project's |
-| `POST /api/templates`            | Create (`CONFLICT` for a taken name in the scope)             |
-| `PATCH /api/templates/:id`       | Edit any field, including the scope                           |
-| `POST /api/templates/:id/duplicate` | A copy named "<name> copy" (then "copy 2", …)              |
-| `DELETE /api/templates/:id`      | Delete                                                        |
+| Route                               | Does                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| `GET /api/templates`                | All templates; `?projectId=` limits to board-wide and that project's |
+| `POST /api/templates`               | Create (`CONFLICT` for a taken name in the scope)                    |
+| `PATCH /api/templates/:id`          | Edit any field, including the scope                                  |
+| `POST /api/templates/:id/duplicate` | A copy named "<name> copy" (then "copy 2", …)                        |
+| `DELETE /api/templates/:id`         | Delete                                                               |
 
 Templates are not in the board snapshot or the SSE stream, since only the UI changes them; the web app
 refetches the list after each change.
@@ -111,22 +111,22 @@ task clears its `template_id` when that template is gone.
 
 ## Alternatives considered
 
-| Option                                         | Why not chosen                                                             |
-| ---------------------------------------------- | -------------------------------------------------------------------------- |
-| Merge the template's labels with the caller's  | A caller couldn't drop a label; overriding is easier to predict            |
-| Templates in the SSE stream                    | Only the UI changes them, so a refetch is enough                           |
-| Starters as code defaults, not rows            | They couldn't be edited or deleted                                         |
+| Option                                        | Why not chosen                                                  |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| Merge the template's labels with the caller's | A caller couldn't drop a label; overriding is easier to predict |
+| Templates in the SSE stream                   | Only the UI changes them, so a refetch is enough                |
+| Starters as code defaults, not rows           | They couldn't be edited or deleted                              |
 
 ## Code map
 
-| File                                                  | What it does                                              |
-| ----------------------------------------------------- | --------------------------------------------------------- |
-| `apps/server/src/db/migrations/012_task_templates.sql` | The table, `tasks.template_id`, the starters              |
-| `packages/contracts/src/templates.ts`                 | Schemas, inputs, placeholder rendering                    |
-| `apps/server/src/services/templates.ts`               | CRUD, name uniqueness, resolving by id or name            |
-| `apps/server/src/services/tasks.ts`                   | `create` applies a template                               |
-| `apps/server/src/http/routes/templates.ts`            | The REST routes                                           |
-| `apps/server/src/mcp/tools/read.ts`, `tasks.ts`       | `list_templates`, and `template` on the create tools      |
-| `apps/web/src/components/templates/`                  | The editor, the draft dialog and the pure form logic      |
-| `apps/web/src/components/settings/TemplatesSection.tsx` | The Settings list                                       |
-| `apps/web/src/components/command/CommandPalette.tsx`  | The picker in New task                                    |
+| File                                                    | What it does                                         |
+| ------------------------------------------------------- | ---------------------------------------------------- |
+| `apps/server/src/db/migrations/012_task_templates.sql`  | The table, `tasks.template_id`, the starters         |
+| `packages/contracts/src/templates.ts`                   | Schemas, inputs, placeholder rendering               |
+| `apps/server/src/services/templates.ts`                 | CRUD, name uniqueness, resolving by id or name       |
+| `apps/server/src/services/tasks.ts`                     | `create` applies a template                          |
+| `apps/server/src/http/routes/templates.ts`              | The REST routes                                      |
+| `apps/server/src/mcp/tools/read.ts`, `tasks.ts`         | `list_templates`, and `template` on the create tools |
+| `apps/web/src/components/templates/`                    | The editor, the draft dialog and the pure form logic |
+| `apps/web/src/components/settings/TemplatesSection.tsx` | The Settings list                                    |
+| `apps/web/src/components/command/CommandPalette.tsx`    | The picker in New task                               |
