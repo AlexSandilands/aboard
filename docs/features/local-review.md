@@ -166,8 +166,10 @@ fallbacks in order:
 
 The board runs a headless CLI in the task's checkout: the linked T3 thread's worktree when T3 reports one,
 else the project folder. One review runs at a time. It runs on the board reviewer's provider
-(`createHeadlessReviewer`): `claude -p` as below, or `codex exec` read-only and isolated
-([Headless drivers](autopilot.md#headless-drivers)). The task diff is the user's own, so it needs structured output
+(`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
+([Headless drivers](autopilot.md#headless-drivers)). A custom review skill (Settings → Tasks → Review) goes into the
+prompt as text on every provider (`readSkillBody`), never as a path to read: it lives outside the checkout, where a
+locked-down reviewer can't reach. One that can't be read gives way to the built-in skill, and the prompt says why. The task diff is the user's own, so it needs structured output
 and an isolated read-only run, not the untrusted lockdown.
 
 - **Read-only:** `--permission-mode dontAsk` with `--allowedTools` limited to Read, Grep, Glob and read-only
@@ -186,6 +188,11 @@ and an isolated read-only run, not the untrusted lockdown.
   --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network; it reads any
   file, so the screenshots need no extra folder. The findings schema goes in strict form (`strictSchema`). Codex
   reports no cost and takes no budget: only the 20-minute timeout stops it.
+- **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
+  ([The ACP driver](autopilot.md#the-acp-driver)). It reads the checkout through the board's folder tools
+  (`git_merge_base`, `git_diff`, `git_status`, `list_files`, `search_files`) and `read_file` by absolute path, the
+  screenshots' folder included (the job's `readDirs`), and hands in its findings with `submit_result`. It reports no
+  cost: only the 20-minute timeout stops it.
 - **Windows shims:** a `claude.cmd` (npm install) runs through cmd.exe with its arguments escaped twice,
   because the shim expands them again; the schema and paths with spaces survive intact.
 - **Model:** the board reviewer's [model](#the-reviewer-model), resolved like any operation's: the Standard tier by

@@ -2094,7 +2094,8 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
    The new branch tracks nothing, so a bare `git push` can't land on the branch it started from. A worktree
    folder that overlaps the project's checkout is refused. The worktree then gets its [push guard](#the-push-guard).
 2. The board picks the session id and records it on the run, with the worktree, before the agent starts (Codex and
-   Antigravity pick their own: it is recorded as soon as their first JSONL event names it). It
+   Antigravity pick their own: it is recorded as soon as their first JSONL event names it; an Antigravity run that
+   isn't an edit keeps no conversation and links no session, see [The ACP driver](#the-acp-driver)). It
    also links the session to the task as an `agent_session` link ([agent sessions](agent-sessions.md)) with the
    run's name as its label and the worktree as its folder, under the harness that ran it, so the card offers Open
    in terminal (`claude --resume <id>`, `codex resume <id>`, `copilot --resume=<id>`, `agy --conversation <id>`).
@@ -2134,22 +2135,25 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 - **Conformance suite.** `integrations/headlessDrivers.conformance.test.ts` runs one parameterised outcome-level suite
   against a real fake CLI for every driver in `HEADLESS_DRIVERS` (valid, invalid, missing and duplicate structured
   output; abort; timeout; early exit; a bad model; the session id; and refusals for every capability graded `no`),
-  without re-testing argv. Any new driver added to `HEADLESS_DRIVERS` has to pass it.
+  without re-testing argv. A driver whose `run` takes some jobs (Antigravity's read-only and no-tools runs) passes the
+  same outcomes on that path too, against a fake ACP agent (`test/fakeAcpAgent.ts`) and a real `/mcp/run` endpoint.
+  Any new driver added to `HEADLESS_DRIVERS` has to pass it.
 
 | Capability                                        | Claude Code | Codex          | Copilot CLI | Antigravity |
 | ------------------------------------------------- | ----------- | -------------- | ----------- | ----------- |
 | Structured output (`outputSchema`)                | yes         | yes            | no          | yes         |
-| Isolated read-only run (`readOnly`)               | yes         | yes            | no          | no          |
-| Untrusted-input lockdown (`untrusted`)            | yes         | relaxed        | no          | no          |
-| No tools (`access: "none"`)                       | yes         | relaxed        | no          | no          |
+| Isolated read-only run (`readOnly`)               | yes         | yes            | no          | yes         |
+| Untrusted-input lockdown (`untrusted`)            | yes         | relaxed        | no          | yes         |
+| No tools (`access: "none"`)                       | yes         | relaxed        | no          | yes         |
 | Extra tool rules (`tools`, `deniedTools`)         | yes         | no             | no          | no          |
-| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | no          |
+| Board-served [run tools](#run-tools) (`runTools`) | yes         | yes            | no          | yes         |
 | Spending cap (`budgetUsd`) and cost               | yes         | no             | no          | no          |
 | Session id given up front                         | yes         | no             | yes         | no          |
 
 Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or relaxed, which carries the note a
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
-0.173.0, and each Antigravity cell against agy 1.5.19; the findings are below. "Relaxed": Codex has every other part of
+0.173.0, Antigravity's edit runs (print mode) against agy 1.5.19 and the rest ([over ACP](#the-acp-driver)) against
+1.5.21; the findings are below. "Relaxed": Codex has every other part of
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
 could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
 empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its driver's: the board doesn't offer it
@@ -2163,8 +2167,8 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
   no-tools ones (the digest, the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
   can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
-  checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs edit runs in a task's worktree, with or without a schema (task runs, PR fix, custom
-  automations on a task). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
+  checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs them all too, fully locked down: edits
+  in print mode, everything else [over ACP](#the-acp-driver). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
   offer it. Every operation goes through the shared
   `HeadlessExecutor` (and `headlessDriverFor`): the Autopilot runner, the board reviewer (`headlessReview.ts`), Ask
   (`settingsAsk.ts`), project checklists (`projectChecklist.ts`) and issue import (`headlessImport.ts`, through
@@ -2273,23 +2277,21 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
   - **Permissions.** A headless agy asks nobody, so it soft-denies any action that needs approval and reports it in
     `denied_actions`. With its terminal sandbox off (the default) that is every shell command, even `ls`. An edit run
     therefore passes `--dangerously-skip-permissions`, the access a Codex or Claude Code edit run has, and the push
-    guard still applies. The driver refuses any run that isn't an edit (`antigravityArgs` throws), so a caller that
-    forgot to ask for `readOnly` fails instead of running unguarded.
+    guard still applies. Print mode takes only edits (`antigravityArgs` throws for any other run, so one can never run
+    with its permissions off); every other run goes [over ACP](#the-acp-driver).
   - **Merging.** A `command(…)` deny rule passed with `--settings` holds even under `--dangerously-skip-permissions`
     (`command(echo forbidden)` refused `echo forbidden now`; the rule matches the command's leading words, so
     `git -C . status` passed `command(git status)`). But `--settings` replaces the user's own `permissions.deny` list
     for the session rather than adding to it (checked with `/permissions`), so a `command(gh pr merge)` rule would
     drop the user's deny rules. The board doesn't pass one: like Codex, agy is only told not to merge.
-  - **No read-only run.** Its file tools wrote a file in the working folder under every combination tried: the default
-    mode, `--mode plan` (which also has no effect with slash commands off), `--sandbox` (which confines commands to the
-    workspace, and still let `echo > file` write inside it) and a `--settings` permission deny rule (agy accepts any
-    rule name, and `write(*)` didn't stop `write_file`). So it lacks `readOnly`, and with it `untrusted` and `noTools`.
-  - **No run tools.** `--settings` takes only `settings.json` keys and refuses others (`unknown setting
-    "mcpServers"`). MCP servers live in the user's `mcp_config.json`, which the board doesn't write, so print mode
-    can't be pointed at one run's endpoint.
+  - **No read-only run in print mode.** Its file tools wrote a file in the working folder under every combination
+    tried: the default mode, `--mode plan`, `--sandbox` and a `--settings` permission deny rule. **No run tools in
+    print mode** either: `--settings` takes only `settings.json` keys (`unknown setting "mcpServers"`). Both are why
+    read-only and no-tools runs go over `agy acp` instead.
   - **`agy acp` can be locked down.** Its Agent Client Protocol sessions (JSON-RPC on stdio) were tried as a second
-    driver on agy 1.5.19 (#257) and probed again on agy 1.5.21 on 2026-12-03 (#292). Nothing is built on it yet
-    (#283); the recorded sessions are in `integrations/fixtures/antigravity/acp-*.jsonl`. What was seen:
+    driver on agy 1.5.19 (#257), probed again on agy 1.5.21 on 2026-12-03 (#292) and 2026-12-05 (#283), and every run
+    that isn't an edit now goes this way ([The ACP driver](#the-acp-driver)). The recorded sessions are in
+    `integrations/fixtures/antigravity/acp-*.jsonl`. What was seen:
     - Run tools work. `session/new` takes `mcpServers` (`{type: "http", name, url, headers}`, so the token goes in a
       header), and agy calls the endpoint as `mcp_<server>_<tool>`. The user's own servers load too unless
       `--gemini-dir` names a fresh folder. The login still works from an empty one, so the board writes no config or
@@ -2310,7 +2312,12 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
       hook does: `<gemini-dir>/config/hooks.json` with a `matcher` naming those tools and a command that prints
       `{"decision": "deny"}` failed the three that were tried, `search_web`, `schedule` and `invoke_subagent` ("tool
       call denied by pre-tool hook"), and the turn carried on; the others weren't tried behind the hook (the
-      recorded `hooks.json`, hook script and the hook's input are in the fixtures folder). Left on, a recurring
+      recorded `hooks.json`, hook script and the hook's input are in the fixtures folder). On 2026-12-05 (#283) a hook
+      with `matcher: "*"` ran before every call and denied `search_web`, `run_command`, `write_file`,
+      `define_subagent`, `manage_subagents`, `send_message`, `invoke_subagent`, `schedule` and a `read_file` outside
+      the run's folder in one turn, which carried on (`acp-allowlist-hook.jsonl`); a hook that prints nothing lets the
+      call go on to its permission request. **A refused permission request ends the turn** at once, with no reply
+      (`acp-permission-deny-ends-turn.jsonl`). Left on, a recurring
       `schedule` keeps the prompt from ever ending (it runs its prompt each tick until `session/cancel`), a one-time
       one holds it open until it fires, and `send_message` can leave a message in any other conversation in the same
       gemini dir. `ask_question` sends the client nothing: the turn ends with `end_turn` and the question as the
@@ -2357,10 +2364,91 @@ empty folder ([No-tools runs](#no-tools-runs)). The Copilot CLI's column is its 
   codex-cli 0.166.0: a `codex exec` pointed at a run endpoint called `pr_overview` and `pr_diff` (`mcp_tool_call`
   items, no approval asked) and answered from the diff; and with `--ignore-user-config` a stdio server named in a
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
-  CLI can't yet be held to one given MCP server, and Antigravity's print mode can't be given one for a run, so they
-  lack the capability. (`agy acp` can; see Antigravity above.)
+  CLI can't yet be held to one given MCP server, so it lacks the capability. Antigravity gets the run's server in
+  `session/new` over ACP, with its token in a header ([The ACP driver](#the-acp-driver)).
 - **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
+
+#### The ACP driver
+
+Antigravity's runs that aren't edits (every read-only and no-tools run: the board reviewer, Ask, the digest, issue
+import, project checklists, PR review, Orchestrate, Improve automations, untrusted check items) go over the Agent
+Client Protocol: `agy acp`, a JSON-RPC conversation on stdio, with the board as the client. Edits stay in print mode,
+which keeps a conversation the user can reopen. `HeadlessDriver.runs(input)` says which jobs `run` takes; the
+executor sends the rest through `args` and `parse`.
+
+- **Plain protocol code plus a profile.** `integrations/acp/client.ts` is JSON-RPC over stdio and nothing else.
+  `createAcpDriver(profile)` (`acp/driver.ts`) is the run: it knows no agent. The profile (`acp/antigravity.ts`,
+  `AcpProfile`) holds what is Antigravity's: its argv, how it is locked down, how it names tools
+  (`mcp_<server>_<tool>`), where its extra instructions go, how model and effort are set, and how it reports an
+  error in its reply. Only Antigravity's profile exists; there is no setting for a custom ACP agent.
+- **One process per run**, with two temp folders the driver removes after the process has exited: a `--gemini-dir`
+  (`<brand>-acp-*`) so none of the user's MCP servers, settings or conversations load (the login still works), and
+  an empty workspace (`<brand>-acp-cwd-*`) as the session's `cwd`, so a checkout's own `.agents/hooks.json` never
+  runs. The checkout is reached by absolute path. The profile writes `{"toolPermission": "strict", "agentMode": ""}`
+  to `antigravity-cli/settings.json` (every file, shell and MCP call asks first) and a `PreToolUse` hook to
+  `config/hooks.json` ([The permission policy](#the-permission-policy)). In the desktop app the hook's Node is
+  Electron's, so the agent gets `ELECTRON_RUN_AS_NODE=1`.
+- **The session.** `initialize`, then `session/new` with the run's `/mcp/run` server (`{type: "http", name, url,
+  headers: [Authorization: Bearer <token>]}`; never in argv or the environment) and the driver's instructions in
+  `_meta.antigravity.systemPrompt.append` (`acpInstructions`): where the checkout is, the extra folders, the folder
+  tools, a git command → tool mapping (so the callers' prompts, which name `git merge-base`, `git diff`, `git
+  status`, `git log`, keep working without a shell), and how to hand in the answer. Then `session/set_model` and,
+  for a model that doesn't name its level, `session/set_config_option thought_level` (the board's `max` is agy's
+  `xhigh`). Then `session/prompt`.
+- **The outcome.** The answer is the turn's `agent_message_chunk` text, or with an output schema the
+  [result tool](#the-result-tool)'s. Any stop reason but `end_turn` fails the run in words; so does a reply agy
+  marks `⚠ agent executor error:` (a tool it couldn't load, say), with its text. A bad model id is the error on
+  `session/set_model`. An agent that exits before a session throws (`exited with code N`); one that exits mid-run
+  (a killed `agy acp` exits 0) fails it (`ended before it answered`). The timeout and abort end the process tree.
+- **No session to reopen.** The conversation lives in the temp `--gemini-dir`, so the run reports no session id,
+  links none, and its detail says so (`ACP_NOT_REOPENABLE`, through `AgentOutcome.notes`, which the runner adds to the
+  run's detail).
+- **Schemas agy can load.** agy compiles a tool's JSON schema patterns with Go's RE2, and one it can't compile makes it
+  refuse every tool of the server. So run tools check such values in a `refine`, not a `.regex()` (which becomes a
+  `pattern`), and `runTools.mcp.test.ts` fails for a run tool whose schema has a lookaround or backreference.
+
+#### The permission policy
+
+`integrations/runPolicy.ts`, not tied to any one CLI: `runPolicy({access, cwd, readDirs, tools})` and a pure
+`judge(policy, {tool, kind, paths})`. Default deny:
+
+- **Read-only run** (isolated or untrusted alike): a `read` whose every path is inside the working folder or one of the
+  job's `readDirs` (a task's screenshots), and the run's own tools (`mcp_<run server>_*`). Nothing else: no command,
+  write, delete, move, search or fetch, and no kind it doesn't know.
+- **No-tools run:** only the result tool.
+- **Paths** are resolved first (`resolvePath`: real path, so `..` and symlinks are gone; a path that doesn't exist
+  resolves its nearest existing folder), and "inside" is `path.relative`, so a sibling sharing a name's prefix isn't.
+- **Two layers.** The profile's hook applies the same rules, inlined in a script with the run's roots and tools,
+  before each call: a call it refuses fails with the reason and the agent carries on. It is also the only thing that
+  turns off the tools agy never asks about (`search_web`, `schedule`, `send_message`, `ask_question`, the subagent
+  tools). What it lets through still asks (`session/request_permission`), and the board's answer (`answerPermission`,
+  allow once or reject once) is the boundary. A refused request ends agy's turn, so refusals are counted by tool and
+  named in the run's detail (`refusalsLine`).
+
+Because every call goes through it and the unasked tools are off, Antigravity's `readOnly`, `untrusted` and `noTools`
+are full grades, with no note.
+
+#### Folder tools
+
+The workspace slice (`mcp/workspaceTools.ts`), for a driver that refuses the shell, on a read-only run: `list_files`
+(git's own list in a checkout, ignored files left out; a walk elsewhere), `search_files` (`git grep -F`, or `-E` with
+`regex`, in the checkout; plain text elsewhere), `git_status`, `git_log`, `git_diff` (paged by file, from a base to
+the working tree or between two commits, or `stat`), `git_show` and `git_merge_base`. They take structured arguments,
+never a command line: `git diff`, `show` and `log` accept any path and `--output=`, so a raw command could read or
+write any file. Every path is resolved and must stay inside the run's folder (git paths) or its `readDirs` (listing
+and searching); git runs only in the run's folder, with `--literal-pathspecs`, `-c core.fsmonitor=false`,
+`--no-ext-diff --no-textconv`, refs that can't read as options, and no shell. Provider-neutral: any driver with
+`serves.workspace` gets them.
+
+#### The result tool
+
+The result slice (`mcp/resultTool.ts`), for a run with an output schema on a driver whose CLI takes none:
+`submit_result`, whose input schema is the run's output schema (`z.fromJSONSchema`). agy checks a call's arguments
+before making it, and the board checks them again; a valid call is kept on the grant (`ResultSlice.box`, the last one
+wins) and the driver returns it as the run's `output`. A turn that ends without one is asked once more in the same
+conversation (`RESULT_REMINDER`), then the run fails (`it ended without handing in its answer (submit_result)`). A
+no-tools run gets this tool and nothing else.
 
 #### Lockdown notes
 
@@ -2393,7 +2481,9 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
   another person's), `board` (some of the board's own tools by name, a project, and the actor its writes are
   recorded under) and `host` (the pull requests and CI of a project's tasks). A run gets the tools of the slices it
   has and nothing else. Minting refuses `pr` with `host` (both serve `pr_files`, `pr_diff` and `pr_comments`) and
-  `start_task_session` in a board slice with no project. #283 adds a workspace and a result slice beside them.
+  `start_task_session` in a board slice with no project. Two more are added by the executor, never asked for by a
+  caller, for a driver that serves its runs board tools in place of its CLI's own (`HeadlessDriver.serves`): `workspace`
+  ([Folder tools](#folder-tools)) and `result` ([The result tool](#the-result-tool)).
 - **The token.** The headless executor (`integrations/headlessExecutor.ts`) mints one before the agent starts
   (`RunTokens.mint`, wired once in `integrations/index.ts`) whenever a job asks for `runTools`: 32 random bytes, kept
   in memory by its SHA-256 only, alive for the run's timeout plus five minutes and never more than a day
@@ -2447,7 +2537,7 @@ and tool rules only Claude Code can follow ([ADR 0013](../decisions/0013-board-s
   `rerunFailedJobs`; GitHub's in `integrations/githubCi.ts`, over REST, with log lines' timestamps dropped). GitHub's
   (`integrations/githubReads.ts`) reads REST (`GithubApi.rest`) with the `gh`
   token, 100 a page up to 30 pages; a file GitHub serves no patch for (binary, too large) says so.
-- **Which providers.** The `runTools` capability: Claude Code and Codex. A run with `runTools` adds the `runTools`
+- **Which providers.** The `runTools` capability: Claude Code, Codex and Antigravity (over ACP). A run with `runTools` adds the `runTools`
   need, so the resolver never picks the Copilot CLI for it, and it runs headless only.
 
 #### The push guard
@@ -2645,8 +2735,7 @@ A choice naming a custom model that was since deleted is passed over with a note
 
 **Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
 returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with its
-[note](#lockdown-notes); Antigravity has no run tools, so the Model field's picker greys
-it out for `prReview`, and a reviewer typed for it fails its run with the reason while the other reviewers go on.
+[note](#lockdown-notes); so does Antigravity, over ACP.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
@@ -2697,10 +2786,8 @@ proof is built from what the board really asks, not from `OPERATIONS` alone:
   goes with the gap. It also fails for an operation with no shape that isn't in `NOT_HEADLESS`, for `OPERATIONS` needs
   that aren't exactly what every one of the operation's requests needs, and for a need no request asks.
 - **The not-yet list.** A developer's list, not something a user accepts, and empty once epic #282 ends. Today it
-  holds Antigravity's read-only, no-tools and run-tools requests (#283: PR review, a repository's PR review,
-  Orchestrate, Improve automations, the digest, untrusted check items, GitHub import, Ask, the board reviewer, project
-  checklists) and, for Codex and Antigravity, the requests with the user's own tools (#285: a custom automation's
-  agent with tools on a task, on a schedule and per trusted check item, and a ticket import).
+  holds, for Codex and Antigravity, the requests with the user's own tools (#285: a custom automation's agent with
+  tools on a task, on a schedule and per trusted check item, and a ticket import).
 
 ### Writing an automation
 
@@ -2966,6 +3053,9 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/autopilot/repoGate.ts` | One `git fetch` per repository at a time: Autopilot's T3 launches and headless worktrees |
 | `apps/server/src/integrations/headlessAgent.ts` | `claude -p` arguments for agent runs, the push deny rules, the outcome, `HeadlessDriver` and `DriverRunJob` |
 | `apps/server/src/integrations/headlessDrivers.ts` | The Codex, Copilot CLI and Antigravity drivers, capabilities and the fallback to Claude Code |
+| `apps/server/src/integrations/acp/` | The ACP client (`client.ts`), the conversation driver (`driver.ts`) and Antigravity's profile and hook (`antigravity.ts`) |
+| `apps/server/src/integrations/runPolicy.ts` | The permission policy a conversation driver answers each tool call by |
+| `apps/server/src/mcp/workspaceTools.ts`, `mcp/resultTool.ts` | The workspace slice (folder tools) and the result slice (`submit_result`) |
 | `apps/server/src/integrations/headlessExecutor.ts` | The single headless executor seam: runs argv or `run()` drivers, mints and revokes run tools, carries `readDirs`, runs a no-tools request read-only in an empty folder on a CLI that can't run with none |
 | `packages/contracts/src/requestShapes.ts` | Every request the board makes (`REQUEST_SHAPES`), the not-yet list, and the proof test beside it |
 | `apps/server/src/integrations/headlessDrivers.conformance.test.ts` | Parameterised outcome-level conformance suite run against fake CLIs for every registered driver |
