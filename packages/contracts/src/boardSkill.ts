@@ -670,8 +670,7 @@ const days = Number(ctx.inputs.days ?? "7");
 Print the items for agents (check):
 
 \`\`\`js
-for (const issue of issues)
-  console.log(JSON.stringify({ key: issue.id, title: issue.title }));
+for (const issue of issues) console.log(JSON.stringify({ key: issue.id, title: issue.title }));
 \`\`\`
 
 Fail the run (action and check):
@@ -837,24 +836,9 @@ const team = new Set(
 const fields = "number,title,url,author,labels";
 // A failure (gh missing, not signed in) throws: non-zero exit, so the check fails visibly.
 const issues = JSON.parse(
-  execFileSync(
-    "gh",
-    [
-      "issue",
-      "list",
-      "--state",
-      "open",
-      "--label",
-      "bug",
-      "--limit",
-      "50",
-      "--json",
-      fields,
-    ],
-    {
-      encoding: "utf8",
-    },
-  ),
+  execFileSync("gh", ["issue", "list", "--state", "open", "--label", "bug", "--limit", "50", "--json", fields], {
+    encoding: "utf8",
+  }),
 );
 
 for (const issue of issues) {
