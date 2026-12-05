@@ -1007,7 +1007,14 @@ async function actHandoff(
   let told = "";
   if (text) {
     try {
-      await runner.start({ run, kind: "nudge", prompt: text, operation: "prReview", options: config });
+      await runner.start({
+        run,
+        kind: "nudge",
+        prompt: text,
+        operation: "prReview",
+        shape: "prReview",
+        options: config,
+      });
       told = "; told the task's T3 thread";
     } catch (error) {
       // The note (and get_task) still carry it: a thread that can't be reached isn't worth a flag of its own.
@@ -1280,6 +1287,7 @@ async function postReview(
           : {}),
       }),
       operation: "prReview",
+      shape: "prReview",
       // The reviewer's own model. A provider that can't run a PR review fails this run with the reason (the runner
       // never falls back to another), and the other reviewers go on.
       options: { ...config, modelChoice: data.slot.model },

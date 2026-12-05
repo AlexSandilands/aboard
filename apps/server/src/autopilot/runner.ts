@@ -13,6 +13,7 @@ import {
   describeRunModel,
   harnessCliSetting,
   resolveOperationChoice,
+  requestShapeMismatch,
   resolveOperationModel,
   runModelRecord,
   runNeeds,
@@ -92,13 +93,17 @@ const runContext = (
  * never quietly runs on something else.
  */
 export function headlessRun(
-  request: Pick<RunnerRequest, "operation" | "modelChoice">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape">,
   options: RunnerOptions,
   task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
   settings: OperationSettings,
   needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
 ): { driver: HeadlessDriver; resolved: ResolvedModel; note: string } {
+  const mismatch = request.shape ? requestShapeMismatch(request.shape, request.operation, needs) : null;
+  if (mismatch) {
+    throw new Error(`This request doesn't match its request shape ${request.shape} in REQUEST_SHAPES: ${mismatch}`);
+  }
   const resolved = resolveOperationModel(
     request.operation,
     { ...runContext(request, options, task), needs: runNeeds(needs) },

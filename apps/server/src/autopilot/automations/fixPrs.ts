@@ -1332,6 +1332,7 @@ export const fixPrs = defineAutomation({
         label: `Fix PRs · PR #${data.number}`,
         prompt,
         operation: "prFix",
+        shape: "prFix",
         options: config,
         stillWanted,
         // A nudge names the branch too: on a machine whose T3 Code can't reach the thread, the fix starts afresh there.

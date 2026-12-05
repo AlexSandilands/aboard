@@ -174,6 +174,8 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 export interface RunShape {
   access: "edit" | "read-only" | "none";
   outputSchema?: object | boolean | null | undefined;
+  /** A read-only run held apart from the user's setup (the user's own input: a task's diff). Untrusted implies it. */
+  isolated?: boolean | undefined;
   untrusted?: boolean | undefined;
   /** Allow rules in Claude Code's syntax: a custom automation's own tools, a ticket import's. */
   tools?: readonly string[] | undefined;
@@ -189,6 +191,8 @@ export function runNeeds(shape: RunShape): OperationNeed[] {
   if (shape.access === "edit") out.push("edit");
   if (shape.access === "none") out.push("noTools");
   if (shape.outputSchema) out.push("outputSchema");
+  // The untrusted lockdown is an isolated read-only run and more.
+  if (shape.access === "read-only" && shape.isolated && !shape.untrusted) out.push("readOnly");
   if (shape.untrusted) out.push("untrusted");
   if (shape.runTools) out.push("runTools");
   if ((shape.tools?.length ?? 0) > 0 || (shape.deniedTools?.length ?? 0) > 0) out.push("toolRules");
@@ -304,15 +308,16 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   orchestrate: {
     label: "Orchestrate",
     // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
-    // its pull requests and CI.
-    needs: ["untrusted", "runTools"],
+    // its pull requests and CI. It answers in a schema (its handover).
+    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "standard" },
   },
   improve: {
     label: "Improve automations",
-    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses.
-    needs: ["untrusted", "runTools"],
+    // Like Orchestrate: it reads text agents and people wrote, served only the board tools it uses, and answers in a
+    // schema.
+    needs: ["outputSchema", "untrusted", "runTools"],
     taskScoped: false,
     default: { tier: "deep" },
   },

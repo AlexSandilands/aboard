@@ -5,6 +5,8 @@ import { join } from "node:path";
 import {
   BRAND,
   harnessCliSetting,
+  requestLockdown,
+  requestNeeds,
   resolveOperationModel,
   type AskSettingsInput,
   type AskSettingsResult,
@@ -86,7 +88,7 @@ export function createSettingsAsker(deps: {
   return {
     async ask(input) {
       const settings = deps.services().settings.get();
-      const resolved = resolveOperationModel("ask", {}, settings);
+      const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
       if (!resolved.ok) return { ok: false, error: resolved.reason };
       const driver = executor.driverFor(resolved.provider);
       const cli = harnessCliSetting(settings, resolved.provider);
@@ -111,7 +113,7 @@ export function createSettingsAsker(deps: {
           prompt: askPrompt(input),
           timeoutMs: ASK_TIMEOUT_MS,
           input: {
-            access: "none",
+            ...requestLockdown("ask"),
             ephemeral: true,
             budgetUsd: ASK_BUDGET_USD,
             sessionId: randomUUID(),

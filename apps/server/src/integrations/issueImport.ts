@@ -1,8 +1,8 @@
 import {
   type AgentHarness,
   harnessCliSetting,
-  IMPORT_TICKET_NEEDS,
   parseImportSource,
+  requestNeeds,
   resolveOperationModel,
   type MilestoneRef,
   type TaskLink,
@@ -183,7 +183,7 @@ export function createIssueImporter(deps: {
     const settings = s.settings.get();
     if (!settings.issueImportEnabled) return raw();
     // The board fetched the issue, so the run needs no tools at all.
-    const resolved = resolveOperationModel("issueImport", { needs: ["noTools"] }, settings);
+    const resolved = resolveOperationModel("issueImport", { needs: requestNeeds("githubImport") }, settings);
     if (!resolved.ok) {
       log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${resolved.reason}`);
       return raw();
@@ -254,7 +254,7 @@ export function createIssueImporter(deps: {
       throw new Error(`Add import tools to ${system.name} in Settings → Integrations → Ticket systems`);
     }
     // A ticket is read through the user's own MCP servers, held to the system's tools by tool rules.
-    const resolved = resolveOperationModel("issueImport", { needs: IMPORT_TICKET_NEEDS }, settings);
+    const resolved = resolveOperationModel("issueImport", { needs: requestNeeds("ticketImport") }, settings);
     if (!resolved.ok) throw new Error(resolved.reason);
     const cli = harnessCliSetting(settings, resolved.provider);
     const servers = await connectedServers(cli);

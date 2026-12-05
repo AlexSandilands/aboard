@@ -865,6 +865,7 @@ export async function actRepoPr(
       label: `Review PRs · ${item.repo}#${item.number} round ${item.plan.round}`,
       prompt: repoPrPrompt(item, skillText(config)),
       operation: "prReview",
+      shape: "repoPrReview",
       options: config,
       access: "read-only",
       runTools: { pr: { ...ref, threadsAndIssues: true } },

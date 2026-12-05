@@ -1517,6 +1517,22 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(patches.some((p) => p.needsAttention)).toBe(false);
       });
 
+      it("fails a run that doesn't match the request shape it names, before the agent starts", async () => {
+        const { run, jobs, start } = setup({ t3: T3_UP });
+        const detached = { ...run, taskId: null };
+        await expect(
+          start({ run: detached, operation: "digest", shape: "digest", access: "read-only", options: {} }),
+        ).rejects.toThrow(
+          "This request doesn't match its request shape digest in REQUEST_SHAPES: it needs nothing, and digest says noTools",
+        );
+        await expect(
+          start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
+        ).rejects.toThrow("it is a ask request, and digest is digest's");
+        expect(jobs).toEqual([]);
+        await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
+        expect(jobs).toHaveLength(1);
+      });
+
       it("gives a read-only or no-tools run with no task no push guard: it can't push", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });

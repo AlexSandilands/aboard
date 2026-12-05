@@ -3,7 +3,8 @@ import { z } from "zod";
 import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
 import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
-import { runNeeds, type OperationNeed } from "./operations.ts";
+import type { OperationNeed } from "./operations.ts";
+import { requestNeeds, type RequestShapeId } from "./requestShapes.ts";
 import { WeeklySchedule } from "./recurring.ts";
 import { CustomToolRule } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
@@ -697,24 +698,28 @@ export function customAllowedTools(action: CustomAction): string[] {
     : [];
 }
 
+type AgentShapeInput = Pick<AgentAction, "kind" | "allowedTools" | "untrustedItems"> & {
+  slots: ReadonlyArray<{ tools: readonly string[] }>;
+  check: unknown;
+};
+
 /**
- * What an agent action's runs ask of their provider, as the runner starts them (autopilot/custom.ts), through
- * `runNeeds`: its extra tools are tool rules; a scheduled agent edits in a folder of its own, held by the task-less
- * push guard as a task's run is by its worktree's, and with no check it answers in a schema (its handover); a run per
- * untrusted check item is read-only, locked down and served its board tools, with none of the action's own tools.
+ * The request shape of an agent action's runs (REQUEST_SHAPES), as the runner starts them (autopilot/custom.ts): on a
+ * task, an edit; on a schedule, an edit in a folder of its own, held by the task-less push guard as a task's run is by
+ * its worktree's, that answers in a schema (its handover); per check item, read-only, locked down and served its board
+ * tools when the item's text is untrusted, else an edit. Its own tools, outside an untrusted item's run, are tool rules.
  */
-export function customAgentNeeds(
-  triggerKind: CustomTrigger["kind"],
-  action: Pick<AgentAction, "kind" | "allowedTools" | "untrustedItems"> & {
-    slots: ReadonlyArray<{ tools: readonly string[] }>;
-    check: unknown;
-  },
-): OperationNeed[] {
-  const tools = [...action.allowedTools, ...action.slots.flatMap((slot) => slot.tools)];
-  if (triggerKind !== "schedule") return runNeeds({ access: "edit", tools });
-  if (action.check && action.untrustedItems) return runNeeds({ access: "read-only", untrusted: true, runTools: true });
-  return runNeeds({ access: "edit", tools, outputSchema: !action.check });
+export function customAgentShape(triggerKind: CustomTrigger["kind"], action: AgentShapeInput): RequestShapeId {
+  const tools = action.allowedTools.length > 0 || action.slots.some((slot) => slot.tools.length > 0);
+  if (triggerKind !== "schedule") return tools ? "customTaskTools" : "customTask";
+  if (action.check && action.untrustedItems) return "customItem";
+  if (action.check) return tools ? "customTrustedItemTools" : "customTrustedItem";
+  return tools ? "customScheduledTools" : "customScheduled";
 }
+
+/** What an agent action's runs ask of their provider: its request shape's needs. */
+export const customAgentNeeds = (triggerKind: CustomTrigger["kind"], action: AgentShapeInput): OperationNeed[] =>
+  requestNeeds(customAgentShape(triggerKind, action));
 
 /** The slots of an agent action nobody has filled with tools yet. */
 export const emptySlots = (action: CustomAction): AutomationSlot[] =>

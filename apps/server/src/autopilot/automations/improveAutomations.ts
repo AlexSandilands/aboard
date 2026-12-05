@@ -265,6 +265,7 @@ export const improveAutomations = defineAutomation({
           handover: services.autopilot.lastHandover(AUTOPILOT_IMPROVE, project.id),
         }),
         operation: "improve",
+        shape: "improve",
         // Task-less, so always headless in an empty folder; `repo` gives it the default branch's push guard.
         options: { ...config, runner: "headless" },
         repo: project.workspaceRoot ?? null,

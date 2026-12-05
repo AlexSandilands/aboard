@@ -2,6 +2,7 @@ import {
   taskLabel,
   BOARD_ACTOR,
   deriveReviewSummary,
+  requestNeeds,
   resolveOperationModel,
   reviewerModelLine,
   reviewSkillName,
@@ -207,7 +208,11 @@ export function createReviewsService(
     skillFor,
 
     boardReviewerModel: (taskId) =>
-      resolveOperationModel("boardReviewer", reviewerContext(taskId), loadSettings(repos)),
+      resolveOperationModel(
+        "boardReviewer",
+        { ...reviewerContext(taskId), needs: requestNeeds("boardReviewer") },
+        loadSettings(repos),
+      ),
 
     modelLineFor: (taskId) => reviewerModelLine(reviewerContext(taskId), loadSettings(repos)),
 

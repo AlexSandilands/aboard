@@ -1,4 +1,4 @@
-import { type AgentHarness, BRAND, type CliEffort, type TicketSystem } from "@repo/contracts";
+import { type AgentHarness, BRAND, type CliEffort, requestLockdown, type TicketSystem } from "@repo/contracts";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -258,8 +258,7 @@ async function runImportOnDriver(
     prompt: importPrompt(source, job.boardLabels),
     timeoutMs: GITHUB_TIMEOUT_MS,
     input: {
-      access: "none",
-      untrusted: true,
+      ...requestLockdown("githubImport"),
       ephemeral: true,
       budgetUsd: job.budgetUsd,
       sessionId: "",
@@ -306,9 +305,7 @@ async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Prom
       timeoutMs: job.source.kind === "ticket" ? TICKET_TIMEOUT_MS : GITHUB_TIMEOUT_MS,
       ...(env ? { env } : {}),
       input: {
-        access: job.source.kind === "ticket" ? "read-only" : "none",
-        isolated: job.source.kind !== "ticket",
-        untrusted: true,
+        ...requestLockdown(job.source.kind === "ticket" ? "ticketImport" : "githubImport"),
         ephemeral: true,
         budgetUsd: job.budgetUsd,
         sessionId: "",
