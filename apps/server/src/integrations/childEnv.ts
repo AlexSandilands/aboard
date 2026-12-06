@@ -4,7 +4,10 @@ import { brandEnv } from "@repo/contracts";
 // (the API token, the runner service's SERVICE and LAUNCHER, HOME, PORT, ROLE...) are the board's, not the child's:
 // a runner's SERVICE=1 reaching an agent's test suite made its self-update tests see a service install. Inherited
 // git config passed by environment goes too, since a parent's push guard (core.hooksPath) would otherwise apply to
-// every git the child runs, test fixtures included. Agents reach the board through their MCP config, not env.
+// every git the child runs, test fixtures included. Agents reach the board through their MCP config, not env. The one
+// exception is a CLI that reads an MCP server's token only from its environment (Codex): the executor puts the run
+// tools' token, and the board's API token when it has one (BOARD_TOKEN_ENV), in its `extra`, never on the command line,
+// which other local users can read. Codex hands them on to the commands it runs.
 
 /** Inherited git config given by environment (`git -c` passes it as GIT_CONFIG_PARAMETERS). */
 const GIT_CONFIG_ENV = /^GIT_CONFIG_(PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$/;

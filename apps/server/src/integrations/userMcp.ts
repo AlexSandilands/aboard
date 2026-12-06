@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_HARNESSES, type AgentHarness, BRAND, mcpRuleOf, namesOneTool } from "@repo/contracts";
 import { claudeOutput } from "./claudeCli.ts";
-import { geminiHome, parseClaudeMcpList } from "./providers.ts";
+import { codexServerTable, geminiHome, parseClaudeMcpList } from "./providers.ts";
 
 // The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/autopilot.md#your-own-mcp-servers). The
 // user sets a server up by hand in the CLI they want it in; the board only reads each CLI's own list, to say when a
@@ -77,6 +77,21 @@ export async function antigravityAcpServers(
 /** Why a run can't use a server: it isn't set up in the provider that runs them. */
 export const notInstalled = (server: string, provider: AgentHarness): string =>
   `The MCP server "${server}" isn't installed in ${AGENT_HARNESSES[provider].label}. Set it up there yourself (${BRAND.name} never installs one), or choose the provider that has it in Settings → Agents → Providers.`;
+
+/**
+ * Whether Codex's `config.toml` registers the server `name` as a command (a stdio server): a `[mcp_servers.<name>]`
+ * table with a `command` key. A line-based read like codexMcpEntries, so headers and env, where tokens live, are
+ * never looked at.
+ */
+export function codexServerIsCommand(toml: string, name: string): boolean {
+  let inTable = false;
+  for (const raw of toml.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("[")) inTable = codexServerTable(line) === name;
+    else if (inTable && /^command\s*=/.test(line)) return true;
+  }
+  return false;
+}
 
 /** The servers `codex mcp list --json` reports switched on, or null when its output isn't the list it should be. */
 export function parseCodexMcpList(stdout: string): string[] | null {

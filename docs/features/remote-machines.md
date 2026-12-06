@@ -1481,8 +1481,10 @@ differ from a run on a board:
 - It starts from origin's copy of its base, after a fetch: the default branch, the epic's integration branch
   (`prBase`) or the base the automation named, by the rules a board uses, and a T3 thread's worktree the same way
   (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
-- The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) on top of the CLI's own
-  servers, since a machine set up only as a runner has no registration for it.
+- The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) in place of the CLI's own
+  registration under the board's name, as every headless run on every board does
+  ([The board's own server](autopilot.md#the-boards-own-server)): a machine set up only as a runner has none, and one
+  that also runs a board has that board's.
 
 The runner keeps the run in its own `autopilot_runs` under the board's id while it goes (`autopilot.adopt`), so it
 counts in `runsInFlight` (with the commands and scripts going, which an update would cut short just the same), its session's status follows it, and the worktree cleanup finds it later. It logs nothing

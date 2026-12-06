@@ -2,6 +2,7 @@ import type { RunModelUsage } from "./runUsage.ts";
 import {
   ACTOR_HEADER,
   BRAND,
+  brandEnv,
   HEADLESS_CAPABILITIES,
   type AgentHarness,
   type CliEffort,
@@ -13,7 +14,7 @@ import { RUN_SERVER_NAME, type HookSlice, type ResultBox } from "../mcp/runToken
 
 // Autopilot's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
 // Unlike the board's reviewer it keeps its session, so the user can resume it with `claude --resume <id>`, and it
-// reaches the board over the user's own MCP config.
+// keeps the user's own MCP servers, with the board that started it in place of their registration of it (`ownMcp`).
 
 /**
  * How much a headless agent may do: work on the code, only read it (and call the extra tools it is given), or have
@@ -158,14 +159,26 @@ export interface AgentArgsInput {
    */
   runTools?: { url: string; configPath: string };
   /**
-   * On a runner, for a run that keeps the user's servers: this server's own MCP endpoint, and an MCP config file
-   * naming it, added on top. The CLI on a machine set up only as a runner has no registration for it. `token` says the
-   * config carries a token, which a CLI given only the URL (Codex) can't send.
+   * For a run that keeps the user's servers: the MCP endpoint of the board that started it, and an MCP config file
+   * naming it, under the board's own name, so it takes the place of whatever registration the user has under that name
+   * (another board's, a sandbox's real one, none on a machine set up only as a runner). The executor sets it
+   * (keepsUserMcpServers). `token` says the board has a token: the file carries it, and a CLI given only the URL
+   * (Codex) reads it from BOARD_TOKEN_ENV.
    */
   ownMcp?: { url: string; configPath: string; token: boolean };
   /** Folders outside the working folder the run may read (e.g. a task's screenshots). */
   readDirs?: readonly string[];
 }
+
+/** The environment variable a CLI that reads MCP tokens from its environment (Codex) is given the board's token in. */
+export const BOARD_TOKEN_ENV = brandEnv("BOARD_TOKEN");
+
+/**
+ * Whether a run keeps the user's own MCP servers, and so their registration under the board's name, which the run's
+ * `ownMcp` replaces: an edit, or a read-only run that is neither isolated nor untrusted. A no-tools run gets none.
+ */
+export const keepsUserMcpServers = (input: Pick<AgentArgsInput, "access" | "isolated" | "untrusted">): boolean =>
+  input.access === "edit" || (input.access === "read-only" && !input.isolated && !input.untrusted);
 
 /**
  * An MCP config with only this board's server, for `--mcp-config`. It carries the board's API token when one is set,
@@ -391,13 +404,19 @@ export interface HeadlessDriver {
   /** Its name on PATH. */
   command: string;
   /**
-   * The CLI reads the run tools' token from its environment (RUN_TOKEN_ENV) rather than from a config file. Only then
-   * does the executor put it there, where every process the agent starts would inherit it.
+   * The CLI reads the run tools' token (RUN_TOKEN_ENV) and the board's (BOARD_TOKEN_ENV) from its environment rather
+   * than from a config file. Only then does the executor put them there, where every process the agent starts would
+   * inherit them.
    */
   runTokenFromEnv?: boolean;
   /** How runs and errors name it. */
   label: string;
   capabilities: DriverCapabilities;
+  /**
+   * Why this CLI can't be given the board's own server (`ownMcp`) for this run, or null. The executor asks before a
+   * run that has one, and a reason refuses the run, so it never starts on whatever the user's registration names.
+   */
+  ownMcpRefusal?: (ctx: { input: AgentArgsInput; userHome: string }) => Promise<string | null>;
   /**
    * The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes: in strict form
    * (strictSchema, for a CLI that only takes that) or as the run gave it.
