@@ -2428,7 +2428,7 @@ held to none of the user's tools; both run such automations anyway, with the not
   load none of the user's servers (their own `--gemini-dir`), so none of them can reach another board. Its print-mode
   edits can't be given one: agy 1.5.24's `--settings` rejects `mcpServers`, `--gemini-dir` is only `agy acp`'s, and its
   MCP config is only the global `~/.gemini/config/mcp_config.json` (plus plugins', which are namespaced), so they still
-  use the user's registration (#294 is open on what to do about it). Copilot ignores `ownMcp` while it isn't offered.
+  use the user's registration until they run over ACP too (#299). Copilot ignores `ownMcp` while it isn't offered.
 - <a id="the-users-own-mcp-servers-on-each-cli"></a>**The user's own MCP servers** (a ticket import, a custom
   automation whose tools name a server; [Your own MCP servers](#your-own-mcp-servers)). Checked on 2026-12-05 (#285)
   with a stub stdio server that logs every call, with tools `get_ticket` (no hint), `search_tickets` (`readOnlyHint`)
