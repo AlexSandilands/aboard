@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentArgs, BOARD_TOKEN_ENV, claudeDriver, keepsUserMcpServers, type AgentArgsInput } from "./headlessAgent.ts";
 import {
   antigravityArgs,
@@ -10,6 +12,7 @@ import {
   antigravitySessionId,
   codexArgs,
   codexDriver,
+  codexOwnMcpRefusal,
   codexSessionId,
   copilotArgs,
   copilotDriver,
@@ -75,6 +78,9 @@ describe("the board's own MCP endpoint (ownMcp)", () => {
       expect.arrayContaining([
         "-c",
         `${server}.url=${JSON.stringify(own.url)}`,
+        // Switches on an entry of the user's they turned off: the keys merge into it.
+        "-c",
+        `${server}.enabled=true`,
         // exec mode cancels a board write it has no approval for.
         "-c",
         `${server}.default_tools_approval_mode="approve"`,
@@ -95,6 +101,52 @@ describe("the board's own MCP endpoint (ownMcp)", () => {
     const runTools = { url: "http://x/mcp/run", configPath: "/tmp/run.json" };
     expect(codexArgs(input({ ownMcp: own, runTools })).join(" ")).not.toContain(`${server}.url`);
     expect(codexArgs(input({ access: "read-only", isolated: true, ownMcp: own })).join(" ")).not.toContain(server);
+  });
+
+  describe("a Codex entry of the user's that can't be overridden", () => {
+    let home = "";
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      if (home) rmSync(home, { recursive: true, force: true });
+    });
+    const withConfig = (toml: string | null) => {
+      home = mkdtempSync(join(tmpdir(), "codex-own-"));
+      vi.stubEnv("CODEX_HOME", "");
+      if (toml !== null) {
+        mkdirSync(join(home, ".codex"));
+        writeFileSync(join(home, ".codex", "config.toml"), toml);
+      }
+      return home;
+    };
+
+    it("refuses a run when the board is set up as a command, saying how to set it up by URL", async () => {
+      const userHome = withConfig(
+        `[mcp_servers.${BRAND.id}]\ncommand = "npx"\nargs = ["mcp-remote", "http://127.0.0.1:4317/mcp"]\n`,
+      );
+      const refusal = await codexOwnMcpRefusal({ input: input({ ownMcp: own }), userHome });
+      expect(refusal).toContain(`codex mcp add ${BRAND.id} --url ${own.url}`);
+      expect(codexDriver.ownMcpRefusal).toBe(codexOwnMcpRefusal);
+    });
+
+    it("lets a URL entry, another server's command, no entry and no config through", async () => {
+      const urlEntry = `[mcp_servers.${BRAND.id}]\nurl = "http://127.0.0.1:4317/mcp"\n\n[mcp_servers.other]\ncommand = "x"\n`;
+      for (const toml of [urlEntry, '[mcp_servers.other]\ncommand = "x"\n', null]) {
+        expect(await codexOwnMcpRefusal({ input: input({ ownMcp: own }), userHome: withConfig(toml) })).toBeNull();
+        rmSync(home, { recursive: true, force: true });
+      }
+    });
+
+    it("doesn't refuse a run that gets no override: no ownMcp, run tools, or the user's config ignored", async () => {
+      const userHome = withConfig(`[mcp_servers.${BRAND.id}]\ncommand = "npx"\n`);
+      const runTools = { url: "http://x/mcp/run", configPath: "/tmp/run.json" };
+      for (const extra of [
+        {},
+        { ownMcp: own, runTools },
+        { access: "read-only" as const, untrusted: true, ownMcp: own },
+      ]) {
+        expect(await codexOwnMcpRefusal({ input: input(extra), userHome })).toBeNull();
+      }
+    });
   });
 });
 

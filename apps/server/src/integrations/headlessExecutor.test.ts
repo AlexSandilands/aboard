@@ -366,6 +366,37 @@ describe("the board's own MCP endpoint", () => {
     expect(existsSync(dirname(path))).toBe(false);
   });
 
+  it("refuses a run the driver can't give the board's server, before it starts, and removes the file", async () => {
+    let path = "";
+    let started = false;
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD, userHome: "/home/u" });
+    const driver = customDriver(
+      "codex",
+      async () => {
+        started = true;
+        return okOutcome();
+      },
+      {
+        ownMcpRefusal: async ({ input, userHome }) => {
+          path = input.ownMcp!.configPath;
+          expect(userHome).toBe("/home/u");
+          return "set it up by URL";
+        },
+      },
+    );
+    await expect(
+      executor.run(driver, {
+        cli: null,
+        cwd: "/work",
+        prompt: "p",
+        timeoutMs: 5_000,
+        input: { ...base, access: "edit" },
+      }),
+    ).rejects.toThrow("set it up by URL");
+    expect(started).toBe(false);
+    expect(existsSync(dirname(path))).toBe(false);
+  });
+
   it("reaches Claude Code's and Codex's argv", async () => {
     const seen: string[][] = [];
     const executor = createHeadlessExecutor({

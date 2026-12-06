@@ -2141,8 +2141,9 @@ the Copilot CLI or Antigravity's `agy` when the run's model says so ([Headless d
    Working while the run goes, then Finished or Failed with the time it ended
    ([agent sessions](agent-sessions.md#live-status)).
 3. `--permission-mode acceptEdits`, with Bash, the file tools and this board's MCP tools (`mcp__<id>`) allowed.
-   Read-only runs use `dontAsk` with the reviewer's read-only list. The agent reaches the board through the
-   user's own MCP config.
+   Read-only runs use `dontAsk` with the reviewer's read-only list. The agent keeps the user's own MCP servers,
+   with the board that started the run in place of their registration of it
+   ([The board's own server](#the-boards-own-server)).
 4. **Push safety:** Claude Code checks deny rules before allow rules, and in every part of a compound command.
    The deny rules block force-pushes (`--force*`, `-f`, `+ref`), `--mirror` and `--delete`. They block pushes to
    the default branch, including ones written `*:main` or `refs/heads/main` or run as `git -C <dir> push`. They
@@ -2419,7 +2420,16 @@ held to none of the user's tools; both run such automations anyway, with the not
   `-c mcp_servers.<id>.default_tools_approval_mode="approve"`, as a Claude Code run allows `mcp__<board>`: `codex exec`
   cancels a call to a tool without `readOnlyHint` (every board write) on a server it has no approval for ("interactive
   approval is unavailable in exec mode"), and an entry made on the command line never has one. A run that ignores the
-  user's config (isolated, run tools) has no entry to replace and gets none. Checked on 2026-12-06 (#294) against a
+  user's config (isolated, run tools) has no entry to replace and gets none. Codex merges these keys into the user's
+  entry of that name rather than replacing it (a whole-table `-c` too), so `-c mcp_servers.<id>.enabled=true` switches
+  on one they turned off, headers they set on it are kept (an empty table doesn't clear them), and one set up as a
+  command (a stdio bridge such as mcp-remote) can't be overridden at all: Codex fails its config load ("url is not
+  supported for stdio"). The executor asks the driver first (`ownMcpRefusal`), and Codex's refuses such a run with
+  how to set the board up by its URL instead (`codexOwnMcpRefusal`, reading `config.toml` under `CODEX_HOME` or
+  `~/.codex`). Codex reads the token only from its environment, so it gets the board's API token there, never on the
+  command line, where other local users can read it; it hands its environment on to the commands it runs (checked:
+  a shell command saw the variable), as it does the run tools' token. The token is only there when the board has one
+  set, and an edit run can already read the board's config file. Checked on 2026-12-06 (#294) against a
   fake MCP server, with the user's `aboard` registered at the real board: `claude -p` (2.1.333) and `codex exec`
   (0.174.0) each listed only the fake's tools, called them, and sent the header; Codex's call to a tool without the
   hint was cancelled until the approval mode was set. In `pnpm sandbox --pollers` a custom agent on each found the

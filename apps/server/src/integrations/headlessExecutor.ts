@@ -194,6 +194,9 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
         ...(own ? { ownMcp: own.ownMcp } : {}),
       };
+      const refusal =
+        own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
+      if (refusal) throw new Error(refusal);
       const env: Record<string, string> = {
         ...job.env,
         ...mcpWaitEnv({

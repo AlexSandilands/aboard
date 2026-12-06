@@ -413,6 +413,11 @@ export interface HeadlessDriver {
   label: string;
   capabilities: DriverCapabilities;
   /**
+   * Why this CLI can't be given the board's own server (`ownMcp`) for this run, or null. The executor asks before a
+   * run that has one, and a reason refuses the run, so it never starts on whatever the user's registration names.
+   */
+  ownMcpRefusal?: (ctx: { input: AgentArgsInput; userHome: string }) => Promise<string | null>;
+  /**
    * The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes: in strict form
    * (strictSchema, for a CLI that only takes that) or as the run gave it.
    */
