@@ -26,13 +26,16 @@ import is off) lands on the part of the page that does.
 ### Asking in plain words
 
 If you don't know what a setting is called, ask. The first row of the results is **Ask: your question**; it starts
-selected when what you typed reads as a question ("How do I stop agents running at night?"), so Enter asks it. Claude
-Code answers in a sentence or two and names the setting, and **Go there** (or Enter) opens it and marks it, like a
-result. If no one setting fits, you get the answer without a button. It uses the Claude Code CLI under
-Agents › Providers › Claude Code, on a small model (Haiku) with no tools and a few cents of budget per question, so
-nothing but the question and the list of settings is sent. Without Claude Code added, or when its CLI can't be found, the row says so and **Set up
-Claude Code** takes you to its setting; if it can't answer (not signed in, over budget, too slow) the row shows why,
-and a click tries again.
+selected when what you typed reads as a question ("How do I stop agents running at night?"), so Enter asks it. It
+answers in a sentence or two and names the setting, and **Go there** (or Enter) opens it and marks it, like a
+result. If no one setting fits, you get the answer without a button. The row names what answers it ("Answered by
+Codex · gpt-5.5-mini (low)"): the provider and model of the Ask row under Agents › Operations, the light tier unless
+you set one, on that provider's CLI. It runs with no tools and a one-minute limit per question (on Claude Code also a few cents of
+budget), so nothing but the question and the list of settings is sent. Codex can't be started with no tools, so there it runs read-only in an
+empty folder, where it could still read your files: the row ends "with a note", and hovering it shows the note. When
+no provider you added can answer, the row says so and **Open Providers** takes you to the list; when the provider's
+CLI can't be found, **Set the … CLI path** takes you to that setting. If it can't answer (not signed in, too slow,
+over budget on Claude Code) the row shows why, and a click tries again.
 
 ## The pages
 

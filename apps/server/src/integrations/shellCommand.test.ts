@@ -12,6 +12,13 @@ const TITLE = brandEnv("TASK_TITLE");
 /** Prints the title variable the way the guide says to read it on this platform. */
 const echoTitle = process.platform === "win32" ? `Write-Output $env:${TITLE}` : `printf '%s\\n' "$${TITLE}"`;
 
+/**
+ * The limit a command that should finish is given. A cold PowerShell start on a busy Windows runner has taken over 20
+ * seconds, and a run killed at its limit fails the test though the code is right, so the limit sits just under the
+ * test's own: only a real hang reaches it.
+ */
+const RUN_LIMIT = PROCESS_TEST_TIMEOUT - 10_000;
+
 // A real shell: PowerShell can take many seconds to start on a busy Windows machine.
 describe("runShellCommand", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("runs in the folder with the values as environment variables", async () => {
@@ -21,7 +28,7 @@ describe("runShellCommand", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       command: node(`process.stdout.write(process.cwd() + '|' + process.env.${TITLE})`),
       cwd: dir,
       env: { [TITLE]: "Fix it" },
-      timeoutMs: 20_000,
+      timeoutMs: RUN_LIMIT,
     });
     expect(result).toMatchObject({ exitCode: 0, timedOut: false });
     expect(result.output).toBe(`${dir}|Fix it`);
@@ -33,7 +40,7 @@ describe("runShellCommand", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       command: echoTitle,
       cwd: tmpdir(),
       env: { [TITLE]: title },
-      timeoutMs: 20_000,
+      timeoutMs: RUN_LIMIT,
     });
     expect(result.exitCode).toBe(0);
     expect(result.output.trim()).toBe(title);
@@ -44,7 +51,7 @@ describe("runShellCommand", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       command: node("process.stdout.write('x'.repeat(10000)); process.stderr.write('end'); process.exit(3)"),
       cwd: tmpdir(),
       env: {},
-      timeoutMs: 20_000,
+      timeoutMs: RUN_LIMIT,
     });
     expect(result.exitCode).toBe(3);
     expect(result.output.length).toBe(4000);

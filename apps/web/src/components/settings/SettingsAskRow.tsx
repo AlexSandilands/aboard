@@ -3,21 +3,23 @@ import { SparklesIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
+import type { AskStatus } from "./providers.logic";
 import { settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 
 /** The Ask's state, from the mutation: nothing asked yet, waiting for the model, or its reply. */
 export type AskState = { kind: "idle" } | { kind: "pending" } | { kind: "done"; result: AskSettingsResult };
 
 /**
- * The first option of the search results: asks the question in the box (answered by Claude Code on a small model).
- * It holds the whole exchange: the question, a thinking state, then the answer with a Go there button, or why there
- * is none. It is disabled, with the reason and a way to the CLI setting, when Claude Code can't be run.
+ * The first option of the search results: asks the question in the box, answered by whichever provider and model the
+ * Ask operation resolves to, which the row names. It holds the whole exchange: the question, a thinking state, then
+ * the answer with a Go there button, or why there is none. It is disabled, with the reason and a way to the provider's
+ * CLI path or the Providers list, when nothing can run it.
  */
 export function SettingsAskRow({
   id,
   question,
   active,
-  unavailable,
+  status,
   state,
   target,
   onActivate,
@@ -27,17 +29,18 @@ export function SettingsAskRow({
   id: string;
   question: string;
   active: boolean;
-  /** Why the Ask can't run, or null when it can. */
-  unavailable: string | null;
+  /** What the Ask runs on, or why it can't run. */
+  status: AskStatus;
   state: AskState;
   /** The setting the answer points at, when it names one. */
   target: SettingsIndexEntry | null;
   /** Click or Enter: asks, tries again after a failure, or goes to the setting. */
   onActivate: () => void;
   onHover: () => void;
-  /** Opens Settings → Agents → Providers. */
+  /** Opens `status.setUp`: the provider's CLI path, or Settings → Agents → Providers. */
   onSetUp: () => void;
 }) {
+  const { unavailable, warning } = status;
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the focused combobox input takes the keys
     <div
@@ -76,14 +79,25 @@ export function SettingsAskRow({
               onSetUp();
             }}
           >
-            Set up Claude Code
+            {status.setUp.label}
           </Button>
         </div>
       ) : state.kind === "idle" ? (
-        <div className="text-xs text-sidebar-muted-foreground">Answered by Claude Code</div>
+        status.runsOn && (
+          // The note is too long for the row: it shows on hover, and screen readers read it in full. The line wraps
+          // rather than truncating, so a long model name never hides "with a note".
+          <div className="text-xs whitespace-normal text-sidebar-muted-foreground" title={warning ?? undefined}>
+            Answered by {status.runsOn}
+            {warning && (
+              <>
+                , with a note<span className="sr-only">: {warning}</span>
+              </>
+            )}
+          </div>
+        )
       ) : state.kind === "pending" ? (
         <div role="status" className="text-xs text-sidebar-muted-foreground">
-          Asking Claude Code…
+          {status.provider ? `Asking ${status.provider}…` : "Asking…"}
         </div>
       ) : state.result.ok ? (
         <div className="mt-1 space-y-1.5 text-xs">

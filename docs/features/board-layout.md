@@ -734,7 +734,7 @@ redirect.
   may be more specific than the rendered label ("Backup interval" for "Every"); the rendered label goes in its
   keywords.
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
-  question to Claude Code. It starts highlighted when `looksLikeQuestion` says the text is one (a `?`, or a question
+  question to the provider the Ask operation resolves to. It starts highlighted when `looksLikeQuestion` says the text is one (a `?`, or a question
   word and at least four words), else the best result is. `POST /api/settings/ask` (`integrations/settingsAsk.ts`)
   takes the question and the index as `askEntries` sends it, since the web app owns the index. It runs a no-tools
   request (`access: "none"`) through the shared headless executor, on the Ask operation's provider and its CLI path
@@ -746,10 +746,14 @@ redirect.
   one meanwhile gets "Another question is still being answered". A failed run, a timeout or an answer of the wrong shape comes back
   as `{ ok: false, error }` with status 200, so the row can show the message. The row holds the
   whole exchange: thinking, then the answer with **Go there** (the same jump and highlight as a result), or the
-  error with "Click to try again". `askUnavailableReason` says whether it can run, from the
-  providers list and `GET /api/providers` (Claude Code added, on, and its CLI found; not whether it is signed in, which
-  shows as the run's error); when it can't, the row is disabled with the reason and **Set up Claude Code**, which
-  opens `providers.claude-code.cli-path`. Copilot as a second engine isn't built.
+  error with "Click to try again". `askStatus` (`providers.logic.ts`) resolves the Ask operation with the same needs
+  as the server (`requestNeeds("ask")`), so the row names what will run: "Answered by <provider · model (effort)>",
+  just the provider when no model is set, and "Asking <provider>…" while it runs. When that provider carries a
+  lockdown note for Ask (Codex's no-tools note), the line ends ", with a note", with the full note in its `title` and
+  in screen-reader text. It also says whether Ask can run, from the providers list and `GET /api/providers` (a
+  provider that can run it added and on, and its CLI found; not whether it is signed in, which shows as the run's
+  error). When it can't, the row is disabled with the reason and a button: **Set the <provider> CLI path**, which
+  opens `agents.providers.<id>.cli-path`, when the CLI is missing, else **Open Providers** (`agents.providers`). Copilot as a second engine isn't built.
 - **Scroll-spy.** `SettingsScroller` runs `useScrollSpy` (`apps/web/src/hooks/useScrollSpy.ts`, shared with the
   Stats rail, see [stats.md](stats.md#the-rail)) over the `SettingsSubsection` anchors (`data-settings-section`): on
   scroll and resize it reads their tops, and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has
@@ -910,7 +914,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/settings/settingsNav.logic.ts` | Settings groups and section ids, targets, the project shown (tested) |
 | `apps/web/src/components/settings/SettingsShell.tsx`    | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller` |
 | `apps/web/src/components/settings/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts` | Settings search: the box and results, the index of every setting, matching and ranking (tested) |
-| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts` | The settings Ask: its row in the results, and the endpoint that asks Claude Code (server tested) |
+| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts` | The settings Ask: its row in the results (what it runs on is `askStatus` in `providers.logic.ts`, logic tested), and the endpoint that asks the Ask operation's provider (server tested) |
 | `apps/web/src/components/settings/settingsNavigation.ts` | `useOpenSettings`, `useLeaveWindow`                              |
 | `apps/web/src/components/settings/pages/`              | The group pages, the project page and the editor sub-pages      |
 | `apps/web/src/components/settings/integrations.logic.ts` | GitHub's and the terminal's status dots (tested)                |

@@ -19,6 +19,7 @@ import {
   type ProvidersStatus,
   type T3IntegrationStatus,
   relaxedNotes,
+  requestNeeds,
   resolveOperationModel,
   t3ProviderStatus,
 } from "@repo/contracts";
@@ -189,7 +190,7 @@ export function providerLosses(id: ProviderId): string[] {
     case "claude-code":
       return [
         "“New Claude Code session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Claude Code models leave the tier and custom-model pickers, and the Ask box in Settings stops.",
+        "Claude Code models leave the tier and custom-model pickers.",
       ];
     case "codex":
       return [
@@ -240,25 +241,50 @@ export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus
 export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
   OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
 
+/** What the settings Ask runs on, or why it can't run, for its row in the settings search. */
+export interface AskStatus {
+  /** Why it can't run, or null when it can (or it isn't known yet: a miss only shows once asked). */
+  unavailable: string | null;
+  /** The provider's label ("Codex"), or null while settings load or when nothing can run it. */
+  provider: string | null;
+  /** "Codex · gpt-5.5-mini (low)", or just the provider when no model is set; null when there is none. */
+  runsOn: string | null;
+  /** The lockdown note the provider carries for Ask (needsNote), else null. */
+  warning: string | null;
+  /** Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. */
+  setUp: { entryId: string; label: string };
+}
+
+const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
+
 /**
- * Why the settings Ask can't run, or null when it can (or it isn't known yet: a miss only shows once asked). It runs on
- * whichever provider the Ask operation resolves to (resolveOperationModel), so it needs one added and on that can run
- * it, with its CLI found.
+ * What the settings Ask runs on. It resolves the Ask operation with the needs the server runs it with
+ * (requestNeeds("ask")), so the row names the provider and model that will answer, and needs one added and on that can
+ * run it, with its CLI found.
  */
-export function askUnavailableReason(
+export function askStatus(
   settings: OperationSettings | undefined,
   statuses: readonly ProviderStatus[] | undefined,
-): string | null {
-  if (!settings) return null;
-  const resolved = resolveOperationModel("ask", {}, settings);
-  if (!resolved.ok) return resolved.reason;
-  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
-  if (!cli || cli.found) return null;
+): AskStatus {
+  const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  if (!settings) return { unavailable: null, ...none };
+  const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
+  if (!resolved.ok) return { unavailable: resolved.reason, ...none };
   const label = PROVIDERS[resolved.provider].label;
+  const runsOn = resolved.model
+    ? `${label} · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}`
+    : label;
+  const available = { provider: label, runsOn, warning: resolved.warning };
+  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
+  if (!cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
   const path = settings.providers.find((p) => p.id === resolved.provider)?.cliPath;
-  return path
-    ? `The ${label} CLI wasn't found at ${path}.`
-    : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`;
+  return {
+    unavailable: path
+      ? `The ${label} CLI wasn't found at ${path}.`
+      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`,
+    ...available,
+    setUp: { entryId: `agents.providers.${resolved.provider}.cli-path`, label: `Set the ${label} CLI path` },
+  };
 }
 
 /** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
