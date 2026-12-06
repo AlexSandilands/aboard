@@ -124,7 +124,8 @@ describe("the board's own MCP endpoint (ownMcp)", () => {
         `[mcp_servers.${BRAND.id}]\ncommand = "npx"\nargs = ["mcp-remote", "http://127.0.0.1:4317/mcp"]\n`,
       );
       const refusal = await codexOwnMcpRefusal({ input: input({ ownMcp: own }), userHome });
-      expect(refusal).toContain(`codex mcp add ${BRAND.id} --url ${own.url}`);
+      expect(refusal).toContain(`codex mcp add ${BRAND.id} --url <your board's /mcp URL>`);
+      expect(refusal).toContain(`this board's is ${own.url}`);
       expect(codexDriver.ownMcpRefusal).toBe(codexOwnMcpRefusal);
     });
 

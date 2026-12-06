@@ -122,7 +122,8 @@ export async function codexOwnMcpRefusal(ctx: { input: AgentArgsInput; userHome:
   const home = process.env.CODEX_HOME || join(ctx.userHome, ".codex");
   const toml = await readFile(join(home, "config.toml"), "utf8").catch(() => null);
   if (toml === null || !codexServerIsCommand(toml, BRAND.id)) return null;
-  return `Codex has "${BRAND.id}" set up as a command in its config.toml, and a run can't swap that for the board that started it. Set it up by its URL instead: codex mcp remove ${BRAND.id}, then codex mcp add ${BRAND.id} --url ${ctx.input.ownMcp!.url}`;
+  // Not this board's URL as the one to register: from a sandbox or a runner it isn't the board the user works with.
+  return `Codex has "${BRAND.id}" set up as a command in its config.toml, and a run can't swap that for the board that started it. Set it up by its URL instead: codex mcp remove ${BRAND.id}, then codex mcp add ${BRAND.id} --url <your board's /mcp URL> (this board's is ${ctx.input.ownMcp!.url}).`;
 }
 
 /**

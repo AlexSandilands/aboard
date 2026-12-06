@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_HARNESSES, type AgentHarness, BRAND, mcpRuleOf, namesOneTool } from "@repo/contracts";
 import { claudeOutput } from "./claudeCli.ts";
-import { geminiHome, parseClaudeMcpList } from "./providers.ts";
+import { codexServerTable, geminiHome, parseClaudeMcpList } from "./providers.ts";
 
 // The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/autopilot.md#your-own-mcp-servers). The
 // user sets a server up by hand in the CLI they want it in; the board only reads each CLI's own list, to say when a
@@ -87,10 +87,8 @@ export function codexServerIsCommand(toml: string, name: string): boolean {
   let inTable = false;
   for (const raw of toml.split(/\r?\n/)) {
     const line = raw.trim();
-    if (line.startsWith("[")) {
-      const header = /^\[\s*mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
-      inTable = header !== null && (header[1] ?? header[2]) === name;
-    } else if (inTable && /^command\s*=/.test(line)) return true;
+    if (line.startsWith("[")) inTable = codexServerTable(line) === name;
+    else if (inTable && /^command\s*=/.test(line)) return true;
   }
   return false;
 }
