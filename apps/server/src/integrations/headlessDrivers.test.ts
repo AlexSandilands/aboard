@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BRAND } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { describe, expect, it } from "vitest";
-import { agentArgs, claudeDriver, type AgentArgsInput } from "./headlessAgent.ts";
+import { agentArgs, BOARD_TOKEN_ENV, claudeDriver, keepsUserMcpServers, type AgentArgsInput } from "./headlessAgent.ts";
 import {
   antigravityArgs,
   antigravityDriver,
@@ -43,6 +43,58 @@ describe("the Claude Code driver", () => {
     const args = input({ model: "opus", name: "Autopilot · #1" });
     expect(claudeDriver.args(args)).toEqual(agentArgs(args));
     expect(claudeDriver.capabilities).toMatchObject({ outputSchema: true, untrusted: true, presetSessionId: true });
+  });
+});
+
+describe("the board's own MCP endpoint (ownMcp)", () => {
+  const own = { url: "http://127.0.0.1:4399/mcp", configPath: "/tmp/x-mcp-1/mcp.json", token: false };
+  const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+  it("goes to every run that keeps the user's servers, and none held apart from them", () => {
+    expect(keepsUserMcpServers({ access: "edit" })).toBe(true);
+    expect(keepsUserMcpServers({ access: "read-only" })).toBe(true);
+    expect(keepsUserMcpServers({ access: "read-only", isolated: true })).toBe(false);
+    expect(keepsUserMcpServers({ access: "read-only", untrusted: true })).toBe(false);
+    expect(keepsUserMcpServers({ access: "none" })).toBe(false);
+  });
+
+  it("is added to Claude Code's servers by its config file, and not otherwise", () => {
+    expect(after(agentArgs(input({ ownMcp: own })), "--mcp-config")).toBe(own.configPath);
+    expect(agentArgs(input())).not.toContain("--mcp-config");
+    // Beside the run's tools, on a run that keeps the user's servers.
+    const both = agentArgs(input({ ownMcp: own, runTools: { url: "http://x/mcp/run", configPath: "/tmp/run.json" } }));
+    expect(both.slice(both.indexOf("--mcp-config") + 1, both.indexOf("--mcp-config") + 3)).toEqual([
+      "/tmp/run.json",
+      own.configPath,
+    ]);
+  });
+
+  it("replaces the user's entry by the board's name in Codex, the token read from the environment", () => {
+    const server = `mcp_servers.${BRAND.id}`;
+    expect(codexArgs(input({ ownMcp: own }))).toEqual(
+      expect.arrayContaining([
+        "-c",
+        `${server}.url=${JSON.stringify(own.url)}`,
+        // exec mode cancels a board write it has no approval for.
+        "-c",
+        `${server}.default_tools_approval_mode="approve"`,
+      ]),
+    );
+    expect(codexArgs(input({ ownMcp: own })).join(" ")).not.toContain("bearer_token_env_var");
+    const tokened = codexArgs(input({ ownMcp: { ...own, token: true } }));
+    expect(tokened).toEqual(
+      expect.arrayContaining([
+        "-c",
+        `${server}.url=${JSON.stringify(own.url)}`,
+        "-c",
+        `${server}.bearer_token_env_var=${JSON.stringify(BOARD_TOKEN_ENV)}`,
+      ]),
+    );
+    expect(codexArgs(input()).join(" ")).not.toContain(server);
+    // A run whose config is ignored has no entry of the user's to replace.
+    const runTools = { url: "http://x/mcp/run", configPath: "/tmp/run.json" };
+    expect(codexArgs(input({ ownMcp: own, runTools })).join(" ")).not.toContain(`${server}.url`);
+    expect(codexArgs(input({ access: "read-only", isolated: true, ownMcp: own })).join(" ")).not.toContain(server);
   });
 });
 

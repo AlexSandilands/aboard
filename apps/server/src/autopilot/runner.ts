@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -30,7 +30,6 @@ import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { notInstalled } from "../integrations/userMcp.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
-  boardMcpConfig,
   type AgentArgsInput,
   type AgentOutcome,
   type HeadlessDriver,
@@ -218,12 +217,11 @@ export function createAutopilotRunner(deps: {
   userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
-  /** This server's MCP endpoint and API token, for a task run on a runner (`ownMcp`). */
+  /** Test convenience when `executor` isn't passed: this server's MCP endpoint and API token (`ownMcp`). */
   boardMcp?: () => { url: string; token: string | null };
   /**
    * On a runner: the machine itself, which a run's session link then names, so its board knows where the session's
-   * files are. A task's run also gets this server's own MCP config on top of the user's, since the CLI there may
-   * have no registration for it (or one for a board on the same machine).
+   * files are.
    */
   machine?: () => { id: string; name: string } | null;
   /** Test convenience when `executor` isn't passed: mints a run's board-served tools (`/mcp/run`). */
@@ -243,6 +241,7 @@ export function createAutopilotRunner(deps: {
     createHeadlessExecutor({
       ...(deps.runAgent ? { runAgent: deps.runAgent } : {}),
       ...(deps.runTools ? { runTools: deps.runTools } : {}),
+      ...(deps.boardMcp ? { boardMcp: deps.boardMcp } : {}),
       log,
     });
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
@@ -498,7 +497,7 @@ export function createAutopilotRunner(deps: {
     task: TaskSummary | null,
     options: RunnerOptions,
     settings: AppSettings,
-    where: Pick<AgentArgsInput, "defaultBranch" | "ownMcp"> & {
+    where: Pick<AgentArgsInput, "defaultBranch"> & {
       cwd: string;
       prompt: string;
       /** The worktree's push guard, which the agent's git is pointed at (armPushGuard). */
@@ -574,7 +573,6 @@ export function createAutopilotRunner(deps: {
         defaultBranch: where.defaultBranch,
         ...(request.tools ? { tools: request.tools } : {}),
         ...(request.untrustedInput ? { untrusted: true } : {}),
-        ...(where.ownMcp ? { ownMcp: where.ownMcp } : {}),
         ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
       };
       const outcome = await executor.run(driver, {
@@ -684,53 +682,37 @@ export function createAutopilotRunner(deps: {
     const settings = s.settings.get();
     const readOnly = request.access === "read-only" || request.access === "none";
     const machine = deps.machine?.() ?? null;
-    // Outside the worktree: the config may carry the server's token.
-    const ownMcpDir = machine && deps.boardMcp ? await mkdtemp(join(tmpdir(), `${BRAND.id}-mcp-`)) : null;
-    let outcome: AgentOutcome;
-    let sessionId: string | null;
-    try {
-      let ownMcp: AgentArgsInput["ownMcp"];
-      if (ownMcpDir) {
-        const own = deps.boardMcp!();
-        const configPath = join(ownMcpDir, "mcp.json");
-        await writeFile(configPath, boardMcpConfig(own.url, own.token), { mode: 0o600 });
-        ownMcp = { url: own.url, configPath, token: own.token !== null };
-      }
-      ({ outcome, sessionId } = await runOnDriver(
-        request,
-        task,
-        options,
-        settings,
-        {
-          cwd: worktree.path,
-          prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
-          defaultBranch: worktree.defaultBranch,
-          pushGuard: worktree.pushGuard,
-          pushTo: worktree.pushTo,
-          ...(ownMcp ? { ownMcp } : {}),
-        },
-        { runner: "headless", worktreePath: worktree.path },
-        update,
-        (harness, id) => {
-          try {
-            // So the card offers "Open in terminal" to resume the session in its worktree.
-            s.links.add(
-              task.id,
-              {
-                agentSession: { harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) },
-                label: autopilotSessionName(request.label, task),
-              },
-              AUTOPILOT_ACTOR,
-            );
-            deps.sessionLinked?.(id);
-          } catch (error) {
-            log.warn(`[autopilot] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
-          }
-        },
-      ));
-    } finally {
-      if (ownMcpDir) await rm(ownMcpDir, { recursive: true, force: true }).catch(() => null);
-    }
+    const { outcome, sessionId } = await runOnDriver(
+      request,
+      task,
+      options,
+      settings,
+      {
+        cwd: worktree.path,
+        prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
+        defaultBranch: worktree.defaultBranch,
+        pushGuard: worktree.pushGuard,
+        pushTo: worktree.pushTo,
+      },
+      { runner: "headless", worktreePath: worktree.path },
+      update,
+      (harness, id) => {
+        try {
+          // So the card offers "Open in terminal" to resume the session in its worktree.
+          s.links.add(
+            task.id,
+            {
+              agentSession: { harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) },
+              label: autopilotSessionName(request.label, task),
+            },
+            AUTOPILOT_ACTOR,
+          );
+          deps.sessionLinked?.(id);
+        } catch (error) {
+          log.warn(`[autopilot] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
+        }
+      },
+    );
     return {
       runner: "headless",
       ...(sessionId ? { sessionId } : {}),

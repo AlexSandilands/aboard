@@ -231,6 +231,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createHeadlessExecutor({
       ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
       userHome: deps.config.userHome,
+      boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);
@@ -480,7 +481,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
       userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
-      boardMcp: () => ({ url: `http://127.0.0.1:${deps.config.port}/mcp`, token: deps.config.token ?? null }),
       ...(isRunner ? { machine: thisMachine } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });

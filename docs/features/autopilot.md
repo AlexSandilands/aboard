@@ -2407,6 +2407,28 @@ held to none of the user's tools; both run such automations anyway, with the not
   `config.toml` was not started, while without it it was. The login under `CODEX_HOME` still applies. The Copilot
   CLI can't yet be held to one given MCP server, so it lacks the capability. Antigravity gets the run's server in
   `session/new` over ACP, with its token in a header ([The ACP driver](#the-acp-driver)).
+- <a id="the-boards-own-server"></a>**The board's own server** (`ownMcp`). A run that keeps the user's MCP servers (an
+  edit, or a read-only run neither isolated nor untrusted: `keepsUserMcpServers`) would otherwise reach the board
+  through the user's own registration under the board's name, which may be another board's: the user's main board from
+  a sandbox, a second board, or a board on the same machine from a runner. A write by `#number` would then land on that
+  board's task with the same number. So the executor (`createHeadlessExecutor`, given `boardMcp`) writes this board's
+  config (`boardMcpConfig`, with its token when it has one) to a 0600 file in a temp folder of its own, passes it as
+  `ownMcp`, and removes it when the run ends, on every board. Claude Code gets it by `--mcp-config <file>`, which
+  replaces a user-scope server of the same name. Codex gets `-c mcp_servers.<id>.url="…"` and, when the board has a
+  token, `-c mcp_servers.<id>.bearer_token_env_var="<BOARD_TOKEN_ENV>"` with the token in that variable, and
+  `-c mcp_servers.<id>.default_tools_approval_mode="approve"`, as a Claude Code run allows `mcp__<board>`: `codex exec`
+  cancels a call to a tool without `readOnlyHint` (every board write) on a server it has no approval for ("interactive
+  approval is unavailable in exec mode"), and an entry made on the command line never has one. A run that ignores the
+  user's config (isolated, run tools) has no entry to replace and gets none. Checked on 2026-12-06 (#294) against a
+  fake MCP server, with the user's `aboard` registered at the real board: `claude -p` (2.1.333) and `codex exec`
+  (0.174.0) each listed only the fake's tools, called them, and sent the header; Codex's call to a tool without the
+  hint was cancelled until the approval mode was set. In `pnpm sandbox --pollers` a custom agent on each found the
+  sandbox's task by its UUID and wrote a note on the sandbox's `#1`/`#2`, and the real board's tasks of those numbers
+  got nothing. Antigravity's ACP runs
+  load none of the user's servers (their own `--gemini-dir`), so none of them can reach another board. Its print-mode
+  edits can't be given one: agy 1.5.24's `--settings` rejects `mcpServers`, `--gemini-dir` is only `agy acp`'s, and its
+  MCP config is only the global `~/.gemini/config/mcp_config.json` (plus plugins', which are namespaced), so they still
+  use the user's registration (#294 is open on what to do about it). Copilot ignores `ownMcp` while it isn't offered.
 - <a id="the-users-own-mcp-servers-on-each-cli"></a>**The user's own MCP servers** (a ticket import, a custom
   automation whose tools name a server; [Your own MCP servers](#your-own-mcp-servers)). Checked on 2026-12-05 (#285)
   with a stub stdio server that logs every call, with tools `get_ticket` (no hint), `search_tickets` (`readOnlyHint`)

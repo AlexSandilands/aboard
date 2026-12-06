@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import {
+  BOARD_TOKEN_ENV,
   claudeDriver,
   type AgentArgsInput,
   type AgentOutcome,
@@ -94,12 +95,29 @@ export function codexArgs(input: AgentArgsInput): string[] {
     ...(input.model ? ["--model", input.model] : []),
     ...(input.effort ? ["-c", `model_reasoning_effort=${input.effort}`] : []),
     ...(input.runTools ? codexRunToolsArgs(input.runTools.url, { configIgnored: isolated }) : []),
-    // On a runner: this server's own endpoint, over whatever the user's config says of it. Codex is given only the
-    // URL, so one that needs a token is left to the user's config.
-    ...(input.ownMcp && !input.ownMcp.token && !isolated && !input.runTools
-      ? ["-c", `mcp_servers.${BRAND.id}.url=${JSON.stringify(input.ownMcp.url)}`]
-      : []),
+    // The board that started the run, over whatever the user's config says of a server by its name. A config that
+    // is ignored (isolated, run tools) has none to replace.
+    ...(input.ownMcp && !isolated && !input.runTools ? codexOwnMcpArgs(input.ownMcp) : []),
     "-",
+  ];
+}
+
+/**
+ * The board's own server for `codex exec`, by its name, so it replaces the user's entry of that name, if any. The token
+ * isn't on the command line, where any local process can read it: Codex sends the BOARD_TOKEN_ENV variable, which the
+ * executor sets (`runTokenFromEnv`), as the bearer token. Its tools are approved up front, as a Claude Code run allows
+ * `mcp__<board>`: `codex exec` cancels a call to a tool without `readOnlyHint` ("interactive approval is unavailable in
+ * exec mode", every board write) on a server it has no approval for, which an entry made on the command line never has
+ * (checked on codex-cli 0.174.0).
+ */
+export function codexOwnMcpArgs(own: NonNullable<AgentArgsInput["ownMcp"]>): string[] {
+  const server = `mcp_servers.${BRAND.id}`;
+  return [
+    "-c",
+    `${server}.url=${JSON.stringify(own.url)}`,
+    ...(own.token ? ["-c", `${server}.bearer_token_env_var=${JSON.stringify(BOARD_TOKEN_ENV)}`] : []),
+    "-c",
+    `${server}.default_tools_approval_mode="approve"`,
   ];
 }
 
@@ -233,7 +251,9 @@ const COPILOT_READ_ONLY_SHELL = ["git status", "git log", "git diff", "git show"
 /**
  * Copilot CLI arguments. Its rules match a shell command by its first-level subcommand (`git push`, `gh pr merge`), so
  * it can refuse merging but not a force-push alone: the worktree's pre-push hook refuses those. Deny rules win over
- * allow rules. The prompt goes over stdin.
+ * allow rules. The prompt goes over stdin. It ignores `ownMcp` while Copilot isn't offered: when it is offered again,
+ * a run that keeps the user's servers needs the board's own server by its name over theirs (`--additional-mcp-config`
+ * with the config file, checked to replace a registration of the same name), or it reaches whatever board they set up.
  */
 export function copilotArgs(input: AgentArgsInput): string[] {
   const edit = input.access === "edit";
