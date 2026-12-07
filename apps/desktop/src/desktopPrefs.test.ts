@@ -16,6 +16,7 @@ const DEFAULTS = {
   notifiedUpdate: null,
   lastSeenVersion: null,
   showReleaseNotes: true,
+  cacheVersion: null,
 };
 
 describe("parsePrefs", () => {
@@ -49,6 +50,12 @@ describe("parsePrefs", () => {
     expect(parsePrefs({ lastSeenVersion: "x".repeat(51) })).toEqual(DEFAULTS);
   });
 
+  it("keeps the version the cache was last cleared for", () => {
+    expect(parsePrefs({ cacheVersion: "1.2.0" })).toEqual({ ...DEFAULTS, cacheVersion: "1.2.0" });
+    expect(parsePrefs({ cacheVersion: 12 })).toEqual(DEFAULTS);
+    expect(parsePrefs({ cacheVersion: "x".repeat(51) })).toEqual(DEFAULTS);
+  });
+
   it("reads a file from before release notes as a fresh install that shows them", () => {
     expect(parsePrefs({ trayIcon: "white", autoCheckUpdates: false, notifiedUpdate: "1.5.0" })).toEqual({
       ...DEFAULTS,
@@ -76,6 +83,7 @@ describe("readPrefs and writePrefs", () => {
       notifiedUpdate: "1.5.0",
       lastSeenVersion: "1.4.0",
       showReleaseNotes: false,
+      cacheVersion: "1.4.0",
     } as const;
     writePrefs(nested, prefs);
     expect(readPrefs(nested)).toEqual(prefs);

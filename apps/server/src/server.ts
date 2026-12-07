@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import type { Server } from "node:http";
+import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import type { Context } from "hono";
 import { createApp, type AppContext } from "./app.ts";
 import type { Config } from "./config.ts";
 import { createContext } from "./context.ts";
@@ -11,6 +13,19 @@ import { acceptsPeer } from "./http/addresses.ts";
 import { removeServerFile, writeServerFile } from "./serverFile.ts";
 
 const TRASH_PURGE_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Without a Cache-Control header Chromium guesses a freshness lifetime from Last-Modified and reuses its cached
+ * index.html without asking, so after an update the window loads the old page and its old bundles. Vite's hashed
+ * assets never change under the same name; everything else (index.html, favicons) is revalidated on each load.
+ */
+function staticCacheControl(root: string) {
+  return (path: string, c: Context): void => {
+    const [dir, ...rest] = relative(root, path).split(sep);
+    const hashed = dir === "assets" && rest.length > 0;
+    c.header("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+  };
+}
 
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
@@ -62,9 +77,10 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   const app = createApp(ctx);
 
   if (runtime.webDist && existsSync(runtime.webDist)) {
-    app.use("/*", serveStatic({ root: runtime.webDist }));
+    const onFound = staticCacheControl(runtime.webDist);
+    app.use("/*", serveStatic({ root: runtime.webDist, onFound }));
     // SPA fallback for client-side routes.
-    app.get("*", serveStatic({ root: runtime.webDist, path: "index.html" }));
+    app.get("*", serveStatic({ root: runtime.webDist, path: "index.html", onFound }));
   }
 
   const listen = (hostname: string) =>

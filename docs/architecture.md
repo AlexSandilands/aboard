@@ -34,7 +34,10 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
   NTFS) and Vite on **5317**. Vite proxies
   `/api`, `/mcp` and `/events` to the server.
 - `pnpm start`: builds the web app; the server serves `apps/web/dist` on 4317 after its API, SSE and MCP
-  routes, with an `index.html` fallback for client routes.
+  routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
+  `Cache-Control: public, max-age=31536000, immutable`; everything else it serves from there (`index.html`, the
+  fallback, favicons) with `no-cache`, so a browser asks again on each load and an update's new page is never
+  hidden behind a cached old one (`staticCacheControl` in `server.ts`).
 - Desktop: the Electron main process attaches to a server already on the port, or runs the esbuild
   bundle `apps/server/dist/server.mjs` in a `utilityProcess`.
 

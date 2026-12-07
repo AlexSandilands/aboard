@@ -25,6 +25,7 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  session,
   shell,
 } from "electron";
 import { TRAY_ICON_STYLES, readPrefs, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
@@ -60,6 +61,7 @@ import {
   parseDesktopBadge,
   parseDesktopNotification,
   pendingWhatsNew,
+  shouldClearCache,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -579,8 +581,24 @@ function restartServer(): void {
   refreshTrayMenu();
 }
 
+/**
+ * Clears the HTTP cache on the first start of a new version, before the window loads anything: a cached index.html
+ * from the old one would load its old bundles until Ctrl+R (desktop.md). A failure only costs that safeguard.
+ */
+async function clearCacheAfterVersionChange(): Promise<void> {
+  if (!shouldClearCache(prefs, BRAND.version)) return;
+  try {
+    await session.defaultSession.clearCache();
+    savePrefs({ ...prefs, cacheVersion: BRAND.version }, "cache version");
+  } catch (error) {
+    console.error(`[${BRAND.id}] could not clear the cache:`, error);
+  }
+}
+
 async function start(): Promise<void> {
   tray = createTray();
+  // Before the server, not alongside it: a tray click or second launch opens a window as soon as `server` is set.
+  await clearCacheAfterVersionChange();
   try {
     server = await connectServer(serverOptions);
     ownsServer = server.owned;
