@@ -51,7 +51,8 @@ a CLI session gets each image's file path) and are kept with the task.
 - **Closing without doing it:** a task that another task already delivered, a duplicate, or one you no
   longer want can be closed as **Done by #N**, **Duplicate of #N** or **Won't do** (task menu, or
   `close_task` over MCP). It moves to Done without needing a plan, and the other task lists it under
-  "Also resolved". Moving it out of Done reopens it.
+  "Also resolved". Moving it out of Done reopens it. An epic can be closed too: its open tasks close with it as
+  won't do (it asks first), and it reopens by itself when one of its tasks is reopened or a new one is added.
 - **Archiving** clears a card off the board. It's for tidying up, not for resolving work. Archiving an epic
   (once none of its tasks is open) archives its Done tasks with it, and unarchiving the epic brings them back.
 - **Deleting** moves any task to the trash: **Delete…** in its menu, the Delete key on a focused card or open

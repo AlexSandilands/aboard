@@ -17,7 +17,8 @@ import { Input } from "~/components/ui/input";
 import { useBulkActions } from "~/components/board/bulkActions";
 import { useResolveTask } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
-import { closeCandidates, closeDialogTitle } from "./resolution.logic";
+import { useDialogs } from "~/state/ui";
+import { closeCandidates, closeDialogTitle, epicOpenTasks } from "./resolution.logic";
 
 export type PickResolution = Exclude<TaskResolution, "wont_do">;
 
@@ -28,7 +29,7 @@ export function CloseTaskDialog({
   onOpenChange,
 }: {
   /** One task, or the picked cards for a bulk "done by". */
-  tasks: ReadonlyArray<Pick<TaskSummary, "id" | "number" | "projectId">>;
+  tasks: ReadonlyArray<Pick<TaskSummary, "id" | "number" | "numberPrefix" | "projectId">>;
   /** null keeps the dialog closed. */
   resolution: PickResolution | null;
   onOpenChange: (open: boolean) => void;
@@ -61,6 +62,14 @@ export function CloseTaskDialog({
         setClosing(false);
         onOpenChange(false);
       });
+      return;
+    }
+    // An epic's open tasks close with it: say which before closing it.
+    const open = epicOpenTasks(board?.tasks ?? [], first.id);
+    const by = board?.tasks.find((t) => t.id === byTask);
+    if (open.length > 0 && by) {
+      onOpenChange(false);
+      useDialogs.getState().openCloseEpic({ epic: first, open, resolution: shown, by });
       return;
     }
     resolveTask(

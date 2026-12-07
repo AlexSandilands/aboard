@@ -225,9 +225,13 @@ band across the columns its tasks are in, with a roll-up of how many are done.
 - Put new tasks in it with `epic: "#N"` on `create_task` / `add_to_backlog`. Move a task in, across or out
   with `update_task(task, epic: "#N")` or `epic: null`. Moving a task to another project takes it out of its
   epic. Epics don't nest.
-- An epic has **no plan and no column of its own**: `set_plan`, `move_task` and `close_task` refuse it (`move_task` takes one move, below). Its
+- An epic has **no plan and no column of its own**: `set_plan` and `move_task` refuse it (`move_task` takes one move, below). Its
   status follows its tasks (the furthest-back open one sets it; Done once they all are), so plan, move and
   review the tasks.
+- An epic that won't be finished, or was delivered or duplicated elsewhere, can be **closed** with `close_task`
+  like a task (not against one of its own tasks). Its open tasks are closed with it as `wont_do`, so ask the user
+  first. It stays in Done until one of its tasks is open again (reopened or added), which reopens it;
+  `move_task` out of Done reopens it too. Closing an integration epic leaves its branch unmerged.
 - `epic_overview` (or `get_task` on the epic) lists each task with its status, progress, current step,
   anything needing attention, its live T3 thread, latest note and newest activity. `list_tasks(epic: "#N")`
   lists just its tasks.

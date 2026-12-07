@@ -42,10 +42,11 @@ import {
 } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { useDismissAttention, useResolveTask, useUpdateTask } from "~/state/mutations";
+import { useDismissAttention, useReopenEpic, useResolveTask, useUpdateTask } from "~/state/mutations";
 import { fetchTaskDetail, useBoard } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { epicOptions } from "./epic.logic";
+import { epicOpenTasks } from "./resolution.logic";
 import { copyToClipboard } from "./InlineInput";
 import { menuActions, type PinnableAction } from "./taskActions.logic";
 import { useSetTaskStatus } from "./useSetTaskStatus";
@@ -61,6 +62,7 @@ export interface ActionDef {
 /** The pinnable actions of a task's menu (and so of the buttons pinned beside the panel title). */
 export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => void): Record<PinnableAction, ActionDef> {
   const { mutate: updateTask } = useUpdateTask();
+  const { mutate: reopenEpic } = useReopenEpic();
   const setStatus = useSetTaskStatus(task, onOpenPlanEditor);
   const jumpToTask = useJumpToTask();
   const jumpShortcut = useShortcutLabel("task.reveal");
@@ -69,8 +71,12 @@ export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => vo
   return {
     jump: { label: "Jump to card", icon: LocateFixedIcon, run: () => jumpToTask(task.id), shortcut: jumpShortcut },
     plan: { label: hasPlan ? "Edit plan" : "Write plan", icon: ListTodoIcon, run: onOpenPlanEditor },
-    // Back to where a plan allows: a planless task can only be in Backlog.
-    reopen: { label: "Reopen", icon: RotateCcwIcon, run: () => setStatus(hasPlan ? "planned" : "backlog") },
+    // Back to where a plan allows: a planless task can only be in Backlog. An epic goes where its tasks put it.
+    reopen: {
+      label: "Reopen",
+      icon: RotateCcwIcon,
+      run: () => (task.kind === "epic" ? reopenEpic({ id: task.id }) : setStatus(hasPlan ? "planned" : "backlog")),
+    },
     archive: {
       label: archived ? "Unarchive" : "Archive",
       icon: archived ? ArchiveRestoreIcon : ArchiveIcon,
@@ -139,6 +145,14 @@ export function TaskMenuItems({
         pin={pins ? { pinned: pins.pinned.includes(id), toggle: () => pins.onToggle(id) } : undefined}
       />
     ) : null;
+
+  // An epic's open tasks close with it, so it asks first while it has some.
+  const closeAsWontDo = () => {
+    const open = isEpic ? epicOpenTasks(board?.tasks ?? [], task.id) : [];
+    if (open.length > 0) {
+      useDialogs.getState().openCloseEpic({ epic: task, open, resolution: "wont_do", by: null });
+    } else resolveTask({ id: task.id, resolution: "wont_do" });
+  };
 
   const saveAsTemplate = async () => {
     try {
@@ -226,7 +240,7 @@ export function TaskMenuItems({
         </MenuItem>
       )}
       {item("reopen")}
-      {isEpic ? null : (
+      {archived && isEpic ? null : (
         <MenuSub>
           <MenuSubTrigger>
             <CircleCheckBigIcon />
@@ -241,10 +255,7 @@ export function TaskMenuItems({
               <CopyIcon />
               Duplicate of…
             </MenuItem>
-            <MenuItem
-              disabled={task.resolution === "wont_do"}
-              onClick={() => resolveTask({ id: task.id, resolution: "wont_do" })}
-            >
+            <MenuItem disabled={task.resolution === "wont_do"} onClick={closeAsWontDo}>
               <XIcon />
               Won&apos;t do
             </MenuItem>

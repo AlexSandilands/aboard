@@ -116,6 +116,14 @@ describe("describeEvent", () => {
     expect(text("closed", { resolution: "completed", byTask: 4 })).toBe("closed this as done by #4");
     expect(text("closed", { resolution: "duplicate", byTask: 4 })).toBe("closed this as a duplicate of #4");
     expect(text("closed", { resolution: "wont_do" })).toBe("closed this as won't do");
+    expect(text("closed", { resolution: "wont_do", withEpic: 3 })).toBe("closed this as won't do with its epic #3");
+    expect(text("closed", { resolution: "wont_do", abandonedBranch: "epic/3-x" })).toBe(
+      "closed this as won't do, leaving its branch epic/3-x unmerged",
+    );
+    expect(
+      text("status_changed", { from: "done", to: "in_progress", clearedResolution: "wont_do", fromChildren: true }),
+    ).toBe("reopened as one of its tasks is open again and moved to In Progress");
+    expect(text("status_changed", { from: "done", to: "done", clearedResolution: "wont_do" })).toBe("reopened this");
     expect(text("status_changed", { from: "done", to: "backlog", clearedResolution: "wont_do" })).toBe(
       "reopened this and moved to Backlog",
     );

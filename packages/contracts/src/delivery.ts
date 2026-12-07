@@ -74,10 +74,12 @@ export function epicBranchMerge(
 
 /**
  * Whether an integration epic's tasks are all done and only the merge of its branch into the default branch is left:
- * the state in which it sits in Review with a "waiting for merge" badge, and can be marked merged.
+ * the state in which it sits in Review with a "waiting for merge" badge, and can be marked merged. A closed epic waits
+ * for nothing: closing it left its branch unmerged for good.
  */
-export function awaitingBranchMerge(task: Pick<TaskSummary, "integrationMerge" | "rollup">): boolean {
+export function awaitingBranchMerge(task: Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution">): boolean {
   return (
+    task.resolution === null &&
     task.integrationMerge?.merged === false &&
     task.rollup !== null &&
     task.rollup.total > 0 &&

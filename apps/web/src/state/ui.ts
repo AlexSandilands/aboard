@@ -5,6 +5,7 @@ import {
   type CreateTemplateInput,
   type CustomHandoff,
   type MergeMethod,
+  type TaskResolution,
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
@@ -432,6 +433,10 @@ interface DialogsState {
   closeTaskAs: { tasks: Array<Pick<TaskSummary, "id" | "number" | "projectId">>; resolution: PickResolution } | null;
   openCloseTaskAs: (tasks: NonNullable<DialogsState["closeTaskAs"]>["tasks"], resolution: PickResolution) => void;
   closeCloseTaskAs: () => void;
+  /** The confirmation before closing an epic whose open tasks close with it. */
+  closeEpic: CloseEpicConfirm | null;
+  openCloseEpic: (confirm: CloseEpicConfirm) => void;
+  closeCloseEpic: () => void;
   /** The delete confirmation for one task or the picked cards; `onDeleted` runs once it is confirmed (the panel closes itself). */
   deleteTask: { tasks: DeletableTask[]; onDeleted?: () => void } | null;
   openDeleteTask: (tasks: DeletableTask[], onDeleted?: () => void) => void;
@@ -440,6 +445,14 @@ interface DialogsState {
   imagePreview: ImagePreview | null;
   openImagePreview: (image: ImagePreview) => void;
   closeImagePreview: () => void;
+}
+
+/** An epic about to be closed, the open tasks that close with it, and the task it is closed against, if any. */
+export interface CloseEpicConfirm {
+  epic: Pick<TaskSummary, "id" | "number" | "numberPrefix">;
+  open: Array<Pick<TaskSummary, "id" | "number" | "numberPrefix" | "title">>;
+  resolution: TaskResolution;
+  by: Pick<TaskSummary, "id" | "number" | "numberPrefix"> | null;
 }
 
 /** What the delete confirmation needs of a task. */
@@ -459,6 +472,7 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.sessionWarning !== null ||
     state.templateDraft !== null ||
     state.closeTaskAs !== null ||
+    state.closeEpic !== null ||
     state.deleteTask !== null ||
     state.imagePreview !== null
   );
@@ -476,6 +490,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   sessionWarning: null,
   templateDraft: null,
   closeTaskAs: null,
+  closeEpic: null,
   deleteTask: null,
   imagePreview: null,
   setDigestOpen: (digestOpen) => set({ digestOpen }),
@@ -507,6 +522,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeTemplateDraft: () => set({ templateDraft: null }),
   openCloseTaskAs: (tasks, resolution) => set({ closeTaskAs: { tasks, resolution } }),
   closeCloseTaskAs: () => set({ closeTaskAs: null }),
+  openCloseEpic: (closeEpic) => set({ closeEpic }),
+  closeCloseEpic: () => set({ closeEpic: null }),
   openDeleteTask: (tasks, onDeleted) => set({ deleteTask: { tasks, ...(onDeleted ? { onDeleted } : {}) } }),
   closeDeleteTask: () => set({ deleteTask: null }),
   openImagePreview: (imagePreview) => set({ imagePreview }),

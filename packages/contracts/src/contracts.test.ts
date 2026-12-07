@@ -18,6 +18,7 @@ import {
   type T3ThreadStatus,
   describeEpicRollup,
   deriveEpicStatus,
+  awaitingBranchMerge,
   epicBranchMerge,
   type PrSnapshot,
   type TaskLink,
@@ -554,6 +555,19 @@ describe("deriveEpicStatus", () => {
     // Only the finished case changes: an epic with open tasks sits where they are, and an empty one in Backlog.
     expect(deriveEpicStatus(rollup({ in_progress: 1, done: 2 }), true)).toBe("in_progress");
     expect(deriveEpicStatus(rollup({}), true)).toBe("backlog");
+  });
+});
+
+describe("awaitingBranchMerge", () => {
+  const done = { total: 2, done: 2, byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 2 } };
+  const unmerged = { merged: false, by: null, pr: null } as const;
+
+  it("waits once every task is done and the branch hasn't merged", () => {
+    expect(awaitingBranchMerge({ integrationMerge: unmerged, rollup: done, resolution: null })).toBe(true);
+  });
+
+  it("waits for nothing once the epic is closed", () => {
+    expect(awaitingBranchMerge({ integrationMerge: unmerged, rollup: done, resolution: "wont_do" })).toBe(false);
   });
 });
 
