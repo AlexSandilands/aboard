@@ -148,6 +148,19 @@ describe("the board copying back a machine's images", () => {
     expect(board.services.attachments.get(image.id).taskId).toBe(task.id);
   });
 
+  it("asks again after a bare 404, which is a route the machine doesn't have, not a missing image", async () => {
+    const { board, net, task, attachThere, syncImages } = await setup();
+    const image = attachThere();
+    net.rewrite = (path, res) =>
+      path.startsWith("/machine/attachments/") ? new Response("404 Not Found", { status: 404 }) : res;
+    await syncImages();
+    expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");
+    net.rewrite = null;
+    await syncImages();
+    expect(board.services.attachments.get(image.id).taskId).toBe(task.id);
+    expect(net.sent.filter((r) => r.path === `/machine/attachments/${image.id}`)).toHaveLength(2);
+  });
+
   it("asks once for an image the machine no longer has", async () => {
     const { board, runner, net, attachThere, syncImages } = await setup();
     const image = attachThere();
