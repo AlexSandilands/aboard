@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { BRAND, type AgentHarness } from "@repo/contracts";
 import { RUN_TOKEN_ENV, type HookSlice, type RunToolScope } from "../mcp/runTokens.ts";
 import {
+  BOARD_TOKEN_ENV,
+  boardMcpConfig,
+  keepsUserMcpServers,
   mcpWaitEnv,
   runHeadlessAgent,
   runToolsMcpConfig,
@@ -61,6 +64,12 @@ export interface HeadlessExecutorDeps {
   runAgent?: RunAgent;
   /** Mints a run's board-served tools (`/mcp/run`), paired with the server's URL. */
   runTools?: RunToolsMinter;
+  /**
+   * This board's MCP endpoint and API token. A run that keeps the user's MCP servers gets it in place of their
+   * registration under the board's name (`ownMcp`), so it works on the board that started it: not the user's main
+   * board from a sandbox, nor another board on the same machine from a runner.
+   */
+  boardMcp?: () => { url: string; token: string | null };
   /** The user's home folder, where a conversation driver reads the MCP servers they set up in its CLI. */
   userHome?: string;
   /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
@@ -119,6 +128,26 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     }
   };
 
+  /**
+   * The board's own MCP config for a run that keeps the user's servers, in a folder of its own outside the worktree (it
+   * may carry the board's token). `release` removes the folder.
+   */
+  const writeOwnMcp = async (board: { url: string; token: string | null }) => {
+    const dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-mcp-`));
+    const release = () =>
+      rm(dir, { recursive: true, force: true }).catch((error: unknown) => {
+        log.warn(`[headless] couldn't remove ${dir}: ${messageOf(error)}`);
+      });
+    const configPath = join(dir, "mcp.json");
+    try {
+      await writeFile(configPath, boardMcpConfig(board.url, board.token), { mode: 0o600 });
+    } catch (error) {
+      await release();
+      throw error;
+    }
+    return { ownMcp: { url: board.url, configPath, token: board.token !== null }, token: board.token, release };
+  };
+
   return {
     driverFor,
     realProcess,
@@ -156,12 +185,18 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           job.onSessionId!(id);
         }
       : undefined;
+    let own: Awaited<ReturnType<typeof writeOwnMcp>> | null = null;
     try {
+      own = deps.boardMcp && keepsUserMcpServers(job.input) ? await writeOwnMcp(deps.boardMcp()) : null;
       const argsInput: AgentArgsInput = {
         ...job.input,
         ...(readDirs.length > 0 ? { readDirs } : {}),
         ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
+        ...(own ? { ownMcp: own.ownMcp } : {}),
       };
+      const refusal =
+        own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
+      if (refusal) throw new Error(refusal);
       const env: Record<string, string> = {
         ...job.env,
         ...mcpWaitEnv({
@@ -171,6 +206,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           runTools: Boolean(tools ?? argsInput.runTools),
         }),
         ...(tools && driver.runTokenFromEnv ? { [RUN_TOKEN_ENV]: tools.token } : {}),
+        ...(own?.token && driver.runTokenFromEnv ? { [BOARD_TOKEN_ENV]: own.token } : {}),
       };
 
       if (conversation && driver.run) {
@@ -246,6 +282,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       return outcome;
     } finally {
       await tools?.release();
+      await own?.release();
     }
   }
 }

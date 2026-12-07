@@ -137,6 +137,15 @@ export function projectMcpEntriesOf(json: unknown): McpEntry[] {
 }
 
 /**
+ * The server a `config.toml` line opens a table for: `[mcp_servers.board]` or `[mcp_servers."my board"]`, else null.
+ * A sub-table such as `[mcp_servers.board.env]` isn't one.
+ */
+export function codexServerTable(line: string): string | null {
+  const header = /^\[\s*mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
+  return header ? (header[1] ?? header[2])! : null;
+}
+
+/**
  * The servers Codex's `config.toml` names, from its `[mcp_servers.<name>]` tables and the `url` in each. A line-based
  * read of the few shapes Codex writes, not a TOML parser: only table headers and `url` lines are looked at, so
  * `http_headers` and `env`, where tokens live, are never read.
@@ -147,9 +156,8 @@ export function codexMcpEntries(toml: string): McpEntry[] {
   for (const raw of toml.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith("[")) {
-      // `[mcp_servers.board]` or `[mcp_servers."my board"]`; a sub-table such as `[mcp_servers.board.env]` isn't one.
-      const header = /^\[\s*mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
-      current = header ? { name: (header[1] ?? header[2])!, url: null } : null;
+      const name = codexServerTable(line);
+      current = name === null ? null : { name, url: null };
       if (current) entries.push(current);
       continue;
     }

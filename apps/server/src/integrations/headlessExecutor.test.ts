@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  BRAND,
   HEADLESS_CAPABILITIES,
   PR_REVIEW_OUTPUT_SCHEMA,
   type AgentHarness,
@@ -17,7 +18,16 @@ import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { z } from "zod";
-import { agentArgs, claudeDriver, type AgentOutcome, type DriverRunJob, type HeadlessDriver } from "./headlessAgent.ts";
+import {
+  agentArgs,
+  BOARD_TOKEN_ENV,
+  boardMcpConfig,
+  claudeDriver,
+  type AgentArgsInput,
+  type AgentOutcome,
+  type DriverRunJob,
+  type HeadlessDriver,
+} from "./headlessAgent.ts";
 import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
 import { createIssueImporter as createHeadlessImporter, importArgs, type IssueSource } from "./headlessImport.ts";
@@ -263,6 +273,154 @@ describe("headless executor seam", () => {
         input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
       }),
     ).rejects.toThrow("The board's run tools aren't available to the runner");
+  });
+});
+
+describe("the board's own MCP endpoint", () => {
+  const BOARD = { url: "http://127.0.0.1:4399/mcp", token: "board-secret" };
+  const base = { budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null } as const;
+  const runWith = async (
+    input: Partial<AgentArgsInput> & Pick<AgentArgsInput, "access">,
+    opts: { board?: { url: string; token: string | null } | null; driver?: Partial<HeadlessDriver> } = {},
+  ) => {
+    const seen: Array<{ input: AgentArgsInput; env: Record<string, string>; config: string | null; mode: number }> = [];
+    const board = opts.board === undefined ? BOARD : opts.board;
+    const executor = createHeadlessExecutor({
+      runAgent: neverSpawn,
+      ...(board ? { boardMcp: () => board } : {}),
+    });
+    const driver = customDriver(
+      "claude-code",
+      async (job) => {
+        const path = job.input.ownMcp?.configPath;
+        seen.push({
+          input: job.input,
+          env: job.env,
+          config: path ? readFileSync(path, "utf8") : null,
+          mode: path && process.platform !== "win32" ? statSync(path).mode & 0o077 : 0,
+        });
+        return okOutcome();
+      },
+      opts.driver,
+    );
+    await executor.run(driver, {
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 5_000,
+      input: { ...base, ...input },
+    });
+    return seen[0]!;
+  };
+
+  it("gives a run that keeps the user's servers this board's endpoint, in a private file removed afterwards", async () => {
+    for (const access of ["edit", "read-only"] as const) {
+      const { input, config, mode, env } = await runWith({ access });
+      expect(input.ownMcp).toEqual({ url: BOARD.url, configPath: expect.any(String), token: true });
+      expect(config).toBe(boardMcpConfig(BOARD.url, BOARD.token));
+      expect(mode).toBe(0);
+      // Claude Code reads the token from the file, so it isn't in every process the agent starts.
+      expect(env[BOARD_TOKEN_ENV]).toBeUndefined();
+      expect(existsSync(dirname(input.ownMcp!.configPath))).toBe(false);
+    }
+  });
+
+  it("puts the board's token in the environment only for a CLI that reads it from there", async () => {
+    const codex = await runWith({ access: "edit" }, { driver: { runTokenFromEnv: true } });
+    expect(codex.env[BOARD_TOKEN_ENV]).toBe(BOARD.token);
+    const open = await runWith(
+      { access: "edit" },
+      { board: { url: BOARD.url, token: null }, driver: { runTokenFromEnv: true } },
+    );
+    expect(open.input.ownMcp?.token).toBe(false);
+    expect(open.env[BOARD_TOKEN_ENV]).toBeUndefined();
+  });
+
+  it("gives none to a run held apart from the user's servers, or with no board to give", async () => {
+    const held: Array<Partial<AgentArgsInput> & Pick<AgentArgsInput, "access">> = [
+      { access: "none" },
+      { access: "read-only", isolated: true },
+      { access: "read-only", untrusted: true },
+    ];
+    for (const input of held) expect((await runWith(input)).input.ownMcp).toBeUndefined();
+    expect((await runWith({ access: "edit" }, { board: null })).input.ownMcp).toBeUndefined();
+  });
+
+  it("removes its file when the run fails", async () => {
+    let path = "";
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD });
+    const driver = customDriver("claude-code", async (job) => {
+      path = job.input.ownMcp!.configPath;
+      expect(existsSync(path)).toBe(true);
+      throw new Error("timed out");
+    });
+    await expect(
+      executor.run(driver, {
+        cli: null,
+        cwd: "/work",
+        prompt: "p",
+        timeoutMs: 5_000,
+        input: { ...base, access: "edit" },
+      }),
+    ).rejects.toThrow("timed out");
+    expect(existsSync(dirname(path))).toBe(false);
+  });
+
+  it("refuses a run the driver can't give the board's server, before it starts, and removes the file", async () => {
+    let path = "";
+    let started = false;
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD, userHome: "/home/u" });
+    const driver = customDriver(
+      "codex",
+      async () => {
+        started = true;
+        return okOutcome();
+      },
+      {
+        ownMcpRefusal: async ({ input, userHome }) => {
+          path = input.ownMcp!.configPath;
+          expect(userHome).toBe("/home/u");
+          return "set it up by URL";
+        },
+      },
+    );
+    await expect(
+      executor.run(driver, {
+        cli: null,
+        cwd: "/work",
+        prompt: "p",
+        timeoutMs: 5_000,
+        input: { ...base, access: "edit" },
+      }),
+    ).rejects.toThrow("set it up by URL");
+    expect(started).toBe(false);
+    expect(existsSync(dirname(path))).toBe(false);
+  });
+
+  it("reaches Claude Code's and Codex's argv", async () => {
+    const seen: string[][] = [];
+    const executor = createHeadlessExecutor({
+      boardMcp: () => BOARD,
+      runAgent: async (job) => {
+        seen.push(job.args);
+        return job.command === "codex"
+          ? [
+              JSON.stringify({ type: "thread.started", thread_id: SESSION_ID }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "ok" } }),
+              JSON.stringify({ type: "turn.completed" }),
+            ].join("\n")
+          : JSON.stringify({ type: "result", subtype: "success", result: "ok" });
+      },
+    });
+    const job = { cli: null, cwd: "/work", prompt: "p", timeoutMs: 5_000, input: { ...base, access: "edit" as const } };
+    await executor.run(claudeDriver, job);
+    await executor.run(codexDriver, job);
+    const [claude, codex] = seen;
+    expect(claude![claude!.indexOf("--mcp-config") + 1]).toMatch(/-mcp-.*mcp\.json$/);
+    expect(claude).not.toContain("--strict-mcp-config");
+    expect(codex!.join(" ")).toContain(`mcp_servers.${BRAND.id}.url="${BOARD.url}"`);
+    expect(codex!.join(" ")).toContain(`mcp_servers.${BRAND.id}.bearer_token_env_var="${BOARD_TOKEN_ENV}"`);
+    expect(codex!.join(" ")).not.toContain(BOARD.token);
   });
 });
 
