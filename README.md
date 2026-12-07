@@ -80,7 +80,8 @@ yourself](docs/guide/arch-linux.md).
 The Windows installer and the AppImage update themselves: the app downloads a new version in the background and
 installs it when you click **Restart to update**. The other packages tell you when a new version is out
 ([updating](docs/guide/settings.md#updating-the-desktop-app)). After an update, the app shows what's new since the
-version you had.
+version you had. To try versions before they're released, turn on **Get Insiders updates** in Settings → Desktop
+app, or on Arch install the `aboard-insiders` package.
 
 The Windows installer isn't code-signed yet, so SmartScreen warns the first time you run it: **More info → Run
 anyway**.

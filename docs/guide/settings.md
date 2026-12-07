@@ -105,6 +105,12 @@ Where each automation runs in each project is its **Where it runs** table, or th
   to the release notes. Update them the way you installed them (`pacman -Syu` for the Arch repo, your AUR helper for the AUR package).
 - **Check for updates automatically** (here or in the tray) stops the hourly check. **Check now** still works.
 - The first release with updates can't update an older install: install it by hand once.
+- **Get Insiders updates** also takes pre-releases (like `1.5.0-rc.1`), so you can try a version before everyone
+  else. A pre-release runs on your real board, and a new version's changes to its data can't be undone: turning the
+  switch off keeps you on the pre-release until a normal release passes it. With it on, the release notes list
+  pre-releases too. On Arch the package decides, so the switch is read-only there:
+  [install `aboard-insiders`](arch-linux.md#insiders) for pre-releases, or `aboard` for releases only, once its
+  version has caught up with yours (switching sooner installs an older version).
 
 ### What's new after an update
 

@@ -134,8 +134,10 @@ if [ -n "$installed" ] && [ "$installed" != "$version" ]; then
       if (p[i] + 0 > q[i] + 0) { print 1; exit }
       if (p[i] + 0 < q[i] + 0) { print 0; exit }
     }
-    # The same numbers: a release is newer than its own pre-release.
-    if (x[2] == "" && y[2] != "") print 1; else print 0
+    # The same numbers: a release is newer than its own pre-release, and rc.10 than rc.2.
+    if (x[2] == "" && y[2] != "") { print 1; exit }
+    split(x[2], r, "."); split(y[2], s, ".")
+    if (x[2] != "" && y[2] != "" && r[1] == s[1] && r[2] + 0 > s[2] + 0) print 1; else print 0
   }')"
   if [ "$newer" = 1 ]; then
     fail "The runner on this machine is on $installed, newer than $version, and a runner is never moved back a version. Update the board instead."

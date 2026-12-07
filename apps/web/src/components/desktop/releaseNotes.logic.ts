@@ -1,22 +1,18 @@
 // What the desktop app's release notes dialog shows: which releases are new, which is selected, and its words.
-import type { DesktopBridge, DesktopRelease } from "@repo/contracts";
+import { compareReleaseVersions, type DesktopBridge, type DesktopRelease } from "@repo/contracts";
 
 export type ReleaseNotesMode = "update" | "history";
 
-function parts(version: string): [number, number, number] | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
-}
+/** A release's version: `1.4.2`, or an Insiders pre-release `1.5.0-rc.1` (scripts/release-version.ts). */
+const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/;
 
-/** Whether `a` is a later release than `b`; false when either isn't `x.y.z`. */
+/**
+ * Whether `a` is a later release than `b`, in semver order (`1.5.0-rc.2` after `rc.1`, `1.5.0` after its rcs); false
+ * when either isn't a release version.
+ */
 export function isLaterVersion(a: string, b: string): boolean {
-  const x = parts(a);
-  const y = parts(b);
-  if (!x || !y) return false;
-  for (let i = 0; i < 3; i++) {
-    if (x[i] !== y[i]) return x[i]! > y[i]!;
-  }
-  return false;
+  if (!RELEASE_VERSION.test(a) || !RELEASE_VERSION.test(b)) return false;
+  return compareReleaseVersions(a, b) > 0;
 }
 
 export interface ReleaseGroups {

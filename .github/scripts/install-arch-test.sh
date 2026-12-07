@@ -45,7 +45,8 @@ committed=$(GNUPGHOME=$(mktemp -d) gpg --batch --show-keys --with-colons packagi
 [ "$committed" = "$fingerprint" ] || fail "the script pins $fingerprint, the key file is $committed"
 
 step "Refuses arguments"
-refuses "takes no arguments" bash "$script" --yes
+refuses "the only argument this script takes is --insiders" bash "$script" --yes
+refuses "the only argument this script takes is --insiders" bash "$script" --insiders --yes
 
 step "Refuses to run without root"
 refuses "run it as root" runuser -u nobody -- bash "$script"
@@ -94,5 +95,19 @@ cp /etc/pacman.conf "$work/installed.conf"
 bash "$script" < <(yes '')
 cmp -s "$work/installed.conf" /etc/pacman.conf || fail "the second run changed /etc/pacman.conf"
 [ "$(grep -c "^Include = $conf$" /etc/pacman.conf)" = 1 ] || fail "expected one Include line for $conf"
+
+step "--insiders replaces it with the insiders package"
+# Published from the first release that has it on; until then the live repo can't show it.
+if pacman -Si "$repo-insiders" &> /dev/null; then
+  # pacman's default for removing a conflicting package is no, so this one says yes.
+  bash "$script" --insiders < <(yes y)
+  pacman -Q "$repo-insiders"
+  # -Q finds a package by what it provides too, so it would answer with the insiders one.
+  ! grep -Fxq "$repo" < <(pacman -Qq) || fail "$repo is still installed beside $repo-insiders"
+  grep -Fxq pacman-insiders "/opt/$repo/resources/package-type" || fail "the insiders package doesn't mark itself"
+  cmp -s "$work/installed.conf" /etc/pacman.conf || fail "--insiders changed /etc/pacman.conf"
+else
+  echo "The repo has no $repo-insiders package yet, so this was skipped."
+fi
 
 printf '\nAll passed.\n'

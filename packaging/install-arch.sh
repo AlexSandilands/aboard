@@ -2,11 +2,13 @@
 # Sets up the board's signed pacman repo on Arch Linux and installs the package:
 #
 #   curl -fsSLO https://github.com/AlexSandilands/aboard/releases/download/pacman/install-arch.sh
-#   sudo bash install-arch.sh
+#   sudo bash install-arch.sh               # or: sudo bash install-arch.sh --insiders
 #
 # It trusts the repo's signing key (only if its fingerprint is the one below), adds the repo as
-# /etc/pacman.d/<repo>.conf with one Include line in /etc/pacman.conf, and runs `pacman -Syu <repo>`. Updates then
-# come with a normal `pacman -Syu`. Running it again changes nothing. docs/features/releases.md has the rest.
+# /etc/pacman.d/<repo>.conf with one Include line in /etc/pacman.conf, and runs `pacman -Syu <repo>`. With
+# --insiders it installs <repo>-insiders instead, which gets pre-releases as well as releases; either one offers to
+# replace the other. Updates then come with a normal `pacman -Syu`. Running it again changes nothing.
+# docs/features/releases.md has the rest.
 set -euo pipefail
 
 # scripts/install-arch.test.ts holds these to package.json, and the container test holds the fingerprint to
@@ -26,7 +28,12 @@ die() {
   exit 1
 }
 
-[ $# -eq 0 ] || die "this script takes no arguments"
+package=$repo
+case "$*" in
+  "") ;;
+  --insiders) package=$repo-insiders ;;
+  *) die "the only argument this script takes is --insiders" ;;
+esac
 [ "$(id -u)" -eq 0 ] || die "run it as root: sudo bash install-arch.sh"
 for tool in pacman pacman-key pacman-conf curl gpg; do
   command -v "$tool" > /dev/null || die "$tool is needed and wasn't found (is this Arch Linux?)"
@@ -43,7 +50,7 @@ printf '[%s]\nSigLevel = Required DatabaseRequired\nServer = %s\n' "$repo" "$ser
 
 switch_over=(
   "To switch to this script's setup, remove that [$repo] section (the header and its lines), then run this again."
-  "To keep your own setup, there's nothing to do: \`pacman -Syu\` already updates $repo."
+  "To keep your own setup, there's nothing more for this script to do: install or update with \`pacman -Syu $package\`."
 )
 # A section of the same name would be merged with ours, taking its SigLevel and servers.
 if grep -Eq "^[[:space:]]*\[$repo\][[:space:]]*$" "$pacman_conf"; then
@@ -58,7 +65,7 @@ elif pacman-conf --repo-list | grep -Fxq "$repo"; then
 fi
 if [ -e "$repo_conf" ] && ! cmp -s "$tmp/repo.conf" "$repo_conf"; then
   die "$repo_conf exists and isn't what this script writes, so it was left alone." \
-    "Move it away and run this again, or keep it and install with: pacman -Syu $repo"
+    "Move it away and run this again, or keep it and install with: pacman -Syu $package"
 fi
 
 # --- The signing key ---------------------------------------------------------------------------------------------
@@ -95,4 +102,4 @@ fi
 
 # A full upgrade, not `-Sy <package>`: installing against a refreshed database without upgrading the rest is a
 # partial upgrade, which Arch doesn't support. --needed: a second run doesn't reinstall the package.
-pacman -Syu --needed "$repo"
+pacman -Syu --needed "$package"

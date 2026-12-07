@@ -7,6 +7,8 @@ export interface DesktopUpdate {
   check: () => void;
   install: () => void;
   setAutoCheck: (enabled: boolean) => void;
+  /** Null in a shell from before Insiders, which then has no switch for it. */
+  setInsiders: ((enabled: boolean) => void) | null;
   openReleaseNotes: () => void;
 }
 
@@ -20,7 +22,8 @@ type UpdateBridge = Required<
     | "setAutoCheckUpdates"
     | "openReleaseNotes"
   >
->;
+> &
+  Pick<DesktopBridge, "setInsiders">;
 
 /** The shell's update methods, or null in a browser or a shell from before updates. */
 function updateBridge(): UpdateBridge | null {
@@ -73,6 +76,12 @@ export function useDesktopUpdate(): DesktopUpdate | null {
               setState((current) => (current ? { ...current, autoCheck: enabled } : current));
               bridge.setAutoCheckUpdates(enabled);
             },
+            setInsiders: bridge.setInsiders
+              ? (enabled) => {
+                  setState((current) => (current ? { ...current, insiders: enabled } : current));
+                  bridge.setInsiders?.(enabled);
+                }
+              : null,
             openReleaseNotes: () => bridge.openReleaseNotes(),
           }
         : null,

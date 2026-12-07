@@ -1,3 +1,4 @@
+import { INSIDERS_PKGNAME, BRAND, type DesktopUpdateState } from "@repo/contracts";
 import { ExternalLinkIcon, RotateCwIcon, ScrollTextIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -40,6 +41,11 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
           <>
             Version{" "}
             <span className="ms-1 font-mono text-xs font-normal text-muted-foreground">v{state.currentVersion}</span>
+            {state.currentVersion.includes("-") ? (
+              <Badge variant="info" size="sm" className="ms-2 align-middle">
+                Pre-release
+              </Badge>
+            ) : null}
           </>
         }
         description={
@@ -111,6 +117,21 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
           />
         }
       />
+      {update.setInsiders ? (
+        <SettingsRow
+          id="board.desktop.insiders"
+          title="Get Insiders updates"
+          description={insidersDescription(state)}
+          control={
+            <Switch
+              aria-label="Get Insiders updates"
+              checked={state.insiders}
+              disabled={off || state.insidersFrom === "package"}
+              onCheckedChange={update.setInsiders}
+            />
+          }
+        />
+      ) : null}
       {notes ? (
         <>
           <SettingsRow
@@ -140,4 +161,17 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
       ) : null}
     </SettingsSection>
   );
+}
+
+/** What the Insiders switch does here, and what it costs: a pre-release runs on the real board's data. */
+function insidersDescription(state: DesktopUpdateState): string {
+  const data = "They run on your real board, and a new version's changes to its data can't be undone";
+  if (state.insidersFrom === "package") {
+    // pacman compares versions only within one package, so swapping back to the stable package before its version
+    // catches up installs an older version on data the pre-release already changed.
+    return state.insiders
+      ? `Pre-releases come through pacman with the ${INSIDERS_PKGNAME} package. ${data}. For normal releases only, wait for the release that follows this version, then sudo pacman -S ${BRAND.id}: switching sooner installs an older version.`
+      : `pacman decides: the ${BRAND.id} package gets normal releases only. For pre-releases too: sudo pacman -S ${INSIDERS_PKGNAME}. ${data}.`;
+  }
+  return `Also takes pre-releases (like 1.5.0-rc.1), to try a version before everyone else. ${data}, so turning this off keeps you on a pre-release until a normal release passes it.`;
 }

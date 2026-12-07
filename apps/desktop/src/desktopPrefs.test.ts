@@ -16,6 +16,7 @@ const DEFAULTS = {
   notifiedUpdate: null,
   lastSeenVersion: null,
   showReleaseNotes: true,
+  insiders: false,
   cacheVersion: null,
 };
 
@@ -48,6 +49,11 @@ describe("parsePrefs", () => {
     });
     expect(parsePrefs({ lastSeenVersion: 11, showReleaseNotes: "no" })).toEqual(DEFAULTS);
     expect(parsePrefs({ lastSeenVersion: "x".repeat(51) })).toEqual(DEFAULTS);
+  });
+
+  it("keeps Insiders, off unless told otherwise", () => {
+    expect(parsePrefs({ insiders: true })).toEqual({ ...DEFAULTS, insiders: true });
+    expect(parsePrefs({ insiders: "yes" })).toEqual(DEFAULTS);
   });
 
   it("keeps the version the cache was last cleared for", () => {
@@ -83,6 +89,7 @@ describe("readPrefs and writePrefs", () => {
       notifiedUpdate: "1.5.0",
       lastSeenVersion: "1.4.0",
       showReleaseNotes: false,
+      insiders: true,
       cacheVersion: "1.4.0",
     } as const;
     writePrefs(nested, prefs);

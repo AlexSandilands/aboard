@@ -1,6 +1,6 @@
 ---
 name: release
-description: Draft the next release of this repo on GitHub, with user-facing Highlights above the generated list of changes, for the user to review and publish. Use when asked to cut, prepare, draft or write the notes for a release, or "what would go in the next release".
+description: Draft the next release of this repo on GitHub, with user-facing Highlights above the generated list of changes, for the user to review and publish. Also drafts an Insiders pre-release (vX.Y.Z-rc.N) and promotes a tested rc to the normal release. Use when asked to cut, prepare, draft or write the notes for a release or an rc, "what would go in the next release", or to promote or ship an rc.
 ---
 
 # Release: draft the next release
@@ -8,6 +8,10 @@ description: Draft the next release of this repo on GitHub, with user-facing Hig
 The user publishes releases on GitHub; publishing starts the build (docs/features/releases.md). This skill does
 everything before that: picks the version, writes the notes and creates a **draft** release. It never publishes,
 never pushes a tag and never edits a published release.
+
+There are three kinds of draft. The steps below are for a **normal release** from `main`; an **Insiders pre-release**
+(an rc) and **promoting an rc** change a few of them, as [below](#insiders-pre-releases). Ask which one when the
+user's words don't say: "release" with an rc out for that version usually means promoting it.
 
 The desktop app reads the body of every release and shows it after an update (docs/features/desktop.md#release-notes),
 so the body has a fixed shape:
@@ -136,11 +140,68 @@ folded away. Keep the two `##` headings exactly as written and use no other `##`
    build. Say that the draft targets `main`, not a fixed commit: publishing builds whatever `main` is then, so if
    `main` moves before they publish, they should check that commit's CI first.
 
+## Insiders pre-releases
+
+An Insiders pre-release (docs/features/releases.md#insiders-pre-releases) is a release tagged `vX.Y.Z-rc.N` and
+marked as a pre-release: only installs that opted in get it. It is how a version runs on real machines before
+everyone has it. Change the steps above like this.
+
+**Drafting an rc** (from `main`):
+
+- **Step 2.** The last *release* is found as before. Also list the rcs already out for the next version:
+
+  ```sh
+  gh release list --exclude-drafts --limit 30 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName'
+  ```
+
+- **Step 5.** The version is the one the normal release will have, by the same rules, plus `-rc.N`: `-rc.1` for the
+  first, one more than the highest rc of that version for the next (`-rc.2`, …, `-rc.10`; compare the numbers, not
+  the text). Ignore the `pacman` release, which is also a pre-release.
+- **Step 6.** `previous_tag_name` is the last normal release, not the last rc, so the notes cover everything the
+  release will have.
+- **Step 7.** The Highlights are written as for the release; the app shows them to Insiders.
+- **Step 9.** Add `--prerelease`, and title it like the others (`"<displayName> v1.5.0-rc.1"`):
+
+  ```sh
+  gh release create v<next>-rc.<n> --draft --prerelease --target main --title "<displayName> v<next>-rc.<n>" --notes-file <file>
+  ```
+
+- **Step 10.** Tell the user to check **Set as a pre-release** is ticked and **Set as the latest release** isn't
+  before publishing; the workflow refuses to build if the box and the tag disagree. Remind them an rc runs on the
+  real data of everyone who opted in, and nothing goes back a version.
+
+**Promoting an rc** to the normal release, once it has run well:
+
+- **Step 2.** Find the newest rc of the version (as above) and the commit it was built from. This is what the release
+  targets, not `main`, so what everyone gets is what Insiders ran:
+
+  ```sh
+  git fetch origin --tags && git rev-list -n 1 v<next>-rc.<n>
+  ```
+
+  If `main` has commits since that the user wants in the release, that's another rc first, not this.
+- **Step 3.** Check CI on that commit instead of on `main`'s.
+- **Steps 4 to 7.** As for a normal release, with `previous_tag_name` the last normal release and
+  `target_commitish` the rc's commit. Reuse the rc's Highlights (`gh release view v<next>-rc.<n> --json body -q .body`),
+  adjusted for anything the later rcs fixed.
+- **Step 9.** Target the commit, with no `--prerelease`:
+
+  ```sh
+  gh release create v<next> --draft --target <full sha> --title "<displayName> v<next>" --notes-file <file>
+  ```
+
+- **Step 10.** As for a normal release (tick **Set as the latest release**), except the draft targets a fixed commit,
+  so `main` moving doesn't change what's built. Never delete the rc releases:
+  Insiders installs list them in their release notes, and a board still on an rc installs its runners from them.
+
 ## Rules
 
 - Never publish, never `git push` a tag, never use `--latest` or edit a published release: publishing is the
   user's step, and it ships the app.
 - Never create the draft while CI on the commit `main` is at has failed, was cancelled or hasn't finished, unless
   the user says to go ahead anyway.
-- The tag is `v` and three numbers, nothing after them (scripts/release-version.ts refuses anything else).
+- The tag is `v` and three numbers, or `v` and three numbers and `-rc.N` for an Insiders pre-release, nothing else
+  (scripts/release-version.ts refuses anything else, and refuses an rc not marked as a pre-release, or the reverse).
+- An rc is always drafted with `--prerelease`, and a normal release never is: a published rc that isn't marked
+  becomes Latest and reaches every install.
 - The Details are GitHub's text. Reorder them, don't rewrite them: the Highlights are where the wording is yours.

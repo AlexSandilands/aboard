@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { INSIDERS_PACKAGE_TYPE } from "@repo/contracts";
 import {
+  appUpdateRepo,
   describeUpdateError,
   feedVersion,
   initialUpdateState,
+  insidersChoice,
   isNewerVersion,
+  isPrereleaseVersion,
   isReleaseVersion,
   latestFeedUrl,
   noticeFeedUrl,
   noticeVia,
   reduceUpdate,
+  releaseDownloadUrl,
   releaseNotesUrl,
   updateMenuItem,
   updateMode,
@@ -35,12 +40,30 @@ describe("versions", () => {
 
   it("never offers anything to, or from, a non-release version", () => {
     expect(isNewerVersion("1.4.2", "0.0.0")).toBe(false);
-    expect(isNewerVersion("1.4.2-rc.1", "1.4.1")).toBe(false);
     expect(isNewerVersion("1.4", "1.3.0")).toBe(false);
     expect(isReleaseVersion("0.0.0")).toBe(false);
     expect(isReleaseVersion("01.4.2")).toBe(false);
     expect(isReleaseVersion("0.1.0")).toBe(true);
     expect(isReleaseVersion("1.4.2")).toBe(true);
+  });
+
+  it("orders Insiders pre-releases as semver does: rc numbers numerically, all before their release", () => {
+    const order = ["1.4.2", "1.5.0-rc.1", "1.5.0-rc.2", "1.5.0-rc.10", "1.5.0", "1.5.1-rc.1"];
+    for (let i = 0; i < order.length; i++) {
+      for (let j = 0; j < order.length; j++) {
+        expect(isNewerVersion(order[i]!, order[j]!)).toBe(i > j);
+      }
+    }
+  });
+
+  it("takes -rc.N and nothing else as a pre-release", () => {
+    expect(isReleaseVersion("1.5.0-rc.1")).toBe(true);
+    expect(isPrereleaseVersion("1.5.0-rc.1")).toBe(true);
+    expect(isPrereleaseVersion("1.5.0")).toBe(false);
+    for (const version of ["1.5.0-rc.0", "1.5.0-rc.01", "1.5.0-beta.1", "1.5.0-rc", "0.0.0-rc.1"]) {
+      expect(isReleaseVersion(version)).toBe(false);
+      expect(isPrereleaseVersion(version)).toBe(false);
+    }
   });
 });
 
@@ -59,6 +82,7 @@ describe("updateMode", () => {
     expect(updateMode({ ...env, packaged: false })).toEqual({ mode: "disabled", reason: "dev builds" });
     expect(updateMode({ ...env, packaged: false, sandbox: true })).toEqual({ mode: "disabled", reason: "the sandbox" });
     expect(updateMode({ ...env, version: "0.0.0" })).toEqual({ mode: "disabled", reason: "builds from source" });
+    expect(updateMode({ ...env, version: "1.5.0-rc.1" }).mode).toBe("self-update");
     expect(updateMode({ ...env, platform: "darwin" })).toEqual({ mode: "disabled", reason: "this platform" });
   });
 });
@@ -69,6 +93,20 @@ describe("noticeVia", () => {
     expect(noticeVia("deb", true)).toBe("download");
     expect(noticeVia("rpm", false)).toBe("download");
     expect(noticeVia(null, false)).toBe("download");
+    expect(noticeVia(INSIDERS_PACKAGE_TYPE, true)).toBe("pacman");
+    expect(noticeVia(INSIDERS_PACKAGE_TYPE, false)).toBe("download");
+  });
+});
+
+describe("insidersChoice", () => {
+  it("is the user's switch off pacman", () => {
+    expect(insidersChoice("download", "deb", true)).toEqual({ insiders: true, from: "setting" });
+    expect(insidersChoice(null, null, false)).toEqual({ insiders: false, from: "setting" });
+  });
+
+  it("is the package's on pacman, whatever the switch says", () => {
+    expect(insidersChoice("pacman", null, true)).toEqual({ insiders: false, from: "package" });
+    expect(insidersChoice("pacman", INSIDERS_PACKAGE_TYPE, false)).toEqual({ insiders: true, from: "package" });
   });
 });
 
@@ -125,6 +163,51 @@ describe("reduceUpdate", () => {
     expect(reduceUpdate(self, { type: "installing" })).toBe(self);
   });
 
+  it("drops a pre-release found or downloaded with Insiders off", () => {
+    expect(reduceUpdate(self, { type: "found", version: "1.5.0-rc.1", at: 1 })).toBe(self);
+    expect(reduceUpdate(self, { type: "downloaded", version: "1.5.0-rc.1" })).toBe(self);
+    const on = reduceUpdate(self, { type: "insiders", enabled: true });
+    expect(reduceUpdate(on, { type: "found", version: "1.5.0-rc.1", at: 1 })).toMatchObject({
+      status: "downloading",
+      version: "1.5.0-rc.1",
+    });
+  });
+
+  it("takes back a pre-release on offer when Insiders is turned off, and keeps a release", () => {
+    const on = reduceUpdate(self, { type: "insiders", enabled: true });
+    for (const s of [
+      reduceUpdate(on, { type: "found", version: "1.5.0-rc.1", at: 1 }),
+      reduceUpdate(on, { type: "downloaded", version: "1.5.0-rc.1" }),
+      reduceUpdate(reduceUpdate(notice, { type: "insiders", enabled: true }), {
+        type: "found",
+        version: "1.5.0-rc.1",
+        at: 1,
+      }),
+    ]) {
+      expect(reduceUpdate(s, { type: "insiders", enabled: false })).toMatchObject({
+        insiders: false,
+        status: "idle",
+        version: null,
+        percent: null,
+      });
+    }
+    const release = reduceUpdate(on, { type: "downloaded", version: "1.5.0" });
+    expect(reduceUpdate(release, { type: "insiders", enabled: false })).toMatchObject({
+      insiders: false,
+      status: "ready",
+      version: "1.5.0",
+    });
+  });
+
+  it("starts with the Insiders choice it's given", () => {
+    expect(self).toMatchObject({ insiders: false, insidersFrom: "setting" });
+    const pkg = initialUpdateState({ mode: "notice-only", reason: null }, "1.5.0-rc.1", true, "pacman", {
+      insiders: true,
+      from: "package",
+    });
+    expect(pkg).toMatchObject({ insiders: true, insidersFrom: "package" });
+  });
+
   it("ignores progress outside a download, and switches auto-check", () => {
     expect(reduceUpdate(self, { type: "progress", percent: 50 })).toBe(self);
     expect(reduceUpdate(self, { type: "auto-check", enabled: false }).autoCheck).toBe(false);
@@ -162,6 +245,7 @@ describe("feed and release URLs", () => {
     expect(releaseNotesUrl(repo, "1.5.0")).toBe("https://github.com/acme/board/releases/tag/v1.5.0");
     expect(releaseNotesUrl(repo, null)).toBe("https://github.com/acme/board/releases");
     expect(latestFeedUrl(repo)).toBe("https://github.com/acme/board/releases/latest/download/latest-linux.yml");
+    expect(releaseDownloadUrl(repo, "1.5.0-rc.1")).toBe("https://github.com/acme/board/releases/download/v1.5.0-rc.1");
   });
 });
 
@@ -212,5 +296,22 @@ describe("noticeFeedUrl", () => {
     expect(noticeFeedUrl("provider: github\n")).toBeNull();
     expect(noticeFeedUrl("provider: generic\nurl: file:///etc\n")).toBeNull();
     expect(noticeFeedUrl("provider: s3\nbucket: x\n")).toBeNull();
+  });
+});
+
+describe("appUpdateRepo", () => {
+  const fallback = { owner: "brand", repo: "app" };
+
+  it("reads a github provider's repo, falling back without a file", () => {
+    expect(appUpdateRepo("owner: acme\nrepo: board\nprovider: github\n", fallback)).toEqual({
+      owner: "acme",
+      repo: "board",
+    });
+    expect(appUpdateRepo(null, fallback)).toBe(fallback);
+  });
+
+  it("is null for a generic feed or a file naming no repo", () => {
+    expect(appUpdateRepo("provider: generic\nurl: http://127.0.0.1:47123/\n", fallback)).toBeNull();
+    expect(appUpdateRepo("provider: github\nowner: acme\n", fallback)).toBeNull();
   });
 });

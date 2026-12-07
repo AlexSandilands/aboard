@@ -43,6 +43,7 @@ import {
   SET_AUTO_CHECK_UPDATES_CHANNEL,
   SET_BACKGROUND_CHANNEL,
   SET_BADGE_CHANNEL,
+  SET_INSIDERS_CHANNEL,
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
   UPDATE_STATE_CHANNEL,
@@ -51,9 +52,11 @@ import { loginItem } from "./loginItem.ts";
 import { ServerStartError, connectServer, type BoardServer, type ServerOptions } from "./server.ts";
 import {
   allowSubFrameNavigation,
+  appUpdateRepo,
   decideNavigation,
   dismissedPrefs,
   initialUpdateState,
+  insidersChoice,
   isDesktopTheme,
   noticeFeedUrl,
   noticeVia,
@@ -66,7 +69,7 @@ import {
   updateMode,
   updateNotification,
 } from "./shell.logic.ts";
-import { ReleaseFeed } from "./releases.ts";
+import { ReleaseFeed, fetchGitHubReleases } from "./releases.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
 
@@ -142,10 +145,14 @@ if (whatsNew.record) savePrefs({ ...prefs, lastSeenVersion: BRAND.version }, "re
  */
 let whatsNewSince: string | null = (sandbox ? process.env[brandEnv("WHATS_NEW_SINCE")] : undefined) || whatsNew.since;
 
+/** Electron's `net.fetch`, so update checks and release notes go through the system proxy like the rest of the app. */
+const netFetch: typeof globalThis.fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init);
+
 const releaseFeed = new ReleaseFeed({
   repo: BRAND_REPOSITORY,
   currentVersion: BRAND.version,
-  fetch: (input, init) => net.fetch(input instanceof URL ? input.href : input, init),
+  insiders: () => updater.state.insiders,
+  fetch: netFetch,
 });
 
 /** electron-builder's .deb and .rpm name themselves in `resources/package-type`; the tarball has none. */
@@ -166,22 +173,29 @@ function appUpdateConfig(): string | null {
   }
 }
 
+const installedPackageType = packageType();
+const via =
+  updates.mode === "notice-only"
+    ? noticeVia(
+        installedPackageType,
+        // The Arch packages install the tarball in /opt/<id>; a tarball unpacked anywhere else is a download.
+        existsSync("/usr/bin/pacman") && process.execPath.startsWith(`/opt/${BRAND.id}/`),
+      )
+    : null;
 const updater = new Updater({
   initial: initialUpdateState(
     updates,
     BRAND.version,
     prefs.autoCheckUpdates,
-    updates.mode === "notice-only"
-      ? noticeVia(
-          packageType(),
-          // The Arch packages install the tarball in /opt/<id>; a tarball unpacked anywhere else is a download.
-          existsSync("/usr/bin/pacman") && process.execPath.startsWith(`/opt/${BRAND.id}/`),
-        )
-      : null,
+    via,
+    insidersChoice(via, installedPackageType, prefs.insiders),
   ),
   repo: BRAND_REPOSITORY,
   noticeFeed: updates.mode === "notice-only" ? noticeFeedUrl(appUpdateConfig()) : null,
-  fetch: (input, init) => net.fetch(input instanceof URL ? input.href : input, init),
+  feedRepo: appUpdateRepo(appUpdateConfig(), BRAND_REPOSITORY),
+  // The newest few are enough to find the newest release.
+  listReleases: (repo) => fetchGitHubReleases(repo, netFetch, 30),
+  fetch: netFetch,
   onChange: onUpdateState,
 });
 
@@ -323,6 +337,13 @@ function setAutoCheckUpdates(enabled: boolean): void {
   savePrefs({ ...prefs, autoCheckUpdates: enabled }, "update check choice");
   updater.setAutoCheck(enabled);
   refreshTrayMenu();
+}
+
+/** The Insiders switch in Settings. An Arch install's package decides instead, and the updater ignores it there. */
+function setInsiders(enabled: boolean): void {
+  if (updater.state.insidersFrom === "package") return;
+  savePrefs({ ...prefs, insiders: enabled }, "Insiders choice");
+  updater.setInsiders(enabled);
 }
 
 function currentWhatsNew(): DesktopWhatsNew {
@@ -643,6 +664,9 @@ if (app.requestSingleInstanceLock()) {
   });
   ipcMain.on(SET_AUTO_CHECK_UPDATES_CHANNEL, (event, enabled: unknown) => {
     if (typeof enabled === "boolean" && fromBoard(event)) setAutoCheckUpdates(enabled);
+  });
+  ipcMain.on(SET_INSIDERS_CHANNEL, (event, enabled: unknown) => {
+    if (typeof enabled === "boolean" && fromBoard(event)) setInsiders(enabled);
   });
   ipcMain.on(OPEN_RELEASE_NOTES_CHANNEL, (event) => {
     if (fromBoard(event)) openReleaseNotes();

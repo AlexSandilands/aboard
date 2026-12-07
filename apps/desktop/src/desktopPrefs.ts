@@ -10,6 +10,8 @@ export interface DesktopPrefs {
   trayIcon: TrayIconStyle;
   /** Check for updates by itself, hourly. Check now works either way. */
   autoCheckUpdates: boolean;
+  /** Take Insiders pre-releases as well as releases. Ignored where the installed package decides (Arch). */
+  insiders: boolean;
   /** The newest version an OS notification has announced, so each version is announced once, across restarts. */
   notifiedUpdate: string | null;
   /** The version whose release notes the user has seen (or that was installed fresh); null until the first launch. */
@@ -26,6 +28,7 @@ export interface DesktopPrefs {
 const DEFAULTS: DesktopPrefs = {
   trayIcon: "colour",
   autoCheckUpdates: true,
+  insiders: false,
   notifiedUpdate: null,
   lastSeenVersion: null,
   showReleaseNotes: true,
@@ -42,6 +45,7 @@ export function parsePrefs(value: unknown): DesktopPrefs {
   return {
     trayIcon: trayIcon ?? DEFAULTS.trayIcon,
     autoCheckUpdates: typeof raw.autoCheckUpdates === "boolean" ? raw.autoCheckUpdates : DEFAULTS.autoCheckUpdates,
+    insiders: typeof raw.insiders === "boolean" ? raw.insiders : DEFAULTS.insiders,
     notifiedUpdate: version(raw.notifiedUpdate),
     lastSeenVersion: version(raw.lastSeenVersion),
     showReleaseNotes: typeof raw.showReleaseNotes === "boolean" ? raw.showReleaseNotes : DEFAULTS.showReleaseNotes,

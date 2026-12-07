@@ -12,6 +12,7 @@ export const UPDATE_STATE_CHANNEL = "desktop:update-state";
 export const CHECK_FOR_UPDATES_CHANNEL = "desktop:check-for-updates";
 export const INSTALL_UPDATE_CHANNEL = "desktop:install-update";
 export const SET_AUTO_CHECK_UPDATES_CHANNEL = "desktop:set-auto-check-updates";
+export const SET_INSIDERS_CHANNEL = "desktop:set-insiders";
 export const OPEN_RELEASE_NOTES_CHANNEL = "desktop:open-release-notes";
 /** Page to main (invoke): whether this launch opens the release notes (`DesktopWhatsNew`). */
 export const GET_WHATS_NEW_CHANNEL = "desktop:get-whats-new";

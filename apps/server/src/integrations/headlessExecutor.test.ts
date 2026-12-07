@@ -802,9 +802,14 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       },
       () => {},
     );
-    await vi.waitFor(() => expect(seen).toHaveLength(2));
-    expect(tokens.size()).toBe(1);
-    stop.abort(new Error("cancelled by test"));
+    // The run makes a git worktree before the driver starts, which can take seconds on a Windows runner.
+    try {
+      await vi.waitFor(() => expect(seen).toHaveLength(2), { timeout: PROCESS_TEST_TIMEOUT });
+      expect(tokens.size()).toBe(1);
+    } finally {
+      // Even when the wait fails, so the run lets go of the worktrees folder before afterEach removes it.
+      stop.abort(new Error("cancelled by test"));
+    }
     await expect(pending).rejects.toThrow("cancelled by test");
     expect(tokens.size()).toBe(0);
   });

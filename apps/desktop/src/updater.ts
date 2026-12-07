@@ -5,7 +5,9 @@ import {
   feedVersion,
   isNewerVersion,
   latestFeedUrl,
+  parseGitHubReleases,
   reduceUpdate,
+  releaseDownloadUrl,
   releaseNotesUrl,
   type UpdateEvent,
 } from "./shell.logic.ts";
@@ -24,6 +26,13 @@ export interface UpdaterOptions {
   repo: GitHubRepository | null;
   /** The feed a notice-only install reads, from `app-update.yml`; defaults to `repo`'s latest release. */
   noticeFeed?: string | null;
+  /**
+   * The GitHub repo `app-update.yml` reads releases from, where Insiders looks for the newest release, pre-releases
+   * included. Null for a test build's own feed, which Insiders then leaves alone.
+   */
+  feedRepo?: GitHubRepository | null;
+  /** GitHub's list of the repo's releases (`fetchGitHubReleases`), for Insiders to pick the newest from. */
+  listReleases?: (repo: GitHubRepository) => Promise<unknown>;
   /** Electron's `net.fetch`, so the notice-only check goes through the system proxy like the rest of the app. */
   fetch: typeof globalThis.fetch;
   onChange(state: DesktopUpdateState): void;
@@ -46,6 +55,10 @@ export class Updater {
   private readonly engine: AppUpdater | null;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private checking: Promise<void> | null = null;
+  /** Whether the engine reads an Insiders release's generic feed rather than `app-update.yml`'s. */
+  private insidersFeed = false;
+  /** Insiders was switched while a check was running: check again once it ends, as the other channel. */
+  private recheck = false;
 
   constructor(private readonly options: UpdaterOptions) {
     this.current = options.initial;
@@ -78,11 +91,26 @@ export class Updater {
     if (status === "downloading" || status === "ready" || status === "installing") return;
     this.checking = (this.engine ? this.checkSelfUpdate() : this.checkFeed()).finally(() => {
       this.checking = null;
+      if (this.recheck) {
+        this.recheck = false;
+        this.check();
+      }
     });
   }
 
   setAutoCheck(enabled: boolean): void {
     this.apply({ type: "auto-check", enabled });
+  }
+
+  /**
+   * Takes Insiders pre-releases too, or stops, and checks again. Where the package decides (an Arch install), the
+   * switch isn't the user's, so nothing changes.
+   */
+  setInsiders(enabled: boolean): void {
+    if (this.current.insidersFrom === "package" || this.current.insiders === enabled) return;
+    this.apply({ type: "insiders", enabled });
+    if (this.checking) this.recheck = true;
+    else this.check();
   }
 
   /** The release page of the version on offer, or the list of releases. */
@@ -140,6 +168,7 @@ export class Updater {
     engine.autoDownload = true;
     // Nothing installs without the click; a quit (Windows shutting down, say) never starts the installer.
     engine.autoInstallOnAppQuit = false;
+    // Off with Insiders on too: `pointEngine` picks the pre-release itself.
     engine.allowPrerelease = false;
     engine.allowDowngrade = false;
     engine.on("checking-for-update", () => this.apply({ type: "checking" }));
@@ -155,19 +184,70 @@ export class Updater {
   }
 
   private async checkSelfUpdate(): Promise<void> {
+    const engine = this.engine!;
+    // Only Insiders, or leaving it, has a feed to look up first; otherwise the check starts at once.
+    if (this.options.feedRepo && (this.current.insiders || this.insidersFeed)) {
+      try {
+        await this.pointEngine(engine, this.options.feedRepo);
+      } catch (error) {
+        log.warn(error instanceof Error ? error.message : error);
+        this.apply({ type: "error", message: describeUpdateError(error), at: Date.now() });
+        return;
+      }
+      // Insiders was switched during the lookup: the feed is the other channel's, and the re-check repoints it.
+      if (this.current.insiders !== this.insidersFeed) return;
+    }
     try {
       // The events above carry the outcome; the promise only settles the check.
-      await this.engine!.checkForUpdates();
+      await engine.checkForUpdates();
     } catch {
       // Reported through the `error` event.
     }
   }
 
-  /** A notice-only install reads the latest release's Linux feed and compares versions; it downloads nothing else. */
+  /**
+   * Points the engine at the feed this check reads. With Insiders on, that is the newest release's own folder, read
+   * as a generic feed: electron-updater's GitHub feed with `allowPrerelease` never offers an install on `-rc.N` the
+   * release that follows it (it waits for another `rc`), and it trusts the order of GitHub's Atom feed. With Insiders
+   * off, `app-update.yml`'s GitHub feed as always, which serves only the latest release.
+   */
+  private async pointEngine(engine: AppUpdater, repo: GitHubRepository): Promise<void> {
+    if (this.current.insiders) {
+      this.apply({ type: "checking" });
+      const version = await this.newestRelease(repo);
+      // GitHub's download folders aren't served from S3, but they do refuse several ranges in one request.
+      engine.setFeedURL({
+        provider: "generic",
+        url: releaseDownloadUrl(repo, version),
+        useMultipleRangeRequest: false,
+      });
+      this.insidersFeed = true;
+    } else if (this.insidersFeed) {
+      engine.setFeedURL({ provider: "github", owner: repo.owner, repo: repo.repo, releaseType: "release" });
+      this.insidersFeed = false;
+    }
+  }
+
+  /** The newest published release, pre-releases included: what an install with Insiders on is offered. */
+  private async newestRelease(repo: GitHubRepository): Promise<string> {
+    if (!this.options.listReleases) throw new Error("This build can't look up pre-releases.");
+    const newest = parseGitHubReleases(await this.options.listReleases(repo), true)?.[0];
+    if (!newest) throw new Error("GitHub listed no releases.");
+    return newest.version;
+  }
+
+  /**
+   * A notice-only install reads the latest release's Linux feed (with Insiders on, the newest release's, pre-releases
+   * included) and compares versions; it downloads nothing else.
+   */
   private async checkFeed(): Promise<void> {
     this.apply({ type: "checking" });
     try {
-      const feed = this.options.noticeFeed ?? latestFeedUrl(this.options.repo!);
+      const repo = this.options.feedRepo;
+      const feed =
+        this.current.insiders && repo
+          ? `${releaseDownloadUrl(repo, await this.newestRelease(repo))}/latest-linux.yml`
+          : (this.options.noticeFeed ?? latestFeedUrl(this.options.repo!));
       const response = await this.options.fetch(feed, {
         signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       });

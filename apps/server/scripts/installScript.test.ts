@@ -27,17 +27,18 @@ afterEach(() => {
 const VERSION = "9.9.9";
 const platform = serverPlatformOf(process.platform, process.arch);
 
-function published(options: { tamper?: boolean } = {}) {
+function published(options: { tamper?: boolean; version?: string } = {}) {
+  const version = options.version ?? VERSION;
   const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-install-`));
   dirs.push(dir);
-  const name = serverReleaseName(VERSION, platform!);
+  const name = serverReleaseName(version, platform!);
   const release = join(dir, "release");
   mkdirSync(join(release, name, "bin"), { recursive: true });
   const bind = brandEnv("BIND");
   writeFileSync(
     join(release, name, "bin", SERVER_LAUNCHER_NAME),
     // It says which version it is, as the real launcher does, without counting that as a call.
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${VERSION}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\nif [ "$1" = pair ]; then echo '{"code":"N5PA"}'; fi\n`,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\nif [ "$1" = pair ]; then echo '{"code":"N5PA"}'; fi\n`,
     { mode: 0o755 },
   );
   spawnSync("tar", ["-czf", join(release, `${name}.tar.gz`), "-C", release, name]);
@@ -49,7 +50,7 @@ function published(options: { tamper?: boolean } = {}) {
   const home = join(dir, "home");
   mkdirSync(home);
   const run = (...args: string[]) =>
-    spawnSync("sh", ["-s", "--", "--version", VERSION, "--base-url", pathToFileURL(release).href, ...args], {
+    spawnSync("sh", ["-s", "--", "--version", version, "--base-url", pathToFileURL(release).href, ...args], {
       input: runnerInstallScript("1.0.0"),
       encoding: "utf8",
       // A login shell that adds to PATH, as the user's own would.
@@ -107,6 +108,21 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     }
     expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
     expect(calls()).toBe(before);
+  });
+
+  it("orders pre-releases by their number, never moving an rc back to an older one", () => {
+    const rc = `${VERSION}-rc.10`;
+    const { run } = published({ version: rc });
+    expect(run().status).toBe(0);
+    const older = run("--version", `${VERSION}-rc.2`, "--porcelain");
+    expect(older.status).toBe(1);
+    expect(older.stderr).toContain(`is on ${rc}, newer than ${VERSION}-rc.2`);
+    // A later rc and the release are newer: refused only because this stand-in release doesn't have them.
+    for (const newer of [`${VERSION}-rc.11`, VERSION]) {
+      const out = run("--version", newer, "--porcelain");
+      expect(out.stderr).not.toContain("newer than");
+      expect(out.stderr).toContain("Couldn't download");
+    }
   });
 
   it("installs nothing when the download doesn't match its checksum", () => {
