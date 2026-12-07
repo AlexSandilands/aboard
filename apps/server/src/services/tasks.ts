@@ -1094,7 +1094,9 @@ export function createTasksService(
         if (current.kind === "epic") fx.task(id);
         if (by) fx.detail(by.id);
         if (current.resolvedByTaskId && current.resolvedByTaskId !== by?.id) fx.detail(current.resolvedByTaskId);
-        if (current.parentId) syncEpic(current.parentId, actor, fx);
+        // Closed with its epic: the epic's own close sets its status next, so re-deriving it here would only log a
+        // move the close then overrides.
+        if (current.parentId && because?.withEpic === undefined) syncEpic(current.parentId, actor, fx);
       });
       return service.detail(id);
     },

@@ -776,6 +776,9 @@ describe("MCP endpoint", () => {
     );
     expect(h.services.tasks.summary(open.id)).toMatchObject({ status: "done", resolution: "wont_do" });
 
+    const stays = await client.callTool({ name: "move_task", arguments: { task: `#${epic.number}`, status: "done" } });
+    expect(text(stays)).not.toContain("Reopened");
+
     const reopened = await client.callTool({
       name: "move_task",
       arguments: { task: `#${epic.number}`, status: "in_progress" },

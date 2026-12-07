@@ -447,7 +447,6 @@ interface DialogsState {
   closeImagePreview: () => void;
 }
 
-/** What the delete confirmation needs of a task. */
 /** An epic about to be closed, the open tasks that close with it, and the task it is closed against, if any. */
 export interface CloseEpicConfirm {
   epic: Pick<TaskSummary, "id" | "number" | "numberPrefix">;
@@ -456,6 +455,7 @@ export interface CloseEpicConfirm {
   by: Pick<TaskSummary, "id" | "number" | "numberPrefix"> | null;
 }
 
+/** What the delete confirmation needs of a task. */
 export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind"> &
   Partial<Pick<TaskSummary, "numberPrefix" | "hold">>;
 

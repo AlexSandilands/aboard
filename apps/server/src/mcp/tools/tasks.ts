@@ -407,7 +407,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           );
           // Entering Review with every PR already merged completes the task straight away.
           const moved =
-            summary.kind === "epic" && before.resolution !== null
+            summary.kind === "epic" && before.resolution !== null && summary.resolution === null
               ? `Reopened ${taskLabel(summary)}; its status follows its tasks again, so it is ${statusLabel(summary.status)}.`
               : summary.kind === "epic"
                 ? `Marked ${taskLabel(summary)}'s branch merged into the default branch; the epic is ${statusLabel(summary.status)}.`

@@ -451,6 +451,9 @@ describe("closing an epic", () => {
     expect(closedEvent(s, a.id)?.payload).toMatchObject({ resolution: "wont_do", withEpic: epic.number });
     expect(closedEvent(s, b.id)).toBeUndefined();
     expect(closedEvent(s, epic.id)?.payload).toMatchObject({ resolution: "wont_do", from: "planned" });
+    // Its tasks closing don't move it first: the close is the one entry.
+    const moved = s.tasks.detail(epic.id).events.filter((e) => e.type === "status_changed" && e.payload.to === "done");
+    expect(moved).toEqual([]);
   });
 
   it("closes an epic as done by or a duplicate of another task, its open tasks as won't do", () => {
