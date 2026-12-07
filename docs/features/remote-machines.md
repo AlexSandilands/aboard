@@ -18,7 +18,7 @@ holds, so a chain of tasks goes on while the board is off, and [a board that is 
 runner](#a-board-that-is-also-a-runner): one install, a laptop say, with its own board that another board can run
 tasks on.
 
-Not built yet: an image attached on the machine isn't sent to the board. What a user does is in the [guide](../guide/remote-machines.md).
+What a user does is in the [guide](../guide/remote-machines.md).
 
 ## How it works
 
@@ -246,7 +246,7 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
 | `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
 | `PUT /machine/settings`    | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for)) |
 | `POST /machine/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
-| `PUT /machine/attachments/:id` | yes | One of a held task's pasted images                                        |
+| `PUT /machine/attachments/:id` | yes | One of a held task's pasted images; `GET ?taskId=` one attached there, copied back ([images](#images)) |
 | `POST /machine/t3`         | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine)) |
 | `POST /machine/t3/connect` | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board)) |
 | `POST /machine/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
@@ -1581,7 +1581,28 @@ A task's pasted images are files in the board's data dir. After a hand-over, and
 sends the ones the machine doesn't have (`PUT /machine/attachments/:id`); the runner keeps them under the board's
 ids in its own attachments folder, and drops them with the task's copy when the task is taken back, so every
 hand-over sends them all. So the paths an agent is given there (`get_task`'s Images, the reviewer's
-`--add-dir`) are the runner's own. Images attached on the machine stay there.
+`--add-dir`) are the runner's own.
+
+An image attached on the machine (an agent's `update_step(images)`, a paste into a held task there) comes back the
+other way. The log carries its `![name](attachment:<id>)` token in the task's text, not the file, so after each read
+of the log the board looks at the tasks it changed (`fetchImages` in `remoteWork.ts`, not awaited by the read) for
+ids in the description, plan context, step notes and notes that it has no image for, and asks the runner for each,
+one at a time (`GET /machine/attachments/:id?taskId=`). It keeps each under the same id with `attachments.adopt`
+(type, size and signature checks), whose change event makes open browsers load it; from then on it is the board's
+like any other image (backed up, shown while the machine is away, listed by `get_task`). The first read of a
+machine's log after the board starts also looks at every task it holds, for images attached before this existed.
+
+- **Given back in the same read.** Giving a task back drops the runner's copy and its rows, but not its files: the
+  runner touches the task's folder (`keepFilesOf`) and serves from it by `taskId`, and the sweep, which runs hourly,
+  removes a gone task's folder only once it is a day untouched.
+- **Can't be had.** The runner's own NOT_FOUND (it no longer has the image) and an image `adopt` refuses are
+  remembered for the board's run and not asked again. A machine that can't be reached, or answers a bare 404 (a
+  route it doesn't have), is asked again after the next read of its log.
+- **Older runners.** A runner says it serves images with the `attachmentsBack` capability. Until one does, its
+  tasks wait in the queue without a request, and they are copied once it is updated, whether or not they changed.
+- **Names.** A given-back task's file comes as `<id>.<ext>`, so the board names it as the task's text does.
+- **Until it arrives** the browser shows the image's pill as "On <machine>, not here yet" for a held task, and
+  "Image missing" otherwise ([attachments](attachments.md#on-a-connected-machine)).
 
 ### Autopilot on the machine
 

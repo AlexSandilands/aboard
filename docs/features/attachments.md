@@ -67,8 +67,15 @@ previews, × removes), and Send waits for uploads to finish.
 A task handed to a connected machine takes its images along: after the hand-over, and before each run, the board
 sends the ones the machine doesn't have, and the runner stores them under the same ids in its own attachments
 folder (`attachments.adopt`, with the same type and size checks). The paths an agent on the machine is given are
-therefore the machine's. Images attached on the machine aren't sent back
-([remote machines](remote-machines.md#images)).
+therefore the machine's. Images attached on the machine (an agent's screenshots) are copied back to the board after
+it reads the machine's log, under the same ids ([remote machines](remote-machines.md#images)).
+
+Until one arrives, its pill says where it is. The task panel gives the images in it the holding machine's name and a
+revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through
+`AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves. One that doesn't load
+shows as a dashed pill reading "On <machine>, not here yet" for a held task and "Image missing" otherwise
+(`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview (which reads the task's detail for its revision) shows the same words
+instead of a broken image until it loads.
 
 ## Backup
 

@@ -75,6 +75,11 @@ export const MachineCapability = z.enum([
    * and has the project, else runs headless and says why; the board sends a job's runner as the automation has it.
    */
   "t3Runs",
+  /**
+   * `GET /machine/attachments/:id`: an image attached there to a task it holds, or gave back within the day, which
+   * the board copies back (docs/features/remote-machines.md#images).
+   */
+  "attachmentsBack",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

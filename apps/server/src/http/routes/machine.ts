@@ -18,6 +18,7 @@ import {
   MACHINE_STATUS_PATH,
   MACHINE_UPDATE_PATH,
   MACHINE_ATTACHMENTS_PATH,
+  MACHINE_ATTACHMENT_FILENAME_HEADER,
   MACHINE_JOBS_PATH,
   MACHINE_SETTINGS_PATH,
   MACHINE_TRANSCRIPT_PATH,
@@ -90,6 +91,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchHandOver",
   "codeState",
   "t3Runs",
+  "attachmentsBack",
 ];
 
 /**
@@ -527,6 +529,18 @@ export function registerMachineRoutes(app: Hono, { services, integrations, confi
         bytes: new Uint8Array(await c.req.arrayBuffer()),
       });
       return noContent(c);
+    }),
+  );
+  // An image attached here to a task this machine holds, or gave back lately, for the board to copy back.
+  app.get(
+    `${MACHINE_ATTACHMENTS_PATH}/:id`,
+    handle((c) => {
+      const { taskId } = parseQuery(c, z.object({ taskId: z.string().min(1) }));
+      const image = services.attachments.readForBoard(idParam(c), taskId);
+      return c.body(new Uint8Array(image.bytes), 200, {
+        "content-type": image.mime,
+        [MACHINE_ATTACHMENT_FILENAME_HEADER]: encodeURIComponent(image.filename),
+      });
     }),
   );
   app.post(

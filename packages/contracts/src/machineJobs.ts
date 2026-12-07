@@ -20,9 +20,14 @@ export const machineJobPath = (jobId: string): string => `${MACHINE_JOBS_PATH}/$
 export const MACHINE_SETTINGS_PATH = "/machine/settings";
 /** `POST`: a page of the transcript of a session that ran on the machine. */
 export const MACHINE_TRANSCRIPT_PATH = "/machine/transcript";
-/** `PUT /machine/attachments/:id`: one of a held task's pasted images, sent with the hand-over. */
+/**
+ * `PUT /machine/attachments/:id`: one of a held task's pasted images, sent with the hand-over. `GET` with `?taskId=`:
+ * an image attached on the machine to a task it holds, or held until lately, which the board copies back.
+ */
 export const MACHINE_ATTACHMENTS_PATH = "/machine/attachments";
 export const machineAttachmentPath = (id: string): string => `${MACHINE_ATTACHMENTS_PATH}/${encodeURIComponent(id)}`;
+/** The header a runner names a served image's file in (encoded with `encodeURIComponent`). */
+export const MACHINE_ATTACHMENT_FILENAME_HEADER = "x-attachment-filename";
 
 export const MachineJobKind = z.enum(["run", "shell", "script"]);
 export type MachineJobKind = z.infer<typeof MachineJobKind>;

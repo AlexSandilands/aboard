@@ -20,6 +20,7 @@ import { ApiError } from "~/lib/api";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useBoard, useTaskDetail } from "~/state/queries";
+import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
 import { usePanel, useSectionLayout } from "~/state/ui";
 import { cn } from "~/lib/utils";
@@ -291,15 +292,19 @@ export function TaskPanelContent({
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>
           <WaitingStepsProvider task={task}>
-            <TaskPanelBody
-              task={task}
-              layout={layout}
-              projects={projects}
-              onOpenEditor={openEditor}
-              titleActions={
-                <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
-              }
-            />
+            <AttachmentSourceProvider
+              value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
+            >
+              <TaskPanelBody
+                task={task}
+                layout={layout}
+                projects={projects}
+                onOpenEditor={openEditor}
+                titleActions={
+                  <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
+                }
+              />
+            </AttachmentSourceProvider>
           </WaitingStepsProvider>
         </PanelTaskLinksProvider>
       </div>

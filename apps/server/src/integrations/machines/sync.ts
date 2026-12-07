@@ -76,7 +76,7 @@ export interface MachineSyncDeps {
   services: () => Services;
   machines: Pick<MachinesIntegration, "request" | "list" | "can" | "updatesWithApp" | "refresh">;
   /** What a machine needs before it works on a task: the board's settings, and the task's images. */
-  work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "unpushed">;
+  work?: Pick<RemoteWork, "syncSettings" | "observeSettings" | "sendImages" | "fetchImages" | "unpushed">;
   /** Sends a machine the board's Autopilot when it changed, so it runs the tasks it holds by it. */
   autopilot?: {
     sync(machineId: string): Promise<void>;
@@ -321,6 +321,8 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
       log.warn(`[machines] ${services().machines.get(machineId).name}'s log: ${result.error}`);
     }
     if (!result.error) unreadable.delete(machineId);
+    // Images the machine attached to what changed: copied back beside the read, which doesn't wait for them.
+    void deps.work?.fetchImages(machineId, [...new Set(changes.entries.map((entry) => entry.taskId))]);
     for (const taskId of result.stray) {
       if (handing.has(taskId)) continue;
       // Held there, not handed over from here (taken back by force while it was away): it drops its copy.
