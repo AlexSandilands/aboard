@@ -1,4 +1,4 @@
-import { epicBranchName, type PlanInput } from "@repo/contracts";
+import { awaitingBranchMerge, epicBranchName, type PlanInput } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -516,6 +516,8 @@ describe("closing an epic", () => {
     s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: "wont_do" });
     expect(closedEvent(s, epic.id)?.payload).toMatchObject({ abandonedBranch: branch });
+    // Closed, it no longer waits for the branch: no badge, no Mark merged, no merge hint for agents.
+    expect(awaitingBranchMerge(s.tasks.summary(epic.id))).toBe(false);
     // A link change re-derives the epic, which stays closed.
     s.links.add(epic.id, { value: "https://github.com/acme/app/pull/9" }, "autopilot");
     expect(s.tasks.summary(epic.id).status).toBe("done");

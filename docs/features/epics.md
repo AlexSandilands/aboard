@@ -60,7 +60,8 @@ task's `resolution` / `resolved_by_task_id` columns.
 - **It stays in Done** while it has a resolution, whatever its tasks add up to (`syncEpicStatus`). That is what
   finishes an empty epic, one whose tasks are all archived (which would otherwise sit in Backlog), and an integration
   epic whose branch never merged: closing that one leaves the branch as it is, and its `closed` entry says so
-  (`abandonedBranch`).
+  (`abandonedBranch`). A closed epic waits for no merge (`awaitingBranchMerge` is false): no waiting badge, no **Mark
+  merged**, and agents are told its branch was left unmerged.
 - **It reopens by itself** once it has an unarchived task that isn't done: one reopened, added, moved in or
   unarchived. `syncEpicStatus` clears the resolution and derives the status as usual, logging `status_changed` with
   `clearedResolution` and `fromChildren`. A closed epic with no open tasks stays closed.

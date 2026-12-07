@@ -18,7 +18,7 @@ import { useBoard, useFollowupEpicBranch } from "~/state/queries";
 
 type EpicLike = Pick<
   TaskSummary,
-  "id" | "number" | "title" | "kind" | "delivery" | "integrationBranch" | "archivedAt"
+  "id" | "number" | "title" | "kind" | "delivery" | "integrationBranch" | "archivedAt" | "resolution"
 > &
   Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "links">>;
 
@@ -81,7 +81,11 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
 
 /** The epic is waiting for its branch to merge into main: all its tasks are done and the merge isn't seen yet. */
 const isWaitingForMerge = (epic: EpicLike): boolean =>
-  awaitingBranchMerge({ integrationMerge: epic.integrationMerge ?? null, rollup: epic.rollup ?? null });
+  awaitingBranchMerge({
+    integrationMerge: epic.integrationMerge ?? null,
+    rollup: epic.rollup ?? null,
+    resolution: epic.resolution,
+  });
 
 /**
  * Where an integration epic stands on merging into main: it is Done once its tasks are and its branch has merged,
@@ -111,6 +115,10 @@ function EpicMergeStatus({ epic }: { epic: EpicLike }) {
         {merge.by === "pr" ? <>Merged into main ({prNode}).</> : "Marked merged into main."}
       </p>
     );
+  }
+  // Closed without merging: the branch was left as it is, so there is nothing to wait for or mark.
+  if (epic.resolution) {
+    return <p className="text-2xs text-muted-foreground">Closed; {epic.integrationBranch} was left unmerged.</p>;
   }
   if (!isWaitingForMerge(epic)) {
     return (

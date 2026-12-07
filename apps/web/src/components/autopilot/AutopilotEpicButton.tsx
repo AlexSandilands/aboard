@@ -21,7 +21,7 @@ export function AutopilotEpicButton({
 }: {
   epic: Pick<
     TaskSummary,
-    "id" | "number" | "title" | "kind" | "projectId" | "archivedAt" | "delivery" | "integrationBranch"
+    "id" | "number" | "title" | "kind" | "projectId" | "archivedAt" | "delivery" | "integrationBranch" | "resolution"
   >;
   className?: string;
 }) {
