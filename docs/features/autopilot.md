@@ -2393,7 +2393,7 @@ held to none of the user's tools; both run such automations anyway, with the not
     the run with its `error`. A turn cut short by `--print-timeout` still says `SUCCESS` and exits 0, so the reason is
     what counts. The board passes no `--print-timeout`; `timeoutMinutes` stops the run, which leaves no `result`
     line, and that fails it too. A failed tool call (a step with `state: "ERROR"`) is the agent's to handle. The
-    token counts agy reports are ignored ([token usage](token-usage.md#antigravity)).
+    token counts this mode reports aren't read; a run over ACP is counted ([token usage](token-usage.md#antigravity)).
 - **Run tools:** Claude Code gets `--mcp-config <file>` naming only the run's server (`aboard-run`, `RUN_SERVER_NAME`)
   with its token in a header, and `mcp__<server>` allowed; a locked-down run keeps `--strict-mcp-config`, any other
   keeps the user's servers too. Codex gets `--ignore-user-config -c mcp_servers.<server>.url="…" -c
@@ -2426,7 +2426,8 @@ mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stu
     server. agy keeps its servers in `~/.gemini/config/mcp_config.json` (`mcpServers.<name>`: `command`, `args`,
     `env`, `disabled` for stdio; `serverUrl`, `headers`, `disabled` for http), and has no MCP login command: a
     server's credentials are in its entry. A server agy signs into with OAuth by itself wasn't available to try.
-- **Cost:** Codex, Copilot and Antigravity report none and take no cap. Only `timeoutMinutes` stops them, the run records no cost,
+- **Cost:** Codex, Copilot and Antigravity report none and take no cap (Antigravity's runs over ACP report their tokens,
+  which are priced as an estimate in [token usage](token-usage.md), not counted against the cap). Only `timeoutMinutes` stops them, the run records no cost,
   and the spend cap doesn't count them.
 
 #### The ACP driver
@@ -2460,6 +2461,9 @@ executor sends the rest through `args` and `parse`.
   marks `⚠ agent executor error:` (a tool it couldn't load, say), with its text. A bad model id is the error on
   `session/set_model`. An agent that exits before a session throws (`exited with code N`); one that exits mid-run
   (a killed `agy acp` exits 0) fails it (`ended before it answered`). The timeout and abort end the process tree.
+- **What it used.** Each `session/prompt` result's `usage` is added up over the run's turns, the result reminder's
+  too, and the outcome reports it (`AgentOutcome.usage`) under the run's model, else `session/new`'s
+  `models.currentModelId`, failed runs included ([token usage](token-usage.md#antigravity)).
 - **No session to reopen.** The conversation lives in the temp `--gemini-dir`, so the run reports no session id,
   links none, and its detail says so (`ACP_NOT_REOPENABLE`, through `AgentOutcome.notes`, which the runner adds to the
   run's detail).
