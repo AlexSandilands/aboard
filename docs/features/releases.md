@@ -107,7 +107,8 @@ rc. Its notes are the same format; the app shows them to Insiders.
 To **promote** an rc once it has run well: draft the normal release, `v1.5.0`, targeting **the commit the last rc
 was built from** (`git rev-list -n 1 v1.5.0-rc.2`), not `main`, so what everyone gets is what Insiders ran. Untick
 **Set as a pre-release** and publish. Every Insiders install moves on to it by itself, since `1.5.0-rc.2 < 1.5.0`.
-The rc releases can stay; nothing reads them once a newer release is out.
+Keep the rc releases: Insiders installs list them in their release notes, and a board still on an rc installs its
+runners from that rc's files until it updates.
 
 The tag and the box have to agree. The workflow's first job refuses an rc tag published as a normal release (it
 would become Latest and reach every install) and a plain tag marked as a pre-release (only Insiders would get it),

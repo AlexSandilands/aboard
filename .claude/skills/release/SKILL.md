@@ -191,7 +191,8 @@ everyone has it. Change the steps above like this.
   ```
 
 - **Step 10.** As for a normal release (tick **Set as the latest release**), except the draft targets a fixed commit,
-  so `main` moving doesn't change what's built. The rc releases stay: nothing reads them once this is out.
+  so `main` moving doesn't change what's built. Never delete the rc releases:
+  Insiders installs list them in their release notes, and a board still on an rc installs its runners from them.
 
 ## Rules
 
