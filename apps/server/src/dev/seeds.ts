@@ -7,6 +7,7 @@ import {
   type AgentHarness,
   type AgentSessionSnapshot,
   type PlanInput,
+  attachmentToken,
   type PrSnapshot,
   type T3ThreadSnapshot,
   type TaskStatus,
@@ -1864,7 +1865,30 @@ const handback: Scenario = (s) => {
     s.holds.confirm(taskId, engine.id, request.state, 0, "user");
     return request;
   };
-  holdOn(addTask(s, project.id, { title: "Split the checkout into steps", status: "in_progress", labels: ["web"] }));
+  // Screenshots the agent on the machine attached, not copied to the board yet: their pills say where they are.
+  const capture = (name: string, n: number) => attachmentToken(`00000000-0000-4000-8000-0000000000c${n}`, name);
+  holdOn(
+    addTask(s, project.id, {
+      title: "Split the checkout into steps",
+      status: "in_progress",
+      labels: ["web"],
+      plan: {
+        phases: [
+          {
+            title: "Build",
+            steps: [
+              { title: "Add the step indicator", status: "done" },
+              {
+                title: "Screen capture: each step, light and dark",
+                status: "done",
+                notes: `Captured each step in both themes.\n\n${capture("checkout-light.jpg", 1)}\n${capture("checkout-dark.jpg", 2)}`,
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
   holdOn(addTask(s, project.id, { title: "Retry failed card payments", status: "done", labels: ["backend"] }));
   // Handed over, finished there and given back: what the machine's `released` entry does on the board.
   const back = addTask(s, project.id, { title: "Send receipts by email", status: "done", labels: ["backend"] });
@@ -1884,7 +1908,13 @@ const handback: Scenario = (s) => {
       },
     ],
   });
-  addTask(s, project.id, { title: "Show stock on the product page", status: "review", labels: ["web"] });
+  addTask(s, project.id, {
+    title: "Show stock on the product page",
+    status: "review",
+    labels: ["web"],
+    // An image whose file is gone, on a task the board has.
+    description: `Stock badge as it looks now:\n\n${capture("stock-badge.png", 3)}`,
+  });
 };
 
 export const SCENARIOS = {

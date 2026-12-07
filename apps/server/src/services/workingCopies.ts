@@ -589,6 +589,8 @@ export function createWorkingCopiesService(
         dropLooseReferences(fx);
         if (repos.tasks.getAny(taskId)) fx.task(taskId);
       });
+      // The board copies back images attached here after it reads the release, which may be a round later.
+      if (!repos.tasks.getAny(taskId)) deps.services().attachments.keepFilesOf(taskId);
       return { head: copies.head() };
     },
 

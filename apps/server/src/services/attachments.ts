@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import {
   ATTACHMENT_EXTENSIONS,
@@ -15,7 +25,7 @@ import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
 const PENDING_DIR = "_pending";
-/** How long an image no task claimed is kept. */
+/** How long an image no task claimed is kept, and the files of a task this runner gave back. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** The cleanup also runs on an upload when this long has passed since the last one. */
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
@@ -57,9 +67,19 @@ export interface AttachmentsService {
   forLaunch(ids: readonly string[], taskId: string | null): Array<TaskAttachment & { path: string }>;
   /** Gives these unclaimed images to the task, and returns them where they now are. */
   claimIds(taskId: string, ids: readonly string[]): Array<TaskAttachment & { path: string }>;
+  /**
+   * On a runner: one of the task's images, for the board to copy back. A task given back has no rows here any more, so
+   * its files are looked for on disk for as long as they are kept (`keepFilesOf`). NOT_FOUND when there is none.
+   */
+  readForBoard(id: string, taskId: string): { filename: string; mime: string; bytes: Buffer };
+  /**
+   * On a runner, after a task's copy is dropped: keeps its files a day from now, so the board can still copy back an
+   * image attached just before the task went back.
+   */
+  keepFilesOf(taskId: string): void;
   /** Deletes a deleted task's files. Call after the delete committed. */
   removeFilesOf(taskId: string): void;
-  /** Removes unclaimed images older than a day, and files of tasks that no longer exist. */
+  /** Removes unclaimed images older than a day, and files of tasks that no longer exist untouched for a day. */
   sweep(): void;
 }
 
@@ -275,6 +295,29 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
       return this.forLaunch(ids, taskId);
     },
 
+    readForBoard(id, taskId) {
+      if (!isAttachmentPathId(id) || !isAttachmentPathId(taskId)) throw notFound("Attachment", id);
+      const attachment = repos.attachments.get(id);
+      if (attachment) {
+        if (attachment.taskId !== taskId) throw notFound("Attachment", id);
+        const { bytes } = this.read(id);
+        return { filename: attachment.filename, mime: attachment.mime, bytes };
+      }
+      for (const [mime, ext] of Object.entries(ATTACHMENT_EXTENSIONS)) {
+        const path = join(dir, taskId, `${id}.${ext}`);
+        if (existsSync(path)) return { filename: `${id}.${ext}`, mime, bytes: readFileSync(path) };
+      }
+      throw notFound("Attachment", id);
+    },
+
+    keepFilesOf(taskId) {
+      if (!isAttachmentPathId(taskId)) return;
+      const folder = join(dir, taskId);
+      if (!existsSync(folder)) return;
+      const now = new Date();
+      utimesSync(folder, now, now);
+    },
+
     removeFilesOf(taskId) {
       if (!isAttachmentPathId(taskId)) return;
       rmSync(join(dir, taskId), { recursive: true, force: true });
@@ -290,8 +333,11 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
       }
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
-        if (name !== PENDING_DIR && !repos.tasks.getAny(name))
-          rmSync(join(dir, name), { recursive: true, force: true });
+        if (name === PENDING_DIR || repos.tasks.getAny(name)) continue;
+        // A task a runner gave back keeps its files a day, so the board can still copy them (`keepFilesOf`).
+        const path = join(dir, name);
+        if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
+        rmSync(path, { recursive: true, force: true });
       }
       // Files waiting for a task whose row is gone: a whole-board restore swaps the database, and a crash between
       // writing a file and its row leaves one too. Old enough that an upload still being recorded isn't caught.

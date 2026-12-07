@@ -220,6 +220,9 @@ letter (**D**182), and its panel says where it is: **On devbox**.
 
 - **What the machine does shows up on the board** as it happens. If the board was closed or the machine couldn't be
   reached, it catches up when they are connected again, in the order things happened there.
+- **Screenshots an agent attaches there come to the board** a moment after the step that names them. Until one has
+  arrived its pill reads "On <machine>, not here yet"; it shows by itself once it is here, and stays on the board
+  after the task comes back.
 - **You can still change the task on the board.** The change shows at once and is passed to the machine. While the
   machine can't be reached the panel counts what is waiting, **On devbox · 2 waiting**, marks the step you changed
   with a clock and the activity line with "waiting for devbox", and the card's letter gets an amber dot. Those changes

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   ApiErrorBody,
+  MACHINE_ATTACHMENT_FILENAME_HEADER,
   MACHINE_JOBS_PATH,
   MACHINE_SESSIONS_PATH,
   MACHINE_SETTINGS_PATH,
@@ -10,6 +11,7 @@ import {
   MAX_OPERATION_TIMEOUT_MS,
   MachineJobState,
   MachineSessionResult,
+  attachmentIdsIn,
   machineAttachmentPath,
   machineJobPath,
   type AgentSessionRef,
@@ -129,6 +131,12 @@ export interface RemoteWork {
    * sends them whatever was sent before: after a hand-over, since the machine drops a task's images with its copy.
    */
   sendImages(taskId: string, machineId: string, opts?: { again?: boolean }): Promise<void>;
+  /**
+   * Copies back the images the machine attached to these tasks (in their description, plan or notes) that the board
+   * has no file for, so they show here. Not awaited by the log's read; the returned promise ends when every task asked
+   * for so far was looked at. Never throws. The first call for a machine also looks at every task it holds.
+   */
+  fetchImages(machineId: string, taskIds: readonly string[]): Promise<void>;
   /**
    * What the machine can't see of a task's work: its branches in the board's checkout with commits that aren't on
    * origin, as a sentence; null when there are none (or no checkout to look in).
@@ -642,6 +650,118 @@ export function createRemoteWork(deps: {
   };
 
   /**
+   * Per machine, the tasks whose images are still to be looked at, those to look at again on the next call (the
+   * machine couldn't be reached), and the pass looking at them.
+   */
+  const imageQueues = new Map<string, { tasks: Set<string>; retry: Set<string>; pass: Promise<void> | null }>();
+  /** Images a machine said it doesn't have (or a version without the route), as `<machine>:<image>`: asked once. */
+  const missingImages = new Set<string>();
+
+  /** The image ids a task's text names that the board has no image for. */
+  const imagesToFetch = (taskId: string): string[] => {
+    const s = services();
+    let detail;
+    try {
+      detail = s.tasks.detail(taskId);
+    } catch {
+      return [];
+    }
+    const texts = [
+      detail.description,
+      detail.planContext,
+      ...detail.phases.flatMap((phase) => phase.steps.map((step) => step.notes)),
+      ...detail.events.flatMap((event) =>
+        event.type === "note" && typeof event.payload?.text === "string" ? [event.payload.text] : [],
+      ),
+    ];
+    return [...new Set(texts.flatMap((text) => attachmentIdsIn(text)))].filter((id) => {
+      try {
+        s.attachments.get(id);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+  };
+
+  /** Reads one image from the machine and keeps it under the same id. False when it should be asked for again later. */
+  const fetchImage = async (machineId: string, taskId: string, id: string): Promise<boolean> => {
+    const key = `${machineId}:${id}`;
+    if (missingImages.has(key)) return true;
+    let res: Response;
+    try {
+      res = await deps.machines.request(
+        machineId,
+        `${machineAttachmentPath(id)}?${new URLSearchParams({ taskId }).toString()}`,
+      );
+    } catch {
+      // Not connected, or the link dropped: asked again after the next read of the log.
+      return false;
+    }
+    if (res.status === 404) {
+      // Gone there (given back over a day ago), or a version from before images came back.
+      missingImages.add(key);
+      return true;
+    }
+    if (!res.ok) {
+      log.warn(`[machines] couldn't copy an image back: the machine answered ${res.status}`);
+      return false;
+    }
+    const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    const named = res.headers.get(MACHINE_ATTACHMENT_FILENAME_HEADER);
+    let filename = "image";
+    try {
+      if (named) filename = decodeURIComponent(named);
+    } catch {
+      // A name that isn't encoded as it should be: the image is still worth having.
+    }
+    try {
+      services().attachments.adopt({ id, taskId, filename, mime, bytes: new Uint8Array(await res.arrayBuffer()) });
+    } catch (error) {
+      // Not an image the board would keep (or the task went meanwhile): asking again would get the same.
+      missingImages.add(key);
+      log.warn(`[machines] didn't keep an image from a machine: ${messageOf(error)}`);
+      return true;
+    }
+    logInfo(log, "machines", `copied back the image ${filename} from ${services().machines.get(machineId).name}`);
+    return true;
+  };
+
+  const fetchImages: RemoteWork["fetchImages"] = (machineId, taskIds) => {
+    let queue = imageQueues.get(machineId);
+    if (!queue) {
+      // The first look at a machine covers what it attached before the board knew to copy images back.
+      const held = services()
+        .holds.forMachine(machineId)
+        .map((hold) => hold.taskId);
+      queue = { tasks: new Set(held), retry: new Set(), pass: null };
+      imageQueues.set(machineId, queue);
+    }
+    for (const taskId of [...queue.retry, ...taskIds]) if (taskId) queue.tasks.add(taskId);
+    queue.retry.clear();
+    const q = queue;
+    q.pass ??= (async () => {
+      try {
+        while (q.tasks.size > 0) {
+          const [taskId] = q.tasks;
+          q.tasks.delete(taskId!);
+          // One at a time: a machine with a slow link isn't asked for many images at once.
+          for (const id of imagesToFetch(taskId!)) {
+            if (await fetchImage(machineId, taskId!, id)) continue;
+            q.retry.add(taskId!);
+            break;
+          }
+        }
+      } catch (error) {
+        log.warn(`[machines] couldn't copy images back: ${messageOf(error)}`);
+      } finally {
+        q.pass = null;
+      }
+    })();
+    return q.pass;
+  };
+
+  /**
    * The images pasted into a launch dialog, sent before the launch: they aren't the task's yet (the launch claims
    * them), so `sendImages` wouldn't send them, and the machine uploads them to its T3 Code from its own copies. Every
    * one must arrive, or the launch would fail there with a sentence about an image the user can see.
@@ -865,6 +985,7 @@ export function createRemoteWork(deps: {
     observeSettings,
 
     sendImages,
+    fetchImages,
 
     unpushed,
   };
