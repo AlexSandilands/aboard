@@ -74,8 +74,8 @@ Until one arrives, its pill says where it is. The task panel gives the images in
 revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through
 `AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves. One that doesn't load
 shows as a dashed pill reading "On <machine>, not here yet" for a held task and "Image missing" otherwise
-(`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview shows
-the same words instead of a broken image.
+(`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview (which reads the task's detail for its revision) shows the same words
+instead of a broken image until it loads.
 
 ## Backup
 

@@ -119,14 +119,39 @@ describe("the board copying back a machine's images", () => {
     expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");
     net.rewrite = null;
     await board.integrations.remoteWork.fetchImages(machine.id, []);
+    // The runner has no row for it any more: the name comes from the step's text.
+    expect(board.services.attachments.get(image.id)).toMatchObject({ taskId: task.id, filename: "capture.png" });
+  });
+
+  it("waits for a machine from before images came back, and copies them once it is updated", async () => {
+    const { board, net, task, attachThere, syncImages, link, machine } = await setup();
+    const image = attachThere();
+    // An older runner: it doesn't say it serves images, and has no route for them.
+    net.rewrite = async (path, res) => {
+      if (path.startsWith("/machine/attachments/")) return new Response("404 Not Found", { status: 404 });
+      if (path !== "/machine/descriptor") return res;
+      const descriptor = (await res.json()) as { capabilities: string[] };
+      const capabilities = descriptor.capabilities.filter((c) => c !== "attachmentsBack");
+      return Response.json({ ...descriptor, capabilities });
+    };
+    await link(true);
+    await syncImages();
+    await syncImages();
+    expect(net.sent.filter((r) => r.path === `/machine/attachments/${image.id}`)).toHaveLength(0);
+    expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");
+
+    // Updated: it says so, and the image waiting since comes, though its task hasn't changed.
+    net.rewrite = null;
+    await link(true);
+    expect(board.integrations.machines.can(machine.id, "attachmentsBack")).toBe(true);
+    await syncImages();
     expect(board.services.attachments.get(image.id).taskId).toBe(task.id);
   });
 
-  it("asks a machine from before images came back once, quietly", async () => {
-    const { board, net, attachThere, syncImages } = await setup();
+  it("asks once for an image the machine no longer has", async () => {
+    const { board, runner, net, attachThere, syncImages } = await setup();
     const image = attachThere();
-    net.rewrite = (path, res) =>
-      path.startsWith("/machine/attachments/") ? new Response("404 Not Found", { status: 404 }) : res;
+    runner.services.attachments.discard([image.id]);
     await syncImages();
     await syncImages();
     expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");

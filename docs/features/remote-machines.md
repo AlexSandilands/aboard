@@ -1593,9 +1593,12 @@ machine's log after the board starts also looks at every task it holds, for imag
 - **Given back in the same read.** Giving a task back drops the runner's copy and its rows, but not its files: the
   runner touches the task's folder (`keepFilesOf`) and serves from it by `taskId`, and the sweep, which runs hourly,
   removes a gone task's folder only once it is a day untouched.
-- **Can't be had.** A 404 (the runner no longer has it, or a version without the route) and an image `adopt`
-  refuses are remembered for the board's run and not asked again; a machine that can't be reached is asked again
-  after the next read of its log.
+- **Can't be had.** The runner's own NOT_FOUND (it no longer has the image) and an image `adopt` refuses are
+  remembered for the board's run and not asked again. A machine that can't be reached, or answers a bare 404 (a
+  route it doesn't have), is asked again after the next read of its log.
+- **Older runners.** A runner says it serves images with the `attachmentsBack` capability. Until one does, its
+  tasks wait in the queue without a request, and they are copied once it is updated, whether or not they changed.
+- **Names.** A given-back task's file comes as `<id>.<ext>`, so the board names it as the task's text does.
 - **Until it arrives** the browser shows the image's pill as "On <machine>, not here yet" for a held task, and
   "Image missing" otherwise ([attachments](attachments.md#on-a-connected-machine)).
 

@@ -293,7 +293,7 @@ export function TaskPanelContent({
         <PanelTaskLinksProvider>
           <WaitingStepsProvider task={task}>
             <AttachmentSourceProvider
-              value={{ machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
+              value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
             >
               <TaskPanelBody
                 task={task}

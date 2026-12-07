@@ -59,6 +59,7 @@ describe("machine descriptor", () => {
         "launchHandOver",
         "codeState",
         "t3Runs",
+        "attachmentsBack",
         "checkouts",
         "t3Projects",
       ],

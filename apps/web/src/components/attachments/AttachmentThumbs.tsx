@@ -24,7 +24,7 @@ export function AttachmentThumbs({ text, large = false }: { text: string | null 
 
 function Thumb({ id, large }: { id: string; large: boolean }) {
   const openPreview = useDialogs((s) => s.openImagePreview);
-  const { machineName } = useAttachmentSource();
+  const { taskId, machineName } = useAttachmentSource();
   if (useImageMissing(id)) return null;
   return (
     <li>
@@ -33,7 +33,7 @@ function Thumb({ id, large }: { id: string; large: boolean }) {
         aria-label="Preview image"
         // Keeps the focus where it is, so a click doesn't blur an editor above (which would save and close it).
         onMouseDown={(event) => event.preventDefault()}
-        onClick={() => openPreview({ id, filename: "image", machineName })}
+        onClick={() => openPreview({ id, filename: "image", taskId, machineName })}
         className={cn(
           "block cursor-zoom-in overflow-hidden rounded-md border border-border bg-muted/40 outline-none hover:border-ring focus-visible:ring-2 focus-visible:ring-ring",
           large ? "h-32 w-48" : "size-14",

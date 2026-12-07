@@ -11,7 +11,8 @@ import {
   MAX_OPERATION_TIMEOUT_MS,
   MachineJobState,
   MachineSessionResult,
-  attachmentIdsIn,
+  attachmentExtension,
+  attachmentNamesIn,
   machineAttachmentPath,
   machineJobPath,
   type AgentSessionRef,
@@ -654,11 +655,11 @@ export function createRemoteWork(deps: {
    * machine couldn't be reached), and the pass looking at them.
    */
   const imageQueues = new Map<string, { tasks: Set<string>; retry: Set<string>; pass: Promise<void> | null }>();
-  /** Images a machine said it doesn't have (or a version without the route), as `<machine>:<image>`: asked once. */
+  /** Images a machine said it doesn't have, as `<machine>:<image>`: asked once. */
   const missingImages = new Set<string>();
 
-  /** The image ids a task's text names that the board has no image for. */
-  const imagesToFetch = (taskId: string): string[] => {
+  /** The images a task's text names that the board has no image for, with the name each is written with. */
+  const imagesToFetch = (taskId: string): Array<{ id: string; name: string }> => {
     const s = services();
     let detail;
     try {
@@ -674,18 +675,20 @@ export function createRemoteWork(deps: {
         event.type === "note" && typeof event.payload?.text === "string" ? [event.payload.text] : [],
       ),
     ];
-    return [...new Set(texts.flatMap((text) => attachmentIdsIn(text)))].filter((id) => {
+    const names = new Map<string, string>();
+    for (const text of texts) for (const [id, name] of attachmentNamesIn(text)) if (!names.has(id)) names.set(id, name);
+    return [...names].flatMap(([id, name]) => {
       try {
         s.attachments.get(id);
-        return false;
+        return [];
       } catch {
-        return true;
+        return [{ id, name }];
       }
     });
   };
 
   /** Reads one image from the machine and keeps it under the same id. False when it should be asked for again later. */
-  const fetchImage = async (machineId: string, taskId: string, id: string): Promise<boolean> => {
+  const fetchImage = async (machineId: string, taskId: string, { id, name }: { id: string; name: string }) => {
     const key = `${machineId}:${id}`;
     if (missingImages.has(key)) return true;
     let res: Response;
@@ -699,7 +702,10 @@ export function createRemoteWork(deps: {
       return false;
     }
     if (res.status === 404) {
-      // Gone there (given back over a day ago), or a version from before images came back.
+      // The runner's own refusal (given back over a day ago) is for good; any other 404 is a runner without the
+      // route, asked again once it says it has it.
+      const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
+      if (!body.success) return false;
       missingImages.add(key);
       return true;
     }
@@ -709,12 +715,14 @@ export function createRemoteWork(deps: {
     }
     const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const named = res.headers.get(MACHINE_ATTACHMENT_FILENAME_HEADER);
-    let filename = "image";
+    let filename = "";
     try {
       if (named) filename = decodeURIComponent(named);
     } catch {
       // A name that isn't encoded as it should be: the image is still worth having.
     }
+    // A task given back has no rows there, so the file comes as `<id>.<ext>`: the name in the text is the better one.
+    if (!filename || filename === `${id}.${attachmentExtension(mime) ?? ""}`) filename = name || filename || "image";
     try {
       services().attachments.adopt({ id, taskId, filename, mime, bytes: new Uint8Array(await res.arrayBuffer()) });
     } catch (error) {
@@ -740,14 +748,19 @@ export function createRemoteWork(deps: {
     for (const taskId of [...queue.retry, ...taskIds]) if (taskId) queue.tasks.add(taskId);
     queue.retry.clear();
     const q = queue;
-    q.pass ??= (async () => {
+    const drain = async () => {
       try {
         while (q.tasks.size > 0) {
           const [taskId] = q.tasks;
           q.tasks.delete(taskId!);
+          // A runner from before images came back is asked once it says it can; its tasks wait until then.
+          if (deps.machines.can(machineId, "attachmentsBack") === false) {
+            q.retry.add(taskId!);
+            continue;
+          }
           // One at a time: a machine with a slow link isn't asked for many images at once.
-          for (const id of imagesToFetch(taskId!)) {
-            if (await fetchImage(machineId, taskId!, id)) continue;
+          for (const image of imagesToFetch(taskId!)) {
+            if (await fetchImage(machineId, taskId!, image)) continue;
             q.retry.add(taskId!);
             break;
           }
@@ -757,7 +770,9 @@ export function createRemoteWork(deps: {
       } finally {
         q.pass = null;
       }
-    })();
+    };
+    // Started after it is stored: a pass with nothing to wait on ends at once, and must clear what it stored.
+    q.pass ??= Promise.resolve().then(drain);
     return q.pass;
   };
 

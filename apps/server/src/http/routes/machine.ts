@@ -91,6 +91,7 @@ const CAPABILITIES: MachineCapability[] = [
   "launchHandOver",
   "codeState",
   "t3Runs",
+  "attachmentsBack",
 ];
 
 /**

@@ -3,6 +3,7 @@ import {
   attachedImagesLines,
   attachmentIdOf,
   attachmentIdsIn,
+  attachmentNamesIn,
   attachmentToken,
   formatBytes,
   LaunchAttachmentIds,
@@ -17,6 +18,14 @@ describe("attachment tokens", () => {
     const text = `see ${attachmentToken(A, "bug")} and ${attachmentToken(B)} then ${attachmentToken(A)}`;
     expect(attachmentIdsIn(text)).toEqual([A, B]);
     expect(attachmentIdOf(`attachment:${A}`)).toBe(A);
+  });
+  it("reads the name each image is written with, the first one for an id", () => {
+    const text = `${attachmentToken(A, "login page.png")} ${attachmentToken(B)} ${attachmentToken(A, "again")}`;
+    expect([...attachmentNamesIn(text)]).toEqual([
+      [A, "login page.png"],
+      [B, "image"],
+    ]);
+    expect(attachmentNamesIn(null).size).toBe(0);
   });
   it("ignores ordinary images and links, and keeps brackets out of the alt text", () => {
     expect(attachmentIdsIn("![x](https://example.com/a.png) [y](attachment:nope)")).toEqual([]);

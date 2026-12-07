@@ -39,6 +39,13 @@ export function attachmentIdsIn(text: string | null | undefined): string[] {
   return [...new Set([...text.matchAll(TOKEN)].map((m) => m[2]!))];
 }
 
+/** The name each attachment a text refers to is written with (its alt text), by id; the first one wins. */
+export function attachmentNamesIn(text: string | null | undefined): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const m of text ? text.matchAll(TOKEN) : []) if (!names.has(m[2]!)) names.set(m[2]!, m[1]!.trim());
+  return names;
+}
+
 /** Where the server serves an attachment. */
 export const attachmentUrl = (id: string): string => `/api/attachments/${id}`;
 

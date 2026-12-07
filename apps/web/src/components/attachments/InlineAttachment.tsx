@@ -10,13 +10,13 @@ import { useAttachmentSource, useImageMissing } from "./AttachmentSource";
  */
 export function InlineAttachment({ id, name }: { id: string; name: string }) {
   const openPreview = useDialogs((s) => s.openImagePreview);
-  const { machineName } = useAttachmentSource();
+  const { taskId, machineName } = useAttachmentSource();
   if (useImageMissing(id)) return <AttachmentPill id={id} name={name} />;
   return (
     <button
       type="button"
       title={`Preview ${name}`}
-      onClick={() => openPreview({ id, filename: name, machineName })}
+      onClick={() => openPreview({ id, filename: name, taskId, machineName })}
       className="my-1 block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-border bg-muted/40 outline-none hover:border-ring focus-visible:ring-2 focus-visible:ring-ring"
     >
       <img

@@ -357,14 +357,18 @@ export const useProjectScope = create<ProjectScopeState>()(
   ),
 );
 
-/** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
-/** An image open in the preview, with the machine holding its task, to say why one doesn't load. */
+/**
+ * An image open in the preview. Opened from a task, it names the task, to load the image again when the task
+ * changes, and the machine holding it, to say why one doesn't load.
+ */
 export interface ImagePreview {
   id: string;
   filename: string;
+  taskId?: string | null;
   machineName?: string | null;
 }
 
+/** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
 interface DialogsState {
   /** The Autopilot digest panel, from the header button or the palette. */
   digestOpen: boolean;

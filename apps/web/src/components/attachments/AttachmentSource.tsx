@@ -8,11 +8,12 @@ import { attachmentSrc } from "~/lib/api";
  * the task's change event that follows makes a failed image load again.
  */
 export interface AttachmentSource {
+  taskId: string | null;
   machineName: string | null;
   revision: number;
 }
 
-const NO_SOURCE: AttachmentSource = { machineName: null, revision: 0 };
+const NO_SOURCE: AttachmentSource = { taskId: null, machineName: null, revision: 0 };
 const AttachmentSourceContext = createContext<AttachmentSource>(NO_SOURCE);
 
 export function AttachmentSourceProvider({ value, children }: { value: AttachmentSource; children: ReactNode }) {
@@ -26,9 +27,14 @@ export const useAttachmentSource = (): AttachmentSource => useContext(Attachment
  * so nothing flickers meanwhile. The browser keeps a loaded image, so asking again costs nothing.
  */
 export function useImageMissing(id: string): boolean {
-  const { revision } = useAttachmentSource();
-  const [missing, setMissing] = useState<{ id: string; missing: boolean }>({ id, missing: false });
+  return useImageProbe(id, useAttachmentSource().revision);
+}
+
+/** `useImageMissing` with the revision given, for what is outside the task's provider (the preview); false for no id. */
+export function useImageProbe(id: string | null | undefined, revision: number): boolean {
+  const [missing, setMissing] = useState<{ id: string | null | undefined; missing: boolean }>({ id, missing: false });
   useEffect(() => {
+    if (!id) return;
     const probe = new Image();
     const controller = new AbortController();
     probe.addEventListener("load", () => setMissing({ id, missing: false }), { signal: controller.signal });
@@ -36,5 +42,5 @@ export function useImageMissing(id: string): boolean {
     probe.src = attachmentSrc(id);
     return () => controller.abort();
   }, [id, revision]);
-  return missing.id === id && missing.missing;
+  return !!id && missing.id === id && missing.missing;
 }

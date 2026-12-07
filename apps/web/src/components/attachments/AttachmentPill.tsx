@@ -11,7 +11,7 @@ import { missingImageText } from "./missingImage.logic";
  */
 export function AttachmentPill({ id, name }: { id: string; name: string }) {
   const openPreview = useDialogs((s) => s.openImagePreview);
-  const { machineName } = useAttachmentSource();
+  const { taskId, machineName } = useAttachmentSource();
   const missing = useImageMissing(id);
   const why = missing ? missingImageText(machineName) : null;
   const Icon = missing ? ImageOffIcon : ImageIcon;
@@ -19,7 +19,7 @@ export function AttachmentPill({ id, name }: { id: string; name: string }) {
     <button
       type="button"
       title={why ? `${name}: ${why}` : `Preview ${name}`}
-      onClick={() => openPreview({ id, filename: name, machineName })}
+      onClick={() => openPreview({ id, filename: name, taskId, machineName })}
       className={cn(
         "mx-0.5 inline-flex cursor-zoom-in items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-px align-baseline text-xs text-foreground/85 outline-none hover:border-ring focus-visible:ring-2 focus-visible:ring-ring",
         missing ? "max-w-80 border-dashed" : "max-w-48",
