@@ -512,3 +512,12 @@ export function dismissedPrefs<T extends { lastSeenVersion: string | null; showR
   if (lastSeenVersion === prefs.lastSeenVersion && showReleaseNotes === prefs.showReleaseNotes) return null;
   return { ...prefs, lastSeenVersion, showReleaseNotes };
 }
+
+/**
+ * Whether to clear the HTTP cache before the window loads: on a fresh profile and after any version change, up or
+ * down. A cached index.html from another version would load that version's bundles; releases before the server sent
+ * Cache-Control left copies Chromium reuses without asking. Unlike the release notes this runs in every build.
+ */
+export function shouldClearCache(prefs: { cacheVersion: string | null }, currentVersion: string): boolean {
+  return prefs.cacheVersion !== currentVersion;
+}

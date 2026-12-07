@@ -179,6 +179,17 @@ differs from the above.
 - **Where it shows.** The Settings row, and a **Pre-release** badge beside a pre-release version. Not in the tray: a
   rare, deliberate choice belongs next to the text that explains what it risks.
 
+### The cache after an update
+
+Every version is served from the same URL, so a cached `index.html` from the old version would load the old bundles
+until Ctrl+R. The server sends `no-cache` on its pages ([architecture](../architecture.md)), but a release from
+before that left copies with no `Cache-Control`, which Chromium reuses for hours without asking. So on the first
+start of any other version (`shouldClearCache` in `shell.logic.ts`: a fresh profile, an update or a downgrade, in every
+build, dev and sandbox too) `main.ts` clears the session's HTTP cache before it connects to the server, since a window
+can open as soon as it has, then records the version as `cacheVersion` in `prefs.json`. It is kept apart from
+`lastSeenVersion`, which only builds with updates record. A failed clear is logged, startup goes on, and the next start
+tries again.
+
 ### Release notes
 
 After an update, the first launch on the new version opens a **release notes dialog** with every release since the
@@ -277,7 +288,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | File                                  | What it does                                                     |
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
-| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, Insiders, last notified update, release notes seen and shown |
+| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, Insiders, last notified update, release notes seen and shown, cache version |
 | `apps/desktop/src/updater.ts`         | `Updater`: checks, downloads, installs; the update state         |
 | `apps/desktop/src/releases.ts`        | `ReleaseFeed`: the published releases from the GitHub API, once per run |
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |

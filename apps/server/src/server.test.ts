@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
@@ -110,5 +110,28 @@ describe("startServer", { timeout: 20_000 }, () => {
     const config = testConfig();
     writeFileSync(join(config.homeDir, "server.json"), JSON.stringify({ pid: 1, url: "http://127.0.0.1:1" }));
     expect(await runningServerUrl(config.homeDir)).toBeNull();
+  });
+
+  it("revalidates the web app's pages on every load and caches its hashed assets for good", async () => {
+    const webDist = mkdtempSync(join(tmpdir(), `${BRAND.id}-web-`));
+    dirs.push(webDist);
+    writeFileSync(join(webDist, "index.html"), "<!doctype html><title>board</title>");
+    writeFileSync(join(webDist, "favicon.svg"), "<svg/>");
+    mkdirSync(join(webDist, "assets"));
+    writeFileSync(join(webDist, "assets", "app-abc.js"), "console.log(1)");
+    const server = await startServer(testConfig({ webDist }), withoutProcesses());
+    const cacheControl = async (path: string) => {
+      const response = await fetch(`${server.url}${path}`);
+      expect(response.status).toBe(200);
+      return response.headers.get("cache-control");
+    };
+
+    expect(await cacheControl("/")).toBe("no-cache");
+    // A client-side route gets index.html through the SPA fallback.
+    expect(await cacheControl("/settings")).toBe("no-cache");
+    expect(await cacheControl("/favicon.svg")).toBe("no-cache");
+    expect(await cacheControl("/assets/app-abc.js")).toBe("public, max-age=31536000, immutable");
+    expect((await cacheControl("/api/health")) ?? "").not.toContain("immutable");
+    await server.close();
   });
 });
