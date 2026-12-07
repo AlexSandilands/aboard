@@ -155,9 +155,10 @@ Every version is served from the same URL, so a cached `index.html` from the old
 until Ctrl+R. The server sends `no-cache` on its pages ([architecture](../architecture.md)), but a release from
 before that left copies with no `Cache-Control`, which Chromium reuses for hours without asking. So on the first
 start of any other version (`shouldClearCache` in `shell.logic.ts`: a fresh profile, an update or a downgrade, in every
-build, dev and sandbox too) `main.ts` clears the session's HTTP cache before the window loads, alongside the server
-start, then records the version as `cacheVersion` in `prefs.json`. It is kept apart from `lastSeenVersion`, which
-only builds with updates record. A failed clear is logged, the window loads anyway, and the next start tries again.
+build, dev and sandbox too) `main.ts` clears the session's HTTP cache before it connects to the server, since a window
+can open as soon as it has, then records the version as `cacheVersion` in `prefs.json`. It is kept apart from
+`lastSeenVersion`, which only builds with updates record. A failed clear is logged, startup goes on, and the next start
+tries again.
 
 ### Release notes
 

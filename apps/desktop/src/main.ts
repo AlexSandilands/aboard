@@ -597,8 +597,8 @@ async function clearCacheAfterVersionChange(): Promise<void> {
 
 async function start(): Promise<void> {
   tray = createTray();
-  // Alongside the server start, which takes longer; the window waits for both.
-  const cacheCleared = clearCacheAfterVersionChange();
+  // Before the server, not alongside it: a tray click or second launch opens a window as soon as `server` is set.
+  await clearCacheAfterVersionChange();
   try {
     server = await connectServer(serverOptions);
     ownsServer = server.owned;
@@ -608,7 +608,6 @@ async function start(): Promise<void> {
     app.exit(quitting ? 0 : 1);
     return;
   }
-  await cacheCleared;
   refreshTrayMenu();
   window = createWindow(showRequested || !process.argv.includes(HIDDEN_ARG));
   // An AppImage update moves the app to a file named for the new version; point Start at login at this one.
