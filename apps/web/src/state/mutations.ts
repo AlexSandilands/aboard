@@ -358,6 +358,15 @@ export const useResolveTask = (opts?: MutationOpts) =>
       api<TaskDetail>(`/api/tasks/${enc(id)}/close`, { body: input }),
     opts,
   );
+/**
+ * Reopens a closed epic. Its status then follows its tasks, which the server works out, so the card isn't moved
+ * optimistically: any status but Done reopens it, and the epic's event puts the card where it belongs.
+ */
+export const useReopenEpic = (opts?: MutationOpts) =>
+  useApiMutation(
+    ({ id }: { id: string }) => api<TaskSummary>(`/api/tasks/${enc(id)}/move`, { body: { status: "backlog" } }),
+    opts,
+  );
 export const useAddNote = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, text }: { taskId: string; text: string }) =>

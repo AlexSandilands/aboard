@@ -313,6 +313,9 @@ export function eventText(event: TaskEvent): string {
       const closer = storedTaskNumber(p.byTask);
       const by = closer ? ` #${closer}` : "";
       what = `closed as ${str("resolution") ?? "?"}${by}`;
+      const epic = storedTaskNumber(p.withEpic);
+      if (epic) what += ` (with epic #${epic})`;
+      if (str("abandonedBranch")) what += ` (branch ${str("abandonedBranch")} left unmerged)`;
       break;
     }
     case "resolver_deleted":

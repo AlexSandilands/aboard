@@ -378,9 +378,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "With auto-review on, moving to review opens a local review round and the result tells you how to run " +
         "the review loop; finish it before opening the PR (a PR opened earlier is reviewed on GitHub too), then always open the PR and link it, even if findings are still open at the round limit (list them in the PR description), or push to the PR already linked. Otherwise link the PR before moving to review. " +
         "beforeTask/afterTask optionally position it within the column. An epic's status follows its tasks, so it " +
-        "isn't moved, with one exception: an integration epic stays in Review once its tasks are done, until its PR " +
+        "isn't moved, with two exceptions. An integration epic stays in Review once its tasks are done, until its PR " +
         "from its branch merges into the default branch; when it merged some other way, move_task(epic, done) marks " +
-        "it merged. Do that only when the user says the branch merged, never on your own.",
+        "it merged. Do that only when the user says the branch merged, never on your own. And moving an epic closed " +
+        "with close_task out of Done (to any status) reopens it: its status follows its tasks again.",
       inputSchema: {
         task: taskField,
         status: TaskStatusInput,
@@ -393,7 +394,8 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
       run(
         () => {
           const id = services.tasks.resolveId(args.task);
-          const wasDone = services.tasks.detail(id).status === "done";
+          const before = services.tasks.detail(id);
+          const wasDone = before.status === "done";
           const summary = services.tasks.move(
             id,
             {
@@ -405,11 +407,13 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           );
           // Entering Review with every PR already merged completes the task straight away.
           const moved =
-            summary.kind === "epic"
-              ? `Marked ${taskLabel(summary)}'s branch merged into the default branch; the epic is ${statusLabel(summary.status)}.`
-              : summary.status === args.status
-                ? `Moved ${taskLabel(summary)} to ${statusLabel(summary.status)}.`
-                : `Moved ${taskLabel(summary)} to ${statusLabel(args.status)}; its PRs are already merged, so it went on to ${statusLabel(summary.status)}.`;
+            summary.kind === "epic" && before.resolution !== null
+              ? `Reopened ${taskLabel(summary)}; its status follows its tasks again, so it is ${statusLabel(summary.status)}.`
+              : summary.kind === "epic"
+                ? `Marked ${taskLabel(summary)}'s branch merged into the default branch; the epic is ${statusLabel(summary.status)}.`
+                : summary.status === args.status
+                  ? `Moved ${taskLabel(summary)} to ${statusLabel(summary.status)}.`
+                  : `Moved ${taskLabel(summary)} to ${statusLabel(args.status)}; its PRs are already merged, so it went on to ${statusLabel(summary.status)}.`;
           const review = summary.status === "review" ? openRoundInstructions(services, id) : null;
           // The PR was opened before the loop (the old order): it can be reviewed on GitHub while the loop runs.
           const early =
@@ -441,7 +445,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "'duplicate' when another task covers the same thing, 'wont_do' when it is no longer wanted. Moves it to " +
         "Done with no plan needed and records the link, so the other task shows it also resolved this one. Prefer " +
         "this to archiving. completed/duplicate need byTask; wont_do must not have one. Moving the task out of " +
-        "Done later reopens it and clears the resolution.",
+        "Done later reopens it and clears the resolution. An epic can be closed too (not against one of its own " +
+        "tasks): its open tasks are closed with it as wont_do, its done ones are left as they are, and it stays in " +
+        "Done until one of its tasks is open again (reopened or added), which reopens it. Closing an integration " +
+        "epic leaves its branch unmerged. Ask the user before closing an epic that still has open tasks.",
       inputSchema: {
         task: taskField,
         resolution: TaskResolution,
@@ -454,12 +461,23 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const input = CloseTaskInput.parse({ resolution: args.resolution, byTask: args.byTask });
         const id = services.tasks.resolveId(args.task);
         const byTaskId = input.byTask ? services.tasks.resolveId(input.byTask) : undefined;
+        // An epic's open tasks close with it; the result names them.
+        const before = services.tasks.detail(id);
+        const open =
+          before.kind === "epic" ? before.children.filter((c) => c.status !== "done" && c.archivedAt === null) : [];
         const task = services.tasks.close(
           id,
           { resolution: input.resolution, ...(byTaskId ? { byTaskId } : {}) },
           actor(args.actor),
         );
-        return taskResult(services, id, `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.`);
+        const withIt = open.length
+          ? ` Closed its open tasks with it as won't do: ${open.map((c) => taskLabel(c)).join(", ")}.`
+          : "";
+        return taskResult(
+          services,
+          id,
+          `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`,
+        );
       }),
   );
 

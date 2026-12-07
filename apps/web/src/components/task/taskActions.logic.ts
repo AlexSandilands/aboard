@@ -49,9 +49,11 @@ export function migrateTaskPanelPrefs(persisted: unknown, version: number): Reco
 
 /** Pinnable actions the More menu lists for this task. */
 export function menuActions(task: TaskState): PinnableAction[] {
-  // An epic has no plan, and its status follows its tasks, so there is nothing to reopen.
-  if (task.kind === "epic") return PINNABLE_ACTIONS.filter((id) => id !== "plan" && id !== "reopen");
-  return PINNABLE_ACTIONS.filter((id) => id !== "reopen" || task.resolution !== null);
+  // An epic has no plan. Like a task, only a closed one is reopened, and an epic once it is unarchived: its status
+  // then follows its tasks again.
+  const epic = task.kind === "epic";
+  const reopen = task.resolution !== null && !(epic && task.archivedAt !== null);
+  return PINNABLE_ACTIONS.filter((id) => (id !== "plan" || !epic) && (id !== "reopen" || reopen));
 }
 
 /** Pinned buttons to show beside the title, in menu order. */

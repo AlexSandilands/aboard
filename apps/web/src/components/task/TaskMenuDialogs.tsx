@@ -1,14 +1,22 @@
+import { taskLabel } from "@repo/contracts";
 import { useState } from "react";
 
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { machineOffline } from "~/components/task/runOn.logic";
 import { useMachines } from "~/state/machines";
-import { useCancelWaiting, useDeleteTasks, useRestoreTasks, useTakeBackByForce } from "~/state/mutations";
+import {
+  useCancelWaiting,
+  useDeleteTasks,
+  useResolveTask,
+  useRestoreTasks,
+  useTakeBackByForce,
+} from "~/state/mutations";
 import { useSettings, useTaskDetail } from "~/state/queries";
 import { useDialogs, type DeletableTask } from "~/state/ui";
 import { CloseTaskDialog } from "./CloseTaskDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { closeEpicConfirmText } from "./resolution.logic";
 import { deleteConfirmText, deletedToastTitle, epicTasksLabel, waitingDeleteToast } from "./deleteTasks.logic";
 
 /**
@@ -31,8 +39,45 @@ export function TaskMenuDialogs() {
         resolution={closeTaskAs?.resolution ?? null}
         onOpenChange={(open) => !open && useDialogs.getState().closeCloseTaskAs()}
       />
+      <CloseEpicDialog />
       <DeleteTasksDialog open={deleting !== null} tasks={shown?.tasks ?? []} onDeleted={shown?.onDeleted} />
     </>
+  );
+}
+
+/** Confirms closing an epic whose open tasks close with it, as won't do. */
+function CloseEpicDialog() {
+  const confirm = useDialogs((s) => s.closeEpic);
+  // Keep the last epic while the confirmation animates out, so its text doesn't blank.
+  const [shown, setShown] = useState(confirm);
+  if (confirm && confirm !== shown) setShown(confirm);
+  const { mutate: resolveTask } = useResolveTask();
+  const text = shown ? closeEpicConfirmText(shown.epic, shown.open, shown.resolution, shown.by) : null;
+  return (
+    <ConfirmDialog
+      open={confirm !== null}
+      onOpenChange={(next) => !next && useDialogs.getState().closeCloseEpic()}
+      title={text?.title ?? ""}
+      description={text?.description ?? ""}
+      confirmLabel={text?.confirmLabel ?? "Close"}
+      onConfirm={() => {
+        if (!shown) return;
+        resolveTask({
+          id: shown.epic.id,
+          resolution: shown.resolution,
+          ...(shown.by ? { byTask: shown.by.id } : {}),
+        });
+      }}
+    >
+      <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-sm" aria-label="Tasks closed with it">
+        {shown?.open.map((task) => (
+          <li key={task.id} className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{taskLabel(task)}</span>
+            <span className="min-w-0 flex-1 truncate">{task.title}</span>
+          </li>
+        ))}
+      </ul>
+    </ConfirmDialog>
   );
 }
 

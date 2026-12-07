@@ -128,7 +128,11 @@ export function TaskPanelHeader({
           <TooltipTrigger render={<span className="shrink-0 px-1.5 text-xs text-foreground/80" />}>
             Epic · {STATUS_LABEL[task.status]}
           </TooltipTrigger>
-          <TooltipPopup side="bottom">Sits where its furthest-back open task is; Done once they all are</TooltipPopup>
+          <TooltipPopup side="bottom">
+            {task.resolution
+              ? "Closed: stays in Done until one of its tasks is open again"
+              : "Sits where its furthest-back open task is; Done once they all are"}
+          </TooltipPopup>
         </Tooltip>
       ) : (
         <Select

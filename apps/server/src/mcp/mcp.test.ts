@@ -751,6 +751,40 @@ describe("MCP endpoint", () => {
     expect(listed).toContain(`#${unplanned.number} Search titles — done by #${shipped.number}`);
   });
 
+  it("closes an epic with its open tasks, and reopens it with move_task", async () => {
+    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
+    const epic = h.services.tasks.create({ projectId: project.id, title: "Checkout", kind: "epic" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
+    const open = h.services.tasks.create({ projectId: project.id, title: "Open", epicId: epic.id, plan });
+    const done = h.services.tasks.create({ projectId: project.id, title: "Done", epicId: epic.id, plan });
+    h.services.tasks.move(done.id, { status: "done" }, "agent");
+
+    const own = await client.callTool({
+      name: "close_task",
+      arguments: { task: `#${epic.number}`, resolution: "completed", byTask: `#${done.number}` },
+    });
+    expect(own.isError).toBe(true);
+    expect(text(own)).toMatch(/own tasks/);
+
+    const closed = await client.callTool({
+      name: "close_task",
+      arguments: { task: `#${epic.number}`, resolution: "wont_do" },
+    });
+    expect(closed.isError).toBeFalsy();
+    expect(text(closed)).toContain(
+      `Closed #${epic.number} as won't do. Closed its open tasks with it as won't do: #${open.number}.`,
+    );
+    expect(h.services.tasks.summary(open.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+
+    const reopened = await client.callTool({
+      name: "move_task",
+      arguments: { task: `#${epic.number}`, status: "in_progress" },
+    });
+    expect(reopened.isError).toBeFalsy();
+    expect(text(reopened)).toContain(`Reopened #${epic.number}; its status follows its tasks again, so it is Done.`);
+    expect(h.services.tasks.summary(epic.id).resolution).toBeNull();
+  });
+
   it("lists missing ticket and T3 thread links until they are added, and never on done tasks", async () => {
     h.services.settings.update({ ticketSystems: [TEST_JIRA] });
     const workspacePath = "C:/Fake/proj";

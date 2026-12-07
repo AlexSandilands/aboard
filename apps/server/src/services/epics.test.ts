@@ -167,7 +167,7 @@ describe("epics", () => {
     expectCode(() => s.tasks.update(inner.id, { epicId: epic.id }, "user"), "VALIDATION", /nest/);
   });
 
-  it("gives an epic no plan, no status moves, no closing and no reviews", () => {
+  it("gives an epic no plan, no status moves and no reviews", () => {
     expect.hasAssertions();
     const { s, project, epic } = setup();
     expectCode(
@@ -178,7 +178,6 @@ describe("epics", () => {
     expectCode(() => s.plans.setPlan(epic.id, plan("a"), "agent"), "VALIDATION", /no plan/);
     expectCode(() => s.plans.addPhase(epic.id, "P", "agent"), "VALIDATION", /no plan/);
     expectCode(() => s.tasks.move(epic.id, { status: "planned" }, "user"), "VALIDATION", /follows its child/);
-    expectCode(() => s.tasks.close(epic.id, { resolution: "wont_do" }, "user"), "VALIDATION", /epic/);
     expectCode(() => s.reviews.openRound(epic.id, { trigger: "manual", actor: "user" }), "VALIDATION", /epic/);
   });
 
@@ -431,6 +430,152 @@ describe("epics", () => {
     events.length = 0;
     s.plans.addSteps(s.tasks.detail(a.id).phases[0]!.id, [{ title: "more" }], "agent");
     expect(events).toContainEqual({ type: "task.detail_changed", taskId: epic.id });
+  });
+});
+
+describe("closing an epic", () => {
+  const closedEvent = (s: ReturnType<typeof setup>["s"], id: string) =>
+    s.tasks.detail(id).events.find((e) => e.type === "closed");
+
+  it("closes an epic as won't do with its open tasks, leaving its done tasks alone", () => {
+    const { s, epic, child } = setup();
+    const [a, b, c] = [child("A"), child("B"), child("C")];
+    s.tasks.move(a.id, { status: "in_progress" }, "agent");
+    s.tasks.move(b.id, { status: "done" }, "agent");
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(s.tasks.summary(a.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(s.tasks.summary(b.id)).toMatchObject({ status: "done", resolution: null });
+    expect(s.tasks.summary(c.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(closedEvent(s, a.id)?.payload).toMatchObject({ resolution: "wont_do", withEpic: epic.number });
+    expect(closedEvent(s, b.id)).toBeUndefined();
+    expect(closedEvent(s, epic.id)?.payload).toMatchObject({ resolution: "wont_do", from: "planned" });
+  });
+
+  it("closes an epic as done by or a duplicate of another task, its open tasks as won't do", () => {
+    const { s, project, epic, child } = setup();
+    const a = child("A");
+    const other = s.tasks.create({ projectId: project.id, title: "Elsewhere", plan: plan("a") });
+    s.tasks.close(epic.id, { resolution: "duplicate", byTaskId: other.id }, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ resolution: "duplicate", resolvedBy: { id: other.id } });
+    expect(s.tasks.summary(a.id)).toMatchObject({ resolution: "wont_do", resolvedBy: null });
+    expect(closedEvent(s, epic.id)?.payload).toMatchObject({ byTask: other.number });
+
+    const second = s.tasks.create({ projectId: project.id, title: "Second", kind: "epic" });
+    s.tasks.close(second.id, { resolution: "completed", byTaskId: other.id }, "user");
+    expect(s.tasks.summary(second.id)).toMatchObject({ status: "done", resolution: "completed" });
+  });
+
+  it("refuses to close an epic against itself or one of its own tasks", () => {
+    expect.hasAssertions();
+    const { s, epic, child } = setup();
+    const a = child("A");
+    expectCode(
+      () => s.tasks.close(epic.id, { resolution: "duplicate", byTaskId: epic.id }, "user"),
+      "VALIDATION",
+      /itself/,
+    );
+    expectCode(
+      () => s.tasks.close(epic.id, { resolution: "completed", byTaskId: a.id }, "user"),
+      "VALIDATION",
+      /own tasks/,
+    );
+    // Refused before anything changed.
+    expect(s.tasks.summary(a.id).status).toBe("planned");
+  });
+
+  it("finishes an empty epic and one whose tasks are all archived", () => {
+    const { s, project, epic, child } = setup();
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    expect(s.tasks.summary(epic.id).status).toBe("done");
+
+    const other = s.tasks.create({ projectId: project.id, title: "Other", kind: "epic" });
+    const a = s.tasks.create({ projectId: project.id, title: "A", epicId: other.id, plan: plan("a") });
+    s.tasks.move(a.id, { status: "done" }, "agent");
+    s.tasks.update(a.id, { archived: true }, "user");
+    expect(s.tasks.summary(other.id).status).toBe("backlog");
+    s.tasks.close(other.id, { resolution: "completed", byTaskId: epic.id }, "user");
+    expect(s.tasks.summary(other.id).status).toBe("done");
+    // Archiving another finished task doesn't move it back.
+    const b = child("B");
+    s.tasks.update(b.id, { epicId: other.id }, "user");
+    expect(s.tasks.summary(other.id)).toMatchObject({ status: "planned", resolution: null });
+  });
+
+  it("closes an integration epic whose branch never merged, and says the branch was left", () => {
+    const { s, epic, child } = setup();
+    const branch = epicBranchName(s.tasks.summary(epic.id));
+    s.tasks.setDelivery(epic.id, "integration", branch, "user");
+    const a = child("A");
+    s.tasks.move(a.id, { status: "done" }, "agent");
+    expect(s.tasks.summary(epic.id).status).toBe("review");
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(closedEvent(s, epic.id)?.payload).toMatchObject({ abandonedBranch: branch });
+    // A link change re-derives the epic, which stays closed.
+    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/9" }, "autopilot");
+    expect(s.tasks.summary(epic.id).status).toBe("done");
+  });
+
+  it("clears the epic's attention request", () => {
+    const { s, epic } = setup();
+    s.attention.request(epic.id, "Which way?", "agent");
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    expect(s.tasks.summary(epic.id).attentionRequest).toBeNull();
+  });
+
+  it("reopens by itself when one of its tasks is reopened, added or unarchived, and logs why", () => {
+    const { s, project, epic, child } = setup();
+    const a = child("A");
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    s.tasks.move(a.id, { status: "in_progress" }, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "in_progress", resolution: null });
+    const reopened = s.tasks
+      .detail(epic.id)
+      .events.find((e) => e.type === "status_changed" && e.payload.clearedResolution);
+    expect(reopened?.payload).toMatchObject({
+      from: "done",
+      to: "in_progress",
+      clearedResolution: "wont_do",
+      fromChildren: true,
+    });
+
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    s.tasks.create({ projectId: project.id, title: "New", epicId: epic.id, plan: plan("a") });
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "planned", resolution: null });
+  });
+
+  it("stays closed while its tasks change but none is open", () => {
+    const { s, epic, child } = setup();
+    const [a, b] = [child("A"), child("B")];
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    s.tasks.update(a.id, { archived: true }, "user");
+    s.tasks.update(b.id, { epicId: null }, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+  });
+
+  it("reopens on a move out of Done, deriving its status from its tasks", () => {
+    const { s, epic, child } = setup();
+    const [a, b] = [child("A"), child("B")];
+    s.tasks.move(a.id, { status: "done" }, "agent");
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    // Back to work on the task closed with it.
+    s.tasks.move(epic.id, { status: "planned" }, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: null });
+    const last = s.tasks.detail(epic.id).events.findLast((e) => e.type === "status_changed");
+    expect(last?.payload).toMatchObject({ from: "done", to: "done", clearedResolution: "wont_do" });
+    expect(last?.payload.fromChildren).toBeUndefined();
+    expect(s.tasks.summary(b.id).resolution).toBe("wont_do");
+
+    s.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    s.tasks.archiveFinishedEpic(epic.id, "user");
+    expectCode(() => s.tasks.move(epic.id, { status: "planned" }, "user"), "VALIDATION", /unarchive it first/);
+
+    const empty = setup();
+    empty.s.tasks.close(empty.epic.id, { resolution: "wont_do" }, "user");
+    empty.s.tasks.move(empty.epic.id, { status: "in_progress" }, "user");
+    expect(empty.s.tasks.summary(empty.epic.id)).toMatchObject({ status: "backlog", resolution: null });
   });
 });
 

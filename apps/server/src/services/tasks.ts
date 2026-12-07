@@ -88,8 +88,17 @@ function statusChangeTime(repos: Repos, taskId: string, now: string): string {
  * roll-up may have moved. An integration epic whose branch hasn't merged into the default branch stays in Review
  * once its tasks are done. Call inside the write after any change to a child's status, epic, project or archive
  * state, and to the epic's delivery, its PR links or their merge. A no-op for an id that isn't an epic.
+ *
+ * A closed epic (one with a resolution) stays in Done until it has an unarchived task that isn't done, and then
+ * reopens by itself: its resolution is cleared and it derives as usual. `reopen` clears it regardless, for Reopen.
  */
-export function syncEpicStatus(repos: Repos, epicId: string, actor: string, fx: Effects): void {
+export function syncEpicStatus(
+  repos: Repos,
+  epicId: string,
+  actor: string,
+  fx: Effects,
+  opts: { reopen?: boolean } = {},
+): void {
   let epic = repos.tasks.get(epicId);
   if (!epic || epic.kind !== "epic") return;
   fx.task(epicId);
@@ -101,6 +110,15 @@ export function syncEpicStatus(repos: Repos, epicId: string, actor: string, fx: 
   // have changed.
   if (epic.archivedAt !== null) return;
   const children = repos.tasks.childrenOf([epicId]).filter((c) => c.archivedAt === null);
+  let clearedResolution: string | null = null;
+  if (epic.resolution !== null) {
+    // Closed by hand: Done whatever its tasks add up to, until one of them is open work again.
+    if (!opts.reopen && children.every((c) => c.status === "done")) return;
+    clearedResolution = epic.resolution;
+    if (epic.resolvedByTaskId) fx.detail(epic.resolvedByTaskId);
+    epic = { ...epic, resolution: null, resolvedByTaskId: null, updatedAt: nowIso() };
+    repos.tasks.update(epic);
+  }
   const rollup = deriveEpicRollup(children);
   // A merge marked by hand was for the branch as it stood: once a task is open again (reopened, or a new one added), the
   // mark no longer covers the epic's work, so the epic waits for a merge again when its tasks finish.
@@ -110,7 +128,13 @@ export function syncEpicStatus(repos: Repos, epicId: string, actor: string, fx: 
   }
   const merge = epicBranchMerge(epic, repos.links.forTasks([epicId]).map(toLink));
   const status = deriveEpicStatus(rollup, merge !== null && !merge.merged);
-  if (status === epic.status) return;
+  // Reopened, by hand or by its tasks: the log says so even when the tasks still add up to Done.
+  const reopened =
+    clearedResolution !== null ? { clearedResolution, ...(opts.reopen ? {} : { fromChildren: true }) } : null;
+  if (status === epic.status) {
+    if (reopened) fx.log(epicId, actor, "status_changed", { from: epic.status, to: status, ...reopened });
+    return;
+  }
   const now = nowIso();
   const lane = repos.tasks.lane(epic.projectId, status).filter((t) => t.id !== epic.id);
   repos.tasks.update({
@@ -129,7 +153,12 @@ export function syncEpicStatus(repos: Repos, epicId: string, actor: string, fx: 
         ? { mergedPr: `${merge.pr.repo}#${merge.pr.number}` }
         : { markedMerged: true }
       : {};
-  fx.log(epicId, actor, "status_changed", { from: epic.status, to: status, fromChildren: true, ...mergedBy });
+  fx.log(epicId, actor, "status_changed", {
+    from: epic.status,
+    to: status,
+    ...(reopened ?? { fromChildren: true }),
+    ...mergedBy,
+  });
   if (status === "done" && epic.attentionRequest) fx.log(epicId, actor, "attention_cleared", { finished: true });
 }
 
@@ -934,6 +963,15 @@ export function createTasksService(
         const current = record(id);
         const status = input.status ?? current.status;
         const statusChanged = status !== current.status;
+        if (statusChanged && current.kind === "epic" && current.resolution !== null) {
+          if (current.archivedAt !== null) {
+            throw new AppError("VALIDATION", `Epic ${taskLabel(current)} is archived; unarchive it first`);
+          }
+          // Moving a closed epic out of Done reopens it: its status then follows its tasks again, wherever it was
+          // asked to go.
+          syncEpicStatus(repos, id, actor, fx, { reopen: true });
+          return;
+        }
         if (statusChanged && current.kind === "epic") {
           // The one move an epic takes: an integration epic whose tasks are all done is marked merged into the default
           // branch, for when there is no PR to watch for it. Its status then follows from that (syncEpic).
@@ -954,7 +992,8 @@ export function createTasksService(
           }
           throw new AppError(
             "VALIDATION",
-            `${taskLabel(current)} is an epic; its status follows its child tasks, so move those instead` +
+            `${taskLabel(current)} is an epic; its status follows its child tasks, so move those instead, or close ` +
+              "it to finish it as it stands" +
               (current.delivery === "integration"
                 ? ". Once they are all done, move it to Done to mark its branch merged into the default branch"
                 : ""),
@@ -1006,13 +1045,32 @@ export function createTasksService(
       return service.summary(id);
     },
 
-    close(id, input: CloseInput, actor) {
+    close(id, input: CloseInput, actor, because) {
       core.write((fx) => {
-        const current = record(id);
-        if (current.kind === "epic") {
-          throw new AppError("VALIDATION", `${taskLabel(current)} is an epic; it is done once its child tasks are`);
-        }
+        let current = record(id);
+        // Where it was before its tasks closed with it, which re-derives an epic.
+        const from = current.status;
         const by = closingTask(current, input);
+        let abandoned: { abandonedBranch: string } | Record<string, never> = {};
+        if (current.kind === "epic") {
+          if (by?.parentId === current.id) {
+            throw new AppError(
+              "VALIDATION",
+              `${taskLabel(by)} is one of ${taskLabel(current)}'s own tasks; an epic can't be closed against it`,
+            );
+          }
+          // Its open work goes with it, as won't do whatever the epic's own resolution: through the service, so a
+          // task a machine holds is closed there too. Done tasks keep the resolution they finished with.
+          const open = repos.tasks.childrenOf([id]).filter((c) => c.archivedAt === null && c.status !== "done");
+          for (const task of open) {
+            service.close(task.id, { resolution: "wont_do" }, actor, { withEpic: taskNumberValue(current) });
+          }
+          const merge = epicBranchMerge(current, repos.links.forTasks([id]).map(toLink));
+          if (merge && !merge.merged && current.integrationBranch) {
+            abandoned = { abandonedBranch: current.integrationBranch };
+          }
+          current = record(id);
+        }
         const now = nowIso();
         const statusChanged = current.status !== "done";
         repos.tasks.update({
@@ -1027,10 +1085,13 @@ export function createTasksService(
           attentionRequest: null,
         });
         fx.log(id, actor, "closed", {
+          ...because,
           resolution: input.resolution,
-          from: current.status,
+          from,
           ...(by ? { byTask: taskNumberValue(by) } : {}),
+          ...abandoned,
         });
+        if (current.kind === "epic") fx.task(id);
         if (by) fx.detail(by.id);
         if (current.resolvedByTaskId && current.resolvedByTaskId !== by?.id) fx.detail(current.resolvedByTaskId);
         if (current.parentId) syncEpic(current.parentId, actor, fx);
