@@ -3,8 +3,9 @@ name: Release
 # Publishing a release on GitHub starts this: give it a new semver tag (v1.4.2) and let GitHub
 # generate the notes. It builds the Windows installer, the Linux packages and the headless server's tarballs (for
 # remote machines, docs/features/remote-machines.md), attaches them to the release, then
-# updates the pacman repo (the `pacman` release) and the AUR package. To rebuild a release's files, run it by hand
-# with the release's tag.
+# updates the pacman repo (the `pacman` release) and the AUR package. An Insiders pre-release (v1.5.0-rc.1, published
+# with "Set as a pre-release" ticked) builds the same files but reaches only the pacman repo's -insiders package, and
+# installs that opted in. To rebuild a release's files, run it by hand with the release's tag.
 # How it fits together: docs/features/releases.md.
 
 on:
@@ -26,11 +27,36 @@ concurrency:
 env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
   GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  package:
+  # Checks the tag before anything is built, and that it agrees with the release's pre-release box: an rc published
+  # as a normal release would become the latest release, which every install updates to.
+  version:
     # The pacman repo is a release too; publishing it isn't a release of the app.
     if: github.event.release.tag_name != 'pacman'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check the tag against the release
+        id: check
+        run: |
+          # Read from the release rather than the event, so a run by hand checks it too.
+          prerelease=$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)
+          version=$(node scripts/release-version.ts "$TAG" --prerelease "$prerelease")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -79,7 +105,7 @@ jobs:
   # The headless server for remote machines: a tarball per platform with its own Node runtime. The bundle is plain
   # JavaScript, so one Linux runner builds them all; only the Node binary inside differs.
   server:
-    if: github.event.release.tag_name != 'pacman'
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,8 +127,9 @@ jobs:
           # install-runner.sh: what a machine runs to install this version by hand (the board prints the command).
           gh release upload "$TAG" ./*.tar.gz SHA256SUMS-server.txt install-runner.sh --clobber
 
+  # Both packages of the pacman repo: <name>-insiders on every release, <name> on normal releases only.
   pacman:
-    needs: package
+    needs: [version, package]
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     # The signing key is a secret of this environment, which only main and v* tags can deploy to.
@@ -113,7 +140,8 @@ jobs:
       cancel-in-progress: false
     env:
       PACMAN_GPG_PRIVATE_KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
-      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
     steps:
       - name: Check for the signing key
         id: key
@@ -129,38 +157,50 @@ jobs:
         if: steps.key.outputs.skip != 'true'
         with:
           ref: ${{ env.TAG }}
-      - name: Build and sign the package
+      - name: Build and sign the packages
         if: steps.key.outputs.skip != 'true'
-        id: build
         run: |
-          version=$(node scripts/release-version.ts "$TAG")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          repo=$(node -p 'require("./package.json").name')
           # By its full name: the headless server's tarball (<id>-server-<version>-linux-x64) ends the same way.
-          tarball="$(node -p 'require("./package.json").name')-$version-linux-x64.tar.gz"
+          tarball="$repo-$VERSION-linux-x64.tar.gz"
           gh release download "$TAG" --pattern "$tarball" --dir "$RUNNER_TEMP"
-          .github/scripts/pacman-repo.sh "$version" "$RUNNER_TEMP/$tarball" "$RUNNER_TEMP/pacman"
+
+          # What the repo serves now: the package this release isn't for (<name> on an rc) is carried over from it,
+          # and neither package is taken back by a rebuild of an older release.
+          # Only a repo that doesn't exist yet counts as empty: any other failure stops here, or an rc would publish a
+          # database without <name>.
+          mkdir -p "$RUNNER_TEMP/current"
+          if assets=$(gh release view pacman --json assets --jq '.assets[].name' 2>&1); then
+            if grep -qxF "$repo.db" <<< "$assets"; then
+              gh release download pacman --dir "$RUNNER_TEMP/current" \
+                --pattern "$repo.db" --pattern '*.pkg.tar.zst' --pattern '*.pkg.tar.zst.sig'
+            fi
+          elif ! grep -q 'release not found' <<< "$assets"; then
+            echo "$assets" >&2
+            exit 1
+          fi
+          .github/scripts/pacman-repo.sh "$VERSION" "$PRERELEASE" "$RUNNER_TEMP/$tarball" "$RUNNER_TEMP/current" \
+            "$RUNNER_TEMP/pacman"
       - name: Publish to the pacman release
         if: steps.key.outputs.skip != 'true'
         run: |
-          version=${{ steps.build.outputs.version }}
           repo=$(node -p 'require("./package.json").name')
           cd "$RUNNER_TEMP/pacman"
+          if [ ! -e "$repo.db" ]; then
+            echo "::notice::The pacman repo already has $VERSION or newer, so it was left alone."
+            exit 0
+          fi
 
           if ! gh release view pacman > /dev/null 2>&1; then
             gh release create pacman --prerelease --latest=false --title "pacman repository" \
               --notes "The pacman repository for Arch Linux. How to add it: ${{ github.server_url }}/${{ github.repository }}#install"
-          elif gh release download pacman --pattern "$repo.db" --dir current 2> /dev/null; then
-            # A rebuild of an older release must not take the repo back to it.
-            current=$(tar -xOf "current/$repo.db" --wildcards '*/desc' | awk '/^%VERSION%$/ { getline; print; exit }')
-            rm -rf current
-            if [ "$(vercmp "$version-1" "$current")" -lt 0 ]; then
-              echo "::notice::The pacman repo has $current, newer than $version, so it was left alone."
-              exit 0
-            fi
           fi
 
-          # The package before the database that lists it, so pacman never sees a database for a missing file.
-          gh release upload pacman ./*.pkg.tar.zst ./*.pkg.tar.zst.sig --clobber
+          # New packages before the database that lists them, so pacman never sees a database for a missing file. A
+          # package carried over is already there, and replacing it would take it away for a moment.
+          for file in ./*.pkg.tar.zst ./*.pkg.tar.zst.sig; do
+            cmp -s "$file" "$RUNNER_TEMP/current/$file" || gh release upload pacman "$file" --clobber
+          done
           gh release upload pacman "$repo.db" "$repo.db.sig" "$repo.files" "$repo.files.sig" --clobber
           # What Arch users download to add the repo (packaging/install-arch.sh).
           gh release upload pacman install-arch.sh --clobber
@@ -169,8 +209,10 @@ jobs:
             [ -e "$asset" ] || gh release delete-asset pacman "$asset" --yes
           done
 
+  # The AUR package gets normal releases only: it has no Insiders twin.
   aur:
-    needs: package
+    needs: [version, package]
+    if: needs.version.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     environment: release
     env:
