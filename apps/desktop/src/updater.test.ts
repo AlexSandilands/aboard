@@ -267,6 +267,49 @@ describe("Updater, Insiders", () => {
     expect(updater.state).toMatchObject({ status: "available", version: "1.5.0-rc.1" });
   });
 
+  it("checks again as the other channel when switched during a check", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const releases = vi.fn<(r: typeof repo) => Promise<unknown>>(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const updater = makeInsiders(withInsiders(selfUpdate), releases);
+    const engine = FakeEngine.last!;
+    updater.check();
+    // Off while the Insiders lookup is still out: that check stops short, and the next one reads GitHub's feed.
+    updater.setInsiders(false);
+    answer(await listed("v1.5.0-rc.1", "v1.4.2")(repo));
+    await settle();
+    expect(engine.feeds).toEqual([
+      expect.objectContaining({ provider: "generic" }),
+      { provider: "github", owner: "acme", repo: "board", releaseType: "release" },
+    ]);
+    expect(engine.checks).toBe(1);
+  });
+
+  it("looks for pre-releases once a check that started without them ends", async () => {
+    const releases = listed("v1.5.0-rc.1", "v1.4.2");
+    const updater = makeInsiders(selfUpdate, releases);
+    const engine = FakeEngine.last!;
+    let finish: () => void = () => {};
+    engine.checkForUpdates = () => {
+      engine.checks++;
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    };
+    updater.check();
+    updater.setInsiders(true);
+    expect(releases).not.toHaveBeenCalled();
+    finish();
+    await settle();
+    expect(releases).toHaveBeenCalledOnce();
+    expect(engine.feeds).toEqual([expect.objectContaining({ provider: "generic" })]);
+    expect(engine.checks).toBe(2);
+  });
+
   it("can't be switched where the package decides", () => {
     const pinned = { ...noticeOnly, insidersFrom: "package" as const };
     const updater = makeInsiders(pinned, listed());

@@ -57,6 +57,8 @@ export class Updater {
   private checking: Promise<void> | null = null;
   /** Whether the engine reads an Insiders release's generic feed rather than `app-update.yml`'s. */
   private insidersFeed = false;
+  /** Insiders was switched while a check was running: check again once it ends, as the other channel. */
+  private recheck = false;
 
   constructor(private readonly options: UpdaterOptions) {
     this.current = options.initial;
@@ -89,6 +91,10 @@ export class Updater {
     if (status === "downloading" || status === "ready" || status === "installing") return;
     this.checking = (this.engine ? this.checkSelfUpdate() : this.checkFeed()).finally(() => {
       this.checking = null;
+      if (this.recheck) {
+        this.recheck = false;
+        this.check();
+      }
     });
   }
 
@@ -103,7 +109,8 @@ export class Updater {
   setInsiders(enabled: boolean): void {
     if (this.current.insidersFrom === "package" || this.current.insiders === enabled) return;
     this.apply({ type: "insiders", enabled });
-    this.check();
+    if (this.checking) this.recheck = true;
+    else this.check();
   }
 
   /** The release page of the version on offer, or the list of releases. */
@@ -187,6 +194,8 @@ export class Updater {
         this.apply({ type: "error", message: describeUpdateError(error), at: Date.now() });
         return;
       }
+      // Insiders was switched during the lookup: the feed is the other channel's, and the re-check repoints it.
+      if (this.current.insiders !== this.insidersFeed) return;
     }
     try {
       // The events above carry the outcome; the promise only settles the check.

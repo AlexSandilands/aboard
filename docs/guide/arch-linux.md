@@ -20,9 +20,12 @@ sudo pacman -S aboard-insiders
 
 pacman offers to replace `aboard` with it. It gets every release, pre-releases included, and moves on to the normal
 release when it's out. A pre-release runs on your real board, and a new version's changes to its data can't be
-undone. To go back to normal releases only, `sudo pacman -S aboard`: you stay on the pre-release until a normal
-release passes it, as pacman won't go back a version. The app's **Get Insiders updates** switch shows which package
-you have; on Arch it's the package that decides.
+undone.
+
+To go back to normal releases only, wait until the normal release that follows your version is out (`pacman -Si aboard`
+shows its version), then `sudo pacman -S aboard`. Switching sooner installs an older version than the one you run,
+on data the pre-release has already changed: pacman compares versions only within one package, so it doesn't stop
+you. The app's **Get Insiders updates** switch shows which package you have; on Arch it's the package that decides.
 
 ## What the script does
 

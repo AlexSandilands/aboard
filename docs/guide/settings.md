@@ -109,7 +109,8 @@ Where each automation runs in each project is its **Where it runs** table, or th
   else. A pre-release runs on your real board, and a new version's changes to its data can't be undone: turning the
   switch off keeps you on the pre-release until a normal release passes it. With it on, the release notes list
   pre-releases too. On Arch the package decides, so the switch is read-only there:
-  [install `aboard-insiders`](arch-linux.md#insiders) for pre-releases, or `aboard` for releases only.
+  [install `aboard-insiders`](arch-linux.md#insiders) for pre-releases, or `aboard` for releases only, once its
+  version has caught up with yours (switching sooner installs an older version).
 
 ### What's new after an update
 

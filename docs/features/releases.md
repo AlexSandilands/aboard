@@ -180,7 +180,8 @@ The release doesn't run `pnpm check`: CI already ran it on the commit when it re
 
 To rebuild a release's files, for example after a runner failure: **Actions → Release → Run workflow** with
 its tag. Uploads replace files of the same name. The pacman job won't move either package back to an older
-version, and the AUR step does nothing when the package already has that version and checksum.
+version, and leaves the repo alone for a tag from before the Insiders package (its scripts build one package, and an
+older release has nothing to add). The AUR step does nothing when the package already has that version and checksum.
 
 ### The pacman repo
 
@@ -199,7 +200,9 @@ files are what pacman fetches from a `Server`:
 ([Versions](#versions)). `aboard-insiders` `provides` and `conflicts` with `aboard`, so installing one offers to
 remove the other, and it writes `resources/package-type` = `pacman-insiders` into the app, which is how the app
 knows pacman serves it pre-releases ([desktop](desktop.md#insiders)). Between an rc and its release the two
-packages differ (`aboard` 1.4.0, `aboard-insiders` 1.5.0rc2); after a normal release both are on it.
+packages differ (`aboard` 1.4.0, `aboard-insiders` 1.5.0rc2); after a normal release both are on it. pacman
+compares versions only within a package, so swapping `aboard-insiders` for `aboard` in between installs the older
+version on data the rc has migrated: the app and the Arch guide say to switch back only once the release is out.
 
 The `pacman` job runs in an `archlinux:base-devel` container. It downloads what the repo serves now (a lookup
 failure other than "no `pacman` release yet" stops the job, so a database can't be published without the package
@@ -229,7 +232,7 @@ with a tarball from `pnpm desktop:package tar.gz`:
 ```sh
 docker run --rm -v "$PWD":/src:ro -v /tmp/repo:/out -e PACMAN_GPG_PRIVATE_KEY="$(cat private.asc)" \
   archlinux:base-devel bash -c 'pacman -Syu --noconfirm nodejs && cd /src && mkdir -p /tmp/current &&
-  .github/scripts/pacman-repo.sh 1.5.0 false apps/desktop/release/aboard-0.0.0-linux-x64.tar.gz /tmp/current /out'
+  .github/scripts/pacman-repo.sh 0.0.0 false apps/desktop/release/aboard-0.0.0-linux-x64.tar.gz /tmp/current /out'
 ```
 
 Any throwaway key works (`gpg --quick-generate-key test ed25519 sign never`).
@@ -288,7 +291,7 @@ check: it installs from the live repo, so it can fail for reasons a PR didn't ca
 
 ### The AUR package
 
-The `aur` job pushes the same package as `aboard-bin`, for normal releases only, (which `provides` and `conflicts` with `aboard`) to
+The `aur` job pushes the same package, for normal releases only, as `aboard-bin` (which `provides` and `conflicts` with `aboard`) to
 `ssh://aur@aur.archlinux.org/aboard-bin.git`. It writes `PKGBUILD` and `.SRCINFO` with `scripts/arch-package.ts`
 and needs the `AUR_SSH_PRIVATE_KEY` secret, an SSH key on an AUR account (**My Account → SSH Public Key**). The
 AUR's host key is pinned in the workflow. No AUR account exists yet, so the job skips.

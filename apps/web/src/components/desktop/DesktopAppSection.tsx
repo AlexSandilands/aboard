@@ -165,12 +165,13 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
 
 /** What the Insiders switch does here, and what it costs: a pre-release runs on the real board's data. */
 function insidersDescription(state: DesktopUpdateState): string {
-  const risk =
-    "They run on your real board, and a new version's changes to its data can't be undone, so turning this off keeps you on a pre-release until a normal release passes it.";
+  const data = "They run on your real board, and a new version's changes to its data can't be undone";
   if (state.insidersFrom === "package") {
+    // pacman compares versions only within one package, so swapping back to the stable package before its version
+    // catches up installs an older version on data the pre-release already changed.
     return state.insiders
-      ? `Pre-releases come through pacman with the ${INSIDERS_PKGNAME} package. For normal releases only: sudo pacman -S ${BRAND.id}. ${risk}`
-      : `pacman decides: the ${BRAND.id} package gets normal releases only. For pre-releases too: sudo pacman -S ${INSIDERS_PKGNAME}. ${risk}`;
+      ? `Pre-releases come through pacman with the ${INSIDERS_PKGNAME} package. ${data}. For normal releases only, wait for the release that follows this version, then sudo pacman -S ${BRAND.id}: switching sooner installs an older version.`
+      : `pacman decides: the ${BRAND.id} package gets normal releases only. For pre-releases too: sudo pacman -S ${INSIDERS_PKGNAME}. ${data}.`;
   }
-  return `Also takes pre-releases (like 1.5.0-rc.1), to try a version before everyone else. ${risk}`;
+  return `Also takes pre-releases (like 1.5.0-rc.1), to try a version before everyone else. ${data}, so turning this off keeps you on a pre-release until a normal release passes it.`;
 }

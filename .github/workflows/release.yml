@@ -157,8 +157,18 @@ jobs:
         if: steps.key.outputs.skip != 'true'
         with:
           ref: ${{ env.TAG }}
-      - name: Build and sign the packages
+      - name: Check the tag's repo scripts
+        id: scripts
         if: steps.key.outputs.skip != 'true'
+        run: |
+          # The scripts come from the tag. One from before the Insiders package has the older pacman-repo.sh, which
+          # takes other arguments and keeps one package; rebuilding such a release has nothing to add to the repo.
+          if [ ! -e .github/scripts/pacman-repo-test.sh ]; then
+            echo "::notice::$TAG is from before the Insiders package, so the pacman repo was left alone."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and sign the packages
+        if: steps.key.outputs.skip != 'true' && steps.scripts.outputs.skip != 'true'
         run: |
           repo=$(node -p 'require("./package.json").name')
           # By its full name: the headless server's tarball (<id>-server-<version>-linux-x64) ends the same way.
@@ -182,7 +192,7 @@ jobs:
           .github/scripts/pacman-repo.sh "$VERSION" "$PRERELEASE" "$RUNNER_TEMP/$tarball" "$RUNNER_TEMP/current" \
             "$RUNNER_TEMP/pacman"
       - name: Publish to the pacman release
-        if: steps.key.outputs.skip != 'true'
+        if: steps.key.outputs.skip != 'true' && steps.scripts.outputs.skip != 'true'
         run: |
           repo=$(node -p 'require("./package.json").name')
           cd "$RUNNER_TEMP/pacman"
