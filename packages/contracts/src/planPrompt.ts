@@ -36,7 +36,8 @@ labels. Don't implement anything.
    A step only the user can do (open a desktop app window, install or sign in to a tool, try something by
    hand) stops an unattended Autopilot run when it reaches it: settle it while planning if you can, otherwise
    put it last, after the PR step, as a check for the user. A Screen capture step isn't one; the agent takes
-   it in a browser.
+   it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: publish
+   the mockup and get the user's pick while planning, and put the pick and the mockup link in the plan context.
 
 ## UI tasks need a screen capture step
 

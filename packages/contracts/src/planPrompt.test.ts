@@ -98,6 +98,10 @@ describe("planning helpers", () => {
     expect(flat).toContain("stops an unattended Autopilot run");
     expect(flat).toContain("put it last, after the PR step, as a check for the user");
     expect(flat).toContain("A Screen capture step isn't one; the agent takes it in a browser");
+    expect(flat).toContain(
+      "A choice later steps build on (a UI direction from a mockup, say) can't go last: publish the mockup and " +
+        "get the user's pick while planning, and put the pick and the mockup link in the plan context.",
+    );
   });
 
   it("adds a screen capture step to UI tasks, with what to capture and how to attach it", () => {
