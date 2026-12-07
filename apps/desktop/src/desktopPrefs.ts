@@ -16,6 +16,11 @@ export interface DesktopPrefs {
   lastSeenVersion: string | null;
   /** Open the release notes on the first launch after an update. */
   showReleaseNotes: boolean;
+  /**
+   * The version that last started with the HTTP cache cleared. Kept apart from lastSeenVersion, which only release
+   * builds record, so a cache from any other version is cleared before its old page can load (desktop.md).
+   */
+  cacheVersion: string | null;
 }
 
 const DEFAULTS: DesktopPrefs = {
@@ -24,6 +29,7 @@ const DEFAULTS: DesktopPrefs = {
   notifiedUpdate: null,
   lastSeenVersion: null,
   showReleaseNotes: true,
+  cacheVersion: null,
 };
 
 const version = (value: unknown): string | null => (typeof value === "string" && value.length <= 50 ? value : null);
@@ -39,6 +45,7 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     notifiedUpdate: version(raw.notifiedUpdate),
     lastSeenVersion: version(raw.lastSeenVersion),
     showReleaseNotes: typeof raw.showReleaseNotes === "boolean" ? raw.showReleaseNotes : DEFAULTS.showReleaseNotes,
+    cacheVersion: version(raw.cacheVersion),
   };
 }
 
