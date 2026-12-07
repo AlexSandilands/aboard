@@ -30,6 +30,15 @@ describe("isLaterVersion", () => {
     expect(isLaterVersion("0.9.0", "0.10.0")).toBe(false);
     expect(isLaterVersion("dev", "0.1.0")).toBe(false);
   });
+
+  it("orders Insiders pre-releases as semver does", () => {
+    expect(isLaterVersion("1.5.0-rc.1", "1.4.2")).toBe(true);
+    expect(isLaterVersion("1.5.0-rc.10", "1.5.0-rc.2")).toBe(true);
+    expect(isLaterVersion("1.5.0-rc.2", "1.5.0-rc.10")).toBe(false);
+    expect(isLaterVersion("1.5.0", "1.5.0-rc.2")).toBe(true);
+    expect(isLaterVersion("1.5.0-rc.2", "1.5.0")).toBe(false);
+    expect(isLaterVersion("1.5.0-beta.1", "1.4.2")).toBe(false);
+  });
 });
 
 describe("groupReleases", () => {
@@ -37,6 +46,13 @@ describe("groupReleases", () => {
     const groups = groupReleases(list, "0.11.0");
     expect(versions(groups.fresh)).toEqual(["0.13.0", "0.12.0"]);
     expect(versions(groups.earlier)).toEqual(["0.11.0", "0.10.0"]);
+  });
+
+  it("counts the rcs since the version last seen, an rc included", () => {
+    const insiders = ["1.5.0", "1.5.0-rc.2", "1.5.0-rc.1", "1.4.2"].map((v) => release(v));
+    expect(versions(groupReleases(insiders, "1.4.2").fresh)).toEqual(["1.5.0", "1.5.0-rc.2", "1.5.0-rc.1"]);
+    expect(versions(groupReleases(insiders, "1.5.0-rc.1").fresh)).toEqual(["1.5.0", "1.5.0-rc.2"]);
+    expect(versions(groupReleases(insiders, "1.5.0-rc.1").earlier)).toEqual(["1.5.0-rc.1", "1.4.2"]);
   });
 
   it("has nothing new from Settings", () => {
