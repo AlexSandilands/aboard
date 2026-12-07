@@ -50,7 +50,7 @@ export const ModelPricesStatus = PriceSource.extend({
 export type ModelPricesStatus = z.infer<typeof ModelPricesStatus>;
 
 /** When the table below was last checked against the providers' pricing pages. */
-export const MODEL_PRICES_AS_OF = "2026-11-11";
+export const MODEL_PRICES_AS_OF = "2026-12-07";
 
 /** Anthropic's cache multipliers: writes are 1.25× input for 5 minutes and 2× for an hour, reads 0.1× unless noted. */
 const claude = (input: number, output: number, cacheRead = input * 0.1): Required<ModelPrice> => ({
@@ -148,10 +148,12 @@ export const MODEL_PRICES: Readonly<Record<string, Required<ModelPrice>>> = {
   "o4-mini": cachedInput(1.1, 4.4, 0.275),
   "o3-pro": cachedInput(20, 80, 20),
   o3: cachedInput(2, 8, 0.5),
-  // Google (aistudio.google.com/docs/pricing), used by Copilot; prompts up to 200K tokens. Gemini 4 doubles on
-  // 2026-12-01 and Gemini 3.6/3.8 Flash on 2027-01-01.
-  "gemini-4-carbon": cachedInput(2, 10, 0.1),
-  "gemini-4-argon": cachedInput(2, 10, 0.1),
+  // Google (aistudio.google.com/docs/pricing), used by Copilot and Antigravity; prompts up to 200K tokens. Gemini
+  // 3.6/3.8 Flash change price on 2027-01-01. Antigravity names a model with its thinking level (`gemini-4-neon-high`).
+  "gemini-4-carbon": cachedInput(4, 20, 0.2),
+  "gemini-4-argon": cachedInput(4, 20, 0.2),
+  "gemini-4-neon": cachedInput(3, 15, 0.15),
+  "gemini-4-hydrogen": cachedInput(1.5, 7.5, 0.075),
   "gemini-3.8-flash": cachedInput(0.75, 3.75, 0.075),
   "gemini-3.6-flash": cachedInput(0.75, 3.75, 0.075),
   "gemini-3.5-flash-lite": cachedInput(0.3, 2.5, 0.03),

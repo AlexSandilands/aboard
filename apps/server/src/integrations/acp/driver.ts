@@ -1,13 +1,22 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, mcpRuleOf, userMcpServers, type AgentHarness, type CliEffort } from "@repo/contracts";
+import {
+  addTokenUsage,
+  BRAND,
+  mcpRuleOf,
+  userMcpServers,
+  type AgentHarness,
+  type CliEffort,
+  type TokenUsage,
+} from "@repo/contracts";
 import { RESULT_TOOL } from "../../mcp/resultTool.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../claudeCli.ts";
 import type { AgentOutcome, DriverRunJob } from "../headlessAgent.ts";
 import { judge, refusalsLine, resolvePath, runPolicy, type RunPolicy } from "../runPolicy.ts";
+import { acpTurnUsage } from "../runUsage.ts";
 import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.ts";
 
 // A headless driver that holds a conversation over the Agent Client Protocol (docs/features/autopilot.md#the-acp-driver):
@@ -192,6 +201,10 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       await profile.prepare(configDir, policy, hook && { url: hook.url, token: hook.token });
 
       let sessionId: string | null = null;
+      /** The model the session started on, for a run that names none. */
+      let sessionModel: string | null = null;
+      /** What the run's turns reported using, summed; null until one reports. */
+      let used: TokenUsage | null = null;
       let turnText = "";
       /** Set when a call the policy refuses ran anyway: the run's answer can't be trusted. */
       let breach: string | null = null;
@@ -275,6 +288,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         const id = field(session, "sessionId");
         if (typeof id !== "string" || !id) throw new Error(`${profile.label} started no session`);
         sessionId = id;
+        const current = field(field(session, "models"), "currentModelId");
+        if (typeof current === "string" && current) sessionModel = current;
 
         for (const step of profile.modelRequests(job.input.model, job.input.effort ?? null)) {
           try {
@@ -295,6 +310,9 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
             sessionId: id,
             prompt: [{ type: "text", text }],
           });
+          // Every turn counts, the reminder's too, and a turn that ended early used what it used.
+          const turn = acpTurnUsage(answer);
+          if (turn) used = used ? addTokenUsage(used, turn) : turn;
           const stop = field(answer, "stopReason");
           if (stop !== "end_turn") return STOP_REASONS[String(stop)] ?? `its turn ended early (${String(stop)})`;
           // An answer handed in stands, whatever the reply says.
@@ -329,7 +347,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         // Nothing to reopen: the conversation lives in the config folder removed below.
         sessionId: null,
         costUsd: null,
-        usage: [],
+        usage: used ? [{ model: job.input.model ?? sessionModel, tokens: used }] : [],
         notes: notes(),
       });
       const failed = (why: string, result: string | null = null) =>

@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { claudeRunUsage, codexRunUsage } from "./runUsage.ts";
+import { acpTurnUsage, claudeRunUsage, codexRunUsage } from "./runUsage.ts";
 import { tokens } from "./usageFiles.ts";
 
 describe("run usage", () => {
@@ -48,5 +50,26 @@ describe("run usage", () => {
       { model: null, tokens: tokens({ input: 30, output: 2, cacheRead: 20 }) },
     ]);
     expect(codexRunUsage("")).toEqual([]);
+  });
+
+  it("reads an ACP turn's usage as agy reports it: input without the cached reads, output with the thinking", () => {
+    const results = (name: string) =>
+      readFileSync(join(import.meta.dirname, "fixtures", "antigravity", name), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as { dir: string; msg: { id?: number; result?: { stopReason?: string } } })
+        .filter((e) => e.dir === "in" && e.msg.result?.stopReason)
+        .map((e) => e.msg.result);
+    expect(results("acp-usage-two-turns.jsonl").map(acpTurnUsage)).toEqual([
+      tokens({ input: 17335, output: 40 }),
+      tokens({ input: 2184, output: 75, cacheRead: 15278 }),
+    ]);
+    expect(results("acp-usage-two-turns-claude.jsonl").map(acpTurnUsage)).toEqual([
+      tokens({ input: 12485, output: 4, cacheRead: 8688 }),
+      tokens({ input: 7561, output: 17, cacheRead: 13716 }),
+    ]);
+    expect(acpTurnUsage({ usage: { cachedWriteTokens: 9 } })).toEqual(tokens({ cacheWrite5m: 9 }));
+    expect(acpTurnUsage({ stopReason: "end_turn" })).toBeNull();
+    expect(acpTurnUsage(null)).toBeNull();
   });
 });

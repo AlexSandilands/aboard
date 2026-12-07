@@ -34,6 +34,16 @@ describe("model prices", () => {
     expect(resolveModelPrice("gemini-3.1-pro-preview-customtools")?.input).toBe(2);
   });
 
+  it("prices Antigravity's model ids, which name their thinking level, at their base model's price", () => {
+    expect(resolveModelPrice("gemini-4-neon-high")).toMatchObject({ input: 3, output: 15, cacheRead: 0.15 });
+    expect(resolveModelPrice("gemini-4-hydrogen-xhigh")).toMatchObject({ input: 1.5, output: 7.5, cacheRead: 0.075 });
+    expect(resolveModelPrice("gemini-4-carbon-low")?.input).toBe(4);
+    expect(resolveModelPrice("claude-opus-5-5-medium")).toEqual(resolveModelPrice("claude-opus-5-5"));
+    expect(resolveModelPrice("claude-sonnet-5-5-low")).toEqual(resolveModelPrice("claude-sonnet-5-5"));
+    // Its orchestrator has no published price.
+    expect(resolveModelPrice("gemini-pro-orchestrator-neon")).toBeNull();
+  });
+
   it("knows the current models of each provider, at their own cache-read rates", () => {
     expect(resolveModelPrice("claude-fable-5-2")).toMatchObject({ input: 8, output: 40, cacheRead: 0.2 });
     expect(resolveModelPrice("claude-sonnet-5-5")?.cacheRead).toBeCloseTo(0.1);

@@ -37,6 +37,10 @@ export interface FakeAcpPlan {
   turns: FakeAcpAction[][];
   /** How each turn ends; end_turn by default. */
   stopReasons?: string[];
+  /** What each turn's result reports using, as agy's `usage` (fixture acp-usage-two-turns.jsonl); none when unset. */
+  usage?: Array<Record<string, number> | null>;
+  /** session/new's `models.currentModelId`, as agy reports the model a session starts on. */
+  currentModelId?: string;
   /** Written when the agent starts, for a test that waits for it. */
   readyFile?: string;
 }
@@ -108,7 +112,7 @@ process.stdin.on("data", async (d) => {
     if (m.method === undefined) { const w = waiting.get(String(m.id)); waiting.delete(String(m.id)); w?.(m.result); continue; }
     log({ event: "request", method: m.method, params: m.params });
     if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, _meta: { antigravity: { systemPrompt: { append: true } } } }, agentInfo: { name: "Fake ACP agent", version: "0" } } });
-    else if (m.method === "session/new") { server = m.params.mcpServers[0] ?? null; send({ id: m.id, result: { sessionId } }); }
+    else if (m.method === "session/new") { server = m.params.mcpServers[0] ?? null; send({ id: m.id, result: { sessionId, ...(plan.currentModelId ? { models: { currentModelId: plan.currentModelId } } : {}) } }); }
     else if (m.method === "session/set_model") {
       if (m.params.modelId === plan.badModel) send({ id: m.id, error: { code: -32602, message: "Unknown model ID" } });
       else send({ id: m.id, result: {} });
@@ -116,7 +120,8 @@ process.stdin.on("data", async (d) => {
     else if (m.method === "session/prompt") {
       const i = turn++;
       const stop = (await runTurn(plan.turns[i] ?? [])) ?? plan.stopReasons?.[i] ?? "end_turn";
-      send({ id: m.id, result: { stopReason: stop } });
+      const usage = plan.usage?.[i];
+      send({ id: m.id, result: { stopReason: stop, ...(usage ? { usage } : {}) } });
     } else send({ id: m.id, error: { code: -32601, message: "Method not found" } });
   }
 });
