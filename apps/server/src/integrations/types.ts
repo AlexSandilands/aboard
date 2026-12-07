@@ -3,6 +3,8 @@ import type { T3ThreadUsage } from "./t3Usage.ts";
 import type {
   AgentHarness,
   AgentModels,
+  ProviderLimits,
+  ProviderLimitsResponse,
   AskSettingsInput,
   AskSettingsResult,
   BackupCommit,
@@ -219,6 +221,10 @@ export interface Integrations {
   repairT3AntigravityLink(input: RepairT3AntigravityLinkInput): T3AntigravityBrokenLink[];
   /** The models each CLI lists, for the pickers in Settings → Agents → Models. */
   agentModels(refresh?: boolean): Promise<AgentModels>;
+  /** Each enabled provider's plan limits, for the Stats page; `refresh` reads again (at most once a minute). */
+  providerLimits(refresh?: boolean): Promise<ProviderLimitsResponse>;
+  /** The sandbox's stand-in for the CLIs' plan limits (/api/demo); null reads the CLIs again. */
+  demoProviderLimits(providers: ProviderLimits[] | null): void;
   /**
    * The MCP servers the user set up in a provider's CLI, by the names tool rules use, or null when it can't say: for the
    * warning that a ticket system's or automation's server isn't installed in the provider that runs them.

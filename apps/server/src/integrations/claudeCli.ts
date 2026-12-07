@@ -89,7 +89,8 @@ export function spawnCli(
 const abortReason = (signal: AbortSignal): Error =>
   signal.reason instanceof Error ? signal.reason : new Error("The run was stopped");
 
-function run(
+/** Runs a CLI to its end with `input` on stdin, for its exit code and output. Rejects on a timeout or abort. */
+export function runCli(
   exe: string,
   args: string[],
   opts: {
@@ -269,7 +270,7 @@ export async function runClaude({
   onStdoutLine,
   signal,
 }: ClaudeJob): Promise<string> {
-  const result = await run(cliPath(cli, command, label), args, {
+  const result = await runCli(cliPath(cli, command, label), args, {
     cwd,
     input: prompt,
     timeoutMs,
@@ -294,7 +295,7 @@ export async function claudeOutput(
     command?: string;
   },
 ): Promise<string> {
-  const result = await run(cliPath(cli, opts.command, opts.label), args, opts);
+  const result = await runCli(cliPath(cli, opts.command, opts.label), args, opts);
   if (result.code !== 0) {
     throw new Error(
       result.stderr.trim() || `${opts.label ?? "claude"} ${args[0] ?? ""} exited with code ${result.code}`,
@@ -305,7 +306,7 @@ export async function claudeOutput(
 
 /** `<exe> --version` for any CLI (Claude Code, Copilot): the first line it prints. Throws when it can't run. */
 export async function executableVersion(exe: string, label?: string): Promise<string> {
-  const result = await run(exe, ["--version"], { timeoutMs: VERSION_TIMEOUT_MS, ...(label ? { label } : {}) });
+  const result = await runCli(exe, ["--version"], { timeoutMs: VERSION_TIMEOUT_MS, ...(label ? { label } : {}) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `exited with code ${result.code}`);
   return result.stdout.trim().split(/\r?\n/)[0] ?? "";
 }

@@ -1,0 +1,38 @@
+{
+  "subscription_type": "max",
+  "rate_limits_available": true,
+  "rate_limits": {
+    "five_hour": null,
+    "seven_day": {
+      "utilization": 15,
+      "resets_at": "2026-12-09T22:59:59.936516+00:00",
+      "utilization_precise": 14.6,
+      "limit_dollars": null,
+      "used_dollars": null,
+      "remaining_dollars": null,
+      "locked_reason": null
+    },
+    "extra_usage": {
+      "is_enabled": false,
+      "monthly_limit": null,
+      "used_credits": null,
+      "utilization": null,
+      "currency": null,
+      "disabled_reason": null,
+      "decimal_places": null,
+      "user_disabled": true,
+      "spend_limit_reached": false,
+      "credits_can_pay": "no",
+      "credits_ever_enabled": true,
+      "daily": null,
+      "weekly": null
+    },
+    "model_scoped": [{ "display_name": "Fable", "utilization": 4, "resets_at": "2026-12-09T22:59:59.936678+00:00" }],
+    "spend": {
+      "used": { "amount_minor": 0, "currency": "USD", "exponent": 2 },
+      "limit": null,
+      "enabled": false,
+      "percent": 0
+    }
+  }
+}

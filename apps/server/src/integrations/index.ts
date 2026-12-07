@@ -93,6 +93,7 @@ import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "
 import { createSelfUpdater, type SelfUpdateDeps } from "./machines/selfUpdate.ts";
 import { createRouteOpener, type TunnelDeps } from "./machines/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
+import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
@@ -148,6 +149,8 @@ export interface IntegrationOverrides {
   /** What provider detection runs: the CLIs and the MCP config files. */
   providerProbes?: Partial<ProviderProbes>;
   agentModelProbes?: Partial<AgentModelProbes>;
+  /** What reading the providers' plan limits runs: the CLIs. */
+  providerLimitProbes?: Partial<ProviderLimitProbes>;
   /** Process checks for agent sessions' status. */
   processProbe?: ProcessProbe;
   /** The machine "Open in terminal" runs on, and how it starts a terminal. */
@@ -444,6 +447,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     host: overrides.terminalHost ?? systemTerminalHost,
     ...(overrides.agentModelProbes ? { probes: overrides.agentModelProbes } : {}),
+  });
+  const providerLimits = createProviderLimits({
+    services: deps.services,
+    probes: {
+      ...defaultProviderLimitProbes(overrides.terminalHost ?? systemTerminalHost),
+      ...overrides.providerLimitProbes,
+    },
   });
   const providers = createProviders({
     services: deps.services,
@@ -1003,6 +1013,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),
+    providerLimits: (refresh) => providerLimits.read({ refresh }),
+    demoProviderLimits: (list) => providerLimits.demo(list),
     userMcpServers: (provider) => userMcpServersOf(provider),
     sessionLaunchOptions: (taskId, handoffId, moveTo) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),

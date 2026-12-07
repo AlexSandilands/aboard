@@ -113,6 +113,15 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     ),
   );
 
+  // Each enabled provider's plan limits, for the Stats page; `?refresh=1` reads again, at most once a minute.
+  app.get(
+    "/api/provider-limits",
+    handle(async (c) => {
+      const { refresh } = parseQuery(c, z.object({ refresh: z.string().optional() }));
+      return c.json(await integrations.providerLimits(refresh === "1"));
+    }),
+  );
+
   // Asks each CLI which models it lists, for Settings → Agents → Models; `?refresh=1` skips the ten minutes' cache.
   app.get(
     "/api/agent-models",

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Machine, MachineFixProgress, PrSnapshot } from "@repo/contracts";
+import { Machine, MachineFixProgress, PrSnapshot, ProviderLimits } from "@repo/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
@@ -64,6 +64,16 @@ export function registerDemoRoutes(app: Hono, { services, integrations }: AppCon
     handle(async (c) => {
       const { fixes } = await parseBody(c, z.object({ fixes: z.array(MachineFixProgress).nullable() }));
       integrations.machineFixes.demo(c.req.param("id") ?? "", fixes);
+      return noContent(c);
+    }),
+  );
+  // What the Stats page's Plan limits show, in place of the CLIs' answers (each state without a login in each); null
+  // reads the CLIs again.
+  app.put(
+    "/api/demo/provider-limits",
+    handle(async (c) => {
+      const { providers } = await parseBody(c, z.object({ providers: z.array(ProviderLimits).nullable() }));
+      integrations.demoProviderLimits(providers);
       return noContent(c);
     }),
   );
