@@ -707,6 +707,12 @@ for (so a reinstall over SSH, or the script run by hand with an older `--version
 `POST /api/machines/:id/update` answers 409 for a newer machine, and a runner answers 409 to a version older than
 its own.
 
+**Insiders.** The runners follow the board, pre-releases included: a board on `1.5.0-rc.1`
+([Insiders](releases.md#insiders-pre-releases)) moves its machines to `1.5.0-rc.1` too, since a runner has no channel
+of its own and the board and its runners stay on one version. Versions compare as semver (`compareReleaseVersions`,
+and the install script's own check): `1.5.0-rc.2` before `1.5.0-rc.10`, and every rc before its release. So once the
+board leaves Insiders, its runners stay on the rc with it until a normal release passes it, and then both move on.
+
 **Protocol mismatch.** A machine whose `protocolVersion` the board can't talk to (`machineProtocolCompatible`)
 keeps its route and gets the connection `needs-update`. Nothing is exchanged with it: its status isn't read and
 `machines.request` refuses. The runner carries on by itself. The one request still sent is the update, which is

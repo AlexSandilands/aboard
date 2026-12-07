@@ -48,6 +48,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "version",
         "auto-update",
         "check for updates",
+        "insiders",
+        "pre-release",
         "restart to update",
         "release notes",
         "what's new",

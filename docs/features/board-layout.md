@@ -595,9 +595,10 @@ providers, tiers and custom models are each a row in a list, however many there 
 
 Board has one section that only exists in the desktop app: **Desktop app** (`board.desktop`,
 `components/desktop/DesktopAppSection.tsx`), the app's version with its update status and **Check now** /
-**Restart to update** / **Release notes**, and **Check for updates automatically**. `visibleSections` leaves it out
-of the sidebar, and `SettingsSearch` out of the results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work:
-[desktop](desktop.md#updates).
+**Restart to update** / **Release notes**, **Check for updates automatically** and **Get Insiders updates**
+(read-only on a pacman install). `visibleSections` leaves it out of the sidebar, and `SettingsSearch` out of the
+results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](desktop.md#updates) and
+[Insiders](desktop.md#insiders).
 
 Models, Custom hand-offs and Operations show only once a provider is added.
 

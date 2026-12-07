@@ -114,9 +114,10 @@ in the background, and installs only when you click **Restart to update**.
   electron-updater (`NsisUpdater` / `AppImageUpdater`, built explicitly: electron-updater's own pick would use the
   pkexec-based .deb/.rpm/pacman updaters). The .deb, .rpm, tarball and the Arch packages are **notice-only**: the
   shell reads the latest release's `latest-linux.yml` (where `resources/app-update.yml` points, `noticeFeedUrl`), compares its version with `BRAND.version` and says a newer
-  one is out, with "update with pacman -Syu" for the Arch packages (running from `/opt/<id>/` with pacman installed and no `resources/package-type`) and "download it from the release page" for the rest. Nothing writes over a package manager's files.
+  one is out, with "update with pacman -Syu" for the Arch packages (running from `/opt/<id>/` with pacman installed and no `resources/package-type`, or the Insiders package's `pacman-insiders` one) and "download it from the release page" for the rest. Nothing writes over a package manager's files.
   Updates are **disabled** in dev builds, the sandbox shell and builds from source (the committed version, `0.0.0`, or
-  anything that isn't `MAJOR.MINOR.PATCH`), and nothing touches the network then.
+  anything that isn't `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-rc.N`), and nothing touches the network then.
+  Versions compare as semver (`isNewerVersion`): `1.5.0-rc.2` after `-rc.1`, `1.5.0` after both.
 - **Feed.** `package.ts` gives electron-builder a `github` publish config with the owner and repo from the root
   `package.json` `repository` (`BRAND_REPOSITORY`), so it writes `resources/app-update.yml` and the `latest*.yml`
   feed; it never publishes. CI uploads the feed last ([releases](releases.md#the-workflow)).
@@ -143,11 +144,40 @@ in the background, and installs only when you click **Restart to update**.
   once in `AppShell`); it sets `--title-bar-pill-space`, which `--workspace-native-controls-inset` adds, so whichever
   top bar is at the right edge makes room.
 - **Bridge.** `getUpdateState`, `onUpdateState`, `checkForUpdates`, `installUpdate`, `setAutoCheckUpdates`,
-  `openReleaseNotes`, all optional on `DesktopBridge` (a page can be newer than its shell). The main process checks
+  `setInsiders`, `openReleaseNotes`, all optional on `DesktopBridge` (a page can be newer than its shell). The main process checks
   the sender like every other channel; the page reads state through `useDesktopUpdate`, which validates it.
 - **Trying it.** `pnpm desktop:package AppImage tar.gz` with the root `package.json` version set to a release date
   builds an app that checks; `brandEnv("UPDATE_FEED_URL")` set to a URL while packaging (test builds only, see
   `package.ts`) points it at a `generic` feed you serve yourself, with a newer build's AppImage and `latest-linux.yml`.
+
+### Insiders
+
+**Get Insiders updates** in Settings → Desktop app (`insiders` in `prefs.json`, default off) makes the app take
+[Insiders pre-releases](releases.md#insiders-pre-releases) (`v1.5.0-rc.1`) as well as releases. Off, nothing
+differs from the above.
+
+- **Finding the release.** `releases/latest` and electron-updater's GitHub feed never name a pre-release, and with
+  `allowPrerelease` the GitHub feed won't move an `-rc.N` install on to the release that follows it (`rc` isn't a
+  channel it knows, so it waits for another rc). So `allowPrerelease` stays off, and with Insiders on each check first
+  lists the repo's releases (`fetchGitHubReleases`, 30 of them) and takes the newest, pre-releases included
+  (`parseGitHubReleases(…, true)[0]`, drafts never). A self-updating install points electron-updater at that
+  release's folder as a `generic` feed (`setFeedURL`, `releaseDownloadUrl`, `useMultipleRangeRequest: false` as the
+  GitHub provider sets), and back at `app-update.yml`'s GitHub feed once Insiders is turned off (`Updater.pointEngine`).
+  A notice-only install reads that release's `latest-linux.yml` instead of the latest one's. A test build with its own
+  `generic` feed (`appUpdateRepo` null) is left on it.
+- **Switching.** `setInsiders` saves the pref and checks again. Turning it off drops a pre-release that is on offer,
+  downloading or downloaded (`reduceUpdate`), so it never installs, and the reducer ignores a pre-release found or
+  downloaded while it's off. It never goes back a version (`allowDowngrade` is off): an install on an rc stays there
+  until a normal release passes it. The switch's text says so, and that a pre-release runs on the real board's data.
+- **pacman decides on Arch.** pacman serves whichever package is installed, so on a pacman install
+  (`noticeVia` = pacman) the package decides (`insidersChoice`): `aboard-insiders` marks itself with
+  `resources/package-type` = `pacman-insiders` (`INSIDERS_PACKAGE_TYPE`) and reads as on, `aboard` as off, whatever
+  the pref. The state says so (`insidersFrom: "package"`), and Settings shows the switch read-only with the
+  `sudo pacman -S` line for the other package ([releases](releases.md#the-pacman-repo)).
+- **Release notes** list pre-releases only while Insiders is on: `ReleaseFeed` keeps GitHub's answer and filters it
+  on every list, so switching needs no new request.
+- **Where it shows.** The Settings row, and a **Pre-release** badge beside a pre-release version. Not in the tray: a
+  rare, deliberate choice belongs next to the text that explains what it risks.
 
 ### Release notes
 
@@ -165,8 +195,9 @@ version last seen. The same dialog opens any time from Settings → Desktop app 
 - **Where the notes come from** (`apps/desktop/src/releases.ts`). The shell reads
   `api.github.com/repos/<owner>/<repo>/releases` (`BRAND_REPOSITORY`) with `net.fetch` and a 20-second timeout, the
   first time the page asks, and keeps the list for the run; a failure isn't kept, so opening the dialog again retries.
-  `parseGitHubReleases` checks each entry (`GitHubApiRelease` in contracts) and drops drafts, prereleases, the
-  `pacman` release and any tag that isn't `vX.Y.Z`; releases newer than the running version are left out. Each body is
+  `parseGitHubReleases` checks each entry (`GitHubApiRelease` in contracts) and drops drafts, the `pacman` release,
+  any tag that isn't `vX.Y.Z` or `vX.Y.Z-rc.N`, and pre-releases unless [Insiders](#insiders) is on; releases newer
+  than the running version are left out. Each body is
   split with `splitReleaseNotes` (contracts) at `## Details`, or `## What's Changed` in releases from before the format
   ([releases](releases.md#release-notes)). Unauthenticated, GitHub allows 60 requests an hour per address; one per
   run is far below that, and a 403 says so.
@@ -238,13 +269,15 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
   installer is signed (#18 sets `win.publisherName`); the sha512 in the feed over HTTPS is the check meanwhile.
 - **Package-manager installs are only told.** Replacing a .deb's or pacman's files from the app would leave the
   package manager's database wrong and need root.
+- **Insiders is a switch in the one app, not a second app.** An rc is tested on the board it's for, with the user's
+  real data; the cost is that a pre-release's migrations can't be undone, which the switch says.
 
 ## Code map
 
 | File                                  | What it does                                                     |
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `apps/desktop/src/main.ts`            | Window, tray, single instance, quit, theme IPC                   |
-| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, last notified update, release notes seen and shown |
+| `apps/desktop/src/desktopPrefs.ts`    | `prefs.json`: tray icon style, auto-check, Insiders, last notified update, release notes seen and shown |
 | `apps/desktop/src/updater.ts`         | `Updater`: checks, downloads, installs; the update state         |
 | `apps/desktop/src/releases.ts`        | `ReleaseFeed`: the published releases from the GitHub API, once per run |
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |

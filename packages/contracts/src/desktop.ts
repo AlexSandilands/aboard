@@ -61,6 +61,16 @@ export const DesktopUpdateState = z.object({
   error: z.string().nullable(),
   /** On a notice-only install, how to get the new version: through pacman, or a download from the release page. */
   noticeVia: z.enum(["pacman", "download"]).nullable(),
+  /**
+   * Whether this install takes Insiders pre-releases (`1.5.0-rc.1`) as well as releases. Defaults keep a page newer
+   * than its shell working.
+   */
+  insiders: z.boolean().default(false),
+  /**
+   * What decides `insiders`: the user's switch (`setting`), or the package that was installed (`package`): the Arch
+   * `<name>-insiders` package gets pre-releases and `<name>` doesn't, and pacman serves what the package is.
+   */
+  insidersFrom: z.enum(["setting", "package"]).default("setting"),
 });
 export type DesktopUpdateState = z.infer<typeof DesktopUpdateState>;
 
@@ -181,6 +191,11 @@ export interface DesktopBridge {
   /** Stops the server, installs the downloaded update and restarts the app. Only does something while `ready`. */
   installUpdate?(): void;
   setAutoCheckUpdates?(enabled: boolean): void;
+  /**
+   * Takes Insiders pre-releases too, or stops taking them; either checks again. Turning it off never goes back a
+   * version. Optional: a shell from before Insiders has none. Does nothing where the package decides (`insidersFrom`).
+   */
+  setInsiders?(enabled: boolean): void;
   /** Opens the release page of the newer version (or the releases list) in the browser. */
   openReleaseNotes?(): void;
   /**

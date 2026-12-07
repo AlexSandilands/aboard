@@ -9,6 +9,21 @@ sudo bash install-arch.sh
 
 Updates then come with your normal `pacman -Syu` (or `paru`).
 
+## Insiders
+
+To get pre-releases (`1.5.0-rc.1`) before everyone else, install the `aboard-insiders` package instead: run the
+script with `--insiders`, or, with the repo already set up:
+
+```sh
+sudo pacman -S aboard-insiders
+```
+
+pacman offers to replace `aboard` with it. It gets every release, pre-releases included, and moves on to the normal
+release when it's out. A pre-release runs on your real board, and a new version's changes to its data can't be
+undone. To go back to normal releases only, `sudo pacman -S aboard`: you stay on the pre-release until a normal
+release passes it, as pacman won't go back a version. The app's **Get Insiders updates** switch shows which package
+you have; on Arch it's the package that decides.
+
 ## What the script does
 
 The [script](../../packaging/install-arch.sh) is short enough to read first. It:
@@ -17,7 +32,7 @@ The [script](../../packaging/install-arch.sh) is short enough to read first. It:
    `FB7D A6AA C8D1 5679 BE55 1C58 71CE 5664 96A2 6F6B`, then trusts it with `pacman-key --lsign-key`.
 2. Writes the repo to `/etc/pacman.d/aboard.conf` and adds one `Include` line for it to the end of
    `/etc/pacman.conf`.
-3. Runs `pacman -Syu aboard`, with pacman's usual prompts.
+3. Runs `pacman -Syu aboard` (`aboard-insiders` with `--insiders`), with pacman's usual prompts.
 
 Running it again changes nothing. To remove the repo, delete that file and the `Include` line.
 
@@ -45,4 +60,5 @@ SigLevel = Required DatabaseRequired
 Server = https://github.com/AlexSandilands/aboard/releases/download/pacman
 ```
 
-Add `Include = /etc/pacman.d/aboard.conf` to the end of `/etc/pacman.conf`, then run `sudo pacman -Syu aboard`.
+Add `Include = /etc/pacman.d/aboard.conf` to the end of `/etc/pacman.conf`, then run `sudo pacman -Syu aboard` (or
+`aboard-insiders`).

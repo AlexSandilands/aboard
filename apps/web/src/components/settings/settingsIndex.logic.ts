@@ -219,6 +219,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["auto-update", "automatic updates", "background", "tray"],
   ),
   draft(
+    "board.desktop.insiders",
+    "Get Insiders updates",
+    "Also takes pre-releases of the desktop app, to try a version before everyone else gets it.",
+    ["insiders", "pre-release", "prerelease", "beta", "rc", "release candidate", "early access", "channel"],
+  ),
+  draft(
     "board.desktop.release-notes",
     "Release notes",
     "What each version of the desktop app brought, newest first, from the project's GitHub releases.",

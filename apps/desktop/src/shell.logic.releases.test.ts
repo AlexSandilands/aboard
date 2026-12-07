@@ -39,6 +39,29 @@ describe("parseGitHubReleases", () => {
     expect(releases?.map((r) => r.version)).toEqual(["0.8.0"]);
   });
 
+  it("keeps Insiders pre-releases only when asked, in semver order", () => {
+    const answer = [
+      entry("v1.5.0-rc.2", { prerelease: true }),
+      entry("v1.5.0-rc.10", { prerelease: true }),
+      entry("v1.5.0"),
+      entry("v1.4.0"),
+      entry("v1.6.0-beta.1", { prerelease: true }),
+      entry("v1.5.0-rc.0", { prerelease: true }),
+      entry("v1.6.0-rc.1", { draft: true, prerelease: true }),
+    ];
+    expect(parseGitHubReleases(answer)?.map((r) => r.version)).toEqual(["1.5.0", "1.4.0"]);
+    expect(parseGitHubReleases(answer, true)?.map((r) => r.version)).toEqual([
+      "1.5.0",
+      "1.5.0-rc.10",
+      "1.5.0-rc.2",
+      "1.4.0",
+    ]);
+  });
+
+  it("treats an -rc tag as a pre-release even when GitHub doesn't mark it", () => {
+    expect(parseGitHubReleases([entry("v1.5.0-rc.1"), entry("v1.4.0")])?.map((r) => r.version)).toEqual(["1.4.0"]);
+  });
+
   it("skips entries of the wrong shape and names an unnamed release by its tag", () => {
     const releases = parseGitHubReleases([{ tag_name: 3 }, null, entry("v0.8.0", { name: null, body: null })]);
     expect(releases).toEqual([

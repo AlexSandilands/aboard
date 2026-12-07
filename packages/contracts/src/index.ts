@@ -20,6 +20,7 @@ export * from "./prThreads.ts";
 export * from "./runThreads.ts";
 export * from "./planMarkdown.ts";
 export * from "./desktop.ts";
+export * from "./insiders.ts";
 export * from "./handoff.ts";
 export * from "./customHandoffs.ts";
 export * from "./t3Launch.ts";

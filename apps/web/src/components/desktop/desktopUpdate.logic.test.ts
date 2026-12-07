@@ -13,6 +13,8 @@ const base: DesktopUpdateState = {
   checkedAt: null,
   error: null,
   noticeVia: null,
+  insiders: false,
+  insidersFrom: "setting",
 };
 const now = Date.UTC(2026, 10, 8, 12);
 

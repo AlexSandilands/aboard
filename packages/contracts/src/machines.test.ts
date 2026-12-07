@@ -61,6 +61,12 @@ describe("release versions", () => {
     expect(compareReleaseVersions("2.0.0", "1.99.99")).toBe(1);
     expect(compareReleaseVersions("1.5.0-beta.1", "1.5.0")).toBe(-1);
     expect(compareReleaseVersions("1.5.0", "1.5.0-beta.1")).toBe(1);
+    expect(compareReleaseVersions("1.5.0-rc.2", "1.5.0-rc.10")).toBe(-1);
+    expect(compareReleaseVersions("1.5.0-rc.10", "1.5.0-rc.2")).toBe(1);
+    expect(compareReleaseVersions("1.5.0-rc.2", "1.5.0-rc.2")).toBe(0);
+    expect(compareReleaseVersions("1.5.0-rc.2", "1.5.0")).toBe(-1);
+    expect(compareReleaseVersions("1.5.0-rc", "1.5.0-rc.1")).toBe(-1);
+    expect(compareReleaseVersions("1.5.0-beta.1", "1.5.0-rc.1")).toBe(-1);
   });
 
   it("are all an update may name", () => {

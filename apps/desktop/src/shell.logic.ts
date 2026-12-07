@@ -2,6 +2,7 @@ import {
   BRAND,
   GitHubApiRelease,
   Health,
+  INSIDERS_PACKAGE_TYPE,
   splitReleaseNotes,
   type DesktopBadge,
   type DesktopNotification,
@@ -137,26 +138,37 @@ export function linuxAutostartEntry(name: string, exe: string, args: readonly st
 }
 
 /**
- * Release versions are semver (`1.4.2`, see scripts/release-version.ts). The committed `0.0.0` is a build from source,
- * and so is anything else.
+ * Release versions are semver: `1.4.2`, or an Insiders pre-release `1.5.0-rc.1` (see scripts/release-version.ts). The
+ * committed `0.0.0` is a build from source, and so is anything else.
  */
-const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.([1-9]\d*))?$/;
 
+/** Major, minor, patch and rc number; a release counts as rc Infinity, since it comes after its own rcs. */
 function releaseParts(version: string): number[] | null {
-  const parts = RELEASE_VERSION.exec(version)?.slice(1).map(Number);
-  return parts?.some((part) => part > 0) ? parts : null;
+  const match = RELEASE_VERSION.exec(version);
+  if (!match) return null;
+  const parts = match.slice(1, 4).map(Number);
+  return parts.some((part) => part > 0) ? [...parts, match[4] ? Number(match[4]) : Infinity] : null;
 }
 
 export function isReleaseVersion(version: string): boolean {
   return releaseParts(version) !== null;
 }
 
-/** Whether `candidate` is a later release than `current`. Anything that isn't a release version never is. */
+/** An Insiders pre-release (`1.5.0-rc.1`), which only an install with Insiders on is offered. */
+export function isPrereleaseVersion(version: string): boolean {
+  return isReleaseVersion(version) && version.includes("-");
+}
+
+/**
+ * Whether `candidate` is a later release than `current`, as semver orders them: `1.5.0-rc.2` after `1.5.0-rc.1`, and
+ * `1.5.0` after both. Anything that isn't a release version never is.
+ */
 export function isNewerVersion(candidate: string, current: string): boolean {
   const a = releaseParts(candidate);
   const b = releaseParts(current);
   if (!a || !b) return false;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     if (a[i] !== b[i]) return a[i]! > b[i]!;
   }
   return false;
@@ -191,7 +203,22 @@ export function updateMode(env: UpdateEnvironment): { mode: DesktopUpdateMode; r
  * /opt/<id> on a system with pacman: `pacmanInstall`) update with pacman.
  */
 export function noticeVia(packageType: string | null, pacmanInstall: boolean): "pacman" | "download" {
-  return packageType === null && pacmanInstall ? "pacman" : "download";
+  return (packageType === null || packageType === INSIDERS_PACKAGE_TYPE) && pacmanInstall ? "pacman" : "download";
+}
+
+/**
+ * Whether this install takes Insiders pre-releases, and what decides it. pacman serves what the installed package is,
+ * so there the package decides (`<name>-insiders` marks itself in `resources/package-type`) and the switch can't;
+ * everywhere else it is the user's switch.
+ */
+export function insidersChoice(
+  via: "pacman" | "download" | null,
+  packageType: string | null,
+  setting: boolean,
+): { insiders: boolean; from: "setting" | "package" } {
+  return via === "pacman"
+    ? { insiders: packageType === INSIDERS_PACKAGE_TYPE, from: "package" }
+    : { insiders: setting, from: "setting" };
 }
 
 export function initialUpdateState(
@@ -199,6 +226,7 @@ export function initialUpdateState(
   currentVersion: string,
   autoCheck: boolean,
   via: "pacman" | "download" | null,
+  insiders: { insiders: boolean; from: "setting" | "package" } = { insiders: false, from: "setting" },
 ): DesktopUpdateState {
   return {
     mode: mode.mode,
@@ -211,6 +239,8 @@ export function initialUpdateState(
     checkedAt: null,
     error: null,
     noticeVia: mode.mode === "notice-only" ? via : null,
+    insiders: insiders.insiders,
+    insidersFrom: insiders.from,
   };
 }
 
@@ -223,16 +253,34 @@ export type UpdateEvent =
   | { type: "error"; message: string; at: number }
   | { type: "installing" }
   | { type: "install-failed"; message: string }
-  | { type: "auto-check"; enabled: boolean };
+  | { type: "auto-check"; enabled: boolean }
+  | { type: "insiders"; enabled: boolean };
 
 /** Statuses a check can't change: a download under way or done, or an install. */
 const BUSY = new Set(["downloading", "ready", "installing"]);
 
 /** The update state after an event from the updater (or the notice-only check, or the user). */
 export function reduceUpdate(state: DesktopUpdateState, event: UpdateEvent): DesktopUpdateState {
+  // A pre-release reaches only an install with Insiders on: one found or downloaded after it was turned off is dropped.
+  if (
+    (event.type === "found" || event.type === "downloaded") &&
+    !state.insiders &&
+    isPrereleaseVersion(event.version)
+  ) {
+    return state;
+  }
   switch (event.type) {
     case "auto-check":
       return { ...state, autoCheck: event.enabled };
+    case "insiders": {
+      const next = { ...state, insiders: event.enabled };
+      // Turning it off takes back a pre-release on offer, downloading or downloaded, so it never installs; the
+      // version that runs stays, as nothing goes back a version.
+      const offered = state.status === "available" || state.status === "downloading" || state.status === "ready";
+      return !event.enabled && offered && state.version !== null && isPrereleaseVersion(state.version)
+        ? { ...next, status: "idle", version: null, percent: null, error: null }
+        : next;
+    }
     case "checking":
       // A version a notice-only install already knows of stays on show while it checks again.
       return BUSY.has(state.status) || state.status === "available"
@@ -305,23 +353,45 @@ export function latestFeedUrl(repo: GitHubRepository): string {
 }
 
 /**
+ * The folder a release's files download from. With Insiders on, the updater reads its feed (`latest.yml`,
+ * `latest-linux.yml`) from here as a generic feed: electron-updater's GitHub feed with pre-releases never offers an
+ * install on `-rc.N` the release that follows it.
+ */
+export function releaseDownloadUrl(repo: GitHubRepository, version: string): string {
+  return `https://github.com/${repo.owner}/${repo.repo}/releases/download/v${version}`;
+}
+
+function appUpdateField(appUpdateYml: string, key: string): string | null {
+  return new RegExp(`^${key}:\\s*['"]?([^'"\\s]+)['"]?\\s*$`, "m").exec(appUpdateYml)?.[1] ?? null;
+}
+
+/**
  * The Linux feed named by the app's `resources/app-update.yml`, the file electron-updater reads too, so both kinds of
  * install follow the same source: a `github` provider's latest release, or a `generic` provider's folder (a test
  * build's local feed). Null when the file is missing or names neither, and the caller falls back to BRAND's repo.
  */
 export function noticeFeedUrl(appUpdateYml: string | null): string | null {
   if (!appUpdateYml) return null;
-  const field = (key: string) =>
-    new RegExp(`^${key}:\\s*['"]?([^'"\\s]+)['"]?\\s*$`, "m").exec(appUpdateYml)?.[1] ?? null;
-  const provider = field("provider");
-  if (provider === "github") {
-    const owner = field("owner");
-    const repo = field("repo");
-    return owner && repo ? latestFeedUrl({ owner, repo }) : null;
+  const repo = appUpdateRepo(appUpdateYml, null);
+  if (repo) return latestFeedUrl(repo);
+  const url = appUpdateField(appUpdateYml, "url");
+  if (appUpdateField(appUpdateYml, "provider") === "generic" && url && /^https?:\/\//.test(url)) {
+    return `${url.replace(/\/+$/, "")}/latest-linux.yml`;
   }
-  const url = field("url");
-  if (provider === "generic" && url && /^https?:\/\//.test(url)) return `${url.replace(/\/+$/, "")}/latest-linux.yml`;
   return null;
+}
+
+/**
+ * The GitHub repo `resources/app-update.yml` reads releases from, where Insiders looks for pre-releases; `fallback`
+ * (BRAND's) when the file is missing. Null for a `generic` feed (a test build's local folder, which has no
+ * pre-releases to look for) or a file naming neither.
+ */
+export function appUpdateRepo(appUpdateYml: string | null, fallback: GitHubRepository | null): GitHubRepository | null {
+  if (!appUpdateYml) return fallback;
+  if (appUpdateField(appUpdateYml, "provider") !== "github") return null;
+  const owner = appUpdateField(appUpdateYml, "owner");
+  const repo = appUpdateField(appUpdateYml, "repo");
+  return owner && repo ? { owner, repo } : null;
 }
 
 export type UpdateMenuIcon = "search" | "download" | "rocket" | "external-link";
@@ -377,11 +447,12 @@ function byVersionDesc(a: DesktopRelease, b: DesktopRelease): number {
 }
 
 /**
- * The published releases in a GitHub API response, newest first. Drafts and prereleases are dropped, and so is any tag
- * that isn't `v<semver>`: the rolling `pacman` release (docs/features/releases.md) and anything hand-made. An entry
- * that doesn't fit the shape is skipped, not fatal; a response that isn't a list is null.
+ * The published releases in a GitHub API response, newest first. Drafts are dropped, and so is any tag that isn't
+ * `v<semver>` or `v<semver>-rc.N`: the rolling `pacman` release (docs/features/releases.md) and anything hand-made.
+ * Insiders pre-releases (a `-rc.N` tag, or a release GitHub marks as a pre-release) are kept only with `insiders`. An
+ * entry that doesn't fit the shape is skipped, not fatal; a response that isn't a list is null.
  */
-export function parseGitHubReleases(value: unknown): DesktopRelease[] | null {
+export function parseGitHubReleases(value: unknown, insiders = false): DesktopRelease[] | null {
   if (!Array.isArray(value)) return null;
   const releases: DesktopRelease[] = [];
   const seen = new Set<string>();
@@ -389,9 +460,10 @@ export function parseGitHubReleases(value: unknown): DesktopRelease[] | null {
     const parsed = GitHubApiRelease.safeParse(entry);
     if (!parsed.success) continue;
     const release = parsed.data;
-    if (release.draft || release.prerelease) continue;
-    const version = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1];
+    if (release.draft) continue;
+    const version = /^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/.exec(release.tag_name)?.[1];
     if (!version || !isReleaseVersion(version) || seen.has(version)) continue;
+    if ((release.prerelease || isPrereleaseVersion(version)) && !insiders) continue;
     seen.add(version);
     const { highlights, details } = splitReleaseNotes(release.body);
     releases.push({

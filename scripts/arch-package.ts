@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { BRAND } from "../packages/contracts/src/brand.ts";
+import { INSIDERS_PACKAGE_TYPE, INSIDERS_PKGNAME } from "../packages/contracts/src/insiders.ts";
 import { pacmanVersion } from "./release-version.ts";
 
 /** The package's name, and what it needs to know about one release. */
@@ -23,16 +24,10 @@ export interface ArchRelease {
 
 /**
  * The pacman repo's package takes the app's own name; the AUR's takes `-bin`, as AUR packages of builds do. The
- * pacman repo's `-insiders` package gets every release, Insiders pre-releases included.
+ * pacman repo's `-insiders` package gets every release, Insiders pre-releases included, and writes
+ * `INSIDERS_PACKAGE_TYPE` into the app's `resources/package-type` so the app knows.
  */
-export const INSIDERS_PKGNAME = `${BRAND.id}-insiders`;
 export const PKGNAMES = [BRAND.id, `${BRAND.id}-bin`, INSIDERS_PKGNAME];
-
-/**
- * What the insiders package writes to the app's `resources/package-type`, which the app reads to know its updates
- * come from that package: pacman, with pre-releases. The other packages write none, as the tarball has none.
- */
-export const INSIDERS_PACKAGE_TYPE = "pacman-insiders";
 
 /**
  * The runtime libraries the bundled Electron links against: the set electron-builder's .deb depends on, plus

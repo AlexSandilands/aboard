@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { INSIDERS_PKGNAME } from "./arch-package.ts";
+import { INSIDERS_PKGNAME } from "../packages/contracts/src/insiders.ts";
 
 // The installer is a file Arch users download by itself, so it can't read the product name or the GitHub repo from
 // package.json the way the rest of the code does. This holds its copies to package.json instead.

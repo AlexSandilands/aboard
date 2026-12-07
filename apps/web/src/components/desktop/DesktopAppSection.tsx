@@ -1,3 +1,4 @@
+import { INSIDERS_PKGNAME, BRAND, type DesktopUpdateState } from "@repo/contracts";
 import { ExternalLinkIcon, RotateCwIcon, ScrollTextIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -40,6 +41,11 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
           <>
             Version{" "}
             <span className="ms-1 font-mono text-xs font-normal text-muted-foreground">v{state.currentVersion}</span>
+            {state.currentVersion.includes("-") ? (
+              <Badge variant="info" size="sm" className="ms-2 align-middle">
+                Pre-release
+              </Badge>
+            ) : null}
           </>
         }
         description={
@@ -111,6 +117,21 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
           />
         }
       />
+      {update.setInsiders ? (
+        <SettingsRow
+          id="board.desktop.insiders"
+          title="Get Insiders updates"
+          description={insidersDescription(state)}
+          control={
+            <Switch
+              aria-label="Get Insiders updates"
+              checked={state.insiders}
+              disabled={off || state.insidersFrom === "package"}
+              onCheckedChange={update.setInsiders}
+            />
+          }
+        />
+      ) : null}
       {notes ? (
         <>
           <SettingsRow
@@ -140,4 +161,16 @@ function DesktopAppRows({ update, notes }: { update: DesktopUpdate; notes: Relea
       ) : null}
     </SettingsSection>
   );
+}
+
+/** What the Insiders switch does here, and what it costs: a pre-release runs on the real board's data. */
+function insidersDescription(state: DesktopUpdateState): string {
+  const risk =
+    "They run on your real board, and a new version's changes to its data can't be undone, so turning this off keeps you on a pre-release until a normal release passes it.";
+  if (state.insidersFrom === "package") {
+    return state.insiders
+      ? `Pre-releases come through pacman with the ${INSIDERS_PKGNAME} package. For normal releases only: sudo pacman -S ${BRAND.id}. ${risk}`
+      : `pacman decides: the ${BRAND.id} package gets normal releases only. For pre-releases too: sudo pacman -S ${INSIDERS_PKGNAME}. ${risk}`;
+  }
+  return `Also takes pre-releases (like 1.5.0-rc.1), to try a version before everyone else. ${risk}`;
 }
