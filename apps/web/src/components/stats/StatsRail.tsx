@@ -2,6 +2,7 @@ import type { StatsResponse } from "@repo/contracts";
 import {
   BotIcon,
   CoinsIcon,
+  GaugeIcon,
   GitMergeIcon,
   GitPullRequestIcon,
   type LucideIcon,
@@ -35,6 +36,7 @@ import {
 import { StatsSearch } from "./StatsSearch";
 
 const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
+  "stats.limits": GaugeIcon,
   "stats.throughput": TrendingUpIcon,
   "stats.tokens": CoinsIcon,
   "stats.models": ScaleIcon,
@@ -57,17 +59,20 @@ const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
  */
 export function StatsRail({
   data,
+  planLimits,
   active,
   onJump,
 }: {
   data: StatsResponse | undefined;
+  /** Whether the page shows Plan limits, which is on the page whether or not the stats have charts. */
+  planLimits: boolean;
   /** The section or card being read, or just picked. */
   active: string | null;
   onJump: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const charted = hasStatsCharts(data);
-  const activeSection = charted && active ? (statsSectionOf(active)?.id ?? null) : null;
+  const activeSection = active && (charted || active === "stats.limits") ? (statsSectionOf(active)?.id ?? null) : null;
 
   // The list is taller than a short window: keep the part being read in view. The card when it is shown, else (in the
   // icon rail, or on a section's tiles) its section.
@@ -96,18 +101,25 @@ export function StatsRail({
           expanded && "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10",
         )}
       >
-        <StatsSearch data={data} disabled={!charted} onJump={onJump} expanded={expanded} onExpandedChange={setExpanded}>
+        <StatsSearch
+          data={data}
+          planLimits={planLimits}
+          disabled={!charted}
+          onJump={onJump}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+        >
           <SidebarContent className="overflow-x-hidden">
             <SidebarGroup>
               <SidebarMenu ref={listRef}>
-                {visibleStatsSections(data).map((section) => {
+                {visibleStatsSections(data, { planLimits }).map((section) => {
                   const Icon = SECTION_ICONS[section.id];
                   const here = section.id === activeSection;
                   const cards = visibleStatsCards(section, data);
                   return (
                     <SidebarMenuItem key={section.id}>
                       <SidebarMenuButton
-                        disabled={!charted}
+                        disabled={!charted && section.id !== "stats.limits"}
                         isActive={here && active === section.id}
                         // Only the item being read is current; `data-here` also marks the section around a lit card.
                         aria-current={here && active === section.id ? "location" : undefined}

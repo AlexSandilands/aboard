@@ -1,9 +1,10 @@
 import { tmpdir } from "node:os";
 import {
   AGENT_HARNESSES,
-  AgentHarness,
+  type AgentHarness,
   assertNever,
   harnessCliSetting,
+  limitProviders,
   PROVIDER_LIMITS_CACHE_MS,
   PROVIDER_LIMITS_REFRESH_MS,
   type AppSettings,
@@ -419,10 +420,7 @@ export function createProviderLimits(deps: {
   return {
     async read({ refresh = false } = {}) {
       const settings = deps.services().settings.get();
-      const enabled = settings.providers.flatMap((p) => {
-        const harness = AgentHarness.safeParse(p.id);
-        return p.enabled && harness.success ? [harness.data] : [];
-      });
+      const enabled = limitProviders(settings);
       const refreshing = refresh && now() - lastRefresh >= PROVIDER_LIMITS_REFRESH_MS;
       if (refreshing) lastRefresh = now();
       const providers = demo

@@ -1,6 +1,8 @@
 import {
   automationTitleOf,
   AGENT_HARNESSES,
+  limitProviders,
+  type AppSettings,
   formatProjectScope,
   parseProjectScope,
   STATS_PERIODS,
@@ -20,7 +22,7 @@ import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox"
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
-import { useAutopilotOverview, useBoard, useStats } from "~/state/queries";
+import { useAutopilotOverview, useBoard, useSettingsSelect, useStats } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { priceSourceText } from "~/components/task/usage.logic";
 import type { StatsMachineRow } from "@repo/contracts";
@@ -41,6 +43,7 @@ import {
 } from "./stats.logic";
 import { CostBarCell } from "./CostBarCell";
 import { ModelsTable } from "./ModelsTable";
+import { PlanLimitsSection } from "./PlanLimitsSection";
 import { SortedBars } from "./SortedBars";
 import {
   hasStatsCharts,
@@ -58,6 +61,10 @@ import { WeeklyBars } from "./WeeklyBars";
 /** Frames (about 60 a second) to wait for a URL hash's target to render. */
 const HASH_TRIES = 120;
 
+const NO_PROVIDERS: ReadonlyArray<never> = [];
+// Outside the component so the settings query's selector is stable; structural sharing keeps the list's identity.
+const selectLimitProviders = (settings: AppSettings) => limitProviders(settings);
+
 const EMPTY: StatsSeries = {
   unit: "count",
   values: [],
@@ -74,6 +81,7 @@ export function StatsPage() {
   // As written in the URL: an id of a project that is gone stays, so the API answers 404 and the page says so.
   const projectIds = useMemo(() => parseProjectScope(search.project), [search.project]);
   const stats = useStats(weeks, projectIds);
+  const limitHarnesses = useSettingsSelect(selectLimitProviders) ?? NO_PROVIDERS;
   const projects = useBoard().data?.projects ?? [];
   const chosen = projects.filter((project) => projectIds.includes(project.id));
   // A project that was deleted or archived since the link was made: the API says 404, so say so and offer the whole board.
@@ -107,6 +115,7 @@ export function StatsPage() {
     <AppRouteModal label="Stats" onClosed={leave}>
       <StatsBody
         data={stats.data}
+        planLimits={limitHarnesses.length > 0}
         onJumped={setHash}
         header={
           // On a phone the controls take a row of their own under the title and the close button.
@@ -159,6 +168,7 @@ export function StatsPage() {
           </header>
         }
       >
+        {limitHarnesses.length > 0 ? <PlanLimitsSection providers={limitHarnesses} /> : null}
         {unknownProject ? (
           <p className="text-sm text-muted-foreground">
             A project in this selection isn't on the board any more.{" "}
@@ -201,11 +211,14 @@ export function StatsPage() {
  */
 function StatsBody({
   data,
+  planLimits,
   onJumped,
   header,
   children,
 }: {
   data: StatsResponse | undefined;
+  /** Whether the page shows Plan limits, for the rail to list it. */
+  planLimits: boolean;
   header: ReactNode;
   /** After a pick has scrolled the page, with the section or card's id. */
   onJumped: (id: string) => void;
@@ -276,7 +289,7 @@ function StatsBody({
 
   return (
     <div className="relative flex min-h-0 flex-1">
-      <StatsRail data={data} active={active} onJump={jump} />
+      <StatsRail data={data} planLimits={planLimits} active={active} onJump={jump} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {header}
         <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto">

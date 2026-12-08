@@ -238,7 +238,8 @@ passes the bucket kind to the charts through `BucketKindContext`, and the tiles 
 and refetches when the window regains focus and when the period or projects change (a new query key). While a new key
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
-The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
+The sections, in page order, are Plan limits (only with a provider enabled; not a chart of the period, see
+[plan-limits.md](plan-limits.md#the-section)), Throughput (with the period's finished tasks by label and by suggested model tier),
 Tokens & cost, Models ([The Models section](#the-models-section)), Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Autopilot,
 Machines (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
@@ -262,9 +263,10 @@ section. Scroll-spy (the shared `useScrollSpy`, see [board-layout.md](board-layo
 sections and cards (`data-stats-nav`) and lights the one being read: a section while its tiles are in view, then each
 card. A pick is lit at once and the spy waits until the scroll comes to rest. The rail keeps the lit item in view.
 
-The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Runs by automation
-only when some automation ran, and Machines only when `machines` has rows (so not while the stats load). While
-the stats load, on an error, or when nothing happened, it lists only the sections, disabled.
+The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Plan limits only when
+a provider is enabled, Runs by automation only when some automation ran, and Machines only when `machines` has rows (so
+not while the stats load). While the stats load, on an error, or when nothing happened, it lists only the sections,
+disabled, except Plan limits, which is on the page regardless.
 
 A search box tops the rail, as in Settings (`StatsSearch`, without Settings' Ask row): typing lists the sections and
 drawn cards whose label matches, or whose section does (`searchStatsNav`), with the section beneath each; arrows move,

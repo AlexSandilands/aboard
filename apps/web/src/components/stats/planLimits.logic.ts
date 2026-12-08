@@ -1,0 +1,101 @@
+import type { LimitWindow, ProviderLimits } from "@repo/contracts";
+
+// The Plan limits section's wording and order (docs/features/plan-limits.md#the-section). The server sends windows in
+// their order (by model group, then 5-hour, weekly, monthly); these keep it.
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How close a window is to its limit: amber from 75% used, red from 90%. */
+export type LimitTone = "ok" | "warning" | "error";
+
+export function limitTone(usedPercent: number): LimitTone {
+  if (usedPercent >= 90) return "error";
+  if (usedPercent >= 75) return "warning";
+  return "ok";
+}
+
+/** "34%". A sliver shows as "<1%" rather than 0, and only a window that is all used says 100%. */
+export function formatUsedPercent(usedPercent: number): string {
+  if (usedPercent <= 0) return "0%";
+  if (usedPercent < 1) return "<1%";
+  return `${usedPercent >= 100 ? 100 : Math.min(Math.round(usedPercent), 99)}%`;
+}
+
+/**
+ * When a window starts over: "resets in 2h 41m" within two days, "resets Fri 9:50" within a week, "resets Jan 1" after
+ * that. A window with no reset time hasn't started (nothing used in it yet), and one whose time has passed is about to.
+ */
+export function formatReset(resetsAt: string | null, now: Date, locale?: string): string {
+  if (resetsAt === null) return "not started";
+  const at = new Date(resetsAt);
+  const ms = at.getTime() - now.getTime();
+  if (ms <= 0) return "resets now";
+  if (ms < 2 * DAY) {
+    const total = Math.max(1, Math.round(ms / MINUTE));
+    const days = Math.floor(total / (24 * 60));
+    const hours = Math.floor((total % (24 * 60)) / 60);
+    const minutes = total % 60;
+    const parts = [days ? `${days}d` : "", hours ? `${hours}h` : "", minutes ? `${minutes}m` : ""];
+    return `resets in ${parts.filter(Boolean).join(" ")}`;
+  }
+  if (ms < 7 * DAY) {
+    const day = at.toLocaleDateString(locale, { weekday: "short" });
+    return `resets ${day} ${at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+  }
+  return `resets ${at.toLocaleDateString(locale, { month: "short", day: "numeric" })}`;
+}
+
+/**
+ * What a window's row says after its %: its note ("$12.40 of $50.00") and its reset. With no reset time, a window
+ * with nothing used hasn't started; one already in use is a window the CLI gives no reset for (extra usage), so it says
+ * nothing about one.
+ */
+export function windowDetail(window: LimitWindow, now: Date, locale?: string): string {
+  const reset = window.resetsAt === null && window.usedPercent > 0 ? null : formatReset(window.resetsAt, now, locale);
+  return [window.note, reset].filter(Boolean).join(" · ");
+}
+
+/** A window's name in a provider's one-line summary, with its model group when it has one. */
+export function windowName(window: Pick<LimitWindow, "label" | "group">): string {
+  return window.group ? `${window.group} · ${window.label}` : window.label;
+}
+
+/** The window nearest its limit, which a provider's row shows; on a tie the first, so the shorter window. */
+export function tightestWindow(windows: ReadonlyArray<LimitWindow>): LimitWindow | null {
+  let tightest: LimitWindow | null = null;
+  for (const window of windows) if (!tightest || window.usedPercent > tightest.usedPercent) tightest = window;
+  return tightest;
+}
+
+/** The windows by model group, groups in the order they first appear; a provider with no groups is one null group. */
+export function windowGroups(
+  windows: ReadonlyArray<LimitWindow>,
+): Array<{ group: string | null; windows: LimitWindow[] }> {
+  const groups: Array<{ group: string | null; windows: LimitWindow[] }> = [];
+  for (const window of windows) {
+    const found = groups.find((g) => g.group === window.group);
+    if (found) found.windows.push(window);
+    else groups.push({ group: window.group, windows: [window] });
+  }
+  return groups;
+}
+
+/** Whether a provider's row opens: only a read provider with more than its one-line summary to show. */
+export const canExpand = (limits: ProviderLimits): boolean => limits.status === "ok" && limits.windows.length > 1;
+
+/** The oldest read among the providers, which "Checked … ago" describes; null when there are none. */
+export function oldestCheck(providers: ReadonlyArray<Pick<ProviderLimits, "checkedAt">>): string | null {
+  let oldest: string | null = null;
+  for (const { checkedAt } of providers) if (oldest === null || checkedAt < oldest) oldest = checkedAt;
+  return oldest;
+}
+
+/** "Checked just now", "Checked 3 min ago", "Checked 2 h ago". */
+export function checkedAgo(checkedAt: string, now: Date): string {
+  const ms = now.getTime() - new Date(checkedAt).getTime();
+  if (ms < MINUTE) return "Checked just now";
+  if (ms < HOUR) return `Checked ${Math.floor(ms / MINUTE)} min ago`;
+  return `Checked ${Math.floor(ms / HOUR)} h ago`;
+}

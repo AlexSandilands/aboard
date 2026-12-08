@@ -56,3 +56,15 @@ export type ProviderLimitsResponse = z.infer<typeof ProviderLimitsResponse>;
 export const PROVIDER_LIMITS_CACHE_MS = 5 * 60_000;
 /** Refresh reads again at most this often. */
 export const PROVIDER_LIMITS_REFRESH_MS = 60_000;
+
+/**
+ * The providers whose limits are read: every agent CLI switched on in Settings → Agents → Providers, in that order.
+ * The server reads these and the Stats page lists them, so the two agree on what a section with nothing enabled is.
+ */
+export const limitProviders = (settings: {
+  providers: ReadonlyArray<{ id: string; enabled: boolean }>;
+}): AgentHarness[] =>
+  settings.providers.flatMap((p) => {
+    const harness = AgentHarness.safeParse(p.id);
+    return p.enabled && harness.success ? [harness.data] : [];
+  });
