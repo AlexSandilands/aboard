@@ -43,7 +43,9 @@ sum as `run_output` under the run's model, else the model `session/new` reports 
 on Gemini and Claude alike; any it reports count as 5-minute writes. agy names a model with its thinking level
 (`gemini-4-neon-high`), which prices at its base model's entry. Runs carry no cost of their own, so theirs is estimated.
 A run that ends by timing out or being stopped has no outcome to carry the sum, so its tokens aren't counted: Claude
-Code's and Codex's are found again in their transcripts, but ACP's usage is Antigravity's only record.
+Code's and Codex's are found again in their transcripts, but ACP's usage is Antigravity's only record. An edit run
+links its conversation to the task ([ACP edits](autopilot.md#acp-edits)), and its usage is stored under that session id,
+so the linked session shows the run's tokens rather than "not tracked"; an edit's re-prompts after a refusal count too.
 
 An Antigravity session linked by hand (the interactive CLI) is still not read: its only record is agy's undocumented
 protobuf files, so the board has no reader for it (`readerFor` returns null) and the session shows "not tracked". Any

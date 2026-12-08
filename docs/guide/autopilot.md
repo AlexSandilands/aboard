@@ -297,15 +297,18 @@ untrusted check items (the board serves those their tools), PR review and GitHub
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
 for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity
-runs all of them with no warning: edits as before, and everything else in a conversation where it asks the board
-before each file it reads and each tool it calls, and the board allows only reads inside the run's folder and the
-run's own tools. Those conversations can't be reopened afterwards, and the run says so. Codex and Antigravity have no budget and report no
+runs all of them with no warning, each in a conversation where it asks the board before each tool call. A run that
+only reads is allowed reads inside the run's folder and the run's own tools, and its conversation can't be reopened
+afterwards (the run says so). An edit works in its worktree with your own Antigravity skills and servers, and the board
+refuses merging, pushing past its push guard and MCP tools the run wasn't given; its conversation is linked on the task,
+and Open in terminal reopens it. So that it asks before every call, an edit reads its settings from a `-headless`
+folder the board keeps in `~/.gemini/antigravity-cli/`, not from your own. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
 Headless agents can't force-push, delete a branch or push to the default branch: their worktree's `pre-push` hook
-refuses it, whatever the CLI (your repository's own hooks still run). Claude Code is also refused
-`gh pr merge`; Codex and Antigravity are only told not to merge. A worktree is removed
+refuses it, whatever the CLI (your repository's own hooks still run). Claude Code and Antigravity are also refused
+`gh pr merge`; Codex is only told not to merge. A worktree is removed
 once the task's PR merges, or after **Worktree retention** days (7 by default). One with uncommitted changes is
 kept.
 
