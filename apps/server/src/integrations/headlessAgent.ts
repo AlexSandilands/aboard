@@ -389,6 +389,11 @@ export interface DriverRunJob {
   /** Present when the job asked for board-served run tools (`/mcp/run`), minted by the executor for this run. */
   runTools?: MintedRunTools;
   /**
+   * The board that started the run, for a run that keeps the user's MCP servers (`ownMcp`): its MCP endpoint and API
+   * token, which a conversation driver hands its agent under the board's name, in place of the user's registration.
+   */
+  boardMcp?: { url: string; token: string | null };
+  /**
    * Mints the token a conversation driver's lockdown hook asks `/mcp/run/hook` with, answering by `slice`, and that
    * endpoint's URL. The driver revokes it when the run ends. Absent where the board's run tools aren't.
    */
@@ -417,26 +422,16 @@ export interface HeadlessDriver {
    * run that has one, and a reason refuses the run, so it never starts on whatever the user's registration names.
    */
   ownMcpRefusal?: (ctx: { input: AgentArgsInput; userHome: string }) => Promise<string | null>;
-  /**
-   * The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes: in strict form
-   * (strictSchema, for a CLI that only takes that) or as the run gave it.
-   */
-  schemaFile?: "strict" | "as-is";
+  /** The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes in strict form. */
+  schemaFile?: "strict";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */
   args?(input: AgentArgsInput): string[];
-  /** What the CLI reads on stdin for the prompt (driverStdin), for one that doesn't take it as plain text. */
-  stdin?(prompt: string): string;
   /** The run's outcome; with the run's output schema, its structured output is checked for and read. */
   parse?(stdout: string, outputSchema?: object | null): AgentOutcome;
   /** The session id a stdout line reports, for a CLI that picks its own. */
   sessionIdOf?(line: string): string | null;
   /** Optional: run the job directly instead of going through `withDriverArgs` + `runAgent` + `parse`. */
   run?(job: DriverRunJob): Promise<AgentOutcome>;
-  /**
-   * Whether `run` takes this job; without it, `run` takes every job. A driver with both (Antigravity: print mode for an
-   * edit, a conversation otherwise) runs the rest through `args` and `parse`.
-   */
-  runs?(input: AgentArgsInput): boolean;
   /**
    * Tools the board serves a job that `run` takes, in place of the CLI's own: the run's folder (`workspace`: listing,
    * searching, git history, for a read-only run of a CLI whose shell is refused) and its answer (`result`: the result

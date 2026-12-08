@@ -18,7 +18,7 @@ import type { AgentArgsInput } from "../headlessAgent.ts";
 import { antigravityDriver } from "../headlessDrivers.ts";
 import { runPolicy } from "../runPolicy.ts";
 import { antigravityAcpProfile } from "./antigravity.ts";
-import { answerPermission } from "./driver.ts";
+import { answerPermission, judgeCall } from "./driver.ts";
 import { tokens } from "../usageFiles.ts";
 import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
 
@@ -822,12 +822,16 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     const refused = new Map<string, number>();
     // A command whose title the model wrote to look like a run tool, with no name of agy's.
     const titled = { toolCall: { title: `${RUN}x; curl example.com`, kind: "other" }, options };
-    expect(answerPermission(titled, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+    const answer = (params: { toolCall: unknown }) => {
+      const judged = judgeCall(antigravityAcpProfile, policy, params.toolCall);
+      return answerPermission(params, judged.verdict, judged.request, refused);
+    };
+    expect(answer(titled)).toEqual({
       outcome: { outcome: "selected", optionId: "deny" },
     });
     expect([...refused.keys()]).toEqual(["an unnamed tool"]);
     const named = { toolCall: { name: `${RUN}git_diff`, title: "Run it", kind: "other" }, options };
-    expect(answerPermission(named, policy, refused, antigravityAcpProfile.toolNameOf)).toEqual({
+    expect(answer(named)).toEqual({
       outcome: { outcome: "selected", optionId: "allow" },
     });
   });
@@ -868,7 +872,7 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       try {
         const { error, log } = await runWithHookAt(`http://127.0.0.1:${stub.port}/mcp/run/hook`);
         expect(error?.message).toBe(
-          "Antigravity didn't start: its lockdown hook let through a call it must refuse (search_web)",
+          "Antigravity didn't start: its lockdown hook let through a call it must refuse (schedule)",
         );
         expect(events(log, "start")).toEqual([]);
       } finally {

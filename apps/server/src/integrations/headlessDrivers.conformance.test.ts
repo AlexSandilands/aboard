@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,7 +11,13 @@ import {
 } from "@repo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { fakeAcpEnv, startRunToolsServer, writeFakeAcpAgent, type FakeAcpPlan } from "../test/fakeAcpAgent.ts";
+import {
+  FAKE_SESSION_ID,
+  fakeAcpEnv,
+  startRunToolsServer,
+  writeFakeAcpAgent,
+  type FakeAcpPlan,
+} from "../test/fakeAcpAgent.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import type { AgentArgsInput, HeadlessDriver } from "./headlessAgent.ts";
 import { HEADLESS_DRIVERS, headlessDriverFor } from "./headlessDrivers.ts";
@@ -20,8 +26,8 @@ import { runStructured } from "./structuredRun.ts";
 
 // Outcome-level conformance suite for every headless driver in HEADLESS_DRIVERS.
 // Runs real fake CLI processes through the headless executor seam (never mocks `runAgent` and never asserts argv,
-// which per-driver tests already pin), and any future provider has to pass it. A driver that also runs some jobs as a
-// conversation (Antigravity over ACP) passes it on that path too, against a fake ACP agent and a real run endpoint.
+// which per-driver tests already pin), and any future provider has to pass it. A driver that runs its jobs as a
+// conversation (Antigravity over ACP) passes the same outcomes against a fake ACP agent and a real run endpoint.
 
 const SESSION_ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
 const BAD_MODEL = "nonexistent-conformance-model";
@@ -174,59 +180,11 @@ if (scenario === "hang") {
       );
       break;
   }
-} else if (harness === "antigravity") {
-  switch (scenario) {
-    case "ok":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "done" } },
-      );
-      break;
-    case "structured-valid":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "", structured_output: { answer: "ok" } } },
-      );
-      break;
-    case "structured-invalid-json":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "not json" } },
-      );
-      break;
-    case "structured-wrong-shape":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "", structured_output: { answer: 42 } } },
-      );
-      break;
-    case "structured-missing":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "plain text only" } },
-      );
-      break;
-    case "structured-duplicate":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "", structured_output: { answer: "first" } } },
-        { event: "result", result: { conversation_id: sessionId, status: "SUCCESS", response: "", structured_output: { answer: "second" } } },
-      );
-      break;
-    case "early-exit-partial":
-      emit({ event: "init", conversation_id: sessionId });
-      break;
-    case "bad-model":
-      emit(
-        { event: "init", conversation_id: sessionId },
-        { event: "result", result: { conversation_id: sessionId, status: "ERROR", error: "Unknown model: " + badModel } },
-      );
-      break;
-  }
 }
 `;
 
-const MATRIX: readonly AgentHarness[] = ["claude-code", "codex", "copilot-cli", "antigravity"];
+/** The one-shot CLI drivers (argv and a stdout parser). */
+const MATRIX: readonly AgentHarness[] = ["claude-code", "codex", "copilot-cli"];
 
 const NEEDS_TO_CHECK: readonly Exclude<OperationNeed, "edit">[] = [
   "outputSchema",
@@ -274,12 +232,12 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
     });
   });
 
-  it("covers every registered driver in HEADLESS_DRIVERS", () => {
+  it("covers every registered driver in HEADLESS_DRIVERS, here or in the conversation suite", () => {
     const registered = (Object.entries(HEADLESS_DRIVERS) as Array<[AgentHarness, HeadlessDriver | null]>)
       .filter(([, driver]) => driver !== null)
       .map(([harness]) => harness)
       .sort();
-    expect([...MATRIX].sort()).toEqual(registered);
+    expect([...MATRIX, ...CONVERSATION_MATRIX].sort()).toEqual(registered);
   });
 
   describe.each(MATRIX)("%s", (harness) => {
@@ -449,25 +407,20 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       }));
       expect(results).toEqual(missing.map((need) => ({ need, ok: false })));
     });
-
-    it.runIf(driver.runs !== undefined)("print mode refuses the runs its conversation path takes", () => {
-      const taken = (["read-only", "none"] as const).filter((access) => driver.runs?.(baseInput({ access })));
-      expect(taken.length).toBeGreaterThan(0);
-      for (const access of taken) expect(() => driver.args?.(baseInput({ access }))).toThrow("over ACP");
-    });
   });
 });
 
-/** The same outcomes on the conversation path: read-only runs of a driver whose `run` takes them. */
+/** The same outcomes on the conversation path, for a driver that runs its jobs itself. */
 const CONVERSATION_MATRIX = (Object.entries(HEADLESS_DRIVERS) as Array<[AgentHarness, HeadlessDriver | null]>).flatMap(
-  ([harness, driver]) =>
-    driver?.run && driver.runs?.({ access: "read-only" } as AgentArgsInput) !== false ? [harness] : [],
+  ([harness, driver]) => (driver?.run ? [harness] : []),
 );
 
 describe("headless driver conformance suite: conversation drivers", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   let agent: ReturnType<typeof writeFakeAcpAgent>;
   let server: Awaited<ReturnType<typeof startRunToolsServer>>;
   let executor: HeadlessExecutor;
+  /** For edits: a home folder of the test's own, and a board to hand the agent. */
+  let editor: HeadlessExecutor;
   let dir = "";
 
   beforeAll(async () => {
@@ -475,6 +428,13 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
     server = await startRunToolsServer();
     executor = createHeadlessExecutor({ runTools: server.minter });
     dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-conformance-acp-`));
+    const home = join(dir, "home");
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    editor = createHeadlessExecutor({
+      runTools: server.minter,
+      userHome: home,
+      boardMcp: () => ({ url: "http://127.0.0.1:9/mcp", token: "conformance-board-token" }),
+    });
   });
 
   afterAll(async () => {
@@ -488,7 +448,7 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
     });
   });
 
-  it("covers Antigravity's read-only and no-tools runs", () => {
+  it("covers Antigravity's runs", () => {
     expect(CONVERSATION_MATRIX).toEqual(["antigravity"]);
   });
 
@@ -586,6 +546,25 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
         job({ turns: [[{ say: "digest" }]] }, { access: "none", isolated: false }),
       );
       expect(outcome).toMatchObject({ ok: true, result: "digest" });
+    });
+
+    it("edit: links its session as soon as it starts, and keeps it", async () => {
+      const streamed: string[] = [];
+      const outcome = await editor.run(driver, {
+        ...job({ turns: [[{ say: "done" }]] }, { access: "edit", isolated: false }),
+        onSessionId: (id) => streamed.push(id),
+      });
+      expect(outcome).toMatchObject({ ok: true, result: "done", sessionId: FAKE_SESSION_ID });
+      expect(streamed).toEqual([FAKE_SESSION_ID]);
+      expect(outcome.notes?.join(" ") ?? "").not.toContain("can't be reopened");
+    });
+
+    it("edit: structured output", async () => {
+      const outcome = await editor.run(
+        driver,
+        job({ turns: [[submit({ answer: "ok" })]] }, { access: "edit", isolated: false, outputSchema: OUTPUT_SCHEMA }),
+      );
+      expect(outcome).toMatchObject({ ok: true, output: { answer: "ok" } });
     });
 
     it("abort stops a running agent and rejects with the signal's reason", async () => {

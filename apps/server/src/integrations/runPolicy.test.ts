@@ -2,7 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hookVerdict, judge, refusalsLine, resolvePath, runPolicy, type ToolRequest } from "./runPolicy.ts";
+import {
+  hookVerdict,
+  judge,
+  refusedCommand,
+  refusalsLine,
+  requestOf,
+  resolvePath,
+  runPolicy,
+  shellCommands,
+  type CallShape,
+  type ToolRequest,
+} from "./runPolicy.ts";
 
 describe("the run permission policy", () => {
   let base = "";
@@ -86,7 +97,7 @@ describe("the run permission policy", () => {
   it("answers the hook ahead of the call: own tools and reads inside go on, the rest is refused", () => {
     const policy = runPolicy({ access: "read-only", cwd: repo, readDirs: [shots], tools: [`${RUN}*`] });
     const verdict = (name: string, args: Record<string, unknown> = {}) =>
-      hookVerdict(policy, { read_file: "Path" }, { name, args });
+      hookVerdict(policy, { readTools: { read_file: "Path" } }, { name, args });
     expect(verdict(`${RUN}git_diff`)).toBeNull();
     expect(verdict("read_file", { Path: join(repo, "src", "a.ts") })).toBeNull();
     expect(verdict("read_file", { Path: join(shots, "s.png") })).toBeNull();
@@ -99,12 +110,166 @@ describe("the run permission policy", () => {
     expect(verdict("search_web")).toBe("search_web is turned off in this run");
     expect(verdict("")).toBe("this tool is turned off in this run");
     const none = runPolicy({ access: "none", cwd: repo, readDirs: [], tools: [`${RUN}submit_result`] });
-    expect(hookVerdict(none, { read_file: "Path" }, { name: "read_file", args: { Path: join(repo, "a") } })).toBe(
-      "this run reads no files",
-    );
-    expect(hookVerdict(none, {}, { name: `${RUN}git_diff`, args: {} })).toBe(
+    expect(
+      hookVerdict(none, { readTools: { read_file: "Path" } }, { name: "read_file", args: { Path: join(repo, "a") } }),
+    ).toBe("this run reads no files");
+    expect(hookVerdict(none, { readTools: {} }, { name: `${RUN}git_diff`, args: {} })).toBe(
       `${RUN}git_diff is turned off in this run`,
     );
+  });
+
+  // agy's shape, as the Antigravity profile gives it.
+  const AGY: CallShape = {
+    readTools: { read_file: "Path" },
+    commandTools: { run_command: "CommandLine" },
+    mcpProxy: {
+      tool: "call_mcp_tool",
+      server: "ServerName",
+      name: "ToolName",
+      toolName: (server, tool) => `mcp_${server}_${tool}`,
+    },
+    isMcpTool: (tool) => tool.startsWith("mcp_"),
+  };
+  const editPolicy = () =>
+    runPolicy({
+      access: "edit",
+      cwd: repo,
+      readDirs: [],
+      tools: [`${RUN}*`, "mcp_aboard_*", "mcp_linear_get_issue"],
+      deniedTools: ["mcp_linear_delete_issue"],
+      edit: {
+        offTools: { schedule: "timers are turned off in this run", send_message: "messages are turned off" },
+        isMcpTool: (tool) => tool.startsWith("mcp_"),
+      },
+    });
+
+  it("lets an edit run work anywhere, but refuses what it may not do", () => {
+    const policy = editPolicy();
+    const command = (line: string): ToolRequest => ({ tool: "run_command", kind: "execute", paths: [], command: line });
+    const table: Array<[string, ToolRequest, boolean]> = [
+      ["a write in the checkout", req("write_file", "edit", join(repo, "a.txt")), true],
+      ["a write outside", req("write_file", "edit", join(outside, "a.txt")), true],
+      ["a read outside", req("read_file", "read", join(outside, "secret.txt")), true],
+      ["a delete", req("rm", "delete", join(repo, "a.txt")), true],
+      ["a web search", req("search_web", null), true],
+      ["a subagent", req("invoke_subagent", null), true],
+      ["a command", command("pnpm test && git commit -am wip && git push -u origin HEAD"), true],
+      ["a command with no command line", req("run_command", "execute"), true],
+      ["a run tool", req(`${RUN}submit_result`, "other"), true],
+      ["the board's tool", req("mcp_aboard_update_step", "other"), true],
+      ["a named tool of the user's", req("mcp_linear_get_issue", "other"), true],
+      ["another tool of that server", req("mcp_linear_create_issue", "other"), false],
+      ["a denied tool of that server", req("mcp_linear_delete_issue", "other"), false],
+      ["a server it wasn't given", req("mcp_github_create_issue", "other"), false],
+      ["a tool turned off", req("schedule", null), false],
+      ["a call with no name", req("an unnamed tool", "other"), false],
+      ["a merge", command("gh pr merge 12 --squash"), false],
+      ["a merge through the API", command("gh api -X PUT repos/o/r/pulls/12/merge"), false],
+      ["a push past the guard", command("git push --no-verify origin HEAD"), false],
+    ];
+    for (const [what, request, allows] of table) expect(judge(policy, request).allow, `edit: ${what}`).toBe(allows);
+    expect(judge(policy, command("gh pr merge 1")).reason).toBe("this run may not merge a pull request (gh pr merge)");
+    expect(judge(policy, req("schedule", null)).reason).toBe("timers are turned off in this run");
+    expect(judge(policy, req("mcp_github_x", "other")).reason).toBe(
+      "mcp_github_x isn't one of the MCP tools this run may use",
+    );
+    expect(() => runPolicy({ access: "edit", cwd: repo, readDirs: [], tools: [] })).toThrow("edit rules");
+  });
+
+  it("reads a proxied MCP call and a command line by the CLI's call shape", () => {
+    expect(
+      requestOf(AGY, {
+        name: "call_mcp_tool",
+        args: { ServerName: "linear", ToolName: "get_issue", Arguments: {} },
+        kind: "execute",
+      }),
+    ).toEqual({ tool: "mcp_linear_get_issue", kind: "other", paths: [] });
+    // One that doesn't say what it calls stays the proxy, which no run names.
+    expect(requestOf(AGY, { name: "call_mcp_tool", args: { ServerName: "linear" } }).tool).toBe("call_mcp_tool");
+    expect(requestOf(AGY, { name: "run_command", args: { CommandLine: "ls" }, kind: "execute" })).toEqual({
+      tool: "run_command",
+      kind: "execute",
+      paths: [],
+      command: "ls",
+    });
+    expect(requestOf(AGY, { name: null, args: undefined }).tool).toBe("an unnamed tool");
+  });
+
+  it("answers an edit run's hook as judge() would, so a refusal doesn't end the turn", () => {
+    const policy = editPolicy();
+    const verdict = (name: string, args: Record<string, unknown> = {}) => hookVerdict(policy, AGY, { name, args });
+    expect(verdict("write_file", { Path: join(outside, "x") })).toBeNull();
+    expect(verdict("search_web")).toBeNull();
+    expect(verdict("invoke_subagent")).toBeNull();
+    expect(verdict("run_command", { CommandLine: "git push origin HEAD" })).toBeNull();
+    expect(verdict("run_command", { CommandLine: "git push --no-verify" })).toMatch(/push guard/);
+    expect(verdict("call_mcp_tool", { ServerName: "aboard", ToolName: "update_step" })).toBeNull();
+    expect(verdict("call_mcp_tool", { ServerName: "github", ToolName: "merge_pull_request" })).toBe(
+      "mcp_github_merge_pull_request isn't one of the MCP tools this run may use",
+    );
+    expect(verdict("mcp_linear_delete_issue")).toBe(
+      "mcp_linear_delete_issue may change something, so this run can't call it",
+    );
+    expect(verdict("send_message")).toBe("messages are turned off");
+    expect(verdict("")).toBe("a call that names no tool is refused");
+  });
+
+  it("finds a merge or a push past the guard anywhere in a command line", () => {
+    const refused = [
+      "gh pr merge",
+      "gh pr merge 12 --squash --delete-branch",
+      "/usr/local/bin/gh pr merge 1",
+      "gh.exe pr merge 1",
+      "gh pr --repo o/r merge 1",
+      "pnpm test && gh pr merge 1",
+      "pnpm test; gh pr merge 1",
+      "false || gh pr merge 1",
+      "echo ok | gh pr merge 1",
+      "pnpm build\ngh pr merge 1",
+      "(cd x && gh pr merge 1)",
+      "echo $(gh pr merge 1)",
+      'echo "merged: $(gh pr merge 1)"',
+      "echo `gh pr merge 1`",
+      "GH_TOKEN=x gh pr merge 1",
+      "sudo -E gh pr merge 1",
+      "env FOO=1 gh pr merge 1",
+      "bash -c 'gh pr merge 1'",
+      'sh -lc "cd x && gh pr merge 1"',
+      "gh api repos/o/r/pulls/1/merge -X PUT",
+      "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+      "git push --no-verify",
+      "git push origin HEAD --no-verify",
+      "git -C ../repo push --no-verify",
+      "git -c core.hooksPath=/dev/null push",
+      "git -ccore.hooksPath=/dev/null push origin HEAD",
+    ];
+    for (const line of refused) expect(refusedCommand(line), `refused: ${line}`).not.toBeNull();
+    const allowed = [
+      "gh pr view 12",
+      "gh pr create --title 'Merge the parsers' --body 'gh pr merge comes later'",
+      'git commit -m "gh pr merge is not run here"',
+      "echo 'gh pr merge 1'",
+      "git push origin HEAD",
+      "git push --force-with-lease",
+      "git log --no-verify",
+      "git commit --no-verify -m x",
+      "git merge main",
+      "gh api repos/o/r/pulls/1",
+      "cat <<'EOF' > notes.md\ngh pr merge 1\nEOF\npnpm test",
+      "cat <<-EOF\n\tgh pr merge 1\n\tEOF\necho done",
+      "grep -r 'git push --no-verify' docs",
+    ];
+    for (const line of allowed) expect(refusedCommand(line), `allowed: ${line}`).toBeNull();
+  });
+
+  it("splits a command line into its commands", () => {
+    expect(shellCommands("a b && c 'd e' || f;g|h\ni")).toEqual([["a", "b"], ["c", "d e"], ["f"], ["g"], ["h"], ["i"]]);
+    expect(shellCommands('echo "x $(y z) w"')).toEqual([
+      ["y", "z"],
+      ["echo", "x  w"],
+    ]);
+    expect(shellCommands("cat <<EOF\nnot a command\nEOF\nnext")).toEqual([["cat"], ["next"]]);
+    expect(shellCommands("a \\\nb")).toEqual([["a", "b"]]);
   });
 
   it("names the refusals of a run by tool", () => {

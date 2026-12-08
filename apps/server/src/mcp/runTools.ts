@@ -435,7 +435,7 @@ export function registerRunMcp(app: Hono, ctx: AppContext): void {
     if (!hook) return c.text("This run's hook is not available: its token is missing, unknown or expired.", 401);
     const body: unknown = await c.req.json().catch(() => null);
     const call = (body as { toolCall?: { name?: unknown; args?: unknown } } | null)?.toolCall;
-    const reason = hookVerdict(hook.policy, hook.readTools, {
+    const reason = hookVerdict(hook.policy, hook.shape, {
       name: typeof call?.name === "string" ? call.name : "",
       args: call?.args && typeof call.args === "object" ? (call.args as Record<string, unknown>) : {},
     });

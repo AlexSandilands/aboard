@@ -397,6 +397,28 @@ describe("the board's own MCP endpoint", () => {
     expect(existsSync(dirname(path))).toBe(false);
   });
 
+  it("hands a conversation driver the board itself, token and all, only for a run that keeps the user's servers", async () => {
+    const seen: Array<DriverRunJob["boardMcp"]> = [];
+    const conversation: HeadlessDriver = {
+      ...claudeDriver,
+      run: async (job) => {
+        seen.push(job.boardMcp);
+        return { ok: true, error: null, result: "ok", output: undefined, sessionId: null, costUsd: null, usage: [] };
+      },
+    };
+    const executor = createHeadlessExecutor({ runAgent: neverSpawn, boardMcp: () => BOARD });
+    const job = (input: Partial<AgentArgsInput> & Pick<AgentArgsInput, "access">) => ({
+      cli: null,
+      cwd: "/work",
+      prompt: "p",
+      timeoutMs: 5_000,
+      input: { ...base, ...input },
+    });
+    await executor.run(conversation, job({ access: "edit" }));
+    await executor.run(conversation, job({ access: "read-only", isolated: true }));
+    expect(seen).toEqual([{ url: BOARD.url, token: BOARD.token }, undefined]);
+  });
+
   it("reaches Claude Code's and Codex's argv", async () => {
     const seen: string[][] = [];
     const executor = createHeadlessExecutor({

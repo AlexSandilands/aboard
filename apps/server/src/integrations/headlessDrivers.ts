@@ -1,14 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  AGENT_HARNESSES,
-  BRAND,
-  HEADLESS_CAPABILITIES,
-  modelNamesItsEffort,
-  userMcpServers,
-  type AgentHarness,
-} from "@repo/contracts";
+import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, userMcpServers, type AgentHarness } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import {
   BOARD_TOKEN_ENV,
@@ -24,7 +17,7 @@ import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
 import { antigravityAcpServers, codexServerIsCommand, codexUserMcpArgs } from "./userMcp.ts";
 
-// Autopilot's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy`.
+// Autopilot's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy acp`.
 // None can be held to as much as `claude -p` (the untrusted-input lockdown, tool rules, a budget): what each can do is
 // HEADLESS_CAPABILITIES in contracts, and the resolver only picks a provider that can do what the run needs
 // (resolveOperationModel). See docs/features/autopilot.md#runners.
@@ -351,137 +344,16 @@ export const copilotDriver: ArgvHeadlessDriver = {
 // ── Antigravity ──────────────────────────────────────────────────────────
 
 /**
- * `agy` arguments for a print-mode run. The prompt goes over stdin as one stream-json message (antigravityStdin): agy
- * reads no plain-text prompt from stdin, and one on the command line has a length limit and shows in the process
- * list. Slash commands stay off, so a prompt that starts with `/` isn't run as a skill. A headless agy asks nobody, so
- * it refuses any shell command its terminal sandbox doesn't hold (every one where the sandbox is off): an edit run
- * approves its tools up front so it can run git, tests and push, the access a Codex or Claude Code edit run has; the
- * worktree's push guard still refuses force, delete and default-branch pushes. Merging is only refused by the prompt: a
- * `command(gh pr merge)` deny rule would hold, but `--settings` replaces the user's own deny list rather than adding to
- * it. Print mode is for edits only: agy's file tools write in the workspace whatever mode it runs in, so every other
- * run goes over ACP (acp/antigravity.ts), and print mode refuses one rather than run it with its permissions off. The
- * schema goes in a file as given (`--json-schema`; agy wants an object at its root). No `--print-timeout`: the
- * runner's timeout ends the run. Checked against agy 1.5.19 (docs/features/autopilot.md#headless-drivers).
+ * Antigravity: every run over ACP (`agy acp`, acp/antigravity.ts), asking the board before each tool call, with its
+ * folder and its answer served as run tools. An edit works in its worktree with the user's own setup, the board that
+ * started it in place of their registration of it, and keeps a conversation the user can reopen.
  */
-export function antigravityArgs(input: AgentArgsInput): string[] {
-  if (input.access !== "edit") {
-    throw new Error(
-      `Antigravity's print mode runs only edits; a ${input.access === "none" ? "no-tools" : "read-only"} run goes over ACP`,
-    );
-  }
-  return [
-    "--output-format",
-    "stream-json",
-    "--input-format",
-    "stream-json",
-    "--disable-slash-commands",
-    "--dangerously-skip-permissions",
-    ...(input.outputSchemaPath ? ["--json-schema", input.outputSchemaPath] : []),
-    ...(input.model ? ["--model", input.model] : []),
-    // The resolver already drops it for such a model; a caller that didn't resolve one gets the same.
-    ...(input.effort && !modelNamesItsEffort("antigravity", input.model) ? ["--effort", input.effort] : []),
-  ];
-}
-
-/** The prompt as the one stream-json message `agy --input-format stream-json` reads: one turn, then stdin ends. */
-export const antigravityStdin = (prompt: string): string =>
-  `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`;
-
-/** One stream-json line as an object with an `event`, or null for anything else. */
-function agyEvent(line: string): { event: string; [key: string]: unknown } | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("{")) return null;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (parsed && typeof parsed === "object" && typeof (parsed as { event?: unknown }).event === "string") {
-      return parsed as { event: string };
-    }
-  } catch {
-    // Not JSON after all.
-  }
-  return null;
-}
-
-/** The conversation id of an `init` (or `result`) line. */
-export function antigravitySessionId(line: string): string | null {
-  const e = agyEvent(line);
-  const id =
-    e?.event === "init"
-      ? text(e.conversation_id)
-      : e?.event === "result"
-        ? text(field(e.result, "conversation_id"))
-        : null;
-  return id && UUID.test(id) ? id.toLowerCase() : null;
-}
-
-/** How agy names a turn cut short (`finished_reason`), for one that says SUCCESS anyway. */
-const AGY_FINISHED: Record<string, string> = {
-  print_timeout: "its print timeout ran out with the turn still going",
-  interrupted: "the run was interrupted",
-};
-
-/**
- * Reads `agy --output-format stream-json` stdout: `init` names the conversation, and the final `result` holds the
- * answer (`response`), the structured output under `--json-schema`, and whether it worked: `status` other than
- * SUCCESS, an `error`, or a `finished_reason` (a turn cut short, which can still say SUCCESS) is why it stopped. A tool
- * call that failed is the agent's to handle, not the run's. The `usage` agy reports is left alone: the board doesn't
- * read Antigravity's token counts (docs/features/token-usage.md#antigravity).
- */
-export function parseAntigravityOutput(stdout: string, outputSchema?: object | null): AgentOutcome {
-  let sessionId: string | null = null;
-  let result: string | null = null;
-  let output: unknown;
-  let failure: string | null = null;
-  let finished = false;
-  for (const line of stdout.split(/\r?\n/)) {
-    const id = antigravitySessionId(line);
-    if (id) sessionId ??= id;
-    const e = agyEvent(line);
-    if (e?.event !== "result") continue;
-    finished = true;
-    const status = text(field(e.result, "status"));
-    const reason = text(field(e.result, "finished_reason"));
-    result = text(field(e.result, "response"))?.trim() ?? null;
-    output = field(e.result, "structured_output");
-    if (status !== "SUCCESS" || reason) {
-      failure =
-        text(field(e.result, "error")) ??
-        (reason ? (AGY_FINISHED[reason] ?? `the turn ended early (${reason})`) : null) ??
-        `it ended with status ${status ?? "unknown"}`;
-    } else failure = null;
-  }
-  if (finished && failure === null && outputSchema && (output === undefined || output === null)) {
-    failure = "its answer wasn't the JSON its output schema asks for";
-  }
-  const failed = failure !== null || !finished;
-  return {
-    ok: !failed,
-    error: failed ? clip(failure ?? (stdout.trim() ? "Antigravity ended before its result" : "no output")) : null,
-    result,
-    output: outputSchema && !failed ? output : undefined,
-    sessionId,
-    costUsd: null,
-    usage: [],
-  };
-}
-
-/**
- * Antigravity: an edit in print mode (`agy`, above), where it works with its permissions off and keeps a conversation
- * the user can reopen; every other run over ACP (`agy acp`, acp/antigravity.ts), asking the board before each tool
- * call, with its folder and its answer served as run tools.
- */
-export const antigravityDriver: ArgvHeadlessDriver = {
+export const antigravityDriver: HeadlessDriver = {
   harness: "antigravity",
   command: "agy",
   label: "Antigravity",
   capabilities: HEADLESS_CAPABILITIES.antigravity,
-  schemaFile: "as-is",
-  args: antigravityArgs,
-  stdin: antigravityStdin,
-  parse: parseAntigravityOutput,
-  sessionIdOf: antigravitySessionId,
   run: createAcpDriver({ ...antigravityAcpProfile, userMcpServers: antigravityAcpServers }),
-  runs: (input) => input.access !== "edit",
   serves: { workspace: true, result: true },
 };
 
@@ -502,13 +374,9 @@ export const headlessDriverFor = (harness: AgentHarness): HeadlessDriver => {
   return driver;
 };
 
-/** What the driver's CLI reads on stdin for `prompt`: the prompt itself, unless the CLI wants it wrapped (Antigravity). */
-export const driverStdin = (driver: HeadlessDriver, prompt: string): string => driver.stdin?.(prompt) ?? prompt;
-
 /**
- * Calls `run` with the driver's argv for `input`. A CLI that reads its output schema from a file (Codex, Antigravity)
- * gets the schema, in the form it takes, in a folder of its own outside the run's working folder, removed once `run`
- * settles.
+ * Calls `run` with the driver's argv for `input`. A CLI that reads its output schema from a file (Codex) gets the
+ * schema in strict form, in a folder of its own outside the run's working folder, removed once `run` settles.
  */
 export async function withDriverArgs<T>(
   driver: Pick<ArgvHeadlessDriver, "args" | "schemaFile">,
@@ -519,8 +387,7 @@ export async function withDriverArgs<T>(
   const dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-schema-`));
   try {
     const outputSchemaPath = join(dir, "schema.json");
-    const schema = driver.schemaFile === "strict" ? strictSchema(input.outputSchema) : input.outputSchema;
-    await writeFile(outputSchemaPath, JSON.stringify(schema));
+    await writeFile(outputSchemaPath, JSON.stringify(strictSchema(input.outputSchema)));
     return await run(driver.args({ ...input, outputSchemaPath }));
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
