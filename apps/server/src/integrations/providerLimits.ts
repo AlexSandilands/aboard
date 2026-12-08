@@ -57,7 +57,21 @@ export const defaultProviderLimitProbes = (host: () => TerminalHost): ProviderLi
   claudeUsage: async (exe) => {
     const out = await runCli(
       exe,
-      ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        // Only the account's quota is wanted: no MCP servers, and not the project's settings, hooks or slash commands.
+        // The user's own settings stay, since that is where sign-in can live.
+        "--strict-mcp-config",
+        "--setting-sources",
+        "user",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+      ],
       { cwd: tmpdir(), input: CLAUDE_GET_USAGE_REQUEST, timeoutMs: READ_TIMEOUT_MS },
     );
     if (!out.stdout.trim()) {

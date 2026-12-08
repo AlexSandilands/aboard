@@ -92,15 +92,18 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
         <div className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
           {reading ? (
             <Spinner size="sm" tone="muted" aria-label="Reading plan limits" />
+          ) : refresh.isError ? (
+            <span className="text-destructive">Couldn't refresh</span>
           ) : checked ? (
             <span>{checkedAgo(checked, now)}</span>
           ) : null}
           <Button
             variant="outline"
             size="sm"
-            disabled={reading || coolingDown || !limits.data}
+            // After a failed first read, Refresh asks again; otherwise it reads the CLIs again.
+            disabled={reading || coolingDown || (!limits.data && !limits.isError)}
             title={coolingDown ? "Refresh reads the CLIs again at most once a minute" : undefined}
-            onClick={() => refresh.mutate()}
+            onClick={() => (limits.data ? refresh.mutate() : void limits.refetch())}
           >
             <RefreshCwIcon />
             Refresh

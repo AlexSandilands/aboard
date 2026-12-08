@@ -27,7 +27,8 @@ order, and `refreshAfter`. `?refresh=1` reads again. `integrations/providerLimit
 | Copilot CLI | Nothing: it reports no quota                                                                 | None (`unsupported`)                                                                                                                     |
 
 Claude Code's request sends no prompt, so nothing is billed and no session file is written; the CLI answers and exits
-when stdin closes. Codex's app-server doesn't exit by itself, so it is ended once the answer is in
+when stdin closes. It runs with `--strict-mcp-config`, `--setting-sources user`, `--disable-slash-commands` and
+`--no-session-persistence`, so no MCP server starts and the project's settings and hooks don't run. Codex's app-server doesn't exit by itself, so it is ended once the answer is in
 (`codexAppServer.ts`, shared with the model scan).
 
 Each window is `{ id, kind, label, group, usedPercent, resetsAt, note }`. `usedPercent` is the share of the window's
@@ -90,7 +91,7 @@ shows while the stats load and when nothing happened. The layout was chosen from
 - **A provider that wasn't read** is one row with an icon and the server's `message`: signed out, outdated,
   unsupported, or an error (in red).
 - **Heading**: "Checked N min ago" (the oldest read) and **Refresh**, which asks for `?refresh=1` and is disabled until
-  `refreshAfter`. While the first read runs, each enabled provider has a row with a spinner.
+  `refreshAfter`. A failed Refresh says "Couldn't refresh" there; after a failed first read, Refresh asks again. While the first read runs, each enabled provider has a row with a spinner.
 - **Narrow**: in a card under 28rem the summary's window and reset are left out, and an open row puts each reset under
   its bar.
 

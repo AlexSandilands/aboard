@@ -2463,7 +2463,8 @@ executor sends the rest through `args` and `parse`.
   (a killed `agy acp` exits 0) fails it (`ended before it answered`). The timeout and abort end the process tree.
 - **What it used.** Each `session/prompt` result's `usage` is added up over the run's turns, the result reminder's
   too, and the outcome reports it (`AgentOutcome.usage`) under the run's model, else `session/new`'s
-  `models.currentModelId`, failed runs included ([token usage](token-usage.md#antigravity)).
+  `models.currentModelId`, failed runs included; a run that times out or is stopped reports none
+  ([token usage](token-usage.md#antigravity)).
 - **No session to reopen.** The conversation lives in the temp `--gemini-dir`, so the run reports no session id,
   links none, and its detail says so (`ACP_NOT_REOPENABLE`, through `AgentOutcome.notes`, which the runner adds to the
   run's detail).
