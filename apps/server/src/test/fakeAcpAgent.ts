@@ -17,8 +17,8 @@ import { createRunTokens, type RunTokens } from "../mcp/runTokens.ts";
 /** One thing the fake agent does in a turn. */
 export type FakeAcpAction =
   | { say: string }
-  /** A permission request for a tool call, as agy sends one. */
-  | { ask: { name: string; kind: string; path?: string } }
+  /** A permission request for a tool call, as agy sends one (`rawInput`: a command's `CommandLine`, say). */
+  | { ask: { name: string; kind: string; path?: string; rawInput?: Record<string, unknown> } }
   /** A tool call on the run's MCP server (the one session/new named), with the run's own headers. */
   | { mcp: { tool: string; args: Record<string, unknown> } }
   /** The hook in <gemini-dir>/config/hooks.json, run with a PreToolUse input for this call. */
@@ -48,12 +48,16 @@ export interface FakeAcpPlan {
 export const FAKE_SESSION_ID = "0f7c3746-5644-46b3-a2c8-4bd990393950";
 
 const SCRIPT = `#!/usr/bin/env node
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 const plan = JSON.parse(process.env.FAKE_ACP_PLAN ?? '{"turns":[]}');
 const logFile = process.env.FAKE_ACP_LOG;
 const log = (entry) => { if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\\n"); };
-log({ event: "start", argv: process.argv.slice(2), cwd: process.cwd() });
+const startDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
+// What the gemini dir holds as the agent starts: each entry, and whether it is a link, and the config it would read.
+const links = (dir) => existsSync(dir) ? Object.fromEntries(readdirSync(dir).map((e) => [e, lstatSync(dir + "/" + e).isSymbolicLink()])) : {};
+const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
+log({ event: "start", argv: process.argv.slice(2), cwd: process.cwd(), geminiDir: { entries: links(startDir), config: links(startDir + "/config"), mcpConfig: readJson(startDir + "/config/mcp_config.json"), hooks: readJson(startDir + "/config/hooks.json") } });
 if (plan.readyFile) writeFileSync(plan.readyFile, "ready");
 if (plan.exitAtStart !== undefined) { process.stderr.write("fatal: fake agent told to exit\\n"); process.exit(plan.exitAtStart); }
 const geminiDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
@@ -83,7 +87,7 @@ async function runTurn(actions) {
   for (const a of actions) {
     if ("say" in a) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: a.say } });
     else if ("ask" in a) {
-      const toolCall = { toolCallId: "call_" + nextId, name: a.ask.name, kind: a.ask.kind, title: a.ask.name, status: "pending", ...(a.ask.path ? { locations: [{ path: a.ask.path }], rawInput: { Path: a.ask.path } } : { rawInput: {} }) };
+      const toolCall = { toolCallId: "call_" + nextId, name: a.ask.name, kind: a.ask.kind, title: a.ask.name, status: "pending", ...(a.ask.path ? { locations: [{ path: a.ask.path }], rawInput: { Path: a.ask.path } } : { rawInput: a.ask.rawInput ?? {} }) };
       const answer = await ask(toolCall);
       const allowed = answer?.outcome?.optionId === "allow";
       log({ event: "permission", name: a.ask.name, path: a.ask.path ?? null, allowed });

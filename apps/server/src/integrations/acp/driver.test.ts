@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -17,7 +26,7 @@ import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import type { AgentArgsInput } from "../headlessAgent.ts";
 import { antigravityDriver } from "../headlessDrivers.ts";
 import { runPolicy } from "../runPolicy.ts";
-import { antigravityAcpProfile } from "./antigravity.ts";
+import { antigravityAcpProfile, EDIT_CLI_DIR } from "./antigravity.ts";
 import { answerPermission, judgeCall } from "./driver.ts";
 import { tokens } from "../usageFiles.ts";
 import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
@@ -917,5 +926,226 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(outcome.sessionId).toBeNull();
     expect(seen).toEqual([]);
     expect(readFileSync(log, "utf8")).toContain(FAKE_SESSION_ID);
+  });
+});
+
+describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  let agent: ReturnType<typeof writeFakeAcpAgent>;
+  let server: Awaited<ReturnType<typeof startRunToolsServer>>;
+  let base = "";
+  let repo = "";
+  let home = "";
+  let n = 0;
+  const BOARD = { url: "http://127.0.0.1:9/mcp", token: "edit-test-board-token" };
+  const theirMcp = {
+    mcpServers: {
+      [BRAND.id]: { serverUrl: "http://127.0.0.1:4317/mcp" },
+      linear: { serverUrl: "http://127.0.0.1:8/linear" },
+    },
+  };
+
+  beforeAll(async () => {
+    agent = writeFakeAcpAgent();
+    server = await startRunToolsServer();
+    base = mkdtempSync(join(tmpdir(), `${BRAND.id}-acp-edit-test-`));
+    repo = join(base, "worktree");
+    mkdirSync(repo);
+    // The user's own ~/.gemini, as agy keeps it.
+    home = join(base, "home");
+    const gemini = join(home, ".gemini");
+    for (const dir of ["antigravity-cli/conversations", "antigravity", "config/skills/theirs"]) {
+      mkdirSync(join(gemini, dir), { recursive: true });
+    }
+    writeFileSync(join(gemini, "antigravity-cli", "conversations", "kept.db"), "x");
+    writeFileSync(join(gemini, "GEMINI.md"), "their rules");
+    writeFileSync(join(gemini, "config", "mcp_config.json"), JSON.stringify(theirMcp));
+    writeFileSync(join(gemini, "config", "hooks.json"), JSON.stringify({ mine: { PreToolUse: [] } }));
+  });
+
+  afterAll(async () => {
+    agent.cleanup();
+    await server.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  const readLog = (path: string): Array<Record<string, unknown>> =>
+    existsSync(path)
+      ? readFileSync(path, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as Record<string, unknown>)
+      : [];
+
+  /** Runs one edit on the fake agent; returns the outcome, what the agent logged and the session ids it streamed. */
+  async function runEdit(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}, opts: { board?: boolean } = {}) {
+    const log = join(base, `log-${++n}.jsonl`);
+    const streamed: string[] = [];
+    const executor = createHeadlessExecutor({
+      runTools: server.minter,
+      userHome: home,
+      ...(opts.board === false ? {} : { boardMcp: () => BOARD }),
+    });
+    const outcome = await executor.run(antigravityDriver, {
+      cli: agent.cli,
+      cwd: repo,
+      prompt: "Fix it and push.",
+      input: { access: "edit", budgetUsd: 1, sessionId: "", model: null, defaultBranch: "main", ...extra },
+      timeoutMs: 20_000,
+      env: fakeAcpEnv(plan, log),
+      onSessionId: (id) => streamed.push(id),
+    });
+    return { outcome, log: readLog(log), streamed };
+  }
+  const requests = (log: Array<Record<string, unknown>>, method: string) =>
+    log.filter((e) => e.event === "request" && e.method === method).map((e) => e.params as Record<string, unknown>);
+
+  it("works in its worktree on a folder that links the user's setup, with this board in place of theirs", async () => {
+    const { outcome, log, streamed } = await runEdit({ turns: [[{ say: "Pushed." }]] });
+    expect(outcome).toMatchObject({ ok: true, result: "Pushed.", sessionId: FAKE_SESSION_ID });
+    expect(streamed).toEqual([FAKE_SESSION_ID]);
+    expect(outcome.notes?.join(" ") ?? "").not.toContain("can't be reopened");
+
+    const start = log.find((e) => e.event === "start")! as {
+      argv: string[];
+      cwd: string;
+      geminiDir: {
+        entries: Record<string, boolean>;
+        config: Record<string, boolean>;
+        mcpConfig: { mcpServers: Record<string, unknown> };
+        hooks: Record<string, unknown>;
+      };
+    };
+    expect(start.cwd).toBe(realpathSync(repo));
+    expect(start.argv.slice(start.argv.indexOf("--cli_dir_name"))).toEqual(["--cli_dir_name", EDIT_CLI_DIR]);
+    // Every entry of theirs is a link, but config/, which is the run's own: their skills linked, their servers copied
+    // without their registration of the board, the board's hook ahead of theirs.
+    expect(start.geminiDir.entries).toEqual({
+      "antigravity-cli": true,
+      antigravity: true,
+      "GEMINI.md": true,
+      config: false,
+    });
+    expect(start.geminiDir.config).toEqual({ skills: true, "mcp_config.json": false, "hooks.json": false });
+    expect(Object.keys(start.geminiDir.mcpConfig.mcpServers)).toEqual(["linear"]);
+    expect(Object.keys(start.geminiDir.hooks)).toEqual([`${BRAND.id}-lockdown`, "mine"]);
+    // Strict settings in the folder --cli_dir_name names, beside their own.
+    expect(
+      JSON.parse(readFileSync(join(home, ".gemini", "antigravity-cli", EDIT_CLI_DIR, "settings.json"), "utf8")),
+    ).toEqual({ toolPermission: "strict", agentMode: "" });
+
+    const [session] = requests(log, "session/new");
+    expect(session!.cwd).toBe(repo);
+    expect(session!.mcpServers).toContainEqual({
+      type: "http",
+      name: BRAND.id,
+      url: BOARD.url,
+      headers: [{ name: "Authorization", value: `Bearer ${BOARD.token}` }],
+    });
+    const meta = session![META] as { antigravity: { systemPrompt: { append: string } } };
+    expect(meta.antigravity.systemPrompt.append).toContain(`You work in ${repo}.`);
+    expect(meta.antigravity.systemPrompt.append).toContain("gh pr merge");
+
+    // The run folder is gone; their setup, reached through its links, and the worktree are not.
+    const geminiDir = start.argv[start.argv.indexOf("--gemini-dir") + 1]!;
+    expect(existsSync(geminiDir)).toBe(false);
+    expect(existsSync(join(home, ".gemini", "antigravity-cli", "conversations", "kept.db"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(home, ".gemini", "config", "mcp_config.json"), "utf8"))).toEqual(theirMcp);
+    expect(existsSync(repo)).toBe(true);
+  });
+
+  it("keeps the user's registration of the board when the run has none of its own", async () => {
+    const { outcome, log } = await runEdit({ turns: [[{ say: "ok" }]] }, {}, { board: false });
+    expect(outcome.ok).toBe(true);
+    const start = log.find((e) => e.event === "start")! as { geminiDir: { config: Record<string, boolean> } };
+    expect(start.geminiDir.config["mcp_config.json"]).toBe(true);
+    const [session] = requests(log, "session/new");
+    expect((session!.mcpServers as Array<{ name: string }>).map((s) => s.name)).not.toContain(BRAND.id);
+  });
+
+  it("refuses a merge, a push past the guard, tools it wasn't given and agy's timers ahead of the call", async () => {
+    const hook = (name: string, args: Record<string, unknown> = {}) => ({ hook: { name, args } });
+    const { outcome, log } = await runEdit(
+      {
+        turns: [
+          [
+            hook("run_command", { CommandLine: "pnpm test && git push -u origin HEAD" }),
+            hook("run_command", { CommandLine: "gh pr merge 12 --squash" }),
+            hook("run_command", { CommandLine: "git push --no-verify" }),
+            hook("write_file", { Path: join(base, "elsewhere.txt") }),
+            hook("search_web", { query: "x" }),
+            hook("call_mcp_tool", { ServerName: "linear", ToolName: "get_issue", Arguments: {} }),
+            hook("call_mcp_tool", { ServerName: "linear", ToolName: "delete_issue", Arguments: {} }),
+            hook("call_mcp_tool", { ServerName: "github", ToolName: "merge_pull_request", Arguments: {} }),
+            hook(`mcp_${BRAND.id}_update_step`),
+            hook("schedule", { DurationSeconds: 60 }),
+            { say: "done" },
+          ],
+        ],
+      },
+      { tools: ["mcp__linear__get_issue"] },
+    );
+    expect(outcome).toMatchObject({ ok: true, result: "done" });
+    const decisions = log
+      .filter((e) => e.event === "hook")
+      .map((e) => [e.name, (e.decision as { reason?: string } | null)?.reason ?? "go on"]);
+    expect(decisions).toEqual([
+      ["run_command", "go on"],
+      ["run_command", "Refused: this run may not merge a pull request (gh pr merge)."],
+      ["run_command", "Refused: this run may not push past the push guard (--no-verify, core.hooksPath)."],
+      ["write_file", "go on"],
+      ["search_web", "go on"],
+      ["call_mcp_tool", "go on"],
+      ["call_mcp_tool", "Refused: mcp_linear_delete_issue isn't one of the MCP tools this run may use."],
+      ["call_mcp_tool", "Refused: mcp_github_merge_pull_request isn't one of the MCP tools this run may use."],
+      [`mcp_${BRAND.id}_update_step`, "go on"],
+      ["schedule", "Refused: timers are turned off in this run, which ends when your turn does."],
+    ]);
+    // The named server's entry goes to session/new too, beside this board.
+    const [session] = requests(log, "session/new");
+    expect((session!.mcpServers as Array<{ name: string }>).map((s) => s.name)).toEqual(
+      expect.arrayContaining([BRAND.id, "linear"]),
+    );
+  });
+
+  it("prompts again, saying why, when a refused permission request ends its turn", async () => {
+    const merge = { ask: { name: "run_command", kind: "execute", rawInput: { CommandLine: "gh pr merge 12" } } };
+    const { outcome, log } = await runEdit({
+      turns: [
+        [{ ask: { name: "write_file", kind: "edit", path: join(repo, "a.txt") } }, merge],
+        [{ say: "Carried on." }],
+      ],
+    });
+    expect(outcome).toMatchObject({ ok: true, result: "Carried on.", sessionId: FAKE_SESSION_ID });
+    expect(log.filter((e) => e.event === "permission").map((e) => [e.name, e.allowed])).toEqual([
+      ["write_file", true],
+      ["run_command", false],
+    ]);
+    const prompts = requests(log, "session/prompt").map((p) => (p.prompt as Array<{ text: string }>)[0]!.text);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe(
+      `${BRAND.name} refused your last tool call (run_command \`gh pr merge 12\`): this run may not merge a pull request (gh pr merge). Don't try it again in any form; carry on with the rest of your task.`,
+    );
+    expect(outcome.notes?.join(" ")).toContain(
+      "Antigravity was refused 1 tool call its run doesn't allow: run_command.",
+    );
+  });
+
+  it("fails when its turn keeps ending on refusals", async () => {
+    const merge = { ask: { name: "run_command", kind: "execute", rawInput: { CommandLine: "gh pr merge 1" } } };
+    const { outcome, log } = await runEdit({ turns: [[merge], [merge], [merge], [merge]] });
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: "its turn kept ending on calls this run refuses (run_command)",
+      sessionId: FAKE_SESSION_ID,
+    });
+    expect(requests(log, "session/prompt")).toHaveLength(4);
+  });
+
+  it("hands in an answer an edit's schema asks for", async () => {
+    const { outcome } = await runEdit(
+      { turns: [[{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } }]] },
+      { outputSchema: SCHEMA },
+    );
+    expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "fine" } });
   });
 });
