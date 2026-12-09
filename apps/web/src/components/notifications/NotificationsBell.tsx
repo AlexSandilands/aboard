@@ -115,7 +115,8 @@ function Inbox({ onClose }: { onClose: () => void }) {
           {inbox.isPending ? "Loading..." : "Nothing needs you right now."}
         </p>
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
+        // flex-col: the popup has only a max height, so the viewport's h-full resolves to its content. As a flex item it shrinks and scrolls.
+        <ScrollArea className="flex min-h-0 flex-1 flex-col" scrollFade>
           <ul className="flex flex-col py-1">
             {shown.map((n) => (
               <li key={n.id}>
