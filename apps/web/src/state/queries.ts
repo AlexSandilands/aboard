@@ -674,7 +674,9 @@ export function launchOptionsToKeepWarm(taskId: string, offered: { t3: boolean; 
     ...(offered.session
       ? [
           { ...sessionLaunchOptionsQuery(taskId), ...warm },
-          { ...agentModelsQuery, refetchOnWindowFocus: false, refetchOnReconnect: false },
+          // A scan with a CLI missing counts as stale at once (agentModelsQuery), which would ask again for every task
+          // the panel stays on; the panel holds it for a minute like the options, and the dialog still asks on open.
+          { ...agentModelsQuery, ...warm },
         ]
       : []),
   ];
