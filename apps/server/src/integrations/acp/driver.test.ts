@@ -978,6 +978,9 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
           .map((l) => JSON.parse(l) as Record<string, unknown>)
       : [];
 
+  /** Whether the run folder links the user's files; on Windows it copies them (antigravity.ts linkTo). */
+  const FILES_LINKED = process.platform !== "win32";
+
   /** Runs one edit on the fake agent; returns the outcome, what the agent logged and the session ids it streamed. */
   async function runEdit(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}, opts: { board?: boolean } = {}) {
     const log = join(base, `log-${++n}.jsonl`);
@@ -1020,11 +1023,12 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
     expect(start.cwd).toBe(realpathSync(repo));
     expect(start.argv.slice(start.argv.indexOf("--cli_dir_name"))).toEqual(["--cli_dir_name", EDIT_CLI_DIR]);
     // Every entry of theirs is a link, but config/, which is the run's own: their skills linked, their servers copied
-    // without their registration of the board, the board's hook ahead of theirs.
+    // without their registration of the board, the board's hook ahead of theirs. On Windows a file is copied, not
+    // linked (file links need rights there), and a folder is a junction.
     expect(start.geminiDir.entries).toEqual({
       "antigravity-cli": true,
       antigravity: true,
-      "GEMINI.md": true,
+      "GEMINI.md": FILES_LINKED,
       config: false,
     });
     expect(start.geminiDir.config).toEqual({ skills: true, "mcp_config.json": false, "hooks.json": false });
@@ -1072,8 +1076,12 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
   it("keeps the user's registration of the board when the run has none of its own", async () => {
     const { outcome, log } = await runEdit({ turns: [[{ say: "ok" }]] }, {}, { board: false });
     expect(outcome.ok).toBe(true);
-    const start = log.find((e) => e.event === "start")! as { geminiDir: { config: Record<string, boolean> } };
-    expect(start.geminiDir.config["mcp_config.json"]).toBe(true);
+    const start = log.find((e) => e.event === "start")! as {
+      geminiDir: { config: Record<string, boolean>; mcpConfig: unknown };
+    };
+    // Theirs as it is: linked, or copied on Windows.
+    expect(start.geminiDir.config["mcp_config.json"]).toBe(FILES_LINKED);
+    expect(start.geminiDir.mcpConfig).toEqual(theirMcp);
     const [session] = requests(log, "session/new");
     expect((session!.mcpServers as Array<{ name: string }>).map((s) => s.name)).not.toContain(BRAND.id);
   });
