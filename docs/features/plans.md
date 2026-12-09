@@ -127,6 +127,10 @@ while planning if it can, and otherwise to put it last, after the PR step, as a 
 open at Review only produces a hint (`progressHints`), so it doesn't block the run. A Screen capture step isn't one:
 the agent takes it in a browser, and it keeps its place before any review or PR step.
 
+A choice later steps build on (a UI direction from a mockup, say) can't go last. The skill tells the planning agent
+to publish the mockup and get the user's pick while planning, and to put the pick and the mockup link in the plan
+context.
+
 ### As text for agents
 
 `formatPlanText` renders the plan for MCP results, with ids so agents can update steps:

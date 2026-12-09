@@ -412,8 +412,9 @@ export function useTerminalInfo(enabled = true) {
 
 /**
  * Every provider as detected here: its CLI, MCP registration, T3 Code's status and the models scan. The one detection
- * source, shared by Settings → Agents → Providers and every menu that offers a provider. The server caches the CLI checks for
- * a minute; Re-check asks past it (and looks for T3 Code again), and a provider change (providers.changed) asks again.
+ * source, shared by Settings → Agents → Providers and every menu that offers a provider. The server answers from its last
+ * check, running a new one behind it after a minute; Re-check waits for a new one (and looks for T3 Code again), and
+ * providers.changed (the list changed, or a check found something new) asks again.
  * T3 Code's part follows integrations.changed without a refetch.
  */
 export function useProviders(enabled = true) {
@@ -441,7 +442,8 @@ export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
 
 /**
  * The models each CLI lists, for the pickers on the Models page. The server asks the CLIs (a few seconds) and
- * keeps the answer for ten minutes, so this runs only where it is `enabled`; Rescan asks again.
+ * keeps the answer, asking again behind it after ten minutes, so this runs only where it is `enabled`; Rescan waits
+ * for a new scan.
  */
 const agentModelsQuery = {
   queryKey: queryKeys.agentModels,
@@ -660,6 +662,29 @@ export function usePrefetchSessionLaunchOptions() {
     });
     void queryClient.prefetchQuery(agentModelsQuery);
   };
+}
+
+/** How fresh the options the task panel keeps loaded must be for its observer not to load them again (keepQueriesWarm). */
+const LAUNCH_OPTIONS_WARM_STALE_MS = 60_000;
+
+/**
+ * The queries the task panel keeps loaded while it stays on a task (useKeepLaunchOptionsWarm): the options of each
+ * dialog the hand-off menu offers, and the CLIs' model list for a session's. Not reloaded on focus; the dialog
+ * refreshes them when it opens anyway.
+ */
+export function launchOptionsToKeepWarm(taskId: string, offered: { t3: boolean; session: boolean }) {
+  const warm = { staleTime: LAUNCH_OPTIONS_WARM_STALE_MS, refetchOnWindowFocus: false, refetchOnReconnect: false };
+  return [
+    ...(offered.t3 ? [{ ...t3LaunchOptionsQuery(taskId), ...warm }] : []),
+    ...(offered.session
+      ? [
+          { ...sessionLaunchOptionsQuery(taskId), ...warm },
+          // A scan with a CLI missing counts as stale at once (agentModelsQuery), which would ask again for every task
+          // the panel stays on; the panel holds it for a minute like the options, and the dialog still asks on open.
+          { ...agentModelsQuery, ...warm },
+        ]
+      : []),
+  ];
 }
 
 /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */

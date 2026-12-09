@@ -121,7 +121,10 @@ export function describeEvent(event: TaskEvent, ctx: ActivityContext): ActivityL
       const merged = str(p.mergedPr);
       if (merged) return line("status", `${to} when ${merged} merged`);
       if (p.markedMerged === true) return line("status", `${to} once its branch was marked merged into main`);
-      return line("status", str(p.clearedResolution) ? `reopened this and ${to}` : to);
+      if (!str(p.clearedResolution)) return line("status", to);
+      // An epic reopened by hand can stay where it was: its tasks may still add up to Done.
+      const reopened = p.fromChildren === true ? "reopened as one of its tasks is open again" : "reopened this";
+      return line("status", str(p.from) === str(p.to) ? reopened : `${reopened} and ${to}`);
     }
     case "closed": {
       const by = taskNum(p.byTask);
@@ -131,7 +134,14 @@ export function describeEvent(event: TaskEvent, ctx: ActivityContext): ActivityL
           : str(p.resolution) === "duplicate"
             ? `closed this as a duplicate${by !== null ? ` of #${by}` : ""}`
             : `closed this as done${by !== null ? ` by #${by}` : " elsewhere"}`;
-      return line("status", text);
+      const epic = taskNum(p.withEpic);
+      const branch = str(p.abandonedBranch);
+      return line(
+        "status",
+        text +
+          (epic !== null ? ` with its epic #${epic}` : "") +
+          (branch ? `, leaving its branch ${branch} unmerged` : ""),
+      );
     }
     case "resolver_deleted": {
       const by = taskNum(p.number);

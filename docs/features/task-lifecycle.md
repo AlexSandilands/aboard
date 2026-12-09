@@ -18,7 +18,8 @@ instructions keep working; outputs only ever say `backlog`.
 
 An epic is a task of kind `epic` that groups others. It skips most of this: it has no plan, its status
 follows its tasks (an epic delivered through an integration branch stays in Review until the branch has merged into the
-default branch), it can't be closed, and it can't be archived while any of its tasks is open. See [epics.md](epics.md).
+default branch), closing it closes its open tasks too and keeps it in Done until one of them is open again, and it
+can't be archived while any of its tasks is open. See [epics.md](epics.md).
 
 ### Creating
 
@@ -120,6 +121,8 @@ be blocked by them, and live in any project, General included. The rules are in 
 - The other task's detail lists it under **Also resolved** (`detail.resolves`); this task's card shows
   "Done by #N" or "Duplicate of #N".
 - **Reopening:** any later status change clears the resolution and the link.
+- **An epic** can be closed the same way, not against one of its own tasks; its open tasks close with it as
+  `wont_do` ([epics.md](epics.md#closing-an-epic)).
 - Deleting the other task keeps the resolution but drops the link, and logs `resolver_deleted` on this
   task.
 

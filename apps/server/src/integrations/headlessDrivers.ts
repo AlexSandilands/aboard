@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import {
+  BOARD_TOKEN_ENV,
   claudeDriver,
   type AgentArgsInput,
   type AgentOutcome,
@@ -21,7 +22,7 @@ import { antigravityAcpProfile } from "./acp/antigravity.ts";
 import { createAcpDriver } from "./acp/driver.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
-import { antigravityAcpServers, codexUserMcpArgs } from "./userMcp.ts";
+import { antigravityAcpServers, codexServerIsCommand, codexUserMcpArgs } from "./userMcp.ts";
 
 // Autopilot's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy`.
 // None can be held to as much as `claude -p` (the untrusted-input lockdown, tool rules, a budget): what each can do is
@@ -71,7 +72,7 @@ const clip = (message: string) =>
  */
 export function codexArgs(input: AgentArgsInput): string[] {
   const edit = input.access === "edit";
-  const isolated = !edit && Boolean(input.isolated || input.untrusted);
+  const isolated = codexIgnoresUserConfig(input);
   // Tools of the user's own MCP servers (a ticket import's, an automation's): a read-only run keeps their config, where
   // the server and its login are, with every other server of theirs switched off (codexUserMcpArgs).
   const userTools = userMcpServers(input.tools, BRAND.id).length > 0;
@@ -94,12 +95,57 @@ export function codexArgs(input: AgentArgsInput): string[] {
     ...(input.model ? ["--model", input.model] : []),
     ...(input.effort ? ["-c", `model_reasoning_effort=${input.effort}`] : []),
     ...(input.runTools ? codexRunToolsArgs(input.runTools.url, { configIgnored: isolated }) : []),
-    // On a runner: this server's own endpoint, over whatever the user's config says of it. Codex is given only the
-    // URL, so one that needs a token is left to the user's config.
-    ...(input.ownMcp && !input.ownMcp.token && !isolated && !input.runTools
-      ? ["-c", `mcp_servers.${BRAND.id}.url=${JSON.stringify(input.ownMcp.url)}`]
-      : []),
+    // The board that started the run, over whatever the user's config says of a server by its name. A config that
+    // is ignored (isolated, run tools) has none to replace.
+    ...(codexTakesOwnMcp(input) ? codexOwnMcpArgs(input.ownMcp!) : []),
     "-",
+  ];
+}
+
+/** A read-only run held apart from the user's setup: it drops their config (codexIsolationArgs). */
+const codexIgnoresUserConfig = (input: AgentArgsInput): boolean =>
+  input.access !== "edit" && Boolean(input.isolated || input.untrusted);
+
+/** Whether the run puts the board's own server over the user's entry: one that keeps their config, without run tools. */
+const codexTakesOwnMcp = (input: AgentArgsInput): boolean =>
+  Boolean(input.ownMcp) && !codexIgnoresUserConfig(input) && !input.runTools;
+
+/**
+ * Codex merges a `-c mcp_servers.<id>.*` key into the user's entry of that name rather than replacing it, a whole-table
+ * `-c` included (checked on codex-cli 0.174.0). An entry registered as a command (a stdio bridge such as mcp-remote)
+ * then fails Codex's config load ("url is not supported for stdio") and no override can drop its `command`, so such a
+ * run is refused before it starts, saying how to register the board instead. Reads `config.toml` under CODEX_HOME,
+ * else ~/.codex; a project's own `.codex/config.toml` isn't looked at.
+ */
+export async function codexOwnMcpRefusal(ctx: { input: AgentArgsInput; userHome: string }): Promise<string | null> {
+  if (!codexTakesOwnMcp(ctx.input)) return null;
+  const home = process.env.CODEX_HOME || join(ctx.userHome, ".codex");
+  const toml = await readFile(join(home, "config.toml"), "utf8").catch(() => null);
+  if (toml === null || !codexServerIsCommand(toml, BRAND.id)) return null;
+  // Not this board's URL as the one to register: from a sandbox or a runner it isn't the board the user works with.
+  return `Codex has "${BRAND.id}" set up as a command in its config.toml, and a run can't swap that for the board that started it. Set it up by its URL instead: codex mcp remove ${BRAND.id}, then codex mcp add ${BRAND.id} --url <your board's /mcp URL> (this board's is ${ctx.input.ownMcp!.url}).`;
+}
+
+/**
+ * The board's own server for `codex exec`, by its name, so it replaces the user's entry of that name, if any. The token
+ * isn't on the command line, where any local process can read it: Codex sends the BOARD_TOKEN_ENV variable, which the
+ * executor sets (`runTokenFromEnv`), as the bearer token. Its tools are approved up front, as a Claude Code run allows
+ * `mcp__<board>`: `codex exec` cancels a call to a tool without `readOnlyHint` ("interactive approval is unavailable in
+ * exec mode", every board write) on a server it has no approval for, which an entry made on the command line never has
+ * (checked on codex-cli 0.174.0). The keys merge into the user's entry of that name: `enabled=true` switches on one
+ * they turned off, but headers they set on it are kept (an empty table doesn't clear them), and one set up as a command
+ * can't be overridden at all (codexOwnMcpRefusal).
+ */
+export function codexOwnMcpArgs(own: NonNullable<AgentArgsInput["ownMcp"]>): string[] {
+  const server = `mcp_servers.${BRAND.id}`;
+  return [
+    "-c",
+    `${server}.url=${JSON.stringify(own.url)}`,
+    ...(own.token ? ["-c", `${server}.bearer_token_env_var=${JSON.stringify(BOARD_TOKEN_ENV)}`] : []),
+    "-c",
+    `${server}.enabled=true`,
+    "-c",
+    `${server}.default_tools_approval_mode="approve"`,
   ];
 }
 
@@ -221,6 +267,7 @@ export const codexDriver: ArgvHeadlessDriver = {
   args: codexArgs,
   parse: parseCodexOutput,
   sessionIdOf: codexSessionId,
+  ownMcpRefusal: codexOwnMcpRefusal,
 };
 
 // ── Copilot CLI ──────────────────────────────────────────────────────────
@@ -233,7 +280,9 @@ const COPILOT_READ_ONLY_SHELL = ["git status", "git log", "git diff", "git show"
 /**
  * Copilot CLI arguments. Its rules match a shell command by its first-level subcommand (`git push`, `gh pr merge`), so
  * it can refuse merging but not a force-push alone: the worktree's pre-push hook refuses those. Deny rules win over
- * allow rules. The prompt goes over stdin.
+ * allow rules. The prompt goes over stdin. It ignores `ownMcp` while Copilot isn't offered: when it is offered again,
+ * a run that keeps the user's servers needs the board's own server by its name over theirs (`--additional-mcp-config`
+ * with the config file, checked to replace a registration of the same name), or it reaches whatever board they set up.
  */
 export function copilotArgs(input: AgentArgsInput): string[] {
   const edit = input.access === "edit";

@@ -284,9 +284,22 @@ A line under the chips shows only for a warning or an error, never a hint, and t
 options arrive, and Send stays disabled. What you typed is kept. The choices are made from the options when they
 arrive, and follow a refresh of them (the task's model may have changed since the cached copy) until you pick something;
 after that a refresh only updates the lists and never moves a model, access or workspace you picked.
-Opening the hand-off menu (and Suggest epics, and Fix in →) starts loading the options, and they stay cached for 30
-seconds after the dialog closes, so opening it again shows them at once while they refresh in the background. If a
-background refresh fails the dialog stays as it is; the error panel only replaces a dialog that never had options.
+The options of each dialog the hand-off menu offers start loading before the click (`LaunchPrefetch.tsx`,
+`launchPrefetch.logic.ts`), so the dialog usually opens with them:
+
+- **Task panel:** once the panel has stayed on a task for 800 ms (clicking through tasks loads nothing), it loads the T3
+  and session dialogs' options, and for a session the CLIs' model list, and keeps them cached for as long as it stays on
+  that task. It doesn't reload them on window focus; the dialog refreshes them when it opens.
+- **Hover or focus** resting on a hand-off button (card chip, panel button, epic header) for 150 ms.
+- **Opening the menu** (and Suggest epics, and Fix in →).
+
+Which dialogs count is decided once (`offeredLaunchDialogs`) for the menu and the prefetches: the board's T3 Code when the
+task can start a thread there, the holding machine's when that machine's T3 Code can, and a session when a CLI can.
+Custom hand-offs and moves to another machine (`?handoff=`, `?on=`) aren't loaded ahead. A hover or menu prefetch within
+15 seconds of the last load doesn't ask again. There is no server-side cache: it would offer branches from before a push.
+Options nobody holds stay cached for 30 seconds after the dialog closes (or after a prefetch nobody opened), so opening
+it again shows them at once while they refresh in the background. If a background refresh fails the dialog stays as it
+is; the error panel only replaces a dialog that never had options.
 
 Both launch dialogs are `max-w-220` wide, enough for the toolbar with a long model name. The toolbar stays on one row:
 on a narrower window the model picker is the one control that shrinks, truncating its name (the full name is its

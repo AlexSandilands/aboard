@@ -34,6 +34,7 @@ import { AppError } from "../errors.ts";
 import type { AttachmentsService } from "../services/attachments.ts";
 import type { LinksService, ProjectsService, SettingsService, TasksService } from "../services/types.ts";
 import { messageOf } from "./util.ts";
+import { track } from "./loopMonitor.ts";
 import {
   autoLaunchSettings,
   type AutoLaunchChoice,
@@ -1314,11 +1315,12 @@ export function createT3Integration(deps: {
       return { settings, t3: current(), ...(warning ? { warning } : {}) };
     },
     start() {
-      void discover();
-      timers.push(setInterval(() => void discover(), DISCOVERY_INTERVAL_MS).unref());
+      const discoverTracked = () => void track("T3 discovery", discover);
+      discoverTracked();
+      timers.push(setInterval(discoverTracked, DISCOVERY_INTERVAL_MS).unref());
       timers.push(
         setInterval(() => {
-          if ((deps.always || deps.bus.size > 0) && token()) void pollLive();
+          if ((deps.always || deps.bus.size > 0) && token()) void track("T3 poll", pollLive);
         }, LIVE_INTERVAL_MS).unref(),
       );
     },

@@ -1,4 +1,5 @@
 import type { UsageService } from "../services/usage.ts";
+import { track } from "./loopMonitor.ts";
 import { messageOf } from "./util.ts";
 
 /**
@@ -17,7 +18,7 @@ export function createUsageSweep(usage: () => Pick<UsageService, "sweep" | "stop
     if (running) return;
     running = true;
     try {
-      await usage().sweep();
+      await track("usage sweep", () => usage().sweep());
     } catch (error) {
       log.warn(`[usage] sweep: ${messageOf(error)}`);
     } finally {

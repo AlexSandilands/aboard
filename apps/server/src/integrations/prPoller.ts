@@ -12,6 +12,7 @@ import {
   WARM_INTERVAL_MS,
 } from "./prPolling.ts";
 import { mapWithConcurrency, messageOf, type Logger } from "./util.ts";
+import { track } from "./loopMonitor.ts";
 
 // The PR poller, on any git host: which PR links are due (prPolling.ts), batching them per host and repository, backing
 // off a PR or a host that failed, and never reading one link twice at once. Each host reads its PRs with readSnapshots.
@@ -275,8 +276,8 @@ export function createPrPoller(deps: {
       }
     },
     start() {
-      void hosts.checkStatuses().then(() => pollAll());
-      timers.push(setInterval(() => void pollAll(), POLL_TICK_MS).unref());
+      void track("PR poll", () => hosts.checkStatuses().then(() => pollAll()));
+      timers.push(setInterval(() => void track("PR poll", () => pollAll()), POLL_TICK_MS).unref());
     },
     stop() {
       for (const timer of timers.splice(0)) clearInterval(timer);

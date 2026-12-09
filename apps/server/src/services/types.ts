@@ -239,7 +239,9 @@ export interface TasksService {
   setRunOn(id: string, runOn: string | null, actor: string, opts?: { afterStart?: boolean }): TaskDetail;
   /**
    * Status change and/or reorder. Throws PLAN_REQUIRED when leaving "backlog" without plan steps.
-   * Moving a closed task out of Done clears its resolution. `because` adds fields to the status_changed event
+   * Moving a closed task out of Done clears its resolution. An epic's status can't be moved, except to reopen a closed
+   * one (any status but Done: it clears the resolution and re-derives from its tasks) or to mark an integration epic's
+   * branch merged (Done). `because` adds fields to the status_changed event
    * payload, for automatic moves that should say why (e.g. `{ mergedPr: "owner/repo#12" }`); it cannot override
    * from/to/clearedResolution.
    * Entering Review from any status but Done, with all its PRs finished and one merged, is followed by a second
@@ -248,9 +250,11 @@ export interface TasksService {
   move(id: string, input: MoveTaskInput, actor: string, because?: Record<string, unknown>): TaskSummary;
   /**
    * Closes the task with a resolution and moves it to Done, without the plan check `move` applies.
-   * completed/duplicate need `byTaskId` (an existing other task); wont_do must not have one.
+   * completed/duplicate need `byTaskId` (an existing other task); wont_do must not have one. An epic is closed the
+   * same way (not against one of its own tasks): its open unarchived tasks are closed with it as wont_do, and it stays
+   * in Done until it has open work again (see syncEpicStatus). `because` adds fields to the closed event payload.
    */
-  close(id: string, input: CloseInput, actor: string): TaskDetail;
+  close(id: string, input: CloseInput, actor: string, because?: Record<string, unknown>): TaskDetail;
   /**
    * Archives a finished epic (every unarchived task Done) together with those tasks, in one write, and returns how
    * many tasks went with it. The epic keeps its Done status: archiving the tasks one by one through `update` would

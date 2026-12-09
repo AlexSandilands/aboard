@@ -14,15 +14,20 @@ import {
 import type { Services } from "../services/types.ts";
 import { claudeOutput, executableVersion, resolveExecutable, runClaude } from "./claudeCli.ts";
 import { codexModelPages } from "./codexAppServer.ts";
+import { type CacheRead, staleCache } from "./staleCache.ts";
 import { messageOf } from "./util.ts";
 import type { TerminalHost } from "./terminal.ts";
 
-// The models each CLI says it can run, for the pickers in Settings → Agents → Models. Each CLI is asked only when the page
-// is opened or a rescan is requested, and the answer is kept for a while. A scan that fails leaves the list empty with
-// the reason, and the pickers still take a typed model. See docs/features/agent-sessions.md.
+// The models each CLI says it can run, for the pickers in Settings → Agents → Models. Each CLI is asked when its list is
+// wanted, on a rescan and once after the board starts, and the answer is kept for a while. A scan that fails with no
+// good list to fall back on, or on a rescan, gives an empty list with the reason, and the pickers still take a typed
+// model. A failed answer is kept and served at once while the CLI is asked again behind it, at most once a minute, so a
+// signed-out or hanging CLI doesn't hold up every listing. See docs/features/agent-sessions.md.
 
-/** How long an answer is reused. A CLI's model list changes with its releases, not by the minute. */
+/** How long an answer counts as current. A CLI's model list changes with its releases, not by the minute. */
 const CACHE_MS = 10 * 60_000;
+/** How often a CLI whose last scan failed is asked again behind the failed answer. A rescan asks at once. */
+const FAILED_RETRY_MS = 60_000;
 /** Claude Code runs its SessionStart hooks before it answers, which can take a few seconds. */
 const CLAUDE_SCAN_TIMEOUT_MS = 45_000;
 const COPILOT_SCAN_TIMEOUT_MS = 15_000;
@@ -189,9 +194,16 @@ export interface AgentModelProbes {
 }
 
 export interface AgentModelsService {
-  /** Each harness's models, reused for ten minutes unless `refresh` is set; a refresh joins a scan still running. */
+  /**
+   * Each harness's models, reused for ten minutes; after that the old list is returned at once while the CLI is asked
+   * again. After a failed scan, the last good list, or else the failure, is returned at once while the CLI is asked again
+   * at most once a minute. `refresh` waits for a new scan.
+   */
   status(refresh?: boolean): Promise<AgentModels>;
-  /** One harness's models, with the same cache. */
+  /**
+   * One harness's models, with the same cache, but waiting for a new scan rather than giving an expired list. After a
+   * failed scan it gives that failure at once, as `status` does.
+   */
   harness(harness: AgentHarness, refresh?: boolean): Promise<AgentModelsStatus>;
 }
 
@@ -200,6 +212,8 @@ export function createAgentModels(deps: {
   host: () => TerminalHost;
   probes?: Partial<AgentModelProbes>;
   now?: () => number;
+  /** A scan run behind a served list found something else. */
+  onChange?: () => void;
 }): AgentModelsService {
   const now = deps.now ?? Date.now;
   const probes: AgentModelProbes = {
@@ -265,43 +279,39 @@ export function createAgentModels(deps: {
     }
   };
 
-  /** One harness's answer, kept by the CLI it came from so a changed path rescans. */
-  interface Entry {
-    key: string;
-    at: number;
-    result: Promise<AgentModelsStatus>;
-    /** Still running: a refresh joins it rather than starting another scan. */
-    pending: boolean;
-    ok: boolean;
-  }
-  const cache = new Map<AgentHarness, Entry>();
+  const cacheOf = (harness: AgentHarness) =>
+    staleCache<AgentModelsStatus>({
+      // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
+      ttlMs: harness === "antigravity" ? Number.POSITIVE_INFINITY : CACHE_MS,
+      now,
+      // A failed scan doesn't replace the last good list. It is kept beside it and served, rather than having every
+      // ask wait on a CLI that keeps failing, while the scan is retried behind it.
+      keep: (status) => status.error === null,
+      retryFailedMs: FAILED_RETRY_MS,
+      ...(deps.onChange ? { onChange: deps.onChange } : {}),
+    });
+  const caches = new Map(AgentHarness.options.map((harness) => [harness, cacheOf(harness)]));
 
-  const statusOf = (harness: AgentHarness, settings: AppSettings, refresh: boolean): Promise<AgentModelsStatus> => {
+  /**
+   * Kept by the CLI it came from, so a changed path rescans. The command is part of the key too, since a CLI that isn't
+   * found resolves to nothing whatever path is set, and its kept failure would otherwise be served for a new path.
+   */
+  const statusOf = (harness: AgentHarness, settings: AppSettings, read: CacheRead): Promise<AgentModelsStatus> => {
     const configured = harnessCliSetting(settings, harness);
-    const exe = probes.resolve(configured ?? AGENT_HARNESSES[harness].cli);
-    const key = JSON.stringify([harness, exe, exe ? probes.mtime(exe) : null]);
-    const hit = cache.get(harness);
-    // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
-    const fresh = (at: number) => harness === "antigravity" || now() - at < CACHE_MS;
-    if (hit?.key === key && (hit.pending || (!refresh && hit.ok && fresh(hit.at)))) return hit.result;
-    const entry: Entry = { key, at: now(), result: scan(harness, configured), pending: true, ok: false };
-    cache.set(harness, entry);
-    const settle = (status: AgentModelsStatus | null) => {
-      entry.pending = false;
-      entry.ok = status?.error === null;
-      // A scan that failed isn't worth keeping: the next ask tries again.
-      if (!entry.ok && cache.get(harness) === entry) cache.delete(harness);
-    };
-    entry.result.then(settle, () => settle(null));
-    return entry.result;
+    const command = configured ?? AGENT_HARNESSES[harness].cli;
+    const exe = probes.resolve(command);
+    const key = JSON.stringify([command, exe, exe ? probes.mtime(exe) : null]);
+    return caches.get(harness)!(key, read, () => scan(harness, configured));
   };
 
   return {
     async status(refresh = false) {
       const settings = deps.services().settings.get();
-      const harnesses = await Promise.all(AgentHarness.options.map((harness) => statusOf(harness, settings, refresh)));
+      const read = refresh ? "refresh" : "stale";
+      const harnesses = await Promise.all(AgentHarness.options.map((harness) => statusOf(harness, settings, read)));
       return { harnesses };
     },
-    harness: (harness, refresh = false) => statusOf(harness, deps.services().settings.get(), refresh),
+    harness: (harness, refresh = false) =>
+      statusOf(harness, deps.services().settings.get(), refresh ? "refresh" : "current"),
   };
 }

@@ -313,6 +313,9 @@ export function eventText(event: TaskEvent): string {
       const closer = storedTaskNumber(p.byTask);
       const by = closer ? ` #${closer}` : "";
       what = `closed as ${str("resolution") ?? "?"}${by}`;
+      const epic = storedTaskNumber(p.withEpic);
+      if (epic) what += ` (with epic #${epic})`;
+      if (str("abandonedBranch")) what += ` (branch ${str("abandonedBranch")} left unmerged)`;
       break;
     }
     case "resolver_deleted":
@@ -816,7 +819,7 @@ export function renderEpicChildren(
  */
 export function deliveryLine(
   task: Pick<TaskSummary, "kind" | "delivery" | "integrationBranch"> &
-    Partial<Pick<TaskSummary, "integrationMerge" | "rollup">>,
+    Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution">>,
 ): string | null {
   if (!task.integrationBranch) return null;
   if (task.kind !== "epic") {
@@ -830,7 +833,7 @@ export function deliveryLine(
 const prText = (pr: { repo: string; number: number }): string => `${pr.repo}#${pr.number}`;
 
 /** What an integration epic still waits for, or how its branch merged; null when there is nothing to say yet. */
-function mergeStateText(task: Partial<Pick<TaskSummary, "integrationMerge" | "rollup">>): string | null {
+function mergeStateText(task: Partial<Pick<TaskSummary, "integrationMerge" | "rollup" | "resolution">>): string | null {
   const merge = task.integrationMerge;
   if (!merge) return null;
   if (merge.merged) {
@@ -838,7 +841,9 @@ function mergeStateText(task: Partial<Pick<TaskSummary, "integrationMerge" | "ro
       ? `Merged into the default branch (${prText(merge.pr)})`
       : "Marked merged into the default branch";
   }
-  if (!task.rollup || !awaitingBranchMerge({ integrationMerge: merge, rollup: task.rollup })) {
+  // Closed without its branch merging: nothing is waited for, and move_task(epic, done) would mark nothing.
+  if (task.resolution) return "Closed; its branch was left unmerged";
+  if (!task.rollup || !awaitingBranchMerge({ integrationMerge: merge, rollup: task.rollup, resolution: null })) {
     return "The epic is Done only once its tasks are done and its branch has merged into the default branch";
   }
   return merge.pr

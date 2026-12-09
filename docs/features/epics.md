@@ -17,8 +17,9 @@ as the T3 thread coordinating it), notes and activity like any task. What differ
 | Rule                                 | Enforced in                                                    |
 | ------------------------------------ | -------------------------------------------------------------- |
 | No plan: `set_plan`, adding a phase and creating one with a plan are refused | `noPlanOnEpic` in `services/plans.ts`, `create` in `services/tasks.ts` |
-| No status of its own: `move` refuses a status change (reordering within the column is fine), except marking an integration epic merged ([Delivery](#delivery)) | `move` in `services/tasks.ts` |
-| Can't be closed or reviewed, and its PRs merging doesn't move it as it would a task (for an integration epic the merge of its own PR from the branch is an input to its derived status, [Delivery](#delivery)) | `close`, `reviews.openRoundIn`, `links.completeIfPrsDone`, `links.setSnapshot` |
+| No status of its own: `move` refuses a status change (reordering within the column is fine), except marking an integration epic merged ([Delivery](#delivery)) and reopening a closed one ([Closing an epic](#closing-an-epic)) | `move` in `services/tasks.ts` |
+| Can be closed like a task, but not against one of its own tasks; its open tasks close with it ([Closing an epic](#closing-an-epic)) | `close` in `services/tasks.ts` |
+| Can't be reviewed, and its PRs merging doesn't move it as it would a task (for an integration epic the merge of its own PR from the branch is an input to its derived status, [Delivery](#delivery)) | `reviews.openRoundIn`, `links.completeIfPrsDone`, `links.setSnapshot` |
 | Epics don't nest                     | `create` / `update` in `services/tasks.ts`                     |
 | A task and its epic share a project  | `epicFor` in `services/tasks.ts`                               |
 | Can't be archived while it has open tasks | `update` in `services/tasks.ts` |
@@ -43,7 +44,31 @@ changes status, is closed or reopened, archived or unarchived, moved to another 
 an integration epic waits for changes: a PR on it is linked, unlinked or changes state, its delivery changes, or it is
 marked merged. A change
 logs `status_changed` on the epic with `fromChildren: true` ("follows its tasks" in the activity log) and
-moves the epic to the end of its new column.
+moves the epic to the end of its new column. A closed epic is the exception: it stays in Done (below).
+
+### Closing an epic
+
+An epic that won't be finished, or was delivered or duplicated elsewhere, is closed like a task: **Close as…** in its
+menu, `close_task`, or `POST /api/tasks/:id/close`, with the same three resolutions and `byTask` rules
+([task-lifecycle.md](task-lifecycle.md#closing-without-doing-it)), and not against one of its own tasks. It reuses the
+task's `resolution` / `resolved_by_task_id` columns.
+
+- **Its open tasks close with it**, as `wont_do` whatever the epic's own resolution, in the same write; each logs
+  `closed` with `withEpic`. Tasks already Done keep how they finished. Each is closed through the service's `close`,
+  so a task a machine holds is closed there too ([held tasks](remote-machines.md#held-tasks)). The web app confirms
+  first, listing them (`CloseEpicDialog` in `TaskMenuDialogs.tsx`); an agent is told to ask the user.
+- **It stays in Done** while it has a resolution, whatever its tasks add up to (`syncEpicStatus`). That is what
+  finishes an empty epic, one whose tasks are all archived (which would otherwise sit in Backlog), and an integration
+  epic whose branch never merged: closing that one leaves the branch as it is, and its `closed` entry says so
+  (`abandonedBranch`). A closed epic waits for no merge (`awaitingBranchMerge` is false): no waiting badge, no **Mark
+  merged**, and agents are told its branch was left unmerged.
+- **It reopens by itself** once it has an unarchived task that isn't done: one reopened, added, moved in or
+  unarchived. `syncEpicStatus` clears the resolution and derives the status as usual, logging `status_changed` with
+  `clearedResolution` and `fromChildren`. A closed epic with no open tasks stays closed.
+- **Reopen** in its menu, or `move` on it out of Done (to any status), clears the resolution and re-derives it, so it
+  may land in Done again when all its tasks are done; the log says it was reopened. An archived epic is unarchived
+  first.
+- Bulk **Close as…** on picked cards still skips epics.
 
 ### Joining and leaving
 
@@ -132,8 +157,9 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
 - An **Autopilot** button in the top bar switches automations on or off for the epic's tasks
   ([Autopilot](autopilot.md#switches-and-scopes); the band's header has the same button).
-- The status in the top bar is read-only (`Epic · Backlog`), and Plan, Local review, Reopen and Close as… are
-  hidden.
+- The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
+  Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
+  resolution after its roll-up.
 - A task's panel shows its epic as a chip under the title, and **More actions → Epic** moves it into another
   open epic in its project, out of its epic, or into a new one.
 - **New epic…** is in the command palette and the lane header, next to **Suggest epics** (below).
@@ -149,6 +175,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 - `create_epic` creates one, optionally with existing `tasks`, all checked before anything is written.
 - `add_to_backlog`, `create_task` and `update_task` take `epic`; `list_tasks` filters by it.
 - `create_epic` and `update_task` (on an epic) take `delivery` ([Delivery](#delivery)).
+- `close_task` closes an epic and names the open tasks it closed with it; `move_task` out of Done reopens a closed
+  one ([Closing an epic](#closing-an-epic)).
 - `get_task` on an epic, and `epic_overview`, list its tasks by status with each one's summary line, live T3
   thread, latest note and newest activity: enough to monitor tasks however they were started. The epic's
   render explains that it has no plan instead of asking for one.

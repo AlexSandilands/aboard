@@ -13,7 +13,8 @@ export function useHeldT3Entry(
   enabled = true,
 ) {
   const hold = task.hold ?? null;
-  const machine = useMachines().data?.machines.find((m) => m.id === hold?.machineId);
+  // Every hand-off menu calls this, so a task no machine holds doesn't load the machines.
+  const machine = useMachines(hold !== null).data?.machines.find((m) => m.id === hold?.machineId);
   const title = useBoard().data?.projects.find((p) => p.id === task.projectId)?.title ?? "The project";
   const project = useMachineProjectT3(hold?.machineId ?? "", task.projectId, {
     enabled: enabled && hold !== null && askMachineT3(machine),

@@ -76,6 +76,8 @@ export function createTestHarness(
     worktreesDir?: string;
     /** Registers the sandbox's /api/demo routes. */
     demo?: boolean;
+    /** Lets `integrations.start()` start the timers, for a test of what it schedules. */
+    pollers?: boolean;
     integrations?: IntegrationOverrides;
     /** This board's id; a fresh one when unset. */
     instanceId?: string;

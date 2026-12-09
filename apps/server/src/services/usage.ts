@@ -16,11 +16,20 @@ import {
   type TaskUsageRow,
   type UsageModelLine,
 } from "@repo/contracts";
-import { claudeUsageFiles, claudeUsageReader } from "../integrations/claudeUsage.ts";
-import { codexUsageFile, codexUsageReader } from "../integrations/codexUsage.ts";
+import { setImmediate } from "node:timers/promises";
+import { claudeUsageReader } from "../integrations/claudeUsage.ts";
+import { codexUsageReader } from "../integrations/codexUsage.ts";
 import type { RunModelUsage } from "../integrations/runUsage.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
-import { fileSize, localDay, readUsageFile, type FileCursor, type UsageReader } from "../integrations/usageFiles.ts";
+import { createUsageLocator } from "../integrations/usageLocator.ts";
+import {
+  fileSize,
+  localDay,
+  readUsageFile,
+  type FileCursor,
+  type UsageFile,
+  type UsageReader,
+} from "../integrations/usageFiles.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { SessionKey, UsageRow } from "../db/repos/sessionUsage.ts";
 import type { Core } from "./core.ts";
@@ -79,12 +88,21 @@ export interface AttributedUsage {
 export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask", "checklist"]);
 
 export interface UsageService {
-  /** Reads what was appended to an agent session's files since the last read; true when anything was added. */
-  scanSession(ref: { harness: AgentHarness; sessionId: string; cwd?: string | null }): boolean;
+  /**
+   * Reads what was appended to an agent session's files since the last read; true when anything was added. Reads of
+   * one session wait for each other, so no line is counted twice. `fresh` searches for its files even when they
+   * weren't found lately (a link just made).
+   */
+  scanSession(ref: {
+    harness: AgentHarness;
+    sessionId: string;
+    cwd?: string | null;
+    fresh?: boolean;
+  }): Promise<boolean>;
   /** Reads a T3 thread: each provider session behind it from its transcript, else from T3's turns. */
   scanThread(threadId: string): Promise<boolean>;
   /** Stores a headless run's own usage, unless its session has a transcript (which is read instead). */
-  recordRun(run: RunUsageRecord): void;
+  recordRun(run: RunUsageRecord): Promise<void>;
   /** Reads every linked session and thread again (archived tasks included). */
   sweep(): Promise<void>;
   /** A task's usage: every session and thread it links, in full, and its board runs. Null when there is none. */
@@ -183,40 +201,58 @@ export function createUsageService(
     }
   };
 
-  const filesOf = (harness: AgentHarness, sessionId: string, cwd: string | null | undefined) => {
-    switch (harness) {
-      case "claude-code":
-        return claudeUsageFiles(deps.dirs.claudeDir, sessionId, cwd ?? undefined);
-      case "codex": {
-        const file = codexUsageFile(deps.dirs.codexHome, sessionId);
-        return file ? [file] : [];
-      }
-      // Not read yet (docs/features/token-usage.md#copilot-cli, #antigravity).
-      case "copilot-cli":
-      case "antigravity":
-        return [];
-      default:
-        return assertNever(harness, "harness");
-    }
+  const locator = createUsageLocator(deps.dirs, () => core.now().getTime());
+  /** Bumped by stop(), so a sweep that started before it stops at its next session. */
+  let sweepGeneration = 0;
+
+  /**
+   * Runs `fn` after every earlier call with the same key has settled. A read takes its cursor before awaiting the
+   * file, so two reads of one session at once would both start from it and count the same lines twice.
+   */
+  const locks = new Map<string, Promise<unknown>>();
+  const exclusive = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const run = (locks.get(key) ?? Promise.resolve()).then(fn);
+    const settled = run.catch(() => undefined);
+    locks.set(key, settled);
+    void settled.finally(() => {
+      if (locks.get(key) === settled) locks.delete(key);
+    });
+    return run;
   };
 
   /** Reads a session's files; null when it has none here. */
-  const readSession = (harness: AgentHarness, sessionId: string, cwd?: string | null): boolean | null => {
+  const readSession = (
+    harness: AgentHarness,
+    sessionId: string,
+    cwd: string | null | undefined,
+    fresh = false,
+  ): Promise<boolean | null> => {
     const id = sessionId.toLowerCase();
-    const files = filesOf(harness, id, cwd);
     const reader = readerFor(harness, id);
-    if (files.length === 0 || !reader) return null;
-    const key: SessionKey = { harness, sessionId: id };
+    if (!reader) return Promise.resolve(null);
+    return exclusive(`${harness}:${id}`, async () => {
+      const files = await locator.files(harness, id, cwd, { fresh });
+      if (files.length === 0) return null;
+      return readFiles({ harness, sessionId: id }, files, reader);
+    });
+  };
+
+  /** Reads each file from its stored cursor and stores what it added. Only under the session's lock. */
+  const readFiles = async (
+    key: SessionKey,
+    files: readonly UsageFile[],
+    reader: UsageReader<unknown>,
+  ): Promise<boolean> => {
     let added = false;
     for (const file of files) {
       const stored = usage.cursor(key, file.sourceFile);
-      const size = fileSize(file.path);
+      const size = await fileSize(file.path);
       // Unchanged since the last read: nothing to open.
       if (stored && size === stored.size && size === stored.offset) continue;
       const state = stored?.state as StoredCursor | null;
       const cursor: FileCursor<unknown> | null =
         stored && state ? { offset: stored.offset, size: stored.size, guard: state.guard, state: state.s } : null;
-      const read = readUsageFile(file.path, cursor, reader);
+      const read = await readUsageFile(file.path, cursor, reader);
       if (!read) continue;
       const rows = read.buckets.map((b): UsageRow => ({
         ...key,
@@ -245,13 +281,15 @@ export function createUsageService(
     return added;
   };
 
-  const scanSession: UsageService["scanSession"] = ({ harness, sessionId, cwd }) => {
-    const added = readSession(harness, sessionId, cwd) ?? false;
+  const scanSession: UsageService["scanSession"] = async ({ harness, sessionId, cwd, fresh }) => {
+    const added = (await readSession(harness, sessionId, cwd, fresh)) ?? false;
     if (added) touch(usage.tasksForSession({ harness, sessionId: sessionId.toLowerCase() }).map((t) => t.id));
     return added;
   };
 
-  const scanThread: UsageService["scanThread"] = async (threadId) => {
+  const scanThread: UsageService["scanThread"] = (threadId) => exclusive(`t3:${threadId}`, () => readThread(threadId));
+
+  const readThread = async (threadId: string): Promise<boolean> => {
     const thread = await deps.fetchThread?.(threadId).catch(() => null);
     if (!thread) return false;
     const behind: SessionKey[] = [];
@@ -263,10 +301,13 @@ export function createUsageService(
         provider.harness && provider.nativeId
           ? { harness: provider.harness, sessionId: provider.nativeId.toLowerCase() }
           : null;
-      const fromTranscript = native ? readSession(native.harness, provider.nativeId!) : null;
       // A transcript read before stays the source once its file is gone (Claude Code's 30-day cleanup): falling back
       // to T3's turns then would count the same turns twice.
       const readBefore = native !== null && usage.cursorFiles(native).length > 0;
+      // T3 doesn't say where a provider session ran, so with no cwd only the full search can find a Claude transcript:
+      // until one is found, search every time rather than let one early miss leave the thread on T3's turns for an
+      // hour.
+      const fromTranscript = native ? await readSession(native.harness, provider.nativeId!, null, !readBefore) : null;
       if (provider.harness && provider.nativeId && (fromTranscript !== null || readBefore)) {
         behind.push({ harness: provider.harness, sessionId: provider.nativeId });
         added ||= fromTranscript ?? false;
@@ -304,11 +345,14 @@ export function createUsageService(
     return added;
   };
 
-  const recordRun: UsageService["recordRun"] = (run) => {
+  const recordRun: UsageService["recordRun"] = async (run) => {
     if (run.usage.length === 0 && run.costUsd === null) return;
     // A run whose session keeps a transcript is counted from it, never twice.
-    if (run.sessionId && filesOf(run.harness, run.sessionId.toLowerCase(), null).length > 0) {
-      scanSession({ harness: run.harness, sessionId: run.sessionId });
+    if (
+      run.sessionId &&
+      (await locator.files(run.harness, run.sessionId.toLowerCase(), null, { fresh: true })).length > 0
+    ) {
+      await scanSession({ harness: run.harness, sessionId: run.sessionId });
       return;
     }
     const day = localDay(run.at) ?? localDay(core.now().toISOString())!;
@@ -331,24 +375,31 @@ export function createUsageService(
   };
 
   const sweep: UsageService["sweep"] = async () => {
+    // stop() ends a sweep in flight: on shutdown the database closes behind it.
+    const generation = sweepGeneration;
     const { sessions, threads } = usage.linkedSources();
+    // A turn of the event loop after each session and thread, so requests aren't held up behind the whole sweep.
     for (const s of sessions) {
+      if (generation !== sweepGeneration) return;
       if (s.harness === "t3") continue;
       try {
-        scanSession({ harness: s.harness, sessionId: s.sessionId, cwd: s.cwd });
+        await scanSession({ harness: s.harness, sessionId: s.sessionId, cwd: s.cwd });
       } catch {
         // One unreadable file doesn't stop the rest.
       }
+      await setImmediate();
     }
     // Every linked thread, not only ones never read: the live T3 poll runs only while a browser is connected and
     // remembers status only in memory, so turns taken with no board open or across a restart are caught here. The
     // provider transcripts behind a thread are re-read with it (unchanged files are skipped by size).
     for (const threadId of threads) {
+      if (generation !== sweepGeneration) return;
       try {
         await scanThread(threadId);
       } catch {
         // One thread T3 can't serve doesn't stop the rest.
       }
+      await setImmediate();
     }
   };
 
@@ -649,6 +700,7 @@ export function createUsageService(
       if (timer) clearTimeout(timer);
       timer = null;
       pending.clear();
+      sweepGeneration += 1;
     },
   };
 }

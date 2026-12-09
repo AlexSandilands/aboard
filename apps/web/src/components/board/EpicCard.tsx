@@ -3,6 +3,7 @@ import { ChevronRightIcon, ClockIcon, GroupIcon } from "lucide-react";
 import { intentBadge } from "~/components/task/runOn.logic";
 import { memo, useState } from "react";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
+import { resolutionLabel } from "~/components/task/resolution.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -44,6 +45,7 @@ export const EpicCard = memo(function EpicCard({
   };
   // Its archive, delete or move waiting for tasks of it a machine holds (remote-machines.md#archiving-deleting-and-moving-a-held-task).
   const waiting = intentBadge(epic);
+  const resolution = resolutionLabel(epic);
   const selected = selectedTaskId === epic.id;
   const hasSelectedTask = tasks.some((task) => task.id === selectedTaskId);
   const [open, setOpen] = useState(hasSelectedTask);
@@ -109,6 +111,12 @@ export const EpicCard = memo(function EpicCard({
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {rollup.done}/{rollup.total} done
               </span>
+              {/* Closed by hand: how, since its tasks alone may not add up to Done. */}
+              {resolution ? (
+                <Badge variant="secondary" size="sm" className="min-w-0 shrink">
+                  <span className="truncate">{resolution}</span>
+                </Badge>
+              ) : null}
               {/* Beside the count, not the title: the title row has no room to spare. */}
               {waiting ? (
                 <Badge variant="warning" size="sm" title={waiting.title}>

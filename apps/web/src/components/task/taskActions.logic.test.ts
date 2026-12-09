@@ -40,9 +40,17 @@ describe("menuActions", () => {
     expect(menuActions(archived)[0]).toBe("jump");
     expect(menuActions({ ...archived, kind: "epic" })[0]).toBe("jump");
   });
-  it("offers an epic no plan or reopen", () => {
+  it("offers an epic no plan, and reopen only once it is closed", () => {
     const epic = { ...open, kind: "epic" } as const;
     expect(menuActions(epic)).toEqual(["jump", "archive", "copy-link"]);
+    expect(menuActions({ ...epic, status: "done", resolution: "wont_do" })).toEqual([
+      "jump",
+      "reopen",
+      "archive",
+      "copy-link",
+    ]);
+    const archived = { ...epic, status: "done", resolution: "wont_do", archivedAt: "2026-10-14T00:00:00Z" } as const;
+    expect(menuActions(archived)).not.toContain("reopen");
     expect(pinnedButtons(["archive"], { ...epic, status: "done" })).toEqual(["archive"]);
   });
 });

@@ -214,6 +214,27 @@ describe("handing a task to a machine", () => {
   });
 });
 
+describe("a held task in an epic the board closes", () => {
+  it("is closed on the machine too, as won't do with the epic", async () => {
+    const { board, runner, machine, project, task, sync } = await setup();
+    const epic = board.services.tasks.create({ projectId: project.id, title: "Big", kind: "epic" });
+    board.services.tasks.update(task.id, { epicId: epic.id }, "user");
+    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
+
+    board.services.tasks.close(epic.id, { resolution: "wont_do" }, "user");
+    expect(board.services.tasks.summary(task.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(board.services.tasks.summary(task.id).hold?.waiting).toBe(1);
+    await sync();
+    await sync();
+
+    expect(runner.services.tasks.summary(task.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    const closed = board.services.tasks.detail(task.id).events.find((e) => e.type === "closed");
+    expect(closed?.payload).toMatchObject({ resolution: "wont_do", withEpic: epic.number });
+    expect(board.services.tasks.summary(epic.id)).toMatchObject({ status: "done", resolution: "wont_do" });
+    expect(board.services.tasks.summary(task.id).hold?.waiting).toBe(0);
+  });
+});
+
 describe("a held task and backups", () => {
   it("leaves who holds it out of the backup, so a restore brings back a task the board holds itself", async () => {
     const { board, machine, task } = await setup();

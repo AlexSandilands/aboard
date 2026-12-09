@@ -113,13 +113,18 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   // Runs a previous process left going can't be finished; flag them whether or not Autopilot runs now. Those going on
   // a machine are read again there instead (remote-machines.md#after-a-restart).
   const recovered = ctx.services.autopilot.recover();
-  ctx.services.attachments.sweep();
-  // The trash keeps deleted tasks for the retention setting; past it they go for good, checked now and hourly.
+  // The trash keeps deleted tasks for the retention setting; past it they go for good, checked now and hourly. The
+  // images' sweep goes with it: a runner that takes no uploads still drops what it kept of tasks it gave back.
   const purgeTrash = () => {
     try {
       ctx.services.tasks.purgeExpired();
     } catch (error) {
       console.error("Emptying the trash failed:", error);
+    }
+    try {
+      ctx.services.attachments.sweep();
+    } catch (error) {
+      console.error("Cleaning up images failed:", error);
     }
   };
   purgeTrash();

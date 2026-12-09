@@ -379,6 +379,13 @@ describe("an integration epic waiting for its branch to merge", () => {
     );
   });
 
+  it("waits for nothing once the epic is closed, its branch left unmerged", () => {
+    const closed = epic({ status: "done", resolution: "wont_do" });
+    expect(summaryLine(closed)).not.toContain("waiting for");
+    expect(deliveryLine(closed)).toContain("Closed; its branch was left unmerged");
+    expect(deliveryLine(closed)).not.toContain("move_task");
+  });
+
   it("only explains the rule while tasks are open", () => {
     const open = { ...done, done: 1, byStatus: { ...done.byStatus, in_progress: 1, done: 1 } };
     expect(deliveryLine(epic({ rollup: open }))).toContain("only once its tasks are done and its branch has merged");

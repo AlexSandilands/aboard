@@ -801,7 +801,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           options: { runner: "headless", ...(typed ? { modelChoice: { provider: "codex", model: typed } } : {}) },
         });
         const args = jobs[0]!.args;
-        return args.includes("-c") ? args[args.indexOf("-c") + 1] : undefined;
+        return args.find((arg, i) => args[i - 1] === "-c" && arg.startsWith("model_reasoning_effort="));
       };
       expect(await effortOf({ ...codexProfile("codex"), cliEffort: { codex: "high" } })).toBe(
         "model_reasoning_effort=high",
