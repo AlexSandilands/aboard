@@ -1,8 +1,8 @@
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "../integrations/backup.ts";
-import { createGitFixture } from "../test/gitRepo.ts";
+import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createWorktreeCleanup } from "./cleanup.ts";
@@ -44,6 +44,8 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
         status?: "succeeded" | "skipped";
         /** Another run of the same automation on the task, going while this one does: begun before it, or after. */
         alongside?: "before" | "after";
+        /** Leave the run going. */
+        running?: boolean;
       } = {},
     ) => {
       const task = s.tasks.create({
@@ -80,10 +82,24 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
         runId: run.id,
       });
       s.autopilot.update(run.id, { runner: opts.runner ?? "headless", worktreePath: wt.path });
-      s.autopilot.finish(run.id, opts.status ? { status: opts.status } : {});
+      if (!opts.running) s.autopilot.finish(run.id, opts.status ? { status: opts.status } : {});
       return { task, path: wt.path };
     };
-    return { s, cleanup, warnings, finishedRun, advance: (ms: number) => (clock += ms) };
+    /** Marks the task's PR merged at `headOid`, as the poller would after a squash merge. */
+    const mergePr = (taskId: string, headOid: string) => {
+      const pr = s.tasks.summary(taskId).links.find((l) => l.kind === "pr")!;
+      s.links.setSnapshot(pr.id, {
+        state: "merged",
+        title: "Change",
+        checks: "passing",
+        reviewDecision: null,
+        mergeable: "mergeable",
+        headRef: "autopilot/x",
+        headOid,
+        updatedAt: "2026-10-01T10:00:00Z",
+      });
+    };
+    return { s, cleanup, warnings, finishedRun, mergePr, advance: (ms: number) => (clock += ms) };
   }
 
   it("removes at once the empty worktree of a run that went alongside another on its task, or was skipped", async () => {
@@ -149,5 +165,73 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     advance(30 * DAY);
     await cleanup.sweep();
     expect(existsSync(t3.path)).toBe(true);
+  });
+
+  /** Commits a file in the worktree, pushed nowhere, and returns the new tip. */
+  const commit = (path: string, file: string) => {
+    writeFileSync(join(path, file), `${file}\n`);
+    git(path, "add", file);
+    git(path, "commit", "--quiet", "-m", file);
+    return git(path, "rev-parse", "HEAD").trim();
+  };
+  const branchOf = (path: string) => `autopilot/${basename(path)}`;
+  const hasBranch = (branch: string) => git(repo.checkout, "branch", "--list", branch).trim() !== "";
+
+  it("deletes a squash-merged run's branch with its worktree", async () => {
+    const { cleanup, finishedRun, mergePr } = await setup();
+    const run = await finishedRun("squashed", { pr: true });
+    mergePr(run.task.id, commit(run.path, "work.txt"));
+
+    await cleanup.sweep();
+    expect(existsSync(run.path)).toBe(false);
+    expect(hasBranch(branchOf(run.path))).toBe(false);
+  });
+
+  it("keeps the branch of a merged task that has a later unpushed commit", async () => {
+    const { cleanup, finishedRun, mergePr } = await setup();
+    const run = await finishedRun("reopened", { pr: true });
+    mergePr(run.task.id, commit(run.path, "work.txt"));
+    // The task was reopened after its merge, and the agent went on.
+    commit(run.path, "more.txt");
+
+    await cleanup.sweep();
+    await cleanup.sweep();
+    expect(existsSync(run.path)).toBe(false);
+    expect(hasBranch(branchOf(run.path))).toBe(true);
+  });
+
+  it("deletes a merged run's branch after its worktree folder was deleted by hand", async () => {
+    const { cleanup, finishedRun, mergePr } = await setup();
+    const run = await finishedRun("gone", { pr: true });
+    mergePr(run.task.id, commit(run.path, "work.txt"));
+    rmSync(run.path, { recursive: true, force: true });
+
+    await cleanup.sweep();
+    expect(hasBranch(branchOf(run.path))).toBe(false);
+    // Its stale worktree entry is pruned with it.
+    expect(git(repo.checkout, "worktree", "list", "--porcelain")).not.toContain(basename(run.path));
+  });
+
+  it("leaves other branches and the branches of runs that aren't due alone", async () => {
+    const { cleanup, finishedRun, mergePr } = await setup();
+    // Finished, but its PR is open and it is within the retention.
+    const open = await finishedRun("open", { pr: true });
+    commit(open.path, "work.txt");
+    rmSync(open.path, { recursive: true, force: true });
+    // Its PR merged, but the run is still going.
+    const going = await finishedRun("going", { pr: true, running: true });
+    const tip = commit(going.path, "work.txt");
+    mergePr(going.task.id, tip);
+    rmSync(going.path, { recursive: true, force: true });
+    // Not Autopilot's branch, though its tip is what merged.
+    git(repo.checkout, "branch", "mine", tip);
+
+    await cleanup.sweep();
+    expect(hasBranch(branchOf(open.path))).toBe(true);
+    expect(hasBranch(branchOf(going.path))).toBe(true);
+    expect(hasBranch("mine")).toBe(true);
+    expect(hasBranch("feature")).toBe(true);
+    // The stale entry is pruned all the same: the folder is gone either way.
+    expect(git(repo.checkout, "worktree", "list", "--porcelain")).not.toContain(basename(open.path));
   });
 });

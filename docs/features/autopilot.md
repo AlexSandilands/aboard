@@ -2808,6 +2808,14 @@ was still going),
 loses a worktree with no changes and no commits on the next sweep; every other run keeps its worktree until then, so
 its session can still be resumed in it.
 
+A branch whose tip is one of the task's merged PRs' heads, or behind one (`tipInMerged`, the rule a machine's hand-back
+uses too), goes by force (`git branch -D`): a squash merge leaves nothing `-d` can recognise. A task reopened after its
+merge keeps a branch with later unpushed commits. Each sweep also runs `git worktree prune` in the checkout of every
+run whose worktree folder is gone (`run.checkoutPath`, else the project's folder), and then deletes the branches of
+those runs that are due, the same way: one `for-each-ref refs/heads/autopilot/` finds the ones still there, and a
+branch counts only as `autopilot/` + the run's worktree folder name, which ends in the run's id. Branches are never
+matched by name alone. Each deleted leftover branch is logged once.
+
 ### Models
 
 Every operation that runs a model has one model choice, `ModelChoice` (`packages/contracts/src/modelProfiles.ts`):

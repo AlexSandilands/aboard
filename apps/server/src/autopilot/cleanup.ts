@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
-import { messageOf } from "../integrations/util.ts";
+import { logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { AutopilotRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
-import { removeWorktree } from "./worktrees.ts";
+import { AUTOPILOT_BRANCH_PREFIX, deleteRunBranch, mergedHeadsOf, removeWorktree, tipInMerged } from "./worktrees.ts";
 
 export const WORKTREE_CLEANUP_INTERVAL_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -22,6 +23,10 @@ export interface WorktreeCleanup {
  * A run that did nothing there (skipped, or a second run of its automation on the task while another was going)
  * loses a worktree with no changes and no commits at once, with its branch: nobody will carry on from it. Any other
  * run's keeps it until then, so its session can still be resumed in it.
+ *
+ * A branch goes with its worktree: by force when its tip is in what the task's PR merged (squashed, so git can't see
+ * it), else only when nothing unpushed would be lost (deleteRunBranch). A due run whose worktree is already gone has
+ * its leftover branch deleted the same way, found through the run record, never by name alone.
  */
 export function createWorktreeCleanup(deps: {
   services: () => Services;
@@ -37,12 +42,24 @@ export function createWorktreeCleanup(deps: {
   let sweeping: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
 
-  const merged = (s: Services, taskId: string | null): boolean => {
-    if (!taskId) return false;
+  const mergedHeads = (s: Services, taskId: string | null): string[] | null => {
+    if (!taskId) return null;
     try {
-      return s.tasks.summary(taskId).links.some((l) => l.kind === "pr" && l.snapshot?.state === "merged");
+      const links = s.tasks.summary(taskId).links;
+      return links.some((l) => l.kind === "pr" && l.snapshot?.state === "merged") ? mergedHeadsOf(links) : null;
     } catch {
-      return false;
+      return null;
+    }
+  };
+
+  /** The checkout the run worked from: kept on the run, else its project's folder for runs from before that was. */
+  const checkoutOf = (s: Services, run: AutopilotRun): string | null => {
+    if (run.checkoutPath) return run.checkoutPath;
+    if (!run.projectId) return null;
+    try {
+      return s.projects.get(run.projectId).workspaceRoot ?? null;
+    } catch {
+      return null;
     }
   };
 
@@ -73,14 +90,23 @@ export function createWorktreeCleanup(deps: {
   const pass = async () => {
     const s = deps.services();
     const retentionMs = s.autopilot.engine().worktreeRetentionDays * DAY_MS;
+    /** Runs whose worktree is gone, by checkout: a stale entry may be left, and a due one's branch may still be there. */
+    const leftovers = new Map<string, AutopilotRun[]>();
     for (const run of s.autopilot.finishedWithWorktree()) {
       const path = run.worktreePath!;
-      if (!existsSync(path)) continue;
       const old = now() - Date.parse(run.finishedAt!) >= retentionMs;
-      const due = old || merged(s, run.taskId);
+      const heads = mergedHeads(s, run.taskId);
+      const due = old || heads !== null;
+      if (!existsSync(path)) {
+        const checkout = checkoutOf(s, run);
+        if (checkout) leftovers.set(checkout, [...(leftovers.get(checkout) ?? []), ...(due ? [run] : [])]);
+        continue;
+      }
       if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
-        const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due });
+        // Force only for a tip that is in what merged: a task reopened after its merge keeps later unpushed commits.
+        const mergedBranch = heads !== null && (await tipInMerged(runGit, path, "HEAD", heads));
+        const outcome = await removeWorktree(runGit, path, { onlyEmpty: !due, mergedBranch });
         if (outcome === "dirty" && !reported.has(path)) {
           reported.add(path);
           log.warn(`[autopilot] kept the worktree ${path}: it has uncommitted changes`);
@@ -88,6 +114,43 @@ export function createWorktreeCleanup(deps: {
       } catch (error) {
         log.warn(`[autopilot] couldn't remove the worktree ${path}: ${messageOf(error)}`);
       }
+    }
+    for (const [checkout, runs] of leftovers) {
+      if (!existsSync(checkout)) continue;
+      try {
+        // A worktree folder deleted by hand leaves its entry behind, and git won't delete a branch an entry has out.
+        await runGit(["worktree", "prune"], checkout);
+        if (runs.length > 0) await deleteLeftoverBranches(s, checkout, runs);
+      } catch (error) {
+        log.warn(`[autopilot] couldn't clean up the branches in ${checkout}: ${messageOf(error)}`);
+      }
+    }
+  };
+
+  /** Deletes the branches of due runs whose worktree is gone that are still there (one `for-each-ref` finds them). */
+  const deleteLeftoverBranches = async (s: Services, checkout: string, runs: readonly AutopilotRun[]) => {
+    const refs = await runGit(
+      ["for-each-ref", "--format=%(refname:short)", `refs/heads/${AUTOPILOT_BRANCH_PREFIX}`],
+      checkout,
+    );
+    if (refs.code !== 0) return;
+    const existing = new Set(
+      refs.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    );
+    for (const run of runs) {
+      // createWorktree names the branch after the worktree folder, which ends with the run's id.
+      const name = basename(run.worktreePath!);
+      const branch = `${AUTOPILOT_BRANCH_PREFIX}${name}`;
+      if (!name.endsWith(`-${run.id.slice(0, 8)}`) || !existing.has(branch)) continue;
+      const heads = mergedHeads(s, run.taskId);
+      const deleted =
+        heads !== null && (await tipInMerged(runGit, checkout, `refs/heads/${branch}`, heads))
+          ? (await runGit(["branch", "-D", branch], checkout)).code === 0
+          : await deleteRunBranch(runGit, checkout, branch);
+      if (deleted) logInfo(log, "autopilot", `deleted the branch ${branch}: its run's worktree is gone`);
     }
   };
 
