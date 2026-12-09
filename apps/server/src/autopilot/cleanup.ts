@@ -87,21 +87,23 @@ export function createWorktreeCleanup(deps: {
     }
   };
 
+  const isOld = (run: AutopilotRun, retentionMs: number) => now() - Date.parse(run.finishedAt!) >= retentionMs;
+
   const pass = async () => {
     const s = deps.services();
     const retentionMs = s.autopilot.engine().worktreeRetentionDays * DAY_MS;
-    /** Runs whose worktree is gone, by checkout: a stale entry may be left, and a due one's branch may still be there. */
+    /** Runs whose worktree is gone, by checkout: a stale entry may be left, and the branch may still be there. */
     const leftovers = new Map<string, AutopilotRun[]>();
     for (const run of s.autopilot.finishedWithWorktree()) {
       const path = run.worktreePath!;
-      const old = now() - Date.parse(run.finishedAt!) >= retentionMs;
-      const heads = mergedHeads(s, run.taskId);
-      const due = old || heads !== null;
       if (!existsSync(path)) {
+        // Its task is looked up only once its branch turns out to be still there: most are long gone.
         const checkout = checkoutOf(s, run);
-        if (checkout) leftovers.set(checkout, [...(leftovers.get(checkout) ?? []), ...(due ? [run] : [])]);
+        if (checkout) leftovers.set(checkout, [...(leftovers.get(checkout) ?? []), run]);
         continue;
       }
+      const heads = mergedHeads(s, run.taskId);
+      const due = isOld(run, retentionMs) || heads !== null;
       if (!due && run.status !== "skipped" && !overlapped(s, run)) continue;
       try {
         // Force only for a tip that is in what merged: a task reopened after its merge keeps later unpushed commits.
@@ -120,15 +122,20 @@ export function createWorktreeCleanup(deps: {
       try {
         // A worktree folder deleted by hand leaves its entry behind, and git won't delete a branch an entry has out.
         await runGit(["worktree", "prune"], checkout);
-        if (runs.length > 0) await deleteLeftoverBranches(s, checkout, runs);
+        await deleteLeftoverBranches(s, checkout, runs, retentionMs);
       } catch (error) {
         log.warn(`[autopilot] couldn't clean up the branches in ${checkout}: ${messageOf(error)}`);
       }
     }
   };
 
-  /** Deletes the branches of due runs whose worktree is gone that are still there (one `for-each-ref` finds them). */
-  const deleteLeftoverBranches = async (s: Services, checkout: string, runs: readonly AutopilotRun[]) => {
+  /** Deletes the leftover branches of these runs that are due (one `for-each-ref` finds the ones still there). */
+  const deleteLeftoverBranches = async (
+    s: Services,
+    checkout: string,
+    runs: readonly AutopilotRun[],
+    retentionMs: number,
+  ) => {
     const refs = await runGit(
       ["for-each-ref", "--format=%(refname:short)", `refs/heads/${AUTOPILOT_BRANCH_PREFIX}`],
       checkout,
@@ -146,6 +153,7 @@ export function createWorktreeCleanup(deps: {
       const branch = `${AUTOPILOT_BRANCH_PREFIX}${name}`;
       if (!name.endsWith(`-${run.id.slice(0, 8)}`) || !existing.has(branch)) continue;
       const heads = mergedHeads(s, run.taskId);
+      if (heads === null && !isOld(run, retentionMs)) continue;
       const deleted =
         heads !== null && (await tipInMerged(runGit, checkout, `refs/heads/${branch}`, heads))
           ? (await runGit(["branch", "-D", branch], checkout)).code === 0

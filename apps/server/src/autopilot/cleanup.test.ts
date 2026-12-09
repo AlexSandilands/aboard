@@ -234,4 +234,24 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     // The stale entry is pruned all the same: the folder is gone either way.
     expect(git(repo.checkout, "worktree", "list", "--porcelain")).not.toContain(basename(open.path));
   });
+
+  it("deletes a pushed leftover branch past the retention, and keeps one with unpushed commits", async () => {
+    const { cleanup, finishedRun, advance } = await setup();
+    const pushed = await finishedRun("pushed");
+    commit(pushed.path, "work.txt");
+    git(pushed.path, "push", "--quiet", "origin", branchOf(pushed.path));
+    const unpushed = await finishedRun("unpushed");
+    commit(unpushed.path, "other.txt");
+    rmSync(pushed.path, { recursive: true, force: true });
+    rmSync(unpushed.path, { recursive: true, force: true });
+
+    await cleanup.sweep();
+    expect(hasBranch(branchOf(pushed.path))).toBe(true);
+
+    advance(8 * DAY);
+    await cleanup.sweep();
+    // Nothing of its own is lost: its commits are on origin.
+    expect(hasBranch(branchOf(pushed.path))).toBe(false);
+    expect(hasBranch(branchOf(unpushed.path))).toBe(true);
+  });
 });
