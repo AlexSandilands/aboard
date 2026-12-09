@@ -1114,8 +1114,14 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
         [{ ask: { name: "write_file", kind: "edit", path: join(repo, "a.txt") } }, merge],
         [{ say: "Carried on." }],
       ],
+      usage: [
+        { inputTokens: 300, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 320 },
+        { inputTokens: 40, outputTokens: 10, cachedReadTokens: 300, cachedWriteTokens: 0, totalTokens: 350 },
+      ],
     });
     expect(outcome).toMatchObject({ ok: true, result: "Carried on.", sessionId: FAKE_SESSION_ID });
+    // The re-prompt's turn counts with the first.
+    expect(outcome.usage).toEqual([{ model: null, tokens: tokens({ input: 340, output: 30, cacheRead: 300 }) }]);
     expect(log.filter((e) => e.event === "permission").map((e) => [e.name, e.allowed])).toEqual([
       ["write_file", true],
       ["run_command", false],
