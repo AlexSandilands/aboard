@@ -166,7 +166,8 @@ the selected one's settings are on the right, and its name is in the address (`?
 reload opens it. On a narrow window the two stack. Each provider's settings come in the same parts:
 
 - **Status**: whether the CLI runs, its version and path, and how many models it lists; **Re-check** runs every check
-  again (the board remembers an answer for a minute). For T3 Code, whether the app is running.
+  again. Otherwise the page shows the last answer at once and, once it is over a minute old, checks again in the
+  background and updates if something changed. For T3 Code, whether the app is running.
 - **Connection**: the CLI path the board runs (empty uses the name on your PATH), or T3 Code's pairing link, where its
   links open and whether agents may start threads.
 - **MCP & skill**: the command that registers the board's MCP server, whether it is registered, and **Board skills**.
