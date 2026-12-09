@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { createRepos } from "../db/repos/index.ts";
 import { claudeProjectSlug } from "../integrations/claudeSessionTitle.ts";
 import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
 import { localDay } from "../integrations/usageFiles.ts";
+import { MISSING_TTL_MS } from "../integrations/usageLocator.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { restoreBoard } from "./backup/restore.ts";
 import { createCore } from "./core.ts";
@@ -33,7 +34,7 @@ const message = (session: string, id: string, output: number, model = "claude-so
     message: { id, model, usage: { input_tokens: 10, output_tokens: output, cache_read_input_tokens: 100 } },
   })}\n`;
 
-function setup(threads: Record<string, T3ThreadUsage> = {}, modelPrices?: ModelPrices) {
+function setup(threads: Record<string, T3ThreadUsage> = {}, modelPrices?: ModelPrices, now?: () => Date) {
   const claudeDir = mkdtempSync(join(tmpdir(), "usage-svc-"));
   roots.push(claudeDir);
   const h = createTestHarness();
@@ -49,7 +50,13 @@ function setup(threads: Record<string, T3ThreadUsage> = {}, modelPrices?: ModelP
     return path;
   };
   const repos = createRepos(h.db);
-  const core = createCore({ db: h.db, repos, bus: h.bus, t3Status: () => h.integrations.t3Status() });
+  const core = createCore({
+    db: h.db,
+    repos,
+    bus: h.bus,
+    t3Status: () => h.integrations.t3Status(),
+    ...(now ? { now } : {}),
+  });
   const usage = createUsageService(core, {
     dirs: { claudeDir, codexHome: join(claudeDir, "codex") },
     fetchThread: (id) => Promise.resolve(threads[id] ?? null),
@@ -64,14 +71,14 @@ function setup(threads: Record<string, T3ThreadUsage> = {}, modelPrices?: ModelP
   const linkThread = (taskId: string, threadId: string, label?: string) =>
     s.links.add(taskId, { t3Thread: { environmentId: "env", threadId }, ...(label ? { label } : {}) }, "test");
   const stored = () => repos.sessionUsage.rowsBetween("2000-01-01", "3000-01-01");
-  return { h, s, task, transcript, usage, linkSession, linkThread, stored, folder, repos };
+  return { h, s, task, transcript, usage, linkSession, linkThread, stored, folder, repos, claudeDir };
 }
 
 const sum = (rows: Array<{ tokens: TokenUsage }>) =>
   rows.reduce((n, r) => n + r.tokens.input + r.tokens.output + r.tokens.cacheRead, 0);
 
 describe("usage service", () => {
-  it("prices rows from the fetched LiteLLM table and says so, overrides still first", () => {
+  it("prices rows from the fetched LiteLLM table and says so, overrides still first", async () => {
     const fetched: PriceTable = {
       entries: [
         { key: "claude-sonnet-5-5", price: { input: 1, output: 1, cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 } },
@@ -82,7 +89,7 @@ describe("usage service", () => {
     const a = task("A");
     transcript(S1, message(S1, "m1", 5));
     linkSession(a.id, S1);
-    usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD });
     // 10 input + 5 output + 100 cache read, all at $1 per million.
     expect(usage.taskUsage(a.id)).toMatchObject({ costUsd: 115 / 1e6, prices: source });
     expect(usage.attributed("2000-01-01", "3000-01-01")[0]!.costUsd).toBeCloseTo(115 / 1e6);
@@ -92,14 +99,14 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("stores a session shared by two tasks once, and shows it in full on both, marked shared", () => {
+  it("stores a session shared by two tasks once, and shows it in full on both, marked shared", async () => {
     const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
     const b = task("B");
     transcript(S1, message(S1, "m1", 5));
     linkSession(a.id, S1);
     linkSession(b.id, S1);
-    usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD });
     expect(stored()).toHaveLength(1);
     const forA = usage.taskUsage(a.id)!;
     expect(forA.rows[0]).toMatchObject({ kind: "session", sharedWith: [b.number], costSource: "estimated" });
@@ -108,29 +115,29 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("adds nothing on a reread, only what was appended after", () => {
+  it("adds nothing on a reread, only what was appended after", async () => {
     const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
-    expect(usage.scanSession({ harness: "claude-code", sessionId: S1 })).toBe(false);
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    expect(await usage.scanSession({ harness: "claude-code", sessionId: S1 })).toBe(false);
     transcript(S1, message(S1, "m2", 7));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     expect(sum(stored())).toBe(2 * 110 + 12);
     usage.stop();
   });
 
-  it("replaces a truncated file's rows without touching its subagents'", () => {
+  it("replaces a truncated file's rows without touching its subagents'", async () => {
     const { task, transcript, usage, linkSession, stored, folder } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     const main = transcript(S1, message(S1, "m1", 5) + message(S1, "m2", 5));
     mkdirSync(join(folder, S1, "subagents"), { recursive: true });
     writeFileSync(join(folder, S1, "subagents", "agent-1.jsonl"), message(S1, "sub", 1));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     writeFileSync(main, message(S1, "m3", 2));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     const bySource = Object.fromEntries(stored().map((r) => [r.sourceFile, r.tokens.output]));
     expect(bySource).toEqual({ [`${S1}.jsonl`]: 2, "subagents/agent-1.jsonl": 1 });
     usage.stop();
@@ -154,7 +161,7 @@ describe("usage service", () => {
     transcript(S1, message(S1, "m1", 5));
     linkThread(a.id, "thread-1");
     linkSession(a.id, S1);
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     await usage.scanThread("thread-1");
     await usage.scanThread("thread-1");
     // The Claude session from its transcript once (not T3's 999); the others from T3's turns.
@@ -192,7 +199,7 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  describe("a T3 thread with the agent's own session linked behind it", () => {
+  describe("a T3 thread with the agent's own session linked behind it", async () => {
     const behind = (...ids: string[]): T3ThreadUsage => ({
       providerThreads: ids.map((id, i) => ({
         id: `pt-${i}`,
@@ -208,7 +215,7 @@ describe("usage service", () => {
       const a = task("A");
       transcript(S1, message(S1, "m1", 5));
       linkSession(a.id, S1, "Planning #1");
-      usage.scanSession({ harness: "claude-code", sessionId: S1 });
+      await usage.scanSession({ harness: "claude-code", sessionId: S1 });
       const before = usage.taskUsage(a.id)!;
       expect(before.rows.map((r) => r.kind)).toEqual(["session"]);
       const thread = linkThread(a.id, "thread-1", "A long thread title");
@@ -237,8 +244,8 @@ describe("usage service", () => {
       linkThread(a.id, "thread-1", "Thread");
       linkSession(a.id, S1, "Implementing #1");
       linkSession(a.id, S2, "Review");
-      usage.scanSession({ harness: "claude-code", sessionId: S1 });
-      usage.scanSession({ harness: "claude-code", sessionId: S2 });
+      await usage.scanSession({ harness: "claude-code", sessionId: S1 });
+      await usage.scanSession({ harness: "claude-code", sessionId: S2 });
       expect(usage.taskUsage(a.id)!.rows.map((r) => [r.harness, r.label])).toEqual([
         ["claude-code", "Implementing #1"],
         ["claude-code", "Review"],
@@ -288,10 +295,10 @@ describe("usage service", () => {
     });
   });
 
-  it("stores a run that keeps no transcript with its reported cost, and reads a run's transcript instead when it has one", () => {
+  it("stores a run that keeps no transcript with its reported cost, and reads a run's transcript instead when it has one", async () => {
     const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
-    usage.recordRun({
+    await usage.recordRun({
       harness: "claude-code",
       sessionId: null,
       runId: "review-1",
@@ -307,7 +314,7 @@ describe("usage service", () => {
 
     linkSession(a.id, S2);
     transcript(S2, message(S2, "m1", 4));
-    usage.recordRun({
+    await usage.recordRun({
       harness: "claude-code",
       sessionId: S2,
       runId: "run-2",
@@ -326,12 +333,12 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("keeps a session's usage when it is unlinked, and drops it with the last task that linked it", () => {
+  it("keeps a session's usage when it is unlinked, and drops it with the last task that linked it", async () => {
     const { s, task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     s.tasks.delete([a.id], {}, "test");
     expect(stored()).toHaveLength(1);
     s.tasks.purge([a.id], "test");
@@ -339,21 +346,21 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("purges only the purged task's sessions: an unlinked session elsewhere and a task-less run keep their rows", () => {
+  it("purges only the purged task's sessions: an unlinked session elsewhere and a task-less run keep their rows", async () => {
     const S3 = "909f26ed-ce2f-4449-b7eb-3bb01f89f268";
     const { s, task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
     const b = task("B");
     const link = linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     s.links.remove(link.id, "test");
     linkSession(b.id, S2);
     transcript(S2, message(S2, "m2", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S2 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S2 });
     // A task-less Autopilot run that keeps a transcript.
     transcript(S3, message(S3, "m3", 5));
-    usage.recordRun({
+    await usage.recordRun({
       harness: "claude-code",
       sessionId: S3,
       runId: "improve-1",
@@ -400,12 +407,12 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("puts a session an Autopilot run kept under that run's automation", () => {
+  it("puts a session an Autopilot run kept under that run's automation", async () => {
     const { s, task, transcript, usage, linkSession, repos } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     const run = s.autopilot.record({
       automation: "start_planned",
       candidate: { dedupeKey: "k", summary: "start it", projectId: a.projectId, taskId: a.id },
@@ -432,7 +439,7 @@ describe("usage service", () => {
     linkSession(a.id, S1, "Implementing #1");
     linkSession(a.id, S2);
     linkThread(b.id, "thread-1");
-    usage.scanSession({ harness: "claude-code", sessionId: S2 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S2 });
     await usage.scanThread("thread-1");
     const bySession = Object.fromEntries(
       usage.attributed("2000-01-01", "3000-01-01").map((r) => [r.row.sessionId, [r.taskId, r.harness]]),
@@ -441,12 +448,12 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("adds nothing when a restored board reads the same transcript again", () => {
+  it("adds nothing when a restored board reads the same transcript again", async () => {
     const { h, s, task, transcript, usage, linkSession, stored, folder } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
-    usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
     const dir = mkdtempSync(join(tmpdir(), "usage-restore-"));
     roots.push(dir);
     const dbPath = join(dir, "data.sqlite");
@@ -456,12 +463,74 @@ describe("usage service", () => {
       const repos = createRepos(db);
       const core = createCore({ db, repos, bus: h.bus, t3Status: () => h.integrations.t3Status() });
       const restored = createUsageService(core, { dirs: { claudeDir: join(folder, "..", ".."), codexHome: dir } });
-      expect(restored.scanSession({ harness: "claude-code", sessionId: S1 })).toBe(false);
+      expect(await restored.scanSession({ harness: "claude-code", sessionId: S1 })).toBe(false);
       expect(repos.sessionUsage.rowsBetween("2000-01-01", "3000-01-01")).toEqual(stored());
       restored.stop();
     } finally {
       db.close();
     }
+    usage.stop();
+  });
+
+  it("counts each line once when two reads of a session run at once while its file grows", async () => {
+    const { task, transcript, usage, linkSession, stored } = setup();
+    const a = task("A");
+    linkSession(a.id, S1);
+    transcript(S1, message(S1, "m0", 5));
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    // Both reads would start from this cursor and add what follows it. Over one read slice, so each read gives the
+    // event loop a turn part-way through.
+    const lines = 6000;
+    transcript(S1, Array.from({ length: lines }, (_, i) => message(S1, `m${i + 1}`, 1)).join(""));
+    const first = usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    const second = usage.scanSession({ harness: "claude-code", sessionId: S1.toUpperCase() });
+    transcript(S1, message(S1, "late", 7));
+    await Promise.all([first, second]);
+    await usage.scanSession({ harness: "claude-code", sessionId: S1 });
+    expect(sum(stored())).toBe(115 + lines * 111 + 117);
+    usage.stop();
+  });
+
+  it("searches again for a transcript that moved from where it was found", async () => {
+    const { task, transcript, usage, linkSession, stored, claudeDir } = setup();
+    const a = task("A");
+    linkSession(a.id, S1);
+    const path = transcript(S1, message(S1, "m1", 5));
+    await usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD });
+    // The session moved to another project's folder, and went on there.
+    const elsewhere = join(claudeDir, "projects", "-work-beta");
+    mkdirSync(elsewhere);
+    renameSync(path, join(elsewhere, `${S1}.jsonl`));
+    appendFileSync(join(elsewhere, `${S1}.jsonl`), message(S1, "m2", 7));
+    expect(await usage.scanSession({ harness: "claude-code", sessionId: S1, cwd: CWD })).toBe(true);
+    expect(sum(stored())).toBe(115 + 117);
+    usage.stop();
+  });
+
+  it("searches for a session not found lately only once the hour is up, or when asked to look again", async () => {
+    let now = Date.parse(AT);
+    const { task, usage, linkSession, stored, claudeDir } = setup({}, undefined, () => new Date(now));
+    const a = task("A");
+    linkSession(a.id, S1);
+    linkSession(a.id, S2);
+    await usage.sweep();
+    expect(stored()).toEqual([]);
+    // Written where only a search of every folder finds them, not in the folder of the cwd they were linked with.
+    const elsewhere = join(claudeDir, "projects", "-work-beta");
+    mkdirSync(elsewhere);
+    for (const id of [S1, S2]) writeFileSync(join(elsewhere, `${id}.jsonl`), message(id, `m-${id}`, 5));
+    now += MISSING_TTL_MS - 60_000;
+    await usage.sweep();
+    expect(stored()).toEqual([]);
+    // A link made just now looks again at once.
+    expect(await usage.scanSession({ harness: "claude-code", sessionId: S2, cwd: CWD, fresh: true })).toBe(true);
+    now += 120_000;
+    await usage.sweep();
+    expect(
+      stored()
+        .map((r) => r.sessionId)
+        .sort(),
+    ).toEqual([S1, S2]);
     usage.stop();
   });
 
@@ -502,7 +571,7 @@ describe("usage service", () => {
   });
 });
 
-describe("get_task's usage line", () => {
+describe("get_task's usage line", async () => {
   it("counts a thread with its agent's own session behind it as a T3 thread", async () => {
     const { usageLine } = await import("../mcp/format.ts");
     const id = (n: number) => `${n}09f26ed-ce2f-4449-b7eb-3bb01f89f268`;
@@ -525,7 +594,7 @@ describe("get_task's usage line", () => {
     linkThread(a.id, "f1");
     linkThread(a.id, "f2");
     for (const t of Object.keys(threads)) await usage.scanThread(t);
-    for (const n of [5, 6]) usage.scanSession({ harness: "claude-code", sessionId: id(n) });
+    for (const n of [5, 6]) await usage.scanSession({ harness: "claude-code", sessionId: id(n) });
     const line = usageLine(usage.taskUsage(a.id));
     // Sources follow link order, so the planning thread comes first.
     expect(line).toContain("T3 threads 4, Claude Code 2");

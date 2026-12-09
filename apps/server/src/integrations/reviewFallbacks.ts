@@ -167,7 +167,7 @@ export function createReviewFallbacks(deps: {
         }),
       });
       // The reviewer keeps no session, so its own output is the only record of what it used.
-      s.usage.recordRun({
+      await s.usage.recordRun({
         harness: resolved.provider,
         sessionId: null,
         runId: `review-${task.id}-${round.round}`,

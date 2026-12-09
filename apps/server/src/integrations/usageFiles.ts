@@ -1,4 +1,5 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { open, stat, type FileHandle } from "node:fs/promises";
+import { setImmediate } from "node:timers/promises";
 import { createHash } from "node:crypto";
 import { addTokenUsage, EMPTY_TOKEN_USAGE, type TokenUsage } from "@repo/contracts";
 
@@ -10,6 +11,8 @@ import { addTokenUsage, EMPTY_TOKEN_USAGE, type TokenUsage } from "@repo/contrac
 const GUARD_BYTES = 64;
 /** At most this much is read per call; the rest waits for the next scan. */
 const MAX_READ_BYTES = 32 * 1024 * 1024;
+/** Read and parsed at a time, with a turn of the event loop between. */
+const SLICE_BYTES = 1024 * 1024;
 
 /** Where a file was read up to, and the reader's own state at that point. */
 export interface FileCursor<S> {
@@ -18,6 +21,12 @@ export interface FileCursor<S> {
   /** Hash of the GUARD_BYTES before `offset`. */
   guard: string;
   state: S;
+}
+
+/** A file a session's usage is read from, and the name its rows are stored under. */
+export interface UsageFile {
+  path: string;
+  sourceFile: string;
 }
 
 /** Tokens for one local day and model. */
@@ -56,59 +65,61 @@ export const tokens = (patch: Partial<TokenUsage>): TokenUsage => ({ ...EMPTY_TO
 
 const hashOf = (bytes: Buffer): string => createHash("sha1").update(bytes).digest("hex");
 
-function readRange(fd: number, start: number, length: number): Buffer {
+async function readRange(file: FileHandle, start: number, length: number): Promise<Buffer> {
   const buffer = Buffer.alloc(length);
   let read = 0;
   while (read < length) {
-    const n = readSync(fd, buffer, read, length - read, start + read);
-    if (n === 0) break;
-    read += n;
+    const { bytesRead } = await file.read(buffer, read, length - read, start + read);
+    if (bytesRead === 0) break;
+    read += bytesRead;
   }
   return buffer.subarray(0, read);
 }
 
 /** The file's size, or null when it isn't there. */
-export function fileSize(path: string): number | null {
+export async function fileSize(path: string): Promise<number | null> {
   try {
-    const stat = statSync(path);
-    return stat.isFile() ? stat.size : null;
+    const info = await stat(path);
+    return info.isFile() ? info.size : null;
   } catch {
     return null;
   }
 }
 
+export const isFile = async (path: string): Promise<boolean> => (await fileSize(path)) !== null;
+
 /**
  * Reads what was appended to `path` since `cursor`, through `reader`. Returns null when the file can't be read. A
  * file that is unchanged returns no buckets and the same cursor.
+ *
+ * The bytes are read and parsed a slice at a time, giving the event loop a turn after each, so a 32 MB read doesn't
+ * hold up every request while it runs (docs/features/token-usage.md#the-sweep).
  */
-export function readUsageFile<S>(
+export async function readUsageFile<S>(
   path: string,
   cursor: FileCursor<S> | null,
   reader: UsageReader<S>,
-): FileRead<S> | null {
-  let fd: number;
+): Promise<FileRead<S> | null> {
+  let file: FileHandle;
   try {
-    fd = openSync(path, "r");
+    file = await open(path, "r");
   } catch {
     return null;
   }
   try {
-    const size = statSync(path).size;
+    const size = (await file.stat()).size;
     let start = 0;
     let state = reader.initial();
     let restarted = cursor !== null;
     if (cursor && cursor.offset <= size) {
       const guardStart = Math.max(0, cursor.offset - GUARD_BYTES);
-      const guard = hashOf(readRange(fd, guardStart, cursor.offset - guardStart));
+      const guard = hashOf(await readRange(file, guardStart, cursor.offset - guardStart));
       if (guard === cursor.guard) {
         start = cursor.offset;
         state = cursor.state;
         restarted = false;
       }
     }
-    const chunk = readRange(fd, start, Math.min(size - start, MAX_READ_BYTES));
-    // Only up to the last newline: a line still being written is read whole next time.
-    const end = chunk.lastIndexOf(0x0a) + 1;
     const totals = new Map<string, UsageBucket>();
     const add = (day: string, model: string, t: TokenUsage) => {
       const key = `${day}\u0000${model}`;
@@ -116,21 +127,40 @@ export function readUsageFile<S>(
       if (bucket) bucket.tokens = addTokenUsage(bucket.tokens, t);
       else totals.set(key, { day, model, tokens: t });
     };
-    if (end > 0) {
-      for (const raw of chunk.subarray(0, end).toString("utf8").split("\n")) {
+    const limit = Math.min(size - start, MAX_READ_BYTES);
+    // Bytes read past the last complete line, kept for the next slice: a line can be longer than a slice.
+    let partial: Buffer[] = [];
+    let read = 0;
+    let consumed = 0;
+    while (read < limit) {
+      const slice = await readRange(file, start + read, Math.min(SLICE_BYTES, limit - read));
+      if (slice.length === 0) break;
+      read += slice.length;
+      // Only up to the last newline: a line still being written is read whole next time. A newline byte is never
+      // part of a multi-byte UTF-8 character, so cutting there keeps characters whole.
+      const newline = slice.lastIndexOf(0x0a);
+      if (newline < 0) {
+        partial.push(slice);
+        continue;
+      }
+      const lines = Buffer.concat([...partial, slice.subarray(0, newline + 1)]);
+      partial = [slice.subarray(newline + 1)];
+      consumed += lines.length;
+      for (const raw of lines.toString("utf8").split("\n")) {
         const line = raw.trim();
         if (line) state = reader.line(state, line, add);
       }
+      if (read < limit) await setImmediate();
     }
-    const offset = start + end;
+    const offset = start + consumed;
     const guardStart = Math.max(0, offset - GUARD_BYTES);
     return {
       buckets: [...totals.values()],
-      cursor: { offset, size, guard: hashOf(readRange(fd, guardStart, offset - guardStart)), state },
+      cursor: { offset, size, guard: hashOf(await readRange(file, guardStart, offset - guardStart)), state },
       restarted,
     };
   } finally {
-    closeSync(fd);
+    await file.close();
   }
 }
 

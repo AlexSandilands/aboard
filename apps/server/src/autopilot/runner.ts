@@ -591,7 +591,7 @@ export function createAutopilotRunner(deps: {
       if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
-        deps.services().usage.recordRun({
+        await deps.services().usage.recordRun({
           harness: driver.harness,
           sessionId: outcome.sessionId ?? sessionId,
           runId: request.run.id,

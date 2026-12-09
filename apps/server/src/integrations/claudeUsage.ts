@@ -1,8 +1,17 @@
-import { readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { TokenUsage } from "@repo/contracts";
-import { transcriptPath } from "./claudeSessionTitle.ts";
-import { count, localDay, objectAt, parseLine, tokens, type UsageReader } from "./usageFiles.ts";
+import { claudeProjectSlug } from "./claudeSessionTitle.ts";
+import {
+  count,
+  isFile,
+  localDay,
+  objectAt,
+  parseLine,
+  tokens,
+  type UsageFile,
+  type UsageReader,
+} from "./usageFiles.ts";
 
 // Token usage from a Claude Code session's transcript and its subagents' (docs/features/token-usage.md). Claude Code
 // writes one line per content block of an assistant message and repeats the message's usage on each, so a message is
@@ -16,18 +25,43 @@ export interface ClaudeUsageState {
   recent: Array<[string, TokenUsage, string, string]>;
 }
 
-/** A session's usage files: its transcript and its subagents', each with a name relative to the session. */
-export function claudeUsageFiles(
+/**
+ * `<claudeDir>/projects/<folder>/<sessionId>.jsonl`: in its working directory's folder, or, when `deep`, in any project
+ * folder (a long path gets a hash in its folder name, and a session may have moved). The async twin of
+ * `transcriptPath`, for the usage sweep, which mustn't hold up the event loop.
+ */
+export async function findClaudeTranscript(
   claudeDir: string,
   sessionId: string,
-  cwd: string | undefined,
-): Array<{ path: string; sourceFile: string }> {
-  const main = transcriptPath(claudeDir, sessionId, cwd);
-  if (!main) return [];
+  cwd: string | null | undefined,
+  deep: boolean,
+): Promise<string | null> {
+  const root = join(claudeDir, "projects");
+  const file = `${sessionId}.jsonl`;
+  if (cwd) {
+    const direct = join(root, claudeProjectSlug(cwd), file);
+    if (await isFile(direct)) return direct;
+  }
+  if (!deep) return null;
+  let folders: string[];
+  try {
+    folders = await readdir(root);
+  } catch {
+    return null;
+  }
+  for (const folder of folders) {
+    const path = join(root, folder, file);
+    if (await isFile(path)) return path;
+  }
+  return null;
+}
+
+/** A session's usage files: its transcript and its subagents', each with a name relative to the session. */
+export async function claudeUsageFiles(main: string, sessionId: string): Promise<UsageFile[]> {
   const files = [{ path: main, sourceFile: basename(main) }];
   const subagents = join(dirname(main), sessionId, "subagents");
   try {
-    for (const name of readdirSync(subagents).sort()) {
+    for (const name of (await readdir(subagents)).sort()) {
       if (name.endsWith(".jsonl")) files.push({ path: join(subagents, name), sourceFile: `subagents/${name}` });
     }
   } catch {

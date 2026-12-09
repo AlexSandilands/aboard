@@ -231,6 +231,22 @@ on independent timers:
   every 60 seconds, and acting where an automation is switched on ([ADR 0008](decisions/0008-autopilot-engine.md),
   [autopilot.md](features/autopilot.md)). Runs a restart left going are failed and retried once at startup, pollers or not.
 
+## Event-loop stalls
+
+Everything runs on one thread, so a job that keeps it busy delays every request behind it. The stall monitor
+(`integrations/loopMonitor.ts`, started with the integrations, one per process even when a board hosts a runner) has a 100 ms timer that notices when it fires late; a
+stall of 200 ms or more is logged, at most one line a minute, with the jobs that were running:
+
+```text
+[loop] the event loop was blocked for 812 ms while running: GET /api/tasks/:id, usage sweep; 2 more stalls since the last line, the longest 950 ms
+```
+
+Jobs name themselves with `track(label, fn)`: the usage sweep, the agent-session, T3 and PR polls, worktree cleanup,
+and every `/api`, `/mcp` and `/machine` request (with ids folded, by a middleware in `app.ts`). A synchronous job that
+has already finished by the timer's next tick is still named. Work on a big input (files, folders, many rows) should
+yield: read with `fs/promises` and give the loop a turn between slices, as the usage sweep does
+([token-usage.md](features/token-usage.md#the-sweep)).
+
 ## Testing
 
 - Server: vitest through `apps/server/src/test/harness.ts`, which builds the real app on an in-memory

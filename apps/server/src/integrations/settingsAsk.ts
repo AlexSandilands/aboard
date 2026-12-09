@@ -124,7 +124,7 @@ export function createSettingsAsker(deps: {
           },
         });
         // An ask runs ephemeral, so its own output is the only record of what it used (token-usage.md).
-        deps.services().usage.recordRun({
+        await deps.services().usage.recordRun({
           harness: resolved.provider,
           sessionId: null,
           runId: `ask-${randomUUID()}`,

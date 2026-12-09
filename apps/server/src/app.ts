@@ -12,6 +12,7 @@ import { guard } from "./http/guard.ts";
 import { registerMachineRoutes } from "./http/routes/machine.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
+import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
   config: Pick<Config, "port" | "webPort" | "token" | "userHome"> &
@@ -29,6 +30,11 @@ export interface AppContext {
 export function createApp(ctx: AppContext): Hono {
   const app = new Hono();
   app.use("*", guard({ config: ctx.config, verifyMachineToken: (token) => ctx.services.machineAuth.verify(token) }));
+  // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
+  app.use("*", (c, next) => {
+    const label = requestLabel(c.req.method, c.req.path);
+    return label ? track(label, next) : next();
+  });
   app.get("/api/health", (c) =>
     c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: ctx.config.role ?? "board" } satisfies Health),
   );

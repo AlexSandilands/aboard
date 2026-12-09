@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { createUsageSweep } from "./usageSweep.ts";
+import { createLoopMonitor } from "./loopMonitor.ts";
 import { withMovedT3Branches } from "./sessionLaunch.ts";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -807,6 +808,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   };
   let started = false;
   const usageSweep = createUsageSweep(() => deps.services().usage, overrides.log ?? console);
+  const loopMonitor = createLoopMonitor({ log: overrides.log ?? console });
 
   const integrations: Integrations = {
     t3Status: () => t3.status(),
@@ -831,6 +833,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     start() {
       if (!deps.config.pollers || started) return;
       started = true;
+      loopMonitor.start();
       hosts.start();
       poller.start();
       t3.start();
@@ -854,6 +857,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     stop() {
       started = false;
+      loopMonitor.stop();
       hosts.stop();
       poller.stop();
       t3.stop();
@@ -881,7 +885,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const link = deps.services().links.get(linkId);
       // A session or thread linked just now has its tokens read at once, not at the next sweep.
       try {
-        if (link.kind === "agent_session") deps.services().usage.scanSession(link.ref);
+        if (link.kind === "agent_session") await deps.services().usage.scanSession({ ...link.ref, fresh: true });
         // A thread in a machine's T3 Code has its tokens read there, and they arrive with the task's changes.
         if (link.kind === "t3_thread" && !link.ref.machine)
           void deps

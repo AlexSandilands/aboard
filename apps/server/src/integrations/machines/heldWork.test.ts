@@ -168,7 +168,7 @@ describe("review rounds of a task a machine holds", () => {
   });
 });
 
-describe("what the board shows of work on a machine", () => {
+describe("what the board shows of work on a machine", async () => {
   const SESSION = "11111111-2222-4333-8444-555555555555";
 
   it("takes a session's status and title from the machine it ran on, and doesn't read them itself", async () => {
@@ -209,7 +209,7 @@ describe("what the board shows of work on a machine", () => {
 
   it("counts the tokens used on the machine under the task, named as that machine's", async () => {
     const { board, runner, task, sync } = await setup();
-    runner.services.usage.recordRun({
+    await runner.services.usage.recordRun({
       harness: "claude-code",
       sessionId: null,
       runId: `review-${task.id}-1`,
@@ -330,7 +330,7 @@ describe("what the board shows of work on a machine", () => {
   });
 });
 
-describe("a job the board reads on a machine", () => {
+describe("a job the board reads on a machine", async () => {
   const script = (taskId: string) => ({
     language: "sh" as const,
     body: "echo hi",
@@ -633,7 +633,7 @@ describe("a job the board reads on a machine", () => {
   });
 });
 
-describe("the board's settings on a machine", () => {
+describe("the board's settings on a machine", async () => {
   it("keeps where the machine's own CLIs are, and skips a setting it can't read without dropping the rest", async () => {
     const { runner } = await setup();
     runner.services.settings.update({ providers: [{ id: "claude-code", enabled: false, cliPath: "/opt/claude" }] });
@@ -657,7 +657,7 @@ describe("the board's settings on a machine", () => {
   });
 });
 
-describe("the board's settings after a machine's are reset", () => {
+describe("the board's settings after a machine's are reset", async () => {
   it("are sent again though its version is the same", async () => {
     const { runner, net, sync } = await setup();
     const puts = () => net.sent.filter((r) => r.path === "/machine/settings" && r.method === "PUT").length;
@@ -677,7 +677,7 @@ describe("the board's settings after a machine's are reset", () => {
   });
 });
 
-describe("a board restart while a machine works", () => {
+describe("a board restart while a machine works", async () => {
   it("leaves the run to be read again on the machine instead of redoing it: the agent there goes on", async () => {
     const { board, task } = await setup();
     const run = board.services.autopilot.record({
@@ -695,7 +695,7 @@ describe("a board restart while a machine works", () => {
   });
 });
 
-describe("where a machine's reviewer works", () => {
+describe("where a machine's reviewer works", async () => {
   it("is the folder of the task's newest session that ran on this machine, not one the board linked", () => {
     const session = (cwd: string, machine?: string) => ({
       kind: "agent_session" as const,

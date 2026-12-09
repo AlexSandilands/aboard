@@ -65,6 +65,30 @@ every linked session and T3 thread (archived tasks included), which also runs 30
 re-reads every thread, since the T3 poll runs only while a browser is connected: turns taken with no board open, or
 across a restart, are counted there. It skips files whose size hasn't changed. A task's card is refreshed at most once a minute because of usage.
 
+### The sweep
+
+A board with months of sessions links gigabytes of transcripts, and everything here runs on the server's one thread,
+so nothing in a read may hold it for long (a 12 ms task fetch once took a second behind a sweep, #48):
+
+- **Reads are async and sliced.** `readUsageFile` reads with `fs/promises` a megabyte at a time (up to 32 MiB a read;
+  the rest waits for the next), parses that slice's complete lines and gives the event loop a turn before the next.
+  The sweep gives it a turn after each session and thread too.
+- **Where a session's files are is remembered** (`integrations/usageLocator.ts`). Finding one can mean looking in every
+  Claude project folder (a cwd that doesn't match the folder) or walking the whole Codex session tree; the place found
+  is checked with one stat next time, and searched for again only when the file is gone (Codex archived it, it moved).
+  A session found nowhere (cleaned up, or run on another machine) isn't searched for again for an hour. The cheap look
+  still runs every time, the session's own cwd folder or today's and yesterday's Codex folders, so a session that has
+  just written its first line is found at once; a link made just now and a run that just ended (`fresh`) search
+  everywhere regardless.
+- **Reads of one session wait for each other.** A read takes the stored cursor before it awaits the file, so two at once
+  (the sweep and the session poll, say) would both start from it and count the same lines twice. `scanSession` runs
+  behind a promise chain per `harness:sessionId`, `scanThread` behind one per thread.
+
+`usage.bench.test.ts` measures the longest block during a sweep of about 200 sessions (a 31 MB transcript, missing
+files, a two-year Codex tree): `USAGE_BENCH=1 pnpm --filter @repo/server exec vitest run src/services/usage.bench.test.ts
+--disableConsoleIntercept`. The synchronous sweep blocked for its whole length (about 330 ms there, over a second on a
+busy machine); now the longest block is under 10 ms.
+
 ### Cost
 
 Worked out when read, never stored: tokens × a price per million tokens, keyed by model name only (so Copilot or T3
@@ -188,6 +212,7 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
 | Settings row                                 | `apps/web/src/components/settings/ModelPricesSection.tsx`                                |
 | Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`        |
 | Incremental file reading                     | `apps/server/src/integrations/usageFiles.ts`                                             |
+| Finding a session's files, the path cache    | `apps/server/src/integrations/usageLocator.ts`                                           |
 | Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts`              |
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |

@@ -42,6 +42,7 @@ import {
   tmuxSessionName,
 } from "./remoteTerminal.ts";
 import { messageOf } from "./util.ts";
+import { track } from "./loopMonitor.ts";
 import {
   copyCommand,
   defaultShell,
@@ -621,12 +622,12 @@ export function createAgentSessionsIntegration(deps: {
       snapshots.set(key, snapshot);
       s.links.setSnapshot(link.id, snapshot);
       // A live session's tokens are read as it works; the sweep (services/usage.ts) catches the rest.
+      // Not awaited: the status poll doesn't wait on a long transcript, and reads of one session queue behind each other.
       if (isRunningSession(snapshot.status) || (run && runIsGoing(run))) {
-        try {
-          s.usage?.scanSession({ harness: link.ref.harness, sessionId: link.ref.sessionId, cwd: link.ref.cwd });
-        } catch {
+        void s.usage
+          ?.scanSession({ harness: link.ref.harness, sessionId: link.ref.sessionId, cwd: link.ref.cwd })
           // An unreadable transcript doesn't stop the status poll.
-        }
+          .catch(() => false);
       }
     }
     return snapshots;
@@ -883,7 +884,7 @@ export function createAgentSessionsIntegration(deps: {
     start() {
       if (timer) return;
       timer = setInterval(() => {
-        if (deps.always || deps.bus.size > 0) void pollLive();
+        if (deps.always || deps.bus.size > 0) void track("agent sessions poll", pollLive);
       }, SESSION_INTERVAL_MS).unref();
     },
 

@@ -1,7 +1,7 @@
-import { readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TokenUsage } from "@repo/contracts";
-import { count, localDay, objectAt, parseLine, tokens, type UsageReader } from "./usageFiles.ts";
+import { count, localDay, objectAt, parseLine, tokens, type UsageFile, type UsageReader } from "./usageFiles.ts";
 
 // Token usage from a Codex rollout (docs/features/token-usage.md). Newer rollouts write a token_usage_record per model
 // response, with its response id; older ones only a running total on each token_count event, which can repeat, so
@@ -22,15 +22,20 @@ export interface CodexUsageState {
 
 /**
  * The rollout file of a Codex session, in `sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`. Its name
- * (the same in both) is the source file, so archiving doesn't read it as a new file.
+ * (the same in both) is the source file, so archiving doesn't read it as a new file. Without `deep`, only today's and
+ * yesterday's folders are looked in, where a session that just started is; `deep` walks the whole tree.
  */
-export function codexUsageFile(codexHome: string, sessionId: string): { path: string; sourceFile: string } | null {
+export async function codexUsageFile(
+  codexHome: string,
+  sessionId: string,
+  { deep = true, now = new Date() }: { deep?: boolean; now?: Date } = {},
+): Promise<UsageFile | null> {
   const suffix = `-${sessionId.toLowerCase()}.jsonl`;
   const match = (name: string) => name.startsWith("rollout-") && name.toLowerCase().endsWith(suffix);
-  const search = (dir: string, depth: number): string | null => {
+  const search = async (dir: string, depth: number): Promise<string | null> => {
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = await readdir(dir, { withFileTypes: true });
     } catch {
       return null;
     }
@@ -38,13 +43,19 @@ export function codexUsageFile(codexHome: string, sessionId: string): { path: st
     for (const entry of entries.sort((a, b) => b.name.localeCompare(a.name))) {
       if (entry.isFile() && match(entry.name)) return join(dir, entry.name);
       if (entry.isDirectory() && depth > 0) {
-        const found = search(join(dir, entry.name), depth - 1);
+        const found = await search(join(dir, entry.name), depth - 1);
         if (found) return found;
       }
     }
     return null;
   };
-  const path = search(join(codexHome, "sessions"), 3) ?? search(join(codexHome, "archived_sessions"), 0);
+  const sessions = join(codexHome, "sessions");
+  const dayFolder = (daysAgo: number) => {
+    const day = localDay(now.getTime() - daysAgo * 86_400_000)!;
+    return join(sessions, ...day.split("-"));
+  };
+  let path = (await search(dayFolder(0), 0)) ?? (await search(dayFolder(1), 0));
+  if (!path && deep) path = (await search(sessions, 3)) ?? (await search(join(codexHome, "archived_sessions"), 0));
   return path ? { path, sourceFile: basename(path) } : null;
 }
 
