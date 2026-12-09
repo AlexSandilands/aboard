@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BRAND } from "@repo/contracts";
 import {
   FAKE_SESSION_ID,
@@ -29,7 +29,7 @@ import type { AgentArgsInput } from "../headlessAgent.ts";
 import { antigravityDriver } from "../headlessDrivers.ts";
 import { runPolicy } from "../runPolicy.ts";
 import { antigravityAcpProfile, EDIT_CLI_DIR } from "./antigravity.ts";
-import { answerPermission, judgeCall } from "./driver.ts";
+import { answerPermission, judgeCall, sweepStaleAcpDirs } from "./driver.ts";
 import { tokens } from "../usageFiles.ts";
 import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
 
@@ -1177,5 +1177,76 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
       { outputSchema: SCHEMA },
     );
     expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "fine" } });
+  });
+});
+
+describe("sweepStaleAcpDirs", () => {
+  const DEAD = 999_999_001;
+  const LIVE = 999_999_002;
+  let root = "";
+  let kept = "";
+  const alive = (pid: number) => pid === LIVE;
+  const dir = (name: string) => {
+    const path = join(root, name);
+    mkdirSync(path);
+    return path;
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), `${BRAND.id}-acp-sweep-test-`));
+    kept = join(root, "user-setup");
+    mkdirSync(kept);
+    writeFileSync(join(kept, "settings.json"), "{}");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("removes the folders of a process that is gone, and only those", async () => {
+    const config = dir(`${BRAND.id}-acp-${DEAD}-aB3dE9`);
+    const cwd = dir(`${BRAND.id}-acp-cwd-${DEAD}-aB3dE9`);
+    const live = dir(`${BRAND.id}-acp-${LIVE}-aB3dE9`);
+    const liveCwd = dir(`${BRAND.id}-acp-cwd-${LIVE}-aB3dE9`);
+    const untagged = dir(`${BRAND.id}-acp-aB3dE9`);
+    const untaggedCwd = dir(`${BRAND.id}-acp-cwd-aB3dE9`);
+    const test = dir(`${BRAND.id}-acp-test-aB3dE9`);
+    const editTest = dir(`${BRAND.id}-acp-edit-test-aB3dE9`);
+    const other = dir(`other-acp-${DEAD}-aB3dE9`);
+
+    await sweepStaleAcpDirs(root, alive);
+
+    for (const gone of [config, cwd]) expect(existsSync(gone)).toBe(false);
+    for (const left of [live, liveCwd, untagged, untaggedCwd, test, editTest, other])
+      expect(existsSync(left)).toBe(true);
+  });
+
+  it("leaves a link or a file at the top level alone", async () => {
+    const link = join(root, `${BRAND.id}-acp-${DEAD}-link`);
+    symlinkSync(kept, link);
+    const file = join(root, `${BRAND.id}-acp-${DEAD}-file`);
+    writeFileSync(file, "x");
+
+    await sweepStaleAcpDirs(root, alive);
+
+    expect(existsSync(link)).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    expect(readdirSync(kept)).toEqual(["settings.json"]);
+  });
+
+  it("removes the links inside a config folder without following them", async () => {
+    const config = dir(`${BRAND.id}-acp-${DEAD}-aB3dE9`);
+    mkdirSync(join(config, "config"));
+    writeFileSync(join(config, "config", "copied.json"), "{}");
+    symlinkSync(kept, join(config, "linked"), "junction");
+
+    await sweepStaleAcpDirs(root, alive);
+
+    expect(existsSync(config)).toBe(false);
+    expect(readFileSync(join(kept, "settings.json"), "utf8")).toBe("{}");
+  });
+
+  it("does nothing when the temp folder can't be read", async () => {
+    await expect(sweepStaleAcpDirs(join(root, "missing"), alive)).resolves.toBeUndefined();
   });
 });

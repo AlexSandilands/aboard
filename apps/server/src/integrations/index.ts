@@ -204,6 +204,8 @@ export interface IntegrationOverrides {
   /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
   log?: Logger;
+  /** Where startServer sweeps the folders dead processes' ACP runs left behind: the temp folder unless set; null skips it. */
+  acpTempDir?: string | null;
 }
 
 /** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Autopilot. */

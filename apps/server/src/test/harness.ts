@@ -22,6 +22,8 @@ const NO_PROCESSES: IntegrationOverrides = {
   listUserMcpServers: () => Promise.resolve(null),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   providerLimitProbes: { resolve: () => null },
+  // Startup doesn't scan (and remove from) the developer's real temp folder.
+  acpTempDir: null,
 };
 
 /** A runner's readiness check that ran and found nothing it could tell: every item unknown. */

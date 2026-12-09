@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -36,6 +36,45 @@ import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.t
 // and keeps nothing; an edit works in its worktree, with the user's own setup and the board that started it, and keeps
 // a conversation the user can reopen. Nothing here is one agent's: what is (how to start it, its settings, how it
 // names tools) is its profile.
+
+/**
+ * A run's temp folders carry the board's process id, so the sweep at startup (sweepStaleAcpDirs) can tell the ones a
+ * dead process left behind from those of a board, a sandbox or a hosted runner that is still going.
+ */
+function acpDirPrefix(kind: "config" | "cwd"): string {
+  return `${BRAND.id}-acp-${kind === "cwd" ? "cwd-" : ""}${process.pid}-`;
+}
+
+const ACP_DIR = new RegExp(`^${BRAND.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-acp-(?:cwd-)?(\\d+)-`);
+
+/**
+ * Removes the run folders (`<brand>-acp-<pid>-*`, `<brand>-acp-cwd-<pid>-*`) of processes that are gone: a board that
+ * restarted mid-run never reached the `finally` that removes them. Called once at startup, before any run starts.
+ * Folders without a process id (older boards, tests' own) are left alone, as are links and files at the top level.
+ * Inside a config folder, `rm` removes the links to the user's own setup without following them.
+ */
+export async function sweepStaleAcpDirs(
+  root: string,
+  isAlive: (pid: number) => boolean,
+  log: (message: string, error?: unknown) => void = (message, error) => console.warn(message, error),
+): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const pid = ACP_DIR.exec(entry.name)?.[1];
+    if (pid === undefined || !entry.isDirectory() || isAlive(Number(pid))) continue;
+    const path = join(root, entry.name);
+    try {
+      await rm(path, { recursive: true, force: true });
+    } catch (error) {
+      log(`Couldn't remove ${path}, left behind by a run that didn't finish:`, error);
+    }
+  }
+}
 
 /** What makes one ACP agent different from another. */
 export interface AcpProfile {
@@ -232,7 +271,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
     const judged = (call: unknown) => judgeCall(profile, policy, call);
     const refused = new Map<string, number>();
 
-    const configDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-`));
+    const configDir = await mkdtemp(join(tmpdir(), acpDirPrefix("config")));
     let workDir: string | null = null;
     let conn: AcpConnection | null = null;
     let hook: (AcpHook & { revoke: () => void }) | null = null;
@@ -248,7 +287,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       // A read-only or no-tools run's own workspace is an empty folder: a checkout's own agent config (hooks that run
       // without asking) is never loaded, and the checkout is reached by absolute path, under the policy. An edit works
       // in its worktree, as a Claude Code edit run does.
-      if (!edit) workDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-cwd-`));
+      if (!edit) workDir = await mkdtemp(join(tmpdir(), acpDirPrefix("cwd")));
       const cwd = workDir ?? job.cwd;
       let userEntries: Array<Record<string, unknown>> = [];
       if (userServers.length > 0) {
