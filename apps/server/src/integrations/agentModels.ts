@@ -21,10 +21,13 @@ import type { TerminalHost } from "./terminal.ts";
 // The models each CLI says it can run, for the pickers in Settings → Agents → Models. Each CLI is asked when its list is
 // wanted, on a rescan and once after the board starts, and the answer is kept for a while. A scan that fails with no
 // good list to fall back on, or on a rescan, gives an empty list with the reason, and the pickers still take a typed
-// model. See docs/features/agent-sessions.md.
+// model. A failed answer is kept and served at once while the CLI is asked again behind it, at most once a minute, so a
+// signed-out or hanging CLI doesn't hold up every listing. See docs/features/agent-sessions.md.
 
 /** How long an answer counts as current. A CLI's model list changes with its releases, not by the minute. */
 const CACHE_MS = 10 * 60_000;
+/** How often a CLI whose last scan failed is asked again behind the failed answer. A rescan asks at once. */
+const FAILED_RETRY_MS = 60_000;
 /** Claude Code runs its SessionStart hooks before it answers, which can take a few seconds. */
 const CLAUDE_SCAN_TIMEOUT_MS = 45_000;
 const COPILOT_SCAN_TIMEOUT_MS = 15_000;
@@ -193,10 +196,14 @@ export interface AgentModelProbes {
 export interface AgentModelsService {
   /**
    * Each harness's models, reused for ten minutes; after that the old list is returned at once while the CLI is asked
-   * again. `refresh` waits for a new scan.
+   * again. After a failed scan, the last good list, or else the failure, is returned at once while the CLI is asked again
+   * at most once a minute. `refresh` waits for a new scan.
    */
   status(refresh?: boolean): Promise<AgentModels>;
-  /** One harness's models, with the same cache, but waiting for a new scan rather than giving an expired one. */
+  /**
+   * One harness's models, with the same cache, but waiting for a new scan rather than giving an expired list. After a
+   * failed scan it gives that failure at once, as `status` does.
+   */
   harness(harness: AgentHarness, refresh?: boolean): Promise<AgentModelsStatus>;
 }
 
@@ -277,17 +284,23 @@ export function createAgentModels(deps: {
       // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
       ttlMs: harness === "antigravity" ? Number.POSITIVE_INFINITY : CACHE_MS,
       now,
-      // A scan that failed isn't worth keeping: the last good list stays, and the next ask tries again.
+      // A failed scan doesn't replace the last good list. It is kept beside it and served, rather than having every
+      // ask wait on a CLI that keeps failing, while the scan is retried behind it.
       keep: (status) => status.error === null,
+      retryFailedMs: FAILED_RETRY_MS,
       ...(deps.onChange ? { onChange: deps.onChange } : {}),
     });
   const caches = new Map(AgentHarness.options.map((harness) => [harness, cacheOf(harness)]));
 
-  /** Kept by the CLI it came from, so a changed path rescans. */
+  /**
+   * Kept by the CLI it came from, so a changed path rescans. The command is part of the key too, since a CLI that isn't
+   * found resolves to nothing whatever path is set, and its kept failure would otherwise be served for a new path.
+   */
   const statusOf = (harness: AgentHarness, settings: AppSettings, read: CacheRead): Promise<AgentModelsStatus> => {
     const configured = harnessCliSetting(settings, harness);
-    const exe = probes.resolve(configured ?? AGENT_HARNESSES[harness].cli);
-    const key = JSON.stringify([exe, exe ? probes.mtime(exe) : null]);
+    const command = configured ?? AGENT_HARNESSES[harness].cli;
+    const exe = probes.resolve(command);
+    const key = JSON.stringify([command, exe, exe ? probes.mtime(exe) : null]);
     return caches.get(harness)!(key, read, () => scan(harness, configured));
   };
 

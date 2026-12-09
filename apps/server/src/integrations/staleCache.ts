@@ -21,16 +21,25 @@ interface Check<T> {
  * key waits. One check runs at a time and later callers join it, except that a `refresh` doesn't settle for a check
  * already running behind a stale answer, which may predate whatever the user just fixed. A check that fails (it throws,
  * or `keep` rejects its answer) leaves the old answer in place, and the next call tries again.
+ *
+ * With `retryFailedMs`, an answer `keep` rejects is kept too, as the key's last failure, so a check that keeps failing
+ * (a signed-out or hanging CLI) doesn't make every caller wait for it: until a check succeeds, callers other than a
+ * `refresh` get the last good answer if a `stale` read has one, else the failure, at once, while one check is retried
+ * behind it at most once per `retryFailedMs`.
  */
 export function staleCache<T>(options: {
   ttlMs: number;
   now: () => number;
   keep?: (value: T) => boolean;
+  /** Keep an answer `keep` rejects, serve it, and retry it behind the served answer no more often than this. */
+  retryFailedMs?: number;
   /** A check replaced an answer that had been served stale with a different one. */
   onChange?: () => void;
 }): (key: string, read: CacheRead, run: () => Promise<T>) => Promise<T> {
-  const { ttlMs, now, keep = () => true, onChange } = options;
+  const { ttlMs, now, keep = () => true, retryFailedMs, onChange } = options;
   let kept: { key: string; at: number; value: T } | null = null;
+  /** The last check's answer when `keep` rejected it: always newer than `kept`, since a kept answer clears it. */
+  let failed: { key: string; at: number; value: T } | null = null;
   let running: Check<T> | null = null;
 
   const settle = async (check: Check<T>, at: number): Promise<void> => {
@@ -39,13 +48,21 @@ export function staleCache<T>(options: {
       value = await check.result;
     } catch {
       // The callers waiting on it get the error; the old answer stays.
-      if (running === check) running = null;
+      if (running !== check) return;
+      running = null;
+      // A retry that throws still counts as one, so it isn't run again on every call.
+      if (failed?.key === check.key) failed = { ...failed, at: now() };
       return;
     }
     // Overtaken by a newer check, whose answer is the one to keep.
     if (running !== check) return;
     running = null;
-    if (!keep(value)) return;
+    if (!keep(value)) {
+      // Timed from when it failed, so a check that hangs until its timeout still waits `retryFailedMs` between tries.
+      if (retryFailedMs !== undefined) failed = { key: check.key, at: now(), value };
+      return;
+    }
+    failed = null;
     const old = kept;
     kept = { key: check.key, at, value };
     if (check.servedStale && old?.key === check.key && contentOf(old.value) !== contentOf(value)) onChange?.();
@@ -64,6 +81,12 @@ export function staleCache<T>(options: {
   return (key, read, run) => {
     const hit = kept?.key === key ? kept : null;
     if (hit && read !== "refresh" && now() - hit.at < ttlMs) return Promise.resolve(hit.value);
+    const failure = read !== "refresh" && failed?.key === key ? failed : null;
+    if (failure) {
+      // Waiting would most likely only get the same failure again, so serve what there is and retry behind it.
+      if (running?.key !== key && now() - failure.at >= (retryFailedMs ?? 0)) start(key, false, run).servedStale = true;
+      return Promise.resolve(hit && read === "stale" ? hit.value : failure.value);
+    }
     const joinable = running?.key === key && (read !== "refresh" || running.forced || !hit);
     const check = joinable ? running! : start(key, read === "refresh", run);
     if (hit && read === "stale") {
