@@ -658,9 +658,13 @@ providers added and on, `PROVIDERS[id].scansModels`):
 
 Each harness's answer is current for ten minutes, by the CLI path it came from (a changed path rescans). An older list
 is served as it is while the CLI is asked again, [like the other checks](#providers-and-detection); a scan that fails
-there leaves the last good list. `?refresh=1`, the **Rescan models** button, waits for a new scan. A CLI that is
-missing, fails, times out or prints something unexpected, with no good list to fall back on or on a rescan, gives an
-empty list and an `error`, shown under the tiers; the fields still take typed models.
+there leaves the last good list. A failed answer is kept too (`retryFailedMs` in `staleCache.ts`), so a signed-out or
+hanging CLI doesn't make every listing wait up to its timeout: until a scan succeeds, a listing gets the last good list,
+or else the failure, at once, and the CLI is asked again behind it at most once a minute. A retry that ends a failure
+with no good list announces nothing: the next listing picks it up. `?refresh=1`, the **Rescan models** button, waits for
+a new scan, joining a retry already running when there is no good list. A CLI that is missing, fails, times out or
+prints something unexpected, with no good list to fall back on or on a rescan, gives an empty list and an `error`, shown
+under the tiers; the fields still take typed models.
 
 An **effort** (`cliEffort[harness]`, optional and additive on a tier and on a custom model, so older settings parse as
 they were) goes with the model: its select shows only once a model is set, and offers that model's scanned levels, else
