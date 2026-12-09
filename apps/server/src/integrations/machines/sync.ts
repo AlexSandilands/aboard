@@ -24,6 +24,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
+import { mergedHeadsOf } from "../../autopilot/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/holds.ts";
 import type { Services } from "../../services/types.ts";
@@ -666,14 +667,7 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
    */
   async function handBackOne(task: TaskSummary, machineId: string, reason: HandBackReason | null): Promise<void> {
     // What the task's merged PRs ended at, as the board polled them: the machine drops a worktree whose work is in one.
-    const mergedHeads = task.links.flatMap((l) =>
-      l.kind === "pr" &&
-      l.snapshot?.state === "merged" &&
-      l.snapshot.headOid &&
-      /^[0-9a-f]{7,64}$/.test(l.snapshot.headOid)
-        ? [l.snapshot.headOid]
-        : [],
-    );
+    const mergedHeads = mergedHeadsOf(task.links);
     try {
       await release(task.id, reason ? { handBack: { reason, mergedHeads } } : { ifIdle: true }, HAND_BACK_ACTOR);
       refusedAt.delete(task.id);
