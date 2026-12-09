@@ -278,7 +278,8 @@ Nobody waits for a check just because an answer expired (`staleCache.ts`): the o
 check runs behind it, and if that finds something else the server publishes `providers.changed`, so open pages read it
 again. `checkedAt` is when the returned check ran. A caller does wait when there is no answer yet, when the key changed
 (a new CLI path, a provider switched on) and for `?refresh=1` (Re-check), which runs its own check rather than take one
-already running behind an old answer. A check that throws leaves the old answer, and the next call tries again. With the
+already running behind an old answer. So does a runner deciding whether a T3 Code thread could reach the board
+(`providers.current()`), which must not act on an expired answer. A check that throws leaves the old answer, and the next call tries again. With the
 pollers on, the board checks everything once, 5 seconds after it starts, including the models of the added providers
 that are on. T3 Code's part is never cached: a plain read returns the integration's last status (the timer looks
 every minute), while a re-check also runs a full T3 check first (`t3.test()`: discovery, then a live poll), alongside the

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { agentMcpBlocker } from "./machines/runnerWork.ts";
 import {
   createProviders,
   codexMcpEntries,
@@ -552,6 +553,19 @@ describe("providers: an expired answer", () => {
     expect(await connected(svc.status())).toBe(false);
   });
 
+  it("is not what a runner's T3 Code blocker decides from", async () => {
+    let time = 0;
+    let list = "";
+    const { svc } = service(
+      { claudeMcp: (_exe, args) => Promise.resolve(args[1] === "get" ? "" : list) },
+      { now: () => time },
+    );
+    expect(await agentMcpBlocker(() => svc.current())).toContain("add one to use T3 Code");
+    list = UP;
+    time = 61_000;
+    expect(await agentMcpBlocker(() => svc.current())).toBeNull();
+  });
+
   it("is not served for another set of providers", async () => {
     const { svc, settings, answer } = await warmed();
     settings.providers = [{ id: "claude-code", enabled: true, cliPath: null }];
@@ -578,6 +592,96 @@ describe("providers: an expired answer", () => {
       await settle();
     }
     await expect(svc.status(true, "cli")).rejects.toThrow("boom");
+  });
+});
+
+describe("providers: checks behind served answers, on the board", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const modelsReply = (value: string) =>
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: "models", response: { models: [{ value }] } },
+    });
+
+  function board() {
+    vi.useFakeTimers();
+    const state = { version: "2.0.0", model: "opus" };
+    const probes = {
+      claudeInit: vi.fn<() => Promise<string>>(() => Promise.resolve(modelsReply(state.model))),
+      codexModels: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([{ data: [{ model: "gpt" }] }])),
+      copilotHelp: vi.fn<() => Promise<string>>(() => Promise.resolve("")),
+      antigravityModels: vi.fn<() => Promise<string>>(() => Promise.resolve("gemini")),
+    };
+    const h = createTestHarness({
+      pollers: true,
+      integrations: {
+        providerProbes: {
+          resolve: (command) => `/bin/${command}`,
+          version: () => Promise.resolve(state.version),
+          claudeMcp: () => Promise.resolve(""),
+          readFile: () => null,
+          mtime: () => null,
+        },
+        agentModelProbes: {
+          resolve: (command) => `/bin/${command}`,
+          version: () => Promise.resolve("2.0.0"),
+          mtime: () => 1,
+          ...probes,
+        },
+      },
+    });
+    h.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: null },
+        { id: "codex", enabled: true, cliPath: null },
+      ],
+    });
+    h.events.length = 0;
+    const announced = () => h.events.filter((e) => e.type === "providers.changed");
+    return { h, state, probes, announced };
+  }
+
+  it("announces a providers or models check that found something new", async () => {
+    const { h, state, announced } = board();
+    await h.integrations.providers();
+    await h.integrations.agentModels();
+    state.version = "2.1.0";
+    vi.setSystemTime(Date.now() + 61_000);
+    await h.integrations.providers(false, "cli");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(announced()).toEqual([{ type: "providers.changed", providers: h.services.settings.get().providers }]);
+    state.model = "haiku";
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await h.integrations.agentModels();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(announced()).toHaveLength(2);
+  });
+
+  it("checks the added providers once, shortly after start", async () => {
+    const { h, probes } = board();
+    h.integrations.start();
+    try {
+      expect(probes.claudeInit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(probes.claudeInit).toHaveBeenCalledTimes(1);
+      expect(probes.codexModels).toHaveBeenCalledTimes(1);
+      expect(probes.copilotHelp).not.toHaveBeenCalled();
+      expect(probes.antigravityModels).not.toHaveBeenCalled();
+    } finally {
+      h.integrations.stop();
+    }
+  });
+
+  it("checks nothing when the board stops first", async () => {
+    const { h, probes } = board();
+    h.integrations.start();
+    h.integrations.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(probes.claudeInit).not.toHaveBeenCalled();
+    expect(probes.codexModels).not.toHaveBeenCalled();
   });
 });
 

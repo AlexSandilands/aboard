@@ -519,7 +519,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     status: () => runnerHost.interactive.t3Status(),
     hosted: Boolean(deps.config.hostedBy),
     // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
-    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.status()) }),
+    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.current()) }),
   });
   // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
   const machineRunner = createMachineRunner({

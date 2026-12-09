@@ -255,6 +255,8 @@ export interface ProvidersService {
    * which can take many seconds.
    */
   status(refresh?: boolean, parts?: ProviderParts): Promise<ProvidersStatus>;
+  /** Every provider, never from an expired answer: for deciding something rather than showing it. */
+  current(): Promise<ProvidersStatus>;
   /**
    * On an install upgraded to opt-in providers, adds those detection finds in use (the MCP server registered, or a
    * hand-off entry the menus showed), once. Resolves to the ids it added.
@@ -494,11 +496,10 @@ export function createProviders(deps: {
   };
 
   const detect = async (
-    refresh: boolean,
+    read: CacheRead,
     parts: ProviderParts,
   ): Promise<{ checkedAt: string; providers: ProviderStatus[] }> => {
     const settings = deps.services().settings.get();
-    const read = refresh ? "refresh" : "stale";
     if (parts === "cli") {
       const { checkedAt, cli } = await clis(settings, read);
       const providers = AgentHarness.options.map((harness) => ({
@@ -515,14 +516,15 @@ export function createProviders(deps: {
     const key = JSON.stringify([settings.providers.filter((p) => p.enabled), boardUrl]);
     return fullCache(key, read, async () => {
       const checkedAt = new Date(now()).toISOString();
-      return { checkedAt, providers: await compute(settings, boardUrl, refresh) };
+      return { checkedAt, providers: await compute(settings, boardUrl, read === "refresh") };
     });
   };
 
-  const status = async (refresh = false, parts: ProviderParts = "all"): Promise<ProvidersStatus> => {
+  const report = async (read: CacheRead, parts: ProviderParts): Promise<ProvidersStatus> => {
+    const refresh = read === "refresh";
     // Alongside the CLI checks, so a re-check waits for the slower of the two. A failed T3 check keeps the last status.
     const [{ checkedAt, providers: detected }] = await Promise.all([
-      detect(refresh, parts),
+      detect(read, parts),
       refresh ? Promise.resolve(deps.t3Refresh?.()).catch(() => undefined) : undefined,
     ]);
     const t3: ProviderStatus = {
@@ -547,8 +549,11 @@ export function createProviders(deps: {
     };
   };
 
+  const status = (refresh = false, parts: ProviderParts = "all") => report(refresh ? "refresh" : "stale", parts);
+
   return {
     status,
+    current: () => report("current", "all"),
     repairT3AntigravityLink(input) {
       if (!deps.t3Home) throw new AppError("VALIDATION", "No T3 Code home to repair");
       return repairT3AntigravityLink(deps.t3Home, deps.userHome, input);
