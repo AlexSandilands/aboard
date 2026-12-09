@@ -293,7 +293,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         } else if (status === "completed" && !breach) {
           const { request, verdict } = judged(update);
           if (!verdict.allow) {
-            breach = `${profile.label} ran ${request.tool} although this run refuses it (${verdict.reason}), so its ${edit ? "work" : "answer"} was thrown away`;
+            // An edit's changes stay in its worktree (and anything it pushed), so it says to check them, not that they're gone.
+            breach = `${profile.label} ran ${request.tool} although this run refuses it (${verdict.reason}), so ${edit ? "the run was stopped: check what it changed in its worktree and branch before using it" : "its answer was thrown away"}`;
             conn?.close();
           }
         }

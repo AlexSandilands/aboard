@@ -2579,7 +2579,8 @@ Read-only and no-tools runs are default deny:
   lockdown hook couldn't run, with agy's reason (`AcpProfile.hookBroken`), and so does its error when the run fails.
 - **A backstop.** The driver watches every call's updates. One the policy refuses that completes anyway (a hook that
   let it through, a tool that never asked) stops the agent and fails the run, saying which tool ran, so nothing it
-  wrote is handed on.
+  wrote is handed on. An edit's changes stay in its worktree, and anything it pushed stays pushed, so its error says to
+  check them before using them.
 - **The tool's name** comes from the field the agent fills (`AcpProfile.toolNameOf`: agy's `name`), never from the
   call's `title`, which is free text (a command line, for `run_command`); a call with none is refused. A run tool's
   name passes only on a call of kind `other` (an MCP call): one filed under a kind that reads, writes or runs is
