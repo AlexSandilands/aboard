@@ -93,6 +93,12 @@ export interface EditRules {
   offTools: Readonly<Record<string, string>>;
   /** Whether a name is an MCP server's tool: one the run wasn't given is refused. */
   isMcpTool: (tool: string) => boolean;
+  /**
+   * The CLI's tool that calls another server's tool by name (CallShape.mcpProxy). A call requestOf resolves is judged
+   * as the tool it calls; one that reaches the policy under the proxy's own name didn't say what it calls, so it is
+   * refused rather than let through as one of the CLI's own tools.
+   */
+  mcpProxy?: string;
 }
 
 /** Whether the glob (`*` matches anything) matches the whole text. Claude Code's deny rules and Antigravity's policy share it. */
@@ -200,11 +206,13 @@ function editRefusal(policy: RunPolicy, rules: EditRules, request: ToolRequest):
   const { tool } = request;
   if (tool === UNNAMED_TOOL || !tool) return "a call that names no tool is refused";
   if (Object.hasOwn(rules.offTools, tool)) return rules.offTools[tool]!;
+  if (rules.mcpProxy && tool === rules.mcpProxy) {
+    return `a ${tool} that doesn't name the server and tool it calls is refused`;
+  }
+  // By name only, whatever kind the agent files it under: every kind goes in an edit run, so a kind would let any
+  // server's tool through.
   if (rules.isMcpTool(tool)) {
-    // An MCP call filed as a file or command action is judged by its kind (a run's own tool never is one).
-    return namesTool(policy.tools, tool) || request.kind === "read" || request.kind === "edit"
-      ? null
-      : `${tool} isn't one of the MCP tools this run may use`;
+    return namesTool(policy.tools, tool) ? null : `${tool} isn't one of the MCP tools this run may use`;
   }
   return request.command ? refusedCommand(request.command) : null;
 }

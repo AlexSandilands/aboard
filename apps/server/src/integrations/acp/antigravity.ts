@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND, modelNamesItsEffort } from "@repo/contracts";
 import { resolveExecutable } from "../claudeCli.ts";
@@ -201,6 +202,23 @@ async function readJsonObject(path: string): Promise<Record<string, unknown> | n
 }
 
 /**
+ * Writes a file every edit run reads, as agy starts: left alone when it already says this (the usual case), else
+ * written beside it and renamed over it, so a run starting meanwhile never reads it half written and falls back to
+ * agy's default settings, where a write asks nothing.
+ */
+async function writeShared(path: string, content: string): Promise<void> {
+  const current = await readFile(path, "utf8").catch(() => null);
+  if (current === content) return;
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, content);
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+/**
  * An edit run's gemini dir (fixture acp-edit-own-gemini-dir.jsonl): every entry of the user's `~/.gemini` linked
  * (`antigravity-cli`, where agy keeps its login, conversations and tool cache, so `agy --conversation <id>` reopens the
  * run's), and a `config/` of its own that links each of theirs (skills, plugins, …) but two:
@@ -216,7 +234,7 @@ async function prepareEdit(run: AcpPrepare, command: string): Promise<void> {
   const home = geminiHome(run.userHome);
   const cli = join(home, "antigravity-cli");
   await mkdir(join(cli, EDIT_CLI_DIR), { recursive: true });
-  await writeFile(join(cli, EDIT_CLI_DIR, "settings.json"), STRICT_SETTINGS);
+  await writeShared(join(cli, EDIT_CLI_DIR, "settings.json"), STRICT_SETTINGS);
   for (const entry of await readdir(home)) {
     if (entry !== "config") await linkTo(join(home, entry), join(run.configDir, entry));
   }

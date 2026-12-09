@@ -2,14 +2,16 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1051,6 +1053,20 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
     expect(existsSync(join(home, ".gemini", "antigravity-cli", "conversations", "kept.db"))).toBe(true);
     expect(JSON.parse(readFileSync(join(home, ".gemini", "config", "mcp_config.json"), "utf8"))).toEqual(theirMcp);
     expect(existsSync(repo)).toBe(true);
+  });
+
+  it("leaves the shared strict settings alone when they're right, and replaces them whole when not", async () => {
+    const settings = join(home, ".gemini", "antigravity-cli", EDIT_CLI_DIR, "settings.json");
+    await runEdit({ turns: [[{ say: "ok" }]] });
+    const before = statSync(settings);
+    await runEdit({ turns: [[{ say: "ok" }]] });
+    // Not rewritten: a run starting meanwhile never reads it half written.
+    expect(statSync(settings).ino).toBe(before.ino);
+    expect(statSync(settings).mtimeMs).toBe(before.mtimeMs);
+    writeFileSync(settings, JSON.stringify({ toolPermission: "auto" }));
+    await runEdit({ turns: [[{ say: "ok" }]] });
+    expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ toolPermission: "strict", agentMode: "" });
+    expect(readdirSync(dirname(settings)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
   it("keeps the user's registration of the board when the run has none of its own", async () => {

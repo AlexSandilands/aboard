@@ -2510,8 +2510,10 @@ they can reopen ([Edits](#acp-edits)).
     theirs. On Windows a folder is linked as a junction and a file copied (file links need rights there); not yet
     tried on Windows. Removing the folder removes the links, never what they point at.
   - **Strict settings without touching theirs.** `--cli_dir_name <brand>-headless` points agy at
-    `~/.gemini/antigravity-cli/<brand>-headless/settings.json`, which `prepare` writes with the strict settings on every
-    edit: the one thing the board writes under the user's `~/.gemini`. Their own `settings.json` doesn't apply in the
+    `~/.gemini/antigravity-cli/<brand>-headless/settings.json`, which `prepare` makes sure holds the strict settings on
+    every edit: the one thing the board writes under the user's `~/.gemini`. Edit runs share it, so it is left alone
+    when it already says that, and otherwise written beside it and renamed over it: a run starting meanwhile never
+    reads it half written and falls back to agy's defaults. Their own `settings.json` doesn't apply in the
     run; the board's policy does.
   - **The session** has the worktree as `cwd` (so the checkout's own agent config loads, as a Claude Code edit run
     loads the project's settings), the board under its own name with its API token in a header, the run's server when
@@ -2547,7 +2549,9 @@ Read-only and no-tools runs are default deny:
   (`git push --no-verify`, `git -c core.hooksPath=… push`), found in every command of the line (`&&`, `;`, `|`,
   new lines, `$(…)`, `sh -c '…'`, past `VAR=…`, `sudo` and `env`; quoted text and heredocs are only arguments:
   `refusedCommand`); an MCP tool the run wasn't given (the board's, the run's and the rules' tools are, minus the deny
-  rules); agy's `schedule`, `send_message` (the run shares the user's conversations folder) and `ask_question`; and a
+  rules), judged by its name whatever kind the agent files it under, since every kind goes in an edit; a
+  `call_mcp_tool` whose arguments don't name the server and tool it calls (`EditRules.mcpProxy`: it fails closed rather
+  than pass as one of agy's own tools); agy's `schedule`, `send_message` (the run shares the user's conversations folder) and `ask_question`; and a
   call that names no tool. Force, delete and default-branch pushes are the [push guard](#the-push-guard)'s, which
   holds for agy's commands as for any other's. A guard rail, like Claude Code's deny rules: a command that builds
   another (`eval`) gets past it.

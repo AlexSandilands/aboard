@@ -140,6 +140,7 @@ describe("the run permission policy", () => {
       edit: {
         offTools: { schedule: "timers are turned off in this run", send_message: "messages are turned off" },
         isMcpTool: (tool) => tool.startsWith("mcp_"),
+        mcpProxy: "call_mcp_tool",
       },
     });
 
@@ -161,6 +162,10 @@ describe("the run permission policy", () => {
       ["another tool of that server", req("mcp_linear_create_issue", "other"), false],
       ["a denied tool of that server", req("mcp_linear_delete_issue", "other"), false],
       ["a server it wasn't given", req("mcp_github_create_issue", "other"), false],
+      // Every kind goes in an edit run, so an MCP tool is judged by name whatever kind it is filed under.
+      ["a server it wasn't given, filed as an edit", req("mcp_github_x", "edit", join(repo, "a")), false],
+      ["a server it wasn't given, filed as a read", req("mcp_github_x", "read", join(repo, "a")), false],
+      ["a proxied call that doesn't say what it calls", req("call_mcp_tool", "execute"), false],
       ["a tool turned off", req("schedule", null), false],
       ["a call with no name", req("an unnamed tool", "other"), false],
       ["a merge", command("gh pr merge 12 --squash"), false],
@@ -210,6 +215,11 @@ describe("the run permission policy", () => {
     expect(verdict("mcp_linear_delete_issue")).toBe(
       "mcp_linear_delete_issue may change something, so this run can't call it",
     );
+    // One whose arguments don't name the server and tool fails closed.
+    expect(verdict("call_mcp_tool", { ServerName: "linear" })).toBe(
+      "a call_mcp_tool that doesn't name the server and tool it calls is refused",
+    );
+    expect(verdict("call_mcp_tool", { serverName: "linear", toolName: "get_issue" })).toMatch(/doesn't name/);
     expect(verdict("send_message")).toBe("messages are turned off");
     expect(verdict("")).toBe("a call that names no tool is refused");
   });

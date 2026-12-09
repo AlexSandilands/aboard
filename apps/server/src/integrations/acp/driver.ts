@@ -220,7 +220,13 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       tools: [...tools, ...asNames(job.input.tools)],
       deniedTools: asNames(job.input.deniedTools),
       ...(edit && profile.edit
-        ? { edit: { offTools: profile.edit.offTools, isMcpTool: profile.calls.isMcpTool ?? (() => false) } }
+        ? {
+            edit: {
+              offTools: profile.edit.offTools,
+              isMcpTool: profile.calls.isMcpTool ?? (() => false),
+              ...(profile.calls.mcpProxy ? { mcpProxy: profile.calls.mcpProxy.tool } : {}),
+            },
+          }
         : {}),
     });
     const judged = (call: unknown) => judgeCall(profile, policy, call);
