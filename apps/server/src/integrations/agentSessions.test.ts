@@ -967,6 +967,48 @@ describe("the background poll", () => {
       expect(stored.get(link.id)).toEqual({ status: "busy", inApp: false });
     });
 
+    // An Antigravity edit run drives `agy acp`, which keeps no presence lock (agy 1.5.24) and whose summary flips
+    // between running and idle all through a turn (idle while a shell command runs), so only the run can say it works.
+    it("is working all through an Antigravity run without reading agy's lock or files", async () => {
+      const home = tempHome();
+      const inode = home.antigravityConversation(A);
+      const lockHolders = vi.fn<(command: string) => LockHolders | null>(() => heldBy([inode]));
+      const { integration, add, stored, runs } = pollWith(home, { probe: { ...fakeProbe([]).probe, lockHolders } });
+      const link = add(antigravity(A));
+      for (const status of ["queued", "running"] as const) {
+        runs.set(A, run(status));
+        await integration.pollLive();
+        expect(stored.get(link.id)).toEqual({ status: "busy", inApp: false });
+      }
+      expect(lockHolders).not.toHaveBeenCalled();
+    });
+
+    it("is finished or failed once an Antigravity run ended, however it stopped", async () => {
+      const home = tempHome();
+      // What agy acp leaves behind: the conversation, and no presence file.
+      writeFileSync(join(home.dirs.antigravityDir, "conversations", `${A}.db`), "");
+      const { integration, add, stored, runs } = pollWith(home, { probe: fakeProbe([], null, []).probe });
+      const link = add(antigravity(A));
+      runs.set(A, run("succeeded", "2026-10-17T10:05:00.000Z"));
+      await integration.pollLive();
+      expect(stored.get(link.id)).toEqual({ status: "finished", inApp: false, endedAt: "2026-10-17T10:05:00.000Z" });
+      // A timeout, a killed agy or a board restart all fail the run.
+      runs.set(A, run("failed", "2026-10-17T10:06:00.000Z"));
+      await integration.pollLive();
+      expect(stored.get(link.id)).toEqual({ status: "failed", inApp: false, endedAt: "2026-10-17T10:06:00.000Z" });
+    });
+
+    it("shows an ended Antigravity run's conversation as running again once agy holds its lock", async () => {
+      const home = tempHome();
+      // `agy --conversation <id>` in a terminal holds the presence lock, as no ACP run does.
+      const inode = home.antigravityConversation(A);
+      const { integration, add, stored, runs } = pollWith(home, { probe: fakeProbe([], null, [inode]).probe });
+      const link = add(antigravity(A));
+      runs.set(A, run("succeeded", "2026-10-17T10:05:00.000Z"));
+      await integration.pollLive();
+      expect(stored.get(link.id)).toEqual({ status: "running", inApp: false });
+    });
+
     it("refreshes just that session's link, as the run is linked and ended", async () => {
       const home = tempHome();
       const { integration, add, stored, runs } = pollWith(home);

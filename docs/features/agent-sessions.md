@@ -3,7 +3,8 @@
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
 (Antigravity sessions), #259 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
 Windows (October 2026), codex-cli 0.166.0 and 0.172.0 on Linux (November 2026) and agy 1.5.19 and 1.5.20 on Linux
-(November and December 2026; #272 for agy's working, idle and waiting states).
+(November and December 2026; #272 for agy's working, idle and waiting states; #327 for an Autopilot edit run over
+`agy acp` 1.5.24).
 
 An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session to the task it works on, or the board
 starts a session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex or
@@ -180,6 +181,12 @@ polling until the server restarted.
   shows its own status instead, so Open in terminal still warns. The runner refreshes the link as it adds it,
   and the engine as the run ends, rather than waiting for the poll. Open in terminal and Fork work on a
   finished or failed session as on a stopped one.
+- **An Antigravity edit run** (`agy acp`, checked on agy 1.5.24, #327) needs the run's state most: agy's summary flips
+  between `RUNNING` and `IDLE` all through a turn (idle for as long as a shell command runs), and `agy acp` makes no
+  `presence/<id>.lock` at all, so the files would read Idle or not running while it works. Watched on a four-minute
+  run, a timeout, a killed agy and a board restart: Working throughout, then Finished or Failed, with no agy process
+  left behind. A conversation reopened later with `agy --conversation` holds the lock as usual and shows its own
+  status.
 - `inApp` is set when Claude Code's `entrypoint` starts with `sdk` (T3 Code runs it through the Agent SDK), and for a
   Codex thread whose lock a process under T3 Code holds.
 - A session that ran on a connected machine has that machine in its link (`ref.machine`: instance id and name),
