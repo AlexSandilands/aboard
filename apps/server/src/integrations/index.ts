@@ -6,12 +6,13 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { listUserMcpServers } from "./userMcp.ts";
 import {
+  AgentHarness,
   cliSessionAvailability,
   harnessCliSetting,
+  providerActive,
   taskLabel,
   epicBranchName,
   planningSessionLabel,
-  type AgentHarness,
   type AutopilotRun,
   type StartSessionInput,
   type Project,
@@ -107,6 +108,9 @@ import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHos
 import type { Integrations, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
+
+/** After start, so the CLI checks don't compete with the board coming up. */
+const WARM_PROVIDERS_AFTER_MS = 5_000;
 
 export interface IntegrationDeps {
   config: Pick<
@@ -442,7 +446,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
   });
+  // A provider or models check that ran behind a served answer found something new: open pages read it again.
+  const providersRechecked = () => {
+    try {
+      deps.bus.publish({ type: "providers.changed", providers: deps.services().settings.get().providers });
+    } catch (error) {
+      // A check can outlast the database on shutdown.
+      (overrides.log ?? console).warn(`[providers] couldn't announce a new check: ${messageOf(error)}`);
+    }
+  };
   const agentModels = createAgentModels({
+    onChange: providersRechecked,
     services: deps.services,
     host: overrides.terminalHost ?? systemTerminalHost,
     ...(overrides.agentModelProbes ? { probes: overrides.agentModelProbes } : {}),
@@ -457,6 +471,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3Status: () => t3.status(),
     t3Refresh: () => t3.test(),
     models: (harness, refresh) => agentModels.harness(harness, refresh),
+    onChange: providersRechecked,
     ...(overrides.providerProbes ? { probes: overrides.providerProbes } : {}),
   });
   // An Autopilot session's state comes from its run, which changes without the harness's files changing.
@@ -505,7 +520,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     status: () => runnerHost.interactive.t3Status(),
     hosted: Boolean(deps.config.hostedBy),
     // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
-    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.status()) }),
+    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.current()) }),
   });
   // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
   const machineRunner = createMachineRunner({
@@ -807,6 +822,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
   };
   let started = false;
+  let warmTimer: NodeJS.Timeout | null = null;
+  // So the first page to ask doesn't wait for them. Only the added providers: a scan starts the CLI.
+  const warmProviderCaches = () => {
+    const settings = deps.services().settings.get();
+    const scans = AgentHarness.options
+      .filter((harness) => providerActive(settings, harness))
+      .map((harness) => agentModels.harness(harness));
+    Promise.all([providers.status(), ...scans]).catch((error: unknown) => {
+      (overrides.log ?? console).warn(`[providers] couldn't check the providers at start: ${messageOf(error)}`);
+    });
+  };
   const usageSweep = createUsageSweep(() => deps.services().usage, overrides.log ?? console);
   const loopMonitor = createLoopMonitor({ log: overrides.log ?? console });
 
@@ -854,10 +880,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       providers.seedFromDetection().catch((error: unknown) => {
         (overrides.log ?? console).warn(`[providers] couldn't add the providers detection found: ${messageOf(error)}`);
       });
+      warmTimer = setTimeout(warmProviderCaches, WARM_PROVIDERS_AFTER_MS).unref();
     },
     stop() {
       started = false;
       loopMonitor.stop();
+      if (warmTimer) clearTimeout(warmTimer);
       hosts.stop();
       poller.stop();
       t3.stop();

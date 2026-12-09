@@ -289,7 +289,7 @@ describe("parseCopilotModels", () => {
 
 const host = (): TerminalHost => ({ platform: "linux", env: {}, readFile: () => null, which: () => null });
 
-function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number } = {}) {
+function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number; onChange?: () => void } = {}) {
   const settings = { providers: [] as ProviderSetting[] };
   const svc = createAgentModels({
     services: () => ({ settings: { get: () => settings } }) as never,
@@ -305,9 +305,13 @@ function service(probes: Partial<AgentModelProbes>, opts: { now?: () => number }
       ...probes,
     },
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.onChange ? { onChange: opts.onChange } : {}),
   });
   return { svc, settings };
 }
+
+/** Lets a scan running behind a served list finish: the fake probes all answer at once. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const of = (r: AgentModels, harness: string) => r.harnesses.find((h) => h.harness === harness)!;
 
@@ -410,6 +414,7 @@ describe("agent models", () => {
     time = 11 * 60_000;
     await svc.status();
     expect(claudeInit).toHaveBeenCalledTimes(2);
+    await settle();
     await svc.status(true);
     expect(claudeInit).toHaveBeenCalledTimes(3);
     expect(copilotHelp).toHaveBeenCalledTimes(3);
@@ -443,6 +448,86 @@ describe("agent models", () => {
     expect(of(await svc.status(), "claude-code").error).toBe("boom");
     expect(of(await svc.status(), "claude-code").error).toBeNull();
     expect(claudeInit).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("agent models: an expired list", () => {
+  const OPUS_ONLY = JSON.stringify({
+    type: "control_response",
+    response: { subtype: "success", request_id: "models", response: { models: [{ value: "opus" }] } },
+  });
+  const ALL = ["opus", "haiku", "opus[1m]"];
+  const claudeOf = async (answer: Promise<AgentModels>) => of(await answer, "claude-code").models.map((m) => m.value);
+
+  /** Scans once, then moves past the ten minutes; later Claude scans wait until the test answers them. */
+  async function warmed() {
+    const clock = { time: 0 };
+    const waiting: { resolve: (out: string) => void; reject: (error: Error) => void }[] = [];
+    const claudeInit = vi
+      .fn<AgentModelProbes["claudeInit"]>()
+      .mockResolvedValueOnce(CLAUDE_OUTPUT)
+      .mockImplementation(() => new Promise<string>((resolve, reject) => waiting.push({ resolve, reject })));
+    const onChange = vi.fn<() => void>();
+    const made = service({ claudeInit }, { now: () => clock.time, onChange });
+    await made.svc.status();
+    clock.time = 11 * 60_000;
+    const scan = async (index: number) => {
+      await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(index));
+      return waiting[index]!;
+    };
+    return { ...made, claudeInit, onChange, scan };
+  }
+
+  it("is served at once while one scan runs behind it, and a different result is announced", async () => {
+    const { svc, claudeInit, onChange, scan } = await warmed();
+    expect(await claudeOf(svc.status())).toEqual(ALL);
+    expect(await claudeOf(svc.status())).toEqual(ALL);
+    expect(claudeInit).toHaveBeenCalledTimes(2);
+    (await scan(0)).resolve(OPUS_ONLY);
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(await claudeOf(svc.status())).toEqual(["opus"]);
+    expect(claudeInit).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not announced when only the scan's time differs", async () => {
+    const { svc, onChange, scan } = await warmed();
+    await svc.status();
+    (await scan(0)).resolve(CLAUDE_OUTPUT);
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is waited past by a rescan, and by the providers check", async () => {
+    const { svc, scan } = await warmed();
+    const current = svc.harness("claude-code");
+    (await scan(0)).resolve(OPUS_ONLY);
+    expect((await current).models.map((m) => m.value)).toEqual(["opus"]);
+    const rescanned = claudeOf(svc.status(true));
+    (await scan(1)).resolve(CLAUDE_OUTPUT);
+    expect(await rescanned).toEqual(ALL);
+  });
+
+  it("is not served for another CLI path", async () => {
+    const { svc, settings, scan } = await warmed();
+    settings.providers = [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }];
+    const changed = claudeOf(svc.status());
+    (await scan(0)).resolve(OPUS_ONLY);
+    expect(await changed).toEqual(["opus"]);
+  });
+
+  it("stays when the new scan fails, and the next call tries again", async () => {
+    const { svc, claudeInit, onChange, scan } = await warmed();
+    await svc.status();
+    (await scan(0)).reject(new Error("boom"));
+    await settle();
+    expect(await claudeOf(svc.status())).toEqual(ALL);
+    expect(claudeInit).toHaveBeenCalledTimes(3);
+    expect(onChange).not.toHaveBeenCalled();
+    // A rescan the user asked for says why it failed.
+    const rescanned = svc.harness("claude-code", true);
+    (await scan(2)).reject(new Error("still boom"));
+    expect((await rescanned).error).toBe("still boom");
   });
 });
 

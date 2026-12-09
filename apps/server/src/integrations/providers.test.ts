@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { agentMcpBlocker } from "./machines/runnerWork.ts";
 import {
   createProviders,
   codexMcpEntries,
@@ -141,6 +142,7 @@ function service(
     t3?: T3IntegrationStatus;
     t3Refresh?: () => Promise<unknown>;
     models?: (harness: string, refresh: boolean) => Promise<AgentModelsStatus>;
+    onChange?: () => void;
     t3Home?: string;
     userHome?: string;
   } = {},
@@ -173,6 +175,7 @@ function service(
     t3Status: () => opts.t3 ?? T3_OFF,
     ...(opts.t3Refresh ? { t3Refresh: opts.t3Refresh } : {}),
     ...(opts.models ? { models: opts.models } : {}),
+    ...(opts.onChange ? { onChange: opts.onChange } : {}),
     probes: {
       resolve: (command) => `/bin/${command}`,
       version: () => Promise.resolve("2.0.0"),
@@ -193,6 +196,9 @@ function service(
     seedPending: () => seedPending,
   };
 }
+
+/** Lets a check running behind a served answer finish: the fake probes all answer at once. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const providerOf = (r: ProvidersStatus, id: string) => r.providers.find((p) => p.id === id)!;
 const claudeOf = (r: ProvidersStatus) => providerOf(r, "claude-code");
@@ -445,6 +451,7 @@ describe("providers: Antigravity", () => {
     expect(agyOf(await svc.status()).cli).toMatchObject({ found: true, path: "/bin/agy", version: "1.5.14" });
     time = 10 * 61_000;
     await svc.status();
+    await settle();
     expect(version).toHaveBeenCalledTimes(1);
     mtime = 2;
     time = 20 * 61_000;
@@ -467,11 +474,214 @@ describe("providers: cache", () => {
     await svc.status();
     // agy is asked once per binary: its answer is kept past the minute.
     expect(version).toHaveBeenCalledTimes(7);
+    await settle();
     await svc.status(true);
     expect(version).toHaveBeenCalledTimes(11);
     settings.providers = [{ id: "copilot-cli", enabled: true, cliPath: "/opt/copilot" }];
     await svc.status();
     expect(version).toHaveBeenCalledTimes(14);
+  });
+});
+
+describe("providers: an expired answer", () => {
+  const listFor = (state: string) => `tasks: ${BOARD} (HTTP) - ${state}`;
+  const UP = listFor("✓ Connected");
+  const DOWN = listFor("✗ Failed to connect");
+  const connected = async (answer: Promise<ProvidersStatus>) => claudeOf(await answer).mcp?.connected;
+
+  /** `claude mcp list` calls wait until the test answers them. */
+  function slowList() {
+    const waiting: ((list: string) => void)[] = [];
+    const claudeMcp = vi.fn<ProviderProbes["claudeMcp"]>((_exe, args) =>
+      args[1] === "get" ? Promise.resolve("") : new Promise((resolve) => waiting.push(resolve)),
+    );
+    const answer = async (index: number, list: string) => {
+      await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(index));
+      waiting[index]!(list);
+      await settle();
+    };
+    return { claudeMcp, answer, lists: () => waiting.length };
+  }
+
+  async function warmed() {
+    const clock = { time: 0 };
+    const list = slowList();
+    const onChange = vi.fn<() => void>();
+    const made = service({ claudeMcp: list.claudeMcp }, { now: () => clock.time, onChange });
+    const first = made.svc.status();
+    await list.answer(0, UP);
+    await first;
+    clock.time = 61_000;
+    return { ...made, ...list, clock, onChange };
+  }
+
+  it("is served at once while one check runs behind it, and a different result is announced", async () => {
+    const { svc, answer, lists, onChange } = await warmed();
+    const stale = await svc.status();
+    expect(claudeOf(stale).mcp?.connected).toBe(true);
+    expect(stale.checkedAt).toBe(new Date(0).toISOString());
+    expect(await connected(svc.status())).toBe(true);
+    expect(lists()).toBe(2);
+    await answer(1, DOWN);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const next = await svc.status();
+    expect(claudeOf(next).mcp?.connected).toBe(false);
+    expect(next.checkedAt).toBe(new Date(61_000).toISOString());
+    expect(lists()).toBe(2);
+  });
+
+  it("is not announced when the new check finds the same", async () => {
+    const { svc, answer, onChange } = await warmed();
+    await svc.status();
+    await answer(1, UP);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is waited past by a re-check, which doesn't settle for the check already running behind it", async () => {
+    const { svc, answer, lists, onChange } = await warmed();
+    await svc.status();
+    await vi.waitFor(() => expect(lists()).toBe(2));
+    const rechecked = svc.status(true);
+    const joined = svc.status(true);
+    await answer(2, DOWN);
+    expect(await connected(rechecked)).toBe(false);
+    expect(await connected(joined)).toBe(false);
+    expect(lists()).toBe(3);
+    // Whoever got the old answer hears of the re-check's, and the overtaken check doesn't put it back.
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await answer(1, UP);
+    expect(await connected(svc.status())).toBe(false);
+  });
+
+  it("is not what a runner's T3 Code blocker decides from", async () => {
+    let time = 0;
+    let list = "";
+    const { svc } = service(
+      { claudeMcp: (_exe, args) => Promise.resolve(args[1] === "get" ? "" : list) },
+      { now: () => time },
+    );
+    expect(await agentMcpBlocker(() => svc.current())).toContain("add one to use T3 Code");
+    list = UP;
+    time = 61_000;
+    expect(await agentMcpBlocker(() => svc.current())).toBeNull();
+  });
+
+  it("is not served for another set of providers", async () => {
+    const { svc, settings, answer } = await warmed();
+    settings.providers = [{ id: "claude-code", enabled: true, cliPath: null }];
+    const changed = svc.status();
+    await answer(1, DOWN);
+    expect(await connected(changed)).toBe(false);
+  });
+
+  it("stays when the new check throws, and the next call tries again", async () => {
+    let time = 0;
+    let broken = false;
+    const resolve = vi.fn<ProviderProbes["resolve"]>((command) => {
+      if (broken) throw new Error("boom");
+      return `/bin/${command}`;
+    });
+    const { svc } = service({ resolve }, { now: () => time });
+    await svc.status(false, "cli");
+    time = 61_000;
+    broken = true;
+    for (let call = 1; call <= 2; call += 1) {
+      resolve.mockClear();
+      expect(claudeOf(await svc.status(false, "cli")).cli?.found).toBe(true);
+      expect(resolve).toHaveBeenCalled();
+      await settle();
+    }
+    await expect(svc.status(true, "cli")).rejects.toThrow("boom");
+  });
+});
+
+describe("providers: checks behind served answers, on the board", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const modelsReply = (value: string) =>
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: "models", response: { models: [{ value }] } },
+    });
+
+  function board() {
+    vi.useFakeTimers();
+    const state = { version: "2.0.0", model: "opus" };
+    const probes = {
+      claudeInit: vi.fn<() => Promise<string>>(() => Promise.resolve(modelsReply(state.model))),
+      codexModels: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([{ data: [{ model: "gpt" }] }])),
+      copilotHelp: vi.fn<() => Promise<string>>(() => Promise.resolve("")),
+      antigravityModels: vi.fn<() => Promise<string>>(() => Promise.resolve("gemini")),
+    };
+    const h = createTestHarness({
+      pollers: true,
+      integrations: {
+        providerProbes: {
+          resolve: (command) => `/bin/${command}`,
+          version: () => Promise.resolve(state.version),
+          claudeMcp: () => Promise.resolve(""),
+          readFile: () => null,
+          mtime: () => null,
+        },
+        agentModelProbes: {
+          resolve: (command) => `/bin/${command}`,
+          version: () => Promise.resolve("2.0.0"),
+          mtime: () => 1,
+          ...probes,
+        },
+      },
+    });
+    h.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: null },
+        { id: "codex", enabled: true, cliPath: null },
+      ],
+    });
+    h.events.length = 0;
+    const announced = () => h.events.filter((e) => e.type === "providers.changed");
+    return { h, state, probes, announced };
+  }
+
+  it("announces a providers or models check that found something new", async () => {
+    const { h, state, announced } = board();
+    await h.integrations.providers();
+    await h.integrations.agentModels();
+    state.version = "2.1.0";
+    vi.setSystemTime(Date.now() + 61_000);
+    await h.integrations.providers(false, "cli");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(announced()).toEqual([{ type: "providers.changed", providers: h.services.settings.get().providers }]);
+    state.model = "haiku";
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await h.integrations.agentModels();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(announced()).toHaveLength(2);
+  });
+
+  it("checks the added providers once, shortly after start", async () => {
+    const { h, probes } = board();
+    h.integrations.start();
+    try {
+      expect(probes.claudeInit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(probes.claudeInit).toHaveBeenCalledTimes(1);
+      expect(probes.codexModels).toHaveBeenCalledTimes(1);
+      expect(probes.copilotHelp).not.toHaveBeenCalled();
+      expect(probes.antigravityModels).not.toHaveBeenCalled();
+    } finally {
+      h.integrations.stop();
+    }
+  });
+
+  it("checks nothing when the board stops first", async () => {
+    const { h, probes } = board();
+    h.integrations.start();
+    h.integrations.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(probes.claudeInit).not.toHaveBeenCalled();
+    expect(probes.codexModels).not.toHaveBeenCalled();
   });
 });
 
