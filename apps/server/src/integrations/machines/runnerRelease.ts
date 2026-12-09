@@ -13,6 +13,7 @@ import {
   defaultBranchOf,
   isInside,
   removeWorktree,
+  tipInMerged,
   AUTOPILOT_BRANCH_PREFIX,
 } from "../../autopilot/worktrees.ts";
 import { AppError } from "../../errors.ts";
@@ -84,24 +85,12 @@ export function createRunnerRelease(deps: {
     });
   };
 
-  /** Whether the worktree's tip is one of the merged PRs' heads, or behind one: its work is in what merged. */
-  const inMerged = async (path: string, mergedHeads: readonly string[]): Promise<boolean> => {
-    if (mergedHeads.length === 0) return false;
-    const tip = await deps.runGit(["rev-parse", "HEAD"], path);
-    if (tip.code !== 0) return false;
-    for (const head of mergedHeads) {
-      const behind = await deps.runGit(["merge-base", "--is-ancestor", tip.stdout.trim(), head], path);
-      if (behind.code === 0) return true;
-    }
-    return false;
-  };
-
   /** Removes the task's worktrees that hold nothing to lose; returns the ones kept. */
   const cleanUp = async (paths: readonly string[], mergedHeads: readonly string[]): Promise<KeptWorktree[]> => {
     const kept: KeptWorktree[] = [];
     for (const path of paths) {
       try {
-        const merged = await inMerged(path, mergedHeads);
+        const merged = await tipInMerged(deps.runGit, path, "HEAD", mergedHeads);
         const outcome = await removeWorktree(deps.runGit, path, {
           // Commits on no branch of `origin` are kept, unless they are what a merged PR ended at.
           onlyEmpty: !merged,

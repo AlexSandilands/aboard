@@ -31,7 +31,13 @@ import { CustomHandoffItems } from "./CustomHandoffMenu";
 import { canStartProjectT3Thread } from "./handoff.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
-import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
+import {
+  PrefetchSessionLaunchOptions,
+  PrefetchT3LaunchOptions,
+  useKeepLaunchOptionsWarm,
+  usePrefetchLaunchOptionsOnHover,
+} from "./LaunchPrefetch";
+import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import { useBoard, useFollowupEpicBranch, useSettings } from "~/state/queries";
@@ -240,6 +246,14 @@ export function HandoffMenu({
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
   // A held task's thread starts in its machine's T3 Code, whatever the board's own (HeldT3Item).
   const t3Menus = t3InMenus(modelSettings);
+  const heldT3On = sessionOn && t3Menus ? sessionOn : null;
+  // The panel asks the machine whether its T3 Code can start the thread; a card only reads an answer already cached
+  // (its open menu asks, through HeldT3Item).
+  const heldT3 = useHeldT3Entry({ hold: heldT3On, projectId: task.projectId }, variant === "panel");
+  // The dialogs this menu offers, which are the ones loaded ahead of a click.
+  const offered = offeredLaunchDialogs({ canStartT3, heldT3: heldT3On ? heldT3 : null, sessionClis });
+  useKeepLaunchOptionsWarm(task.id, offered, variant === "panel");
+  const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered);
   const epicBranch = useFollowupEpicBranch(task);
   return (
     <Menu>
@@ -249,9 +263,15 @@ export function HandoffMenu({
             <MenuTrigger
               render={
                 variant === "card" ? (
-                  <button type="button" aria-label="Hand off to an agent" className={chipClassName} {...cardHandlers} />
+                  <button
+                    type="button"
+                    aria-label="Hand off to an agent"
+                    className={chipClassName}
+                    {...cardHandlers}
+                    {...hoverPrefetch}
+                  />
                 ) : (
-                  <Button variant="ghost" size="icon" aria-label="Hand off to an agent" />
+                  <Button variant="ghost" size="icon" aria-label="Hand off to an agent" {...hoverPrefetch} />
                 )
               }
             />
@@ -262,9 +282,9 @@ export function HandoffMenu({
         <TooltipPopup>Hand off to an agent</TooltipPopup>
       </Tooltip>
       <MenuPopup align={variant === "card" ? "start" : "end"} {...cardHandlers}>
-        {sessionClis.length ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
-        {sessionOn && t3Menus ? (
-          <HeldT3Item task={task} on={sessionOn} />
+        {offered.session ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
+        {heldT3On ? (
+          <HeldT3Item task={task} on={heldT3On} />
         ) : canStartT3 ? (
           <>
             <PrefetchT3LaunchOptions taskId={task.id} />
@@ -281,7 +301,7 @@ export function HandoffMenu({
           onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
         />
         <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
-        {canStartT3 || (sessionOn && t3Menus) || taskClis.length ? <MenuSeparator /> : null}
+        {canStartT3 || heldT3On || taskClis.length ? <MenuSeparator /> : null}
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>

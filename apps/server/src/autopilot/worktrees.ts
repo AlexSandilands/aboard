@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import type { TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
@@ -160,6 +161,38 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
 }
 
+/** What the task's merged PRs ended at, as the board polled them. */
+export function mergedHeadsOf(links: readonly TaskLink[]): string[] {
+  return links.flatMap((l) =>
+    l.kind === "pr" &&
+    l.snapshot?.state === "merged" &&
+    l.snapshot.headOid &&
+    /^[0-9a-f]{7,64}$/.test(l.snapshot.headOid)
+      ? [l.snapshot.headOid]
+      : [],
+  );
+}
+
+/**
+ * Whether `ref`'s tip is one of the merged PRs' heads, or behind one: its work is in what merged, even when the PR was
+ * squashed and git's own merge check can't see it. False when git can't tell.
+ */
+export async function tipInMerged(
+  runGit: RunGit,
+  repo: string,
+  ref: string,
+  mergedHeads: readonly string[],
+): Promise<boolean> {
+  if (mergedHeads.length === 0) return false;
+  const tip = await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repo);
+  if (tip.code !== 0) return false;
+  for (const head of mergedHeads) {
+    const behind = await runGit(["merge-base", "--is-ancestor", tip.stdout.trim(), head], repo);
+    if (behind.code === 0) return true;
+  }
+  return false;
+}
+
 export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";
 
 /**
@@ -176,9 +209,9 @@ export async function hasOwnCommits(runGit: RunGit, repo: string, branch: string
  * by force, since git's own merge check would keep it for ever; one with commits only pushed nowhere is deleted only
  * when git sees it merged (`git branch -d`), so they are never lost.
  */
-export async function deleteRunBranch(runGit: RunGit, repo: string, branch: string): Promise<void> {
+export async function deleteRunBranch(runGit: RunGit, repo: string, branch: string): Promise<boolean> {
   const own = await hasOwnCommits(runGit, repo, branch);
-  await runGit(["branch", own ? "-d" : "-D", branch], repo);
+  return (await runGit(["branch", own ? "-d" : "-D", branch], repo)).code === 0;
 }
 
 /**
