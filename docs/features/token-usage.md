@@ -79,10 +79,12 @@ so nothing in a read may hold it for long (a 12 ms task fetch once took a second
   A session found nowhere (cleaned up, or run on another machine) isn't searched for again for an hour. The cheap look
   still runs every time, the session's own cwd folder or today's and yesterday's Codex folders, so a session that has
   just written its first line is found at once; a link made just now and a run that just ended (`fresh`) search
-  everywhere regardless.
+  everywhere regardless. So does a session behind a T3 thread until its transcript has been read once: T3 doesn't say
+  which folder it ran in, so the cheap look can't find it.
 - **Reads of one session wait for each other.** A read takes the stored cursor before it awaits the file, so two at once
   (the sweep and the session poll, say) would both start from it and count the same lines twice. `scanSession` runs
   behind a promise chain per `harness:sessionId`, `scanThread` behind one per thread.
+- **Stopping the service ends a sweep in flight** at its next session, since the database closes behind it on shutdown.
 
 `usage.bench.test.ts` measures the longest block during a sweep of about 200 sessions (a 31 MB transcript, missing
 files, a two-year Codex tree): `USAGE_BENCH=1 pnpm --filter @repo/server exec vitest run src/services/usage.bench.test.ts

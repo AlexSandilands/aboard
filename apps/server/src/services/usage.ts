@@ -202,6 +202,8 @@ export function createUsageService(
   };
 
   const locator = createUsageLocator(deps.dirs, () => core.now().getTime());
+  /** Bumped by stop(), so a sweep that started before it stops at its next session. */
+  let sweepGeneration = 0;
 
   /**
    * Runs `fn` after every earlier call with the same key has settled. A read takes its cursor before awaiting the
@@ -299,10 +301,13 @@ export function createUsageService(
         provider.harness && provider.nativeId
           ? { harness: provider.harness, sessionId: provider.nativeId.toLowerCase() }
           : null;
-      const fromTranscript = native ? await readSession(native.harness, provider.nativeId!, null) : null;
       // A transcript read before stays the source once its file is gone (Claude Code's 30-day cleanup): falling back
       // to T3's turns then would count the same turns twice.
       const readBefore = native !== null && usage.cursorFiles(native).length > 0;
+      // T3 doesn't say where a provider session ran, so with no cwd only the full search can find a Claude transcript:
+      // until one is found, search every time rather than let one early miss leave the thread on T3's turns for an
+      // hour.
+      const fromTranscript = native ? await readSession(native.harness, provider.nativeId!, null, !readBefore) : null;
       if (provider.harness && provider.nativeId && (fromTranscript !== null || readBefore)) {
         behind.push({ harness: provider.harness, sessionId: provider.nativeId });
         added ||= fromTranscript ?? false;
@@ -370,9 +375,12 @@ export function createUsageService(
   };
 
   const sweep: UsageService["sweep"] = async () => {
+    // stop() ends a sweep in flight: on shutdown the database closes behind it.
+    const generation = sweepGeneration;
     const { sessions, threads } = usage.linkedSources();
     // A turn of the event loop after each session and thread, so requests aren't held up behind the whole sweep.
     for (const s of sessions) {
+      if (generation !== sweepGeneration) return;
       if (s.harness === "t3") continue;
       try {
         await scanSession({ harness: s.harness, sessionId: s.sessionId, cwd: s.cwd });
@@ -385,6 +393,7 @@ export function createUsageService(
     // remembers status only in memory, so turns taken with no board open or across a restart are caught here. The
     // provider transcripts behind a thread are re-read with it (unchanged files are skipped by size).
     for (const threadId of threads) {
+      if (generation !== sweepGeneration) return;
       try {
         await scanThread(threadId);
       } catch {
@@ -691,6 +700,7 @@ export function createUsageService(
       if (timer) clearTimeout(timer);
       timer = null;
       pending.clear();
+      sweepGeneration += 1;
     },
   };
 }

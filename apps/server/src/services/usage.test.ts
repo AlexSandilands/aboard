@@ -199,7 +199,7 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  describe("a T3 thread with the agent's own session linked behind it", async () => {
+  describe("a T3 thread with the agent's own session linked behind it", () => {
     const behind = (...ids: string[]): T3ThreadUsage => ({
       providerThreads: ids.map((id, i) => ({
         id: `pt-${i}`,
@@ -545,6 +545,36 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("reads a thread's transcript once it appears, though the thread was first read before it existed", async () => {
+    const turn = [{ day: DAY, model: "claude-sonnet-5-5", tokens: { ...EMPTY_TOKEN_USAGE, input: 40 } }];
+    const thread: T3ThreadUsage = {
+      providerThreads: [{ id: "pt-1", driver: "claudeAgent", harness: "claude-code", nativeId: S1 }],
+      turns: new Map([["pt-1", turn]]),
+    };
+    const { task, transcript, usage, linkThread, stored } = setup({ "thread-1": thread });
+    const a = task("A");
+    linkThread(a.id, "thread-1");
+    await usage.scanThread("thread-1");
+    expect(stored().map((r) => r.source)).toEqual(["t3_turn"]);
+    transcript(S1, message(S1, "m1", 5));
+    await usage.scanThread("thread-1");
+    expect(stored().map((r) => r.source)).toEqual(["transcript"]);
+    usage.stop();
+  });
+
+  it("stops a sweep in flight when the service stops", async () => {
+    const { task, transcript, usage, linkSession, stored } = setup();
+    const a = task("A");
+    for (const id of [S1, S2]) {
+      linkSession(a.id, id);
+      transcript(id, message(id, `m-${id}`, 5));
+    }
+    const sweep = usage.sweep();
+    usage.stop();
+    await sweep;
+    expect(stored()).toHaveLength(1);
+  });
+
   it("sweeps a linked thread again, so work done with no board open is counted", async () => {
     const turn = (input: number) => [{ day: DAY, model: "glm-4.6", tokens: { ...EMPTY_TOKEN_USAGE, input } }];
     const thread: T3ThreadUsage = {
@@ -571,7 +601,7 @@ describe("usage service", () => {
   });
 });
 
-describe("get_task's usage line", async () => {
+describe("get_task's usage line", () => {
   it("counts a thread with its agent's own session behind it as a T3 thread", async () => {
     const { usageLine } = await import("../mcp/format.ts");
     const id = (n: number) => `${n}09f26ed-ce2f-4449-b7eb-3bb01f89f268`;
