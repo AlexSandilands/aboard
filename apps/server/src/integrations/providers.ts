@@ -24,6 +24,7 @@ import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
 import { findT3AntigravityBrokenLinks, repairT3AntigravityLink } from "./t3AntigravityLinks.ts";
+import { type CacheRead, staleCache } from "./staleCache.ts";
 import { messageOf } from "./util.ts";
 import type { TerminalHost } from "./terminal.ts";
 
@@ -32,7 +33,10 @@ import type { TerminalHost } from "./terminal.ts";
 // found. The MCP entry is found by its URL, not its name: it is the user's to name. Config files are read for server
 // names and URLs only; headers and tokens in them are never looked at. See docs/features/agent-sessions.md.
 
-/** How long an answer is reused. `claude mcp list` health-checks every server the user has, which can take a while. */
+/**
+ * How long an answer counts as current; an older one is still served while it is checked again. `claude mcp list`
+ * health-checks every server the user has, which can take a while.
+ */
 const CACHE_MS = 60_000;
 /** `claude mcp list` connects to each server; one that hangs shouldn't hold the settings page. */
 const MCP_LIST_TIMEOUT_MS = 30_000;
@@ -246,10 +250,13 @@ export type ProviderParts = "all" | "cli";
 
 export interface ProvidersService {
   /**
-   * Every provider as detected here; the checks are reused for a minute unless `refresh` is set. `parts: "cli"` leaves
-   * out the MCP checks and model scans, which can take many seconds.
+   * Every provider as detected here. The checks are reused for a minute; after that the old answer is returned at once
+   * while they run again, and `refresh` waits for new ones. `parts: "cli"` leaves out the MCP checks and model scans,
+   * which can take many seconds.
    */
   status(refresh?: boolean, parts?: ProviderParts): Promise<ProvidersStatus>;
+  /** Every provider, never from an expired answer: for deciding something rather than showing it. */
+  current(): Promise<ProvidersStatus>;
   /**
    * On an install upgraded to opt-in providers, adds those detection finds in use (the MCP server registered, or a
    * hand-off entry the menus showed), once. Resolves to the ids it added.
@@ -270,8 +277,10 @@ export function createProviders(deps: {
   t3Status: () => T3IntegrationStatus;
   /** A full T3 Code check (discovery, then a live poll), for a re-check: `t3Status` alone is the last result. */
   t3Refresh?: () => Promise<unknown>;
-  /** A harness's models scan (agentModels.ts), which keeps its own longer cache. */
+  /** A harness's models scan (agentModels.ts), which keeps its own longer cache. Never answers with an expired one. */
   models?: (harness: AgentHarness, refresh: boolean) => Promise<AgentModelsStatus>;
+  /** A check run behind a served answer found something else. */
+  onChange?: () => void;
   probes?: Partial<ProviderProbes>;
   now?: () => number;
 }): ProvidersService {
@@ -435,48 +444,32 @@ export function createProviders(deps: {
     }
   };
 
-  /**
-   * One answer kept for a minute under a key; a refresh skips it, and joins a check still running rather than starting
-   * another (`claude mcp list` health-checks every server the user has). A check that threw isn't kept.
-   */
-  const cacheOf = <T>() => {
-    let cached: { key: string; at: number; result: Promise<T>; pending: boolean } | null = null;
-    return (key: string, refresh: boolean, run: () => Promise<T>): Promise<T> => {
-      if (cached?.key === key && (cached.pending || (!refresh && now() - cached.at < CACHE_MS))) return cached.result;
-      const result = run();
-      const entry = { key, at: now(), result, pending: true };
-      cached = entry;
-      const settle = () => {
-        entry.pending = false;
-      };
-      result.then(settle, settle);
-      result.catch(() => {
-        if (cached?.result === result) cached = null;
-      });
-      return result;
-    };
-  };
-  const cliCache = cacheOf<Record<AgentHarness, ProviderCliStatus>>();
-  const fullCache = cacheOf<ProviderStatus[]>();
+  const cacheOf = <T>() =>
+    staleCache<T>({ ttlMs: CACHE_MS, now, ...(deps.onChange ? { onChange: deps.onChange } : {}) });
+  const cliCache = cacheOf<{ checkedAt: string; cli: Record<AgentHarness, ProviderCliStatus> }>();
+  const fullCache = cacheOf<{ checkedAt: string; providers: ProviderStatus[] }>();
 
   /** Each CLI resolved and its `--version`: quick, so the menus wait on nothing else. Keyed by the configured paths. */
-  const clis = (settings: AppSettings, refresh: boolean) => {
+  const clis = (settings: AppSettings, read: CacheRead) => {
     const paths = AgentHarness.options.map((harness) => harnessCliSetting(settings, harness));
-    return cliCache(JSON.stringify(paths), refresh, async () => {
+    return cliCache(JSON.stringify(paths), read, async () => {
+      const checkedAt = new Date(now()).toISOString();
       const found = await Promise.all(
-        AgentHarness.options.map((harness, i) => cliOf(harness, paths[i] ?? null, refresh)),
+        AgentHarness.options.map((harness, i) => cliOf(harness, paths[i] ?? null, read === "refresh")),
       );
-      return Object.fromEntries(AgentHarness.options.map((harness, i) => [harness, found[i]!])) as Record<
+      const cli = Object.fromEntries(AgentHarness.options.map((harness, i) => [harness, found[i]!])) as Record<
         AgentHarness,
         ProviderCliStatus
       >;
+      return { checkedAt, cli };
     });
   };
 
   /** Everything but T3 Code, whose status is live and cheap, so it is never cached. */
   const compute = async (settings: AppSettings, boardUrl: string, refresh: boolean): Promise<ProviderStatus[]> => {
-    const [cli, claudeModels, copilotModels, antigravityModels] = await Promise.all([
-      clis(settings, refresh),
+    const [{ cli }, claudeModels, copilotModels, antigravityModels] = await Promise.all([
+      // Not an expired answer: this one is about to be kept as current.
+      clis(settings, refresh ? "refresh" : "current"),
       modelsOf(settings, "claude-code", refresh),
       modelsOf(settings, "copilot-cli", refresh),
       modelsOf(settings, "antigravity", refresh),
@@ -502,23 +495,36 @@ export function createProviders(deps: {
     ];
   };
 
-  const detect = (refresh: boolean, parts: ProviderParts): Promise<ProviderStatus[]> => {
+  const detect = async (
+    read: CacheRead,
+    parts: ProviderParts,
+  ): Promise<{ checkedAt: string; providers: ProviderStatus[] }> => {
     const settings = deps.services().settings.get();
     if (parts === "cli") {
-      return clis(settings, refresh).then((cli) =>
-        AgentHarness.options.map((harness) => ({ id: harness, cli: cli[harness], mcp: null, t3: null, models: null })),
-      );
+      const { checkedAt, cli } = await clis(settings, read);
+      const providers = AgentHarness.options.map((harness) => ({
+        id: harness,
+        cli: cli[harness],
+        mcp: null,
+        t3: null,
+        models: null,
+      }));
+      return { checkedAt, providers };
     }
     const boardUrl = deps.mcpUrl();
     // A new CLI path, or a provider added or switched (which decides whether its models are scanned), asks again.
     const key = JSON.stringify([settings.providers.filter((p) => p.enabled), boardUrl]);
-    return fullCache(key, refresh, () => compute(settings, boardUrl, refresh));
+    return fullCache(key, read, async () => {
+      const checkedAt = new Date(now()).toISOString();
+      return { checkedAt, providers: await compute(settings, boardUrl, read === "refresh") };
+    });
   };
 
-  const status = async (refresh = false, parts: ProviderParts = "all"): Promise<ProvidersStatus> => {
+  const report = async (read: CacheRead, parts: ProviderParts): Promise<ProvidersStatus> => {
+    const refresh = read === "refresh";
     // Alongside the CLI checks, so a re-check waits for the slower of the two. A failed T3 check keeps the last status.
-    const [detected] = await Promise.all([
-      detect(refresh, parts),
+    const [{ checkedAt, providers: detected }] = await Promise.all([
+      detect(read, parts),
       refresh ? Promise.resolve(deps.t3Refresh?.()).catch(() => undefined) : undefined,
     ]);
     const t3: ProviderStatus = {
@@ -538,13 +544,16 @@ export function createProviders(deps: {
     const byId = new Map([t3, ...withLinks].map((p) => [p.id, p]));
     return {
       mcpUrl: deps.mcpUrl(),
-      checkedAt: new Date(now()).toISOString(),
+      checkedAt,
       providers: ProviderId.options.map((id) => byId.get(id)!),
     };
   };
 
+  const status = (refresh = false, parts: ProviderParts = "all") => report(refresh ? "refresh" : "stale", parts);
+
   return {
     status,
+    current: () => report("current", "all"),
     repairT3AntigravityLink(input) {
       if (!deps.t3Home) throw new AppError("VALIDATION", "No T3 Code home to repair");
       return repairT3AntigravityLink(deps.t3Home, deps.userHome, input);

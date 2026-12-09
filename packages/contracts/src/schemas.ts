@@ -852,7 +852,10 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notifications.changed"), unread: z.number() }),
   /** A suggested change was made, accepted, rejected or went stale; Settings refetches. `open` counts the open ones. */
   z.object({ type: z.literal("suggestions.changed"), open: z.number() }),
-  /** Providers were added, removed, switched or given a new CLI path. Sent whole: the list is short. */
+  /**
+   * Providers were added, removed, switched or given a new CLI path, or a check run behind a cached answer found
+   * something new. Sent whole: the list is short.
+   */
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),

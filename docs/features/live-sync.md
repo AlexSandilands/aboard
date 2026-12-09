@@ -26,7 +26,7 @@ to its TanStack Query cache.
 | `autopilot.changed`    | Autopilot's pause and runs in flight | Replaces the board's `autopilot`, refetches recurring rules, custom automations and project Autopilot switches ([autopilot](autopilot.md)) |
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
-| `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans ([agent sessions](agent-sessions.md#providers-and-detection)) |
+| `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
 | `machines.changed`     | nothing                     | Invalidates Settings' machines query ([remote machines](remote-machines.md#the-machines-page)) |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
 

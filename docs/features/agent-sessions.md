@@ -271,10 +271,17 @@ every provider whether added or not (the Add provider dialog shows what this mac
 
 `?parts=cli` answers with the CLI checks and T3 Code only. The board's menus and session rows read that
 (`useAgentClis`), so they never wait on `claude mcp list` or a model scan; only Settings → Agents → Providers asks for the
-rest. The CLI checks are kept for a minute by their paths and shared by both answers; the MCP and model checks are
-kept for a minute, keyed by the enabled providers and the board's URL, so a new CLI path or a provider switched on
-asks again; `?refresh=1` (Re-check) skips the cache and a refresh while a check is
-running joins it. T3 Code's part is never cached: a plain read returns the integration's last status (the timer looks
+rest. The CLI checks are current for a minute, keyed by their paths, and shared by both answers; the MCP and model
+checks are current for a minute, keyed by the enabled providers and the board's URL.
+
+Nobody waits for a check just because an answer expired (`staleCache.ts`): the old one is returned at once while one new
+check runs behind it, and if that finds something else the server publishes `providers.changed`, so open pages read it
+again. `checkedAt` is when the returned check ran. A caller does wait when there is no answer yet, when the key changed
+(a new CLI path, a provider switched on) and for `?refresh=1` (Re-check), which runs its own check rather than take one
+already running behind an old answer. So does a runner deciding whether a T3 Code thread could reach the board
+(`providers.current()`), which must not act on an expired answer. A check that throws leaves the old answer, and the next call tries again. With the
+pollers on, the board checks everything once, 5 seconds after it starts, including the models of the added providers
+that are on. T3 Code's part is never cached: a plain read returns the integration's last status (the timer looks
 every minute), while a re-check also runs a full T3 check first (`t3.test()`: discovery, then a live poll), alongside the
 CLI checks, so a T3 started after the board shows up at once. An open page also follows T3 between re-checks: on
 `integrations.changed` the web patches T3's part of the cached detection (`withT3Status`, keeping `tokenSet`, which the
@@ -636,7 +643,7 @@ providers added and on, `PROVIDERS[id].scansModels`):
 - **Antigravity:** `agy models`, one `id<TAB>label` line per model (`parseAntigravityModels`); no per-model efforts,
   so every model offers `agy --effort`'s levels. agy is a PyInstaller bundle that unpacks a whole runtime each time it
   starts, so its list and its `--version` are kept until the binary changes (path and modified time) or a Re-check or
-  Rescan asks again, rather than for the usual ten minutes and one minute.
+  Rescan asks again, rather than expiring after the usual ten minutes and one minute.
 - **Codex:** `codex app-server`, the JSON-RPC server Codex's own clients and T3 Code list models with
   (`integrations/codexAppServer.ts`). One JSON message per line: `initialize` (as the board), the `initialized`
   notification, then `model/list`, following `nextCursor` (at most 20 pages). Each entry's `model` is the `--model`
@@ -649,10 +656,11 @@ providers added and on, `PROVIDERS[id].scansModels`):
   another": Codex's `config.toml` can pick another) and the default level on the effort column's **Default**. Tested on a recorded reply (`fixtures/codex/model-list.json`) and against a stand-in
   server, so the tests don't need Codex.
 
-Each harness's answer is kept for ten minutes, by the CLI path it came from (a changed path rescans); a scan that failed
-isn't kept. `?refresh=1`, the **Rescan models** button, rescans, and joins a scan already running. A CLI that is
-missing, fails, times out or prints something unexpected gives an empty list and an `error`, shown under the tiers; the
-fields still take typed models.
+Each harness's answer is current for ten minutes, by the CLI path it came from (a changed path rescans). An older list
+is served as it is while the CLI is asked again, [like the other checks](#providers-and-detection); a scan that fails
+there leaves the last good list. `?refresh=1`, the **Rescan models** button, waits for a new scan. A CLI that is
+missing, fails, times out or prints something unexpected, with no good list to fall back on or on a rescan, gives an
+empty list and an `error`, shown under the tiers; the fields still take typed models.
 
 An **effort** (`cliEffort[harness]`, optional and additive on a tier and on a custom model, so older settings parse as
 they were) goes with the model: its select shows only once a model is set, and offers that model's scanned levels, else
