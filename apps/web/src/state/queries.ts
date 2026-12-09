@@ -659,6 +659,27 @@ export function usePrefetchSessionLaunchOptions() {
   };
 }
 
+/** How fresh the options the task panel keeps loaded must be for its observer not to load them again (keepQueriesWarm). */
+const LAUNCH_OPTIONS_WARM_STALE_MS = 60_000;
+
+/**
+ * The queries the task panel keeps loaded while it stays on a task (useKeepLaunchOptionsWarm): the options of each
+ * dialog the hand-off menu offers, and the CLIs' model list for a session's. Not reloaded on focus; the dialog
+ * refreshes them when it opens anyway.
+ */
+export function launchOptionsToKeepWarm(taskId: string, offered: { t3: boolean; session: boolean }) {
+  const warm = { staleTime: LAUNCH_OPTIONS_WARM_STALE_MS, refetchOnWindowFocus: false, refetchOnReconnect: false };
+  return [
+    ...(offered.t3 ? [{ ...t3LaunchOptionsQuery(taskId), ...warm }] : []),
+    ...(offered.session
+      ? [
+          { ...sessionLaunchOptionsQuery(taskId), ...warm },
+          { ...agentModelsQuery, refetchOnWindowFocus: false, refetchOnReconnect: false },
+        ]
+      : []),
+  ];
+}
+
 /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
 export function useT3ModelCatalog(enabled: boolean) {
   return useQuery({
