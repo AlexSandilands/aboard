@@ -33,7 +33,15 @@ export function NotificationsBell() {
         </TooltipTrigger>
         <TooltipPopup>Notifications</TooltipPopup>
       </Tooltip>
-      <PopoverPopup align="end" width="lg" padding="none" aria-label="Notifications">
+      {/* Only flip up or down: when the window is short, the popup would otherwise jump beside the
+          bell and cover the header instead of scrolling its list. */}
+      <PopoverPopup
+        align="end"
+        width="lg"
+        padding="none"
+        aria-label="Notifications"
+        collisionAvoidance={{ fallbackAxisSide: "none" }}
+      >
         <Inbox onClose={() => setOpen(false)} />
       </PopoverPopup>
     </Popover>
@@ -79,7 +87,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="flex max-h-[min(32rem,var(--available-height))] flex-col">
+    <div className="flex max-h-[min(32rem,var(--available-height,32rem))] flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
         <h2 className="text-sm font-medium">Notifications</h2>
         <Button
