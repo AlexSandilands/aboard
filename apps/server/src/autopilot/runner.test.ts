@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
@@ -17,8 +17,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import type { AgentJob } from "../integrations/headlessAgent.ts";
+import { createHeadlessExecutor, type HeadlessExecutor } from "../integrations/headlessExecutor.ts";
 import { t3Unavailable, type T3Integration, type TaskThreadInput, type ThreadWorkspace } from "../integrations/t3.ts";
 import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
+import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
@@ -97,6 +99,8 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       probeHooks?: ProbeHooks;
       /** The MCP servers each provider lists; none passed when unset. */
       userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
+      /** Runs headless jobs instead of `agent` (a conversation driver's, on a fake agent). */
+      executor?: HeadlessExecutor;
     } = {},
   ) {
     const h = createTestHarness();
@@ -167,6 +171,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
+      ...(opts.executor ? { executor: opts.executor } : {}),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -729,40 +734,60 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(session).toMatchObject({ ref: { harness: "codex", sessionId: CODEX_ID } });
     });
 
-    it("runs agy with the prompt as one stream-json message, and records and links its session", async () => {
-      const AGY_ID = "af239ec7-1ca4-4c49-b794-f9d581991cad";
-      const agyOutput = [
-        JSON.stringify({ event: "init", conversation_id: AGY_ID, init: { cwd: "/w", tools: [] } }),
-        JSON.stringify({ event: "result", result: { conversation_id: AGY_ID, status: "SUCCESS", response: "Pushed" } }),
-      ];
-      const { h, jobs, linked, start, patches } = setup({
-        agent: async (job) => {
-          for (const line of agyOutput) job.onStdoutLine?.(line);
-          return agyOutput.join("\n");
-        },
-      });
-      h.services.settings.update({
-        providers: [{ id: "antigravity", enabled: true, cliPath: "/opt/agy" }],
-        operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
-      });
-      const out = await start({ options: { runner: "headless" } });
+    it("runs agy over ACP in the worktree, with this board, and links its session as soon as it starts", async () => {
+      const agent = writeFakeAcpAgent();
+      const server = await startRunToolsServer();
+      const home = join(repo.worktrees, "..", `agy-home-${randomUUID()}`);
+      const log = join(home, "agent.jsonl");
+      try {
+        mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+        vi.stubEnv("FAKE_ACP_PLAN", JSON.stringify({ turns: [[{ say: "Pushed" }]] }));
+        vi.stubEnv("FAKE_ACP_LOG", log);
+        const board = { url: "http://127.0.0.1:4317/mcp", token: BOARD_TOKEN };
+        const { h, linked, start, patches } = setup({
+          executor: createHeadlessExecutor({ runTools: server.minter, userHome: home, boardMcp: () => board }),
+        });
+        h.services.settings.update({
+          providers: [{ id: "antigravity", enabled: true, cliPath: agent.cli }],
+          operationModels: { taskRun: { provider: "antigravity", model: "gemini-4-neon-high", effort: "high" } },
+        });
+        const out = await start({ options: { runner: "headless" } });
 
-      const job = jobs[0]!;
-      expect(job).toMatchObject({ cli: "/opt/agy", command: "agy", label: "Antigravity" });
-      expect(job.args).toContain("--dangerously-skip-permissions");
-      // The model names its own level, so the effort isn't passed (agy refuses the pair).
-      expect(job.args).not.toContain("--effort");
-      const message = JSON.parse(job.prompt) as { event: string; message: { content: string } };
-      expect(message.event).toBe("user");
-      expect(message.message.content).toContain("Autopilot tracks this session on the task itself");
-      expect(job.prompt.trimEnd().split("\n")).toHaveLength(1);
-      expect(job.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
-      expect(out).toMatchObject({ runner: "headless", sessionId: AGY_ID, result: "Pushed" });
-      expect(patches).toContainEqual({ sessionId: AGY_ID });
-      // Headless agy keeps the conversation where `agy --conversation` finds it, so the card can reopen it.
-      const session = h.services.links.listByKind("agent_session")[0];
-      expect(session).toMatchObject({ ref: { harness: "antigravity", sessionId: AGY_ID } });
-      expect(linked).toEqual([AGY_ID]);
+        expect(out).toMatchObject({ runner: "headless", sessionId: FAKE_SESSION_ID, result: "Pushed" });
+        expect(patches).toContainEqual({ sessionId: FAKE_SESSION_ID });
+        // agy keeps the conversation where `agy --conversation` finds it, so the card can reopen it.
+        const session = h.services.links.listByKind("agent_session")[0];
+        expect(session).toMatchObject({ ref: { harness: "antigravity", sessionId: FAKE_SESSION_ID } });
+        expect(linked).toEqual([FAKE_SESSION_ID]);
+        const entries = readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map(
+            (l) => JSON.parse(l) as { event: string; method?: string; cwd?: string; params?: Record<string, unknown> },
+          );
+        // In the run's worktree, with this board under its own name.
+        const started = entries.find((e) => e.event === "start")!;
+        expect(started.cwd).toContain(repo.worktrees);
+        const sessionNew = entries.find((e) => e.method === "session/new")!.params!;
+        expect(sessionNew.cwd).toBe(started.cwd);
+        expect(sessionNew.mcpServers).toContainEqual({
+          type: "http",
+          name: BRAND.id,
+          url: board.url,
+          headers: [{ name: "Authorization", value: `Bearer ${BOARD_TOKEN}` }],
+        });
+        const prompt = entries.find((e) => e.method === "session/prompt")!.params as {
+          prompt: Array<{ text: string }>;
+        };
+        expect(prompt.prompt[0]!.text).toContain("Autopilot tracks this session on the task itself");
+        // The model names its own level, so the effort isn't set (agy refuses the pair).
+        expect(entries.some((e) => e.method === "session/set_config_option")).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+        agent.cleanup();
+        await server.close();
+        rmSync(home, { recursive: true, force: true });
+      }
     });
 
     // What Task sessions asks for (taskSessions.ts): only the runner choice, on the taskRun operation.

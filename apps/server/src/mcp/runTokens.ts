@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { BRAND, brandEnv, type PrRef } from "@repo/contracts";
-import type { RunPolicy } from "../integrations/runPolicy.ts";
+import type { CallShape, RunPolicy } from "../integrations/runPolicy.ts";
 
 // The credentials of board-served run tools (docs/decisions/0013-board-served-run-tools.md). A headless run gets a
 // random token bound to the run and its slices; `/mcp/run`, called with it, serves those slices' tools, each bound to its
@@ -71,8 +71,8 @@ export interface ResultSlice {
  */
 export interface HookSlice {
   policy: RunPolicy;
-  /** The agent's tools that read one file, by name, and the argument that names the file. */
-  readTools: Readonly<Record<string, string>>;
+  /** How the agent's tools carry what the policy reads: the file a read names, a command line, a proxied MCP call. */
+  shape: CallShape;
 }
 
 /**

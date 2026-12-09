@@ -136,24 +136,20 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   },
   // Not yet: whether the Copilot CLI can be held to one given MCP server is tracked on its own.
   "copilot-cli": { ...LIMITED, presetSessionId: true, runTools: false },
-  // An edit runs in print mode (`agy`, `--json-schema`); every other run over ACP (`agy acp`): a config folder of its
-  // own with strict permissions, so it asks the board before each file, shell and MCP call, and a hook that applies
-  // the run's policy first and turns off the tools that never ask (search_web among them); its workspace an empty
-  // folder, so a checkout's own hooks don't run; its folder and its answer served as run tools (checked on agy 1.5.21).
-  // It picks its own conversation id, and has no tool rules of Claude Code's syntax or budget.
+  // Every run over ACP (`agy acp`): a config folder of its own with strict permissions, so it asks the board before
+  // each file, shell and MCP call, and a hook that applies the run's policy first and turns off the tools that never
+  // ask (search_web among them, but for an edit); a read-only run's workspace an empty folder, so a checkout's own
+  // hooks don't run; its folder and its answer served as run tools (checked on agy 1.5.21 and 1.5.24). It picks its own
+  // conversation id, and has no tool rules of Claude Code's syntax or budget.
   antigravity: {
     ...LIMITED,
     outputSchema: true,
     readOnly: true,
     untrusted: true,
     noTools: true,
-    // Over ACP, the server's entry from the user's mcp_config.json in session/new, and each call answered by the run's
-    // policy, which names the rules' tools. An edit runs in print mode, which loads every server of the user's itself
-    // and asks before no call, so an automation's agent isn't held to the tools it names.
-    userMcp: {
-      relaxed:
-        "Antigravity holds a read-only run, such as a ticket import, to the MCP tools it names, but an automation's agent edits in print mode, where every server in your Antigravity config loads and any of their tools can run.",
-    },
+    // The server's entry from the user's mcp_config.json in session/new, and each call answered by the run's policy,
+    // which names the rules' tools: an edit's MCP calls (its user servers load lazily, behind call_mcp_tool) included.
+    userMcp: true,
     presetSessionId: false,
     runTools: true,
   },

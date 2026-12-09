@@ -17,7 +17,7 @@ import {
   type MintedRunTools,
   type RunAgent,
 } from "./headlessAgent.ts";
-import { driverStdin, headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
+import { headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 // The single seam every headless agent call runs through (docs/features/autopilot.md#headless-drivers). Built once
@@ -172,7 +172,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
 
   async function runJob(driver: HeadlessDriver, job: HeadlessRunJob): Promise<AgentOutcome> {
     const readDirs = job.readDirs ?? job.input.readDirs ?? [];
-    const conversation = driver.run !== undefined && (driver.runs?.(job.input) ?? true);
+    const conversation = driver.run !== undefined;
     const scope = conversation ? withServedTools(driver, job, readDirs) : (job.runTools?.scope ?? null);
     const runId = job.runTools?.runId ?? randomUUID();
     const tools = scope ? await mintRunTools(runId, scope, job.timeoutMs) : null;
@@ -221,6 +221,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           ...(deps.userHome ? { userHome: deps.userHome } : {}),
           ...(job.signal ? { signal: job.signal } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
+          ...(own ? { boardMcp: { url: own.ownMcp.url, token: own.token } } : {}),
           ...(minter
             ? {
                 mintHook: (slice: HookSlice) => {
@@ -259,7 +260,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           command: driver.command,
           label: driver.label,
           cwd: job.cwd,
-          prompt: driverStdin(driver, job.prompt),
+          prompt: job.prompt,
           timeoutMs: job.timeoutMs,
           ...(Object.keys(env).length > 0 ? { env } : {}),
           ...(job.signal ? { signal: job.signal } : {}),

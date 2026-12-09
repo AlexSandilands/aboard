@@ -14,17 +14,28 @@ import { RESULT_TOOL } from "../../mcp/resultTool.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../claudeCli.ts";
-import type { AgentOutcome, DriverRunJob } from "../headlessAgent.ts";
-import { judge, refusalsLine, resolvePath, runPolicy, type RunPolicy } from "../runPolicy.ts";
+import type { AgentAccess, AgentOutcome, DriverRunJob } from "../headlessAgent.ts";
+import {
+  judge,
+  refusalsLine,
+  requestOf,
+  resolvePath,
+  runPolicy,
+  type CallShape,
+  type RunPolicy,
+  type ToolRequest,
+  type Verdict,
+} from "../runPolicy.ts";
 import { acpTurnUsage } from "../runUsage.ts";
 import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.ts";
 
 // A headless driver that holds a conversation over the Agent Client Protocol (docs/features/autopilot.md#the-acp-driver):
-// one agent process per run, in an empty folder of its own, with a config folder of its own that the profile fills so
-// the agent asks before every tool call; the board answers each request by the run's policy (runPolicy.ts), serves
-// the run's tools (its folder, its answer) over `/mcp/run`, and takes the answer when the turn ends. Only read-only and
-// no-tools runs come here: an edit runs on the CLI's own one-shot mode. Nothing here is one agent's: what is (how to
-// start it, its settings, how it names tools) is its profile.
+// one agent process per run, with a config folder of its own that the profile fills so the agent asks before every tool
+// call; the board answers each request by the run's policy (runPolicy.ts), serves the run's tools (its folder, its
+// answer) over `/mcp/run`, and takes the answer when the turn ends. A read-only or no-tools run works in an empty folder
+// and keeps nothing; an edit works in its worktree, with the user's own setup and the board that started it, and keeps
+// a conversation the user can reopen. Nothing here is one agent's: what is (how to start it, its settings, how it
+// names tools) is its profile.
 
 /** What makes one ACP agent different from another. */
 export interface AcpProfile {
@@ -34,19 +45,23 @@ export interface AcpProfile {
   /** How runs and errors name it. */
   label: string;
   /** Its argv for one run, given the run's own config folder. */
-  args(configDir: string): string[];
+  args(configDir: string, access: AgentAccess): string[];
   /**
-   * Fills the run's config folder: every tool call asks first, none of the user's own servers or settings load, and a
-   * hook (if the agent has one) refuses ahead of the call what `policy` refuses, so a refusal doesn't end the turn. The
-   * hook asks the board, at `hook`; prepare checks that it refuses what it must, and throws when it doesn't, so the run
-   * never starts unlocked.
+   * Fills the run's config folder: every tool call asks first, and a hook (if the agent has one) refuses ahead of the
+   * call what `policy` refuses, so a refusal doesn't end the turn. For a read-only or no-tools run none of the user's
+   * own servers or settings load; for an edit they do, but for their registration of the board when the run has the
+   * board's own. The hook asks the board, at `hook`; prepare checks that it refuses what it must, and throws when it
+   * doesn't, so the run never starts unlocked.
    */
-  prepare(configDir: string, policy: RunPolicy, hook: AcpHook | null): Promise<void>;
+  prepare(run: AcpPrepare): Promise<void>;
+  /** How the agent's tools carry what the policy reads (the file a read names, a command line, a proxied MCP call). */
+  calls: CallShape;
+  /** An agent with a PreToolUse hook: the board answers it (`/mcp/run/hook`) by the run's policy. */
+  lockdownHook?: boolean;
   /**
-   * An agent with a PreToolUse hook: the board answers it (`/mcp/run/hook`) by the run's policy, given the agent's
-   * tools that read one file and the argument that names it.
+   * An agent that can run an edit: its own tools such a run turns off, each with why. Without it an edit is refused.
    */
-  lockdownHook?: { readTools: Readonly<Record<string, string>> };
+  edit?: { offTools: Readonly<Record<string, string>> };
   /** The name the agent gives a tool of an MCP server; `*` for the tool gives a prefix that covers all of them. */
   mcpToolName(server: string, tool: string): string;
   /**
@@ -86,6 +101,18 @@ export interface AcpHook {
   token: string;
 }
 
+/** What a profile's `prepare` is given. */
+export interface AcpPrepare {
+  configDir: string;
+  access: AgentAccess;
+  policy: RunPolicy;
+  hook: AcpHook | null;
+  /** The user's home folder, where an edit finds their own setup. */
+  userHome?: string;
+  /** The run has the board's own server, which takes the place of the user's registration of it. */
+  ownBoard: boolean;
+}
+
 /** Why a turn that didn't end normally ended, by ACP's StopReason. */
 const STOP_REASONS: Record<string, string> = {
   cancelled: "its turn was cancelled",
@@ -103,7 +130,7 @@ const clip = (text: string) => (text.length > 500 ? `${text.slice(0, 500)}…` :
 const field = (value: unknown, key: string): unknown =>
   value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
 
-/** The note every run on this driver carries: it keeps no conversation the user could reopen. */
+/** The note every run on this driver but an edit carries: it keeps no conversation the user could reopen. */
 export const ACP_NOT_REOPENABLE = (label: string) =>
   `${label} ran this in a conversation of its own that is removed when the run ends, so it can't be reopened.`;
 
@@ -112,7 +139,11 @@ export function acpInstructions(job: DriverRunJob, toolName: (tool: string) => s
   const readOnly = job.input.access === "read-only";
   const served = Boolean(job.runTools);
   const lines = [`You are running headless for ${BRAND.name}: nobody is there to answer a question, so don't ask one.`];
-  if (readOnly) {
+  if (job.input.access === "edit") {
+    lines.push(
+      `You work in ${job.cwd}. ${BRAND.name} checks each of your tool calls before it runs, and refuses merging a pull request (gh pr merge, or a gh api call that merges), pushing past the push guard (git push --no-verify), MCP tools you weren't given, timers, messages to other conversations and questions. A refused call says why: don't try it again another way, carry on with the rest of your task.`,
+    );
+  } else if (readOnly) {
     lines.push(
       `The folder you work on is ${job.cwd}. Your own workspace folder is empty on purpose: read the files of ${job.cwd} by their absolute paths with your file-reading tool.`,
     );
@@ -136,6 +167,16 @@ export function acpInstructions(job: DriverRunJob, toolName: (tool: string) => s
   return lines.join("\n");
 }
 
+/**
+ * What an edit run is told when a permission request the board refused ended its turn (agy does, the hook's refusals
+ * aside: fixture acp-edit-refusal-reprompt.jsonl), so it carries on with the rest of its task.
+ */
+export const REFUSAL_REPROMPT = (request: ToolRequest, reason: string) =>
+  `${BRAND.name} refused your last tool call (${request.command ? `${request.tool} \`${request.command}\`` : request.tool}): ${reason}. Don't try it again in any form; carry on with the rest of your task.`;
+
+/** How many times an edit run is prompted again after a refusal ended its turn, before the run fails. */
+const MAX_REFUSAL_REPROMPTS = 3;
+
 /** What the run asks again when its turn ended without handing in an answer. */
 export const RESULT_REMINDER = (tool: string) =>
   `You ended your turn without handing in your answer. Call ${tool} now, with your answer as its arguments in the shape the task asks for: it is the only way your answer reaches ${BRAND.name}.`;
@@ -144,7 +185,8 @@ export const RESULT_REMINDER = (tool: string) =>
 export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Promise<AgentOutcome> {
   return async (job) => {
     const access = job.input.access;
-    if (access === "edit") throw new Error(`${profile.label} runs an edit in its own one-shot mode, not over ACP`);
+    const edit = access === "edit";
+    if (edit && !profile.edit) throw new Error(`${profile.label} can't run an edit over ACP`);
     const { signal } = job;
     if (signal?.aborted) throw abortReason(signal);
     const exe = resolveExecutable(job.cli?.trim() || profile.command);
@@ -157,7 +199,12 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
     }
 
     const toolName = (tool: string) => profile.mcpToolName(RUN_SERVER_NAME, tool);
-    const tools = !job.runTools ? [] : access === "none" ? [toolName(RESULT_TOOL)] : [toolName("*")];
+    const tools = [
+      ...(!job.runTools ? [] : access === "none" ? [toolName(RESULT_TOOL)] : [toolName("*")]),
+      // An edit has the board's tools, as a Claude Code edit run allows `mcp__<board>`: its own server, or the user's
+      // registration of it when the run has none.
+      ...(edit ? [profile.mcpToolName(BRAND.id, "*")] : []),
+    ];
     // The user's own MCP servers the run's rules name (a ticket import's): their entries go to session/new, and only the
     // tools the rules name are let through, write-looking ones refused (ADR 0022).
     const userServers = userMcpServers(job.input.tools, BRAND.id);
@@ -172,7 +219,17 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       readDirs: job.readDirs,
       tools: [...tools, ...asNames(job.input.tools)],
       deniedTools: asNames(job.input.deniedTools),
+      ...(edit && profile.edit
+        ? {
+            edit: {
+              offTools: profile.edit.offTools,
+              isMcpTool: profile.calls.isMcpTool ?? (() => false),
+              ...(profile.calls.mcpProxy ? { mcpProxy: profile.calls.mcpProxy.tool } : {}),
+            },
+          }
+        : {}),
     });
+    const judged = (call: unknown) => judgeCall(profile, policy, call);
     const refused = new Map<string, number>();
 
     const configDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-`));
@@ -186,11 +243,13 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
             `${profile.label}'s lockdown hook asks ${BRAND.name} about each call, and its run tools aren't available here`,
           );
         }
-        hook = job.mintHook({ policy, readTools: profile.lockdownHook.readTools });
+        hook = job.mintHook({ policy, shape: profile.calls });
       }
-      // The agent's own workspace is an empty folder: a checkout's own agent config (hooks that run without asking)
-      // is never loaded, and the checkout is reached by absolute path, under the policy.
-      workDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-cwd-`));
+      // A read-only or no-tools run's own workspace is an empty folder: a checkout's own agent config (hooks that run
+      // without asking) is never loaded, and the checkout is reached by absolute path, under the policy. An edit works
+      // in its worktree, as a Claude Code edit run does.
+      if (!edit) workDir = await mkdtemp(join(tmpdir(), `${BRAND.id}-acp-cwd-`));
+      const cwd = workDir ?? job.cwd;
       let userEntries: Array<Record<string, unknown>> = [];
       if (userServers.length > 0) {
         if (!profile.userMcpServers || !job.userHome) {
@@ -198,7 +257,14 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         }
         userEntries = await profile.userMcpServers(job.userHome, userServers);
       }
-      await profile.prepare(configDir, policy, hook && { url: hook.url, token: hook.token });
+      await profile.prepare({
+        configDir,
+        access,
+        policy,
+        hook: hook && { url: hook.url, token: hook.token },
+        ...(job.userHome ? { userHome: job.userHome } : {}),
+        ownBoard: edit && Boolean(job.boardMcp),
+      });
 
       let sessionId: string | null = null;
       /** The model the session started on, for a run that names none. */
@@ -206,6 +272,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       /** What the run's turns reported using, summed; null until one reports. */
       let used: TokenUsage | null = null;
       let turnText = "";
+      /** The permission request the board last refused in this turn, which ended it. */
+      let refusedInTurn: { request: ToolRequest; reason: string } | null = null;
       /** Set when a call the policy refuses ran anyway: the run's answer can't be trusted. */
       let breach: string | null = null;
       /** Why the hook couldn't run, the first time it couldn't: it fails every call, so it explains a failed run. */
@@ -217,26 +285,22 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
        */
       const watchCall = (update: unknown) => {
         const status = field(update, "status");
-        const tool = profile.toolNameOf(update) ?? "an unnamed tool";
         if (status === "failed" && profile.hookRefused?.(update)) {
+          const { tool } = judged(update).request;
           refused.set(tool, (refused.get(tool) ?? 0) + 1);
         } else if (status === "failed" && !hookBroken && profile.hookBroken) {
           hookBroken = profile.hookBroken(update);
         } else if (status === "completed" && !breach) {
-          const kind = field(update, "kind");
-          const verdict = judge(policy, {
-            tool,
-            kind: typeof kind === "string" ? kind : null,
-            paths: pathsOf(update),
-          });
+          const { request, verdict } = judged(update);
           if (!verdict.allow) {
-            breach = `${profile.label} ran ${tool} although this run refuses it (${verdict.reason}), so its answer was thrown away`;
+            // An edit's changes stay in its worktree (and anything it pushed), so it says to check them, not that they're gone.
+            breach = `${profile.label} ran ${request.tool} although this run refuses it (${verdict.reason}), so ${edit ? "the run was stopped: check what it changed in its worktree and branch before using it" : "its answer was thrown away"}`;
             conn?.close();
           }
         }
       };
-      conn = startAcp(exe, profile.args(configDir), {
-        cwd: workDir,
+      conn = startAcp(exe, profile.args(configDir, access), {
+        cwd,
         env: childEnvironment({
           ...job.env,
           GIT_TERMINAL_PROMPT: "0",
@@ -253,7 +317,9 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         },
         onRequest: (method, params) => {
           if (method !== "session/request_permission") throw new AcpError(-32601, `${method} isn't offered`, method);
-          return answerPermission(params, policy, refused, profile.toolNameOf);
+          const { request, verdict } = judged(field(params, "toolCall"));
+          if (!verdict.allow) refusedInTurn = { request, reason: verdict.reason };
+          return answerPermission(params, verdict, request, refused);
         },
       });
       const connection = conn;
@@ -267,8 +333,9 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
           },
           clientInfo: { name: BRAND.id, version: "1" },
         });
+        const board = edit ? job.boardMcp : undefined;
         const session = await connection.request("session/new", {
-          cwd: workDir,
+          cwd,
           mcpServers: [
             ...(job.runTools
               ? [
@@ -281,6 +348,18 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
                   },
                 ]
               : []),
+            // The board that started the run, under its own name: the user's registration of it is left out of the
+            // run's config (AcpProfile.prepare), so this one is the one the agent reaches.
+            ...(board
+              ? [
+                  {
+                    type: "http",
+                    name: BRAND.id,
+                    url: board.url,
+                    headers: board.token ? [{ name: "Authorization", value: `Bearer ${board.token}` }] : [],
+                  },
+                ]
+              : []),
             ...userEntries,
           ],
           _meta: profile.sessionMeta(acpInstructions(job, toolName)),
@@ -290,6 +369,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         sessionId = id;
         const current = field(field(session, "models"), "currentModelId");
         if (typeof current === "string" && current) sessionModel = current;
+        // An edit's conversation is kept: link it now, so the card shows it while the run is still going.
+        if (edit) job.onSessionId?.(id);
 
         for (const step of profile.modelRequests(job.input.model, job.input.effort ?? null)) {
           try {
@@ -306,6 +387,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
         const prompt = async (text: string): Promise<string | null> => {
           turnText = "";
+          refusedInTurn = null;
           const answer = await connection.request("session/prompt", {
             sessionId: id,
             prompt: [{ type: "text", text }],
@@ -321,6 +403,16 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
         let stopped = await prompt(job.prompt);
         let result = turnText.trim() || null;
+        // A refused permission request ends an edit's turn; told why, it carries on (the hook's refusals don't end it).
+        for (let again = 0; again < MAX_REFUSAL_REPROMPTS; again++) {
+          const last = refusedInTurn;
+          if (!edit || stopped || !last) break;
+          stopped = await prompt(REFUSAL_REPROMPT(last.request, last.reason));
+          result = turnText.trim() || result;
+        }
+        if (edit && !stopped && refusedInTurn) {
+          return failed(`its turn kept ending on calls this run refuses (${refusedInTurn.request.tool})`, result);
+        }
         const box = job.runTools?.result;
         if (!stopped && job.input.outputSchema && box && box.calls === 0) {
           // One more chance, in the same conversation, to hand in the answer it forgot.
@@ -338,14 +430,14 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
 
       const notes = () =>
         [
-          ACP_NOT_REOPENABLE(profile.label),
+          edit ? null : ACP_NOT_REOPENABLE(profile.label),
           refusalsLine(profile.label, refused),
           hookBroken ? `${profile.label}'s lockdown hook couldn't run, so its tool calls failed: ${hookBroken}` : null,
         ].filter((n): n is string => !!n);
       const outcome = (o: Pick<AgentOutcome, "ok" | "error" | "result" | "output">): AgentOutcome => ({
         ...o,
-        // Nothing to reopen: the conversation lives in the config folder removed below.
-        sessionId: null,
+        // A run that isn't an edit has nothing to reopen: its conversation lives in the config folder removed below.
+        sessionId: edit ? sessionId : null,
         costUsd: null,
         usage: used ? [{ model: job.input.model ?? sessionModel, tokens: used }] : [],
         notes: notes(),
@@ -379,7 +471,8 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
       hook?.revoke();
       if (conn) {
         conn.close();
-        // Let it go before its folders are removed (Windows keeps a folder a live process works in).
+        // Let it go before its folders are removed (Windows keeps a folder a live process works in). An edit's worktree
+        // isn't one of them, and its config folder holds only links to the user's own setup, which rm doesn't follow.
         await Promise.race([conn.exited, new Promise((r) => setTimeout(r, 3000).unref())]);
       }
       await Promise.all(
@@ -422,20 +515,37 @@ function pathsOf(call: unknown): string[] {
 }
 
 /**
- * The answer to a `session/request_permission`: the option of the kind the policy picks (allow once, or reject once),
- * or a cancelled outcome when the agent offers none of that kind. Refusals are counted by tool.
+ * A tool call (a permission request's `toolCall`, or an update) as the policy reads it, by the agent's call shape, and
+ * the policy's verdict on it. Its name comes from the field the agent fills (toolNameOf), never from its free-text
+ * title.
+ */
+export function judgeCall(
+  profile: Pick<AcpProfile, "calls" | "toolNameOf">,
+  policy: RunPolicy,
+  call: unknown,
+): { request: ToolRequest; verdict: Verdict } {
+  const kind = field(call, "kind");
+  const request = requestOf(profile.calls, {
+    name: profile.toolNameOf(call),
+    args: field(call, "rawInput") ?? field(call, "args"),
+    kind: typeof kind === "string" ? kind : null,
+    paths: pathsOf(call),
+  });
+  return { request, verdict: judge(policy, request) };
+}
+
+/**
+ * The answer to a `session/request_permission`, given the policy's verdict on its call: the option of the kind the
+ * verdict picks (allow once, or reject once), or a cancelled outcome when the agent offers none of that kind. Refusals
+ * are counted by tool. A call with no name the agent vouches for is no tool the run has: judge() refuses it.
  */
 export function answerPermission(
   params: unknown,
-  policy: RunPolicy,
+  verdict: Verdict,
+  request: ToolRequest,
   refused: Map<string, number>,
-  nameOf: (toolCall: unknown) => string | null,
 ): unknown {
-  const call = field(params, "toolCall");
-  // A call with no name the agent vouches for is no tool the run has: it is refused.
-  const tool = nameOf(call) ?? "an unnamed tool";
-  const kind = field(call, "kind");
-  const verdict = judge(policy, { tool, kind: typeof kind === "string" ? kind : null, paths: pathsOf(call) });
+  const { tool } = request;
   if (!verdict.allow) refused.set(tool, (refused.get(tool) ?? 0) + 1);
   const options = field(params, "options");
   // Once, not always: each call is judged on its own (the config folder that would keep an "always" is removed anyway).

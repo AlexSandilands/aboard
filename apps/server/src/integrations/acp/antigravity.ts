@@ -1,20 +1,28 @@
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BRAND, modelNamesItsEffort } from "@repo/contracts";
 import { resolveExecutable } from "../claudeCli.ts";
-import type { AcpHook, AcpProfile } from "./driver.ts";
+import { geminiHome } from "../providers.ts";
+import type { CallShape } from "../runPolicy.ts";
+import { mcpServerKey } from "../userMcp.ts";
+import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
-// Antigravity over ACP (`agy acp`), checked on agy 1.5.21 (docs/features/autopilot.md#headless-drivers; the recorded
-// sessions are integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own, so none of the
-// user's MCP servers, settings or conversations load (the login still works from an empty one), with:
-// - `{"toolPermission": "strict", "agentMode": ""}` in its `antigravity-cli/settings.json`: every file read and write,
-//   command and MCP call asks the client first.
+// Antigravity over ACP (`agy acp`), checked on agy 1.5.21 and 1.5.24 (docs/features/autopilot.md#headless-drivers; the
+// recorded sessions are integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
+// read-only or no-tools run's is empty, so none of the user's MCP servers, settings or conversations load (the login
+// still works from an empty one). An edit's links the user's own (prepareEdit), so their skills and servers load and the
+// conversation is kept where `agy --conversation` finds it, but for their registration of the board, which the run's
+// own takes the place of. Either way:
+// - `{"toolPermission": "strict", "agentMode": ""}` in its settings: every file read and write, command and MCP call
+//   asks the client first.
 // - A `PreToolUse` hook in its `config/hooks.json`, matching every tool, that asks the board about the call before it
 //   is made: a call it refuses fails with the reason and the turn carries on (a refused permission request ends the
 //   turn), and it is the only way to turn off the tools that never ask (search_web, schedule, send_message,
-//   ask_question, the subagent tools). What it lets through still asks, and the board's answer is the boundary. agy
-//   lets a call through when the hook exits 0 and prints nothing, so the hook is checked before the run starts.
+//   ask_question, the subagent tools; an edit keeps search_web and the subagents, EDIT_OFF_TOOLS). What it lets through
+//   still asks, and the board's answer is the boundary. agy lets a call through when the hook exits 0 and prints
+//   nothing, so the hook is checked before the run starts.
 
 /** How agy says its PreToolUse hook refused a call, in the call's failed update. */
 const HOOK_REFUSAL = /tool call denied by pre-tool hook/;
@@ -31,8 +39,42 @@ function updateText(update: unknown): string {
     .join("\n");
 }
 
-/** agy's tools that read one file, and the argument naming it. */
-const READ_TOOLS: Record<string, string> = { read_file: "Path" };
+/** agy's MCP tool names: `mcp_<server>_<tool>`. */
+const agyMcpToolName = (server: string, tool: string) => `mcp_${server}_${tool}`;
+
+/**
+ * How agy's tools carry what the policy reads: `read_file` names its file in `Path`, `run_command` its command line in
+ * `CommandLine`, and `call_mcp_tool` calls a tool of one of the user's own servers (which agy loads lazily) by
+ * `ServerName` and `ToolName` (fixture acp-edit-default-permissions.jsonl).
+ */
+export const AGY_CALLS: CallShape = {
+  readTools: { read_file: "Path" },
+  commandTools: { run_command: "CommandLine" },
+  mcpProxy: { tool: "call_mcp_tool", server: "ServerName", name: "ToolName", toolName: agyMcpToolName },
+  isMcpTool: (tool) => tool.startsWith("mcp_"),
+};
+
+/**
+ * agy's tools an edit run turns off, which never ask for permission (so only the hook stops them): `schedule` holds the
+ * turn open until its timer fires (a recurring one, for good), `send_message` can post into any of the user's other
+ * conversations (the run shares their conversations folder), and `ask_question` ends the turn with nobody to answer.
+ * `search_web` and the subagent tools stay, as a Claude Code edit run's WebSearch and Task do: a subagent's calls ask on
+ * its parent's session.
+ */
+const EDIT_OFF_TOOLS: Record<string, string> = {
+  schedule: "timers are turned off in this run, which ends when your turn does",
+  send_message: "messages to other conversations are turned off in this run",
+  ask_question: "nobody is there to answer a question in this run: decide for yourself, and say what you assumed",
+};
+
+/**
+ * The folder under `~/.gemini/antigravity-cli` whose `settings.json` an edit run reads (`--cli_dir_name`), so it asks
+ * before every call whatever the user's own settings say. One folder for every run: they all write the same settings.
+ */
+export const EDIT_CLI_DIR = `${BRAND.id}-headless`;
+
+/** The settings that make agy ask the client before every file read and write, command and MCP call. */
+const STRICT_SETTINGS = JSON.stringify({ toolPermission: "strict", agentMode: "" });
 
 /** How long agy waits for the hook, in seconds, and curl for the board, a little less. */
 const HOOK_TIMEOUT_S = 10;
@@ -64,7 +106,8 @@ export function hookCommand(curl: string, hook: AcpHook): string {
 export async function checkHook(command: string): Promise<void> {
   const input = JSON.stringify({
     hookEventName: "PreToolUse",
-    toolCall: { id: "check", name: "search_web", args: {} },
+    // A call every run refuses: an edit allows search_web, but turns schedule off.
+    toolCall: { id: "check", name: "schedule", args: {} },
   });
   const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
     (resolve) => {
@@ -97,7 +140,7 @@ export async function checkHook(command: string): Promise<void> {
   throw new Error(
     code !== 0
       ? `its lockdown hook failed its check (exit ${code ?? "?"}${said ? `: ${said}` : ""})`
-      : "its lockdown hook let through a call it must refuse (search_web)",
+      : "its lockdown hook let through a call it must refuse (schedule)",
   );
 }
 
@@ -110,42 +153,136 @@ const THOUGHT_LEVEL: Record<string, string> = {
   max: "xhigh",
 };
 
+/** The hook's entry in `config/hooks.json`, under the board's own key. */
+const hookEntry = (command: string) => ({
+  [`${BRAND.id}-lockdown`]: {
+    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_S }] }],
+  },
+});
+
+/** The hook's command line, checked to refuse what it must before the run starts. */
+async function checkedHookCommand(hook: AcpHook | null): Promise<string> {
+  // The board answers the hook by the policy it was minted with; without one, the run doesn't start.
+  if (!hook) throw new Error("Antigravity's lockdown hook has nowhere to ask");
+  const curl = resolveExecutable("curl");
+  if (!curl) throw new Error("Antigravity's lockdown hook needs curl, which isn't on PATH");
+  const command = hookCommand(curl, hook);
+  await checkHook(command).catch((error: unknown) => {
+    throw new Error(`Antigravity didn't start: ${(error as Error).message}`, { cause: error });
+  });
+  return command;
+}
+
+/** A link at `link` to `target`; on Windows a junction for a folder and a copy for a file (a file link needs rights). */
+async function linkTo(target: string, link: string): Promise<void> {
+  if (process.platform !== "win32") return symlink(target, link);
+  return (await stat(target)).isDirectory() ? symlink(target, link, "junction") : copyFile(target, link);
+}
+
+/** A JSON file's object, or null when it is missing; throws, naming the file, when it isn't a JSON object. */
+async function readJsonObject(path: string): Promise<Record<string, unknown> | null> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  if (!text.trim()) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Antigravity's ${path} isn't a JSON object, so an edit run can't start from it`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * Writes a file every edit run reads, as agy starts: left alone when it already says this (the usual case), else
+ * written beside it and renamed over it, so a run starting meanwhile never reads it half written and falls back to
+ * agy's default settings, where a write asks nothing.
+ */
+async function writeShared(path: string, content: string): Promise<void> {
+  const current = await readFile(path, "utf8").catch(() => null);
+  if (current === content) return;
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, content);
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+/**
+ * An edit run's gemini dir (fixture acp-edit-own-gemini-dir.jsonl): every entry of the user's `~/.gemini` linked
+ * (`antigravity-cli`, where agy keeps its login, conversations and tool cache, so `agy --conversation <id>` reopens the
+ * run's), and a `config/` of its own that links each of theirs (skills, plugins, …) but two:
+ * - `mcp_config.json`: a copy without their entry for the board, when the run has the board's own (`ownBoard`): agy
+ *   prefers a config entry over session/new's of the same name (acp-edit-user-entry-wins.jsonl), and loads every
+ *   other server lazily, behind `call_mcp_tool`.
+ * - `hooks.json`: the board's hook first, then theirs.
+ * Its settings are `~/.gemini/antigravity-cli/<EDIT_CLI_DIR>/settings.json`, which `--cli_dir_name` points agy at
+ * (acp-edit-cli-dir-strict.jsonl): the only thing the board writes under the user's `~/.gemini`.
+ */
+async function prepareEdit(run: AcpPrepare, command: string): Promise<void> {
+  if (!run.userHome) throw new Error("Antigravity's edit run can't find your home folder to start from");
+  const home = geminiHome(run.userHome);
+  const cli = join(home, "antigravity-cli");
+  await mkdir(join(cli, EDIT_CLI_DIR), { recursive: true });
+  await writeShared(join(cli, EDIT_CLI_DIR, "settings.json"), STRICT_SETTINGS);
+  for (const entry of await readdir(home)) {
+    if (entry !== "config") await linkTo(join(home, entry), join(run.configDir, entry));
+  }
+  const config = join(home, "config");
+  const ownConfig = join(run.configDir, "config");
+  await mkdir(ownConfig, { recursive: true });
+  const theirs = await readdir(config).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [] as string[];
+    throw error;
+  });
+  for (const entry of theirs) {
+    if (entry === "hooks.json" || (entry === "mcp_config.json" && run.ownBoard)) continue;
+    await linkTo(join(config, entry), join(ownConfig, entry));
+  }
+  if (run.ownBoard) {
+    const mcp = await readJsonObject(join(config, "mcp_config.json"));
+    if (mcp) {
+      const servers = mcp.mcpServers && typeof mcp.mcpServers === "object" ? mcp.mcpServers : {};
+      const others = Object.fromEntries(Object.entries(servers).filter(([name]) => mcpServerKey(name) !== BRAND.id));
+      await writeFile(join(ownConfig, "mcp_config.json"), JSON.stringify({ ...mcp, mcpServers: others }));
+    }
+  }
+  const hooks = (await readJsonObject(join(config, "hooks.json"))) ?? {};
+  await writeFile(join(ownConfig, "hooks.json"), JSON.stringify({ ...hookEntry(command), ...hooks }));
+}
+
 export const antigravityAcpProfile: AcpProfile = {
   harness: "antigravity",
   command: "agy",
   label: "Antigravity",
-  args: (configDir) => ["acp", "--gemini-dir", configDir],
-  lockdownHook: { readTools: READ_TOOLS },
-  async prepare(configDir, _policy, hook) {
-    // The board answers the hook by the policy it was minted with; without one, the run doesn't start.
-    if (!hook) throw new Error("Antigravity's lockdown hook has nowhere to ask");
-    const curl = resolveExecutable("curl");
-    if (!curl) throw new Error("Antigravity's lockdown hook needs curl, which isn't on PATH");
-    const command = hookCommand(curl, hook);
-    await checkHook(command).catch((error: unknown) => {
-      throw new Error(`Antigravity didn't start: ${(error as Error).message}`, { cause: error });
-    });
-    await mkdir(join(configDir, "antigravity-cli"), { recursive: true });
-    await writeFile(
-      join(configDir, "antigravity-cli", "settings.json"),
-      JSON.stringify({ toolPermission: "strict", agentMode: "" }),
-    );
-    await mkdir(join(configDir, "config"), { recursive: true });
-    await writeFile(
-      join(configDir, "config", "hooks.json"),
-      JSON.stringify({
-        [`${BRAND.id}-lockdown`]: {
-          PreToolUse: [
-            {
-              matcher: "*",
-              hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_S }],
-            },
-          ],
-        },
-      }),
-    );
+  args: (configDir, access) => [
+    "acp",
+    "--gemini-dir",
+    configDir,
+    ...(access === "edit" ? ["--cli_dir_name", EDIT_CLI_DIR] : []),
+  ],
+  calls: AGY_CALLS,
+  lockdownHook: true,
+  edit: { offTools: EDIT_OFF_TOOLS },
+  async prepare(run) {
+    const command = await checkedHookCommand(run.hook);
+    if (run.access === "edit") return prepareEdit(run, command);
+    await mkdir(join(run.configDir, "antigravity-cli"), { recursive: true });
+    await writeFile(join(run.configDir, "antigravity-cli", "settings.json"), STRICT_SETTINGS);
+    await mkdir(join(run.configDir, "config"), { recursive: true });
+    await writeFile(join(run.configDir, "config", "hooks.json"), JSON.stringify(hookEntry(command)));
   },
-  mcpToolName: (server, tool) => `mcp_${server}_${tool}`,
+  mcpToolName: agyMcpToolName,
   // agy adds the tool's name to ACP's toolCall (`name`, beside its free-text `title`).
   toolNameOf: (toolCall) => {
     const name = toolCall && typeof toolCall === "object" ? (toolCall as { name?: unknown }).name : undefined;
