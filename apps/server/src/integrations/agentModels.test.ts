@@ -481,13 +481,15 @@ describe("agent models: a failed scan with no good list", () => {
     clock.time = 60_000;
     await svc.status();
     expect(claudeInit).toHaveBeenCalledTimes(2);
+    // The retry hangs for 45 seconds before it fails.
+    clock.time = 105_000;
     (await scan(0)).reject(new Error("still boom"));
     await settle();
     expect(of(await svc.status(), "claude-code").error).toBe("still boom");
-    clock.time = 119_000;
+    clock.time = 164_000;
     await svc.status();
     expect(claudeInit).toHaveBeenCalledTimes(2);
-    clock.time = 120_000;
+    clock.time = 165_000;
     await svc.status();
     expect(claudeInit).toHaveBeenCalledTimes(3);
   });
@@ -508,6 +510,14 @@ describe("agent models: a failed scan with no good list", () => {
     (await scan(0)).resolve(CLAUDE_OUTPUT);
     expect((await joined).error).toBeNull();
     expect(claudeInit).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not served for another path when the CLI isn't found at either", async () => {
+    const resolve = vi.fn<AgentModelProbes["resolve"]>(() => null);
+    const { svc, settings } = service({ resolve });
+    expect(of(await svc.status(), "claude-code").error).toBe("claude isn't on PATH");
+    settings.providers = [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }];
+    expect(of(await svc.status(), "claude-code").error).toBe("Not found at /opt/claude");
   });
 
   it("is not served for another CLI path", async () => {

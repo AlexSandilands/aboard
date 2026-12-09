@@ -48,14 +48,18 @@ export function staleCache<T>(options: {
       value = await check.result;
     } catch {
       // The callers waiting on it get the error; the old answer stays.
-      if (running === check) running = null;
+      if (running !== check) return;
+      running = null;
+      // A retry that throws still counts as one, so it isn't run again on every call.
+      if (failed?.key === check.key) failed = { ...failed, at: now() };
       return;
     }
     // Overtaken by a newer check, whose answer is the one to keep.
     if (running !== check) return;
     running = null;
     if (!keep(value)) {
-      if (retryFailedMs !== undefined) failed = { key: check.key, at, value };
+      // Timed from when it failed, so a check that hangs until its timeout still waits `retryFailedMs` between tries.
+      if (retryFailedMs !== undefined) failed = { key: check.key, at: now(), value };
       return;
     }
     failed = null;
