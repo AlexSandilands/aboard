@@ -184,7 +184,7 @@ export function createChecklistGenerator(deps: {
       },
     });
     // It runs ephemeral, so its own output is the only record of what it used (token-usage.md).
-    services.usage.recordRun({
+    await services.usage.recordRun({
       harness: resolved.provider,
       sessionId: null,
       runId: `checklist-${crypto.randomUUID()}`,

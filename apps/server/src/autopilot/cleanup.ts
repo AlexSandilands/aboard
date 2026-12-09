@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
+import { track } from "../integrations/loopMonitor.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { AutopilotRun } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
@@ -172,8 +173,9 @@ export function createWorktreeCleanup(deps: {
   return {
     sweep,
     start() {
-      timer ??= setInterval(() => void sweep(), WORKTREE_CLEANUP_INTERVAL_MS);
-      void sweep();
+      const tracked = () => void track("worktree cleanup", sweep);
+      timer ??= setInterval(tracked, WORKTREE_CLEANUP_INTERVAL_MS);
+      tracked();
     },
     stop() {
       if (timer) clearInterval(timer);

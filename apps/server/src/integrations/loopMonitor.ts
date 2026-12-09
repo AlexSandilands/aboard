@@ -1,0 +1,138 @@
+import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+
+// Event-loop stall monitor (docs/architecture.md#event-loop-stalls). Anything that keeps the main thread busy delays
+// every request, so a 12 ms task fetch can take a second. A drift timer notices each stall and logs it, at most one
+// line a minute, with the labels of the jobs (`track`) that were running when it began, so the line names its cause.
+
+/** A stall at least this long is logged. */
+export const STALL_MS = 200;
+/** At most one stall line this often; stalls in between are counted into the next line. */
+export const STALL_LOG_EVERY_MS = 60_000;
+const TICK_MS = 100;
+
+/** Jobs running now, by label, with how many of each (two overlapping polls of one kind count twice). */
+const active = new Map<string, number>();
+/** Labels seen since the last tick, finished or not: a synchronous job that stalled the loop is over by the tick. */
+const seen = new Set<string>();
+
+const begin = (label: string) => {
+  active.set(label, (active.get(label) ?? 0) + 1);
+  seen.add(label);
+};
+const end = (label: string) => {
+  const n = (active.get(label) ?? 1) - 1;
+  if (n > 0) active.set(label, n);
+  else active.delete(label);
+};
+
+/**
+ * Runs `fn` as the job `label`: a stall while it runs (until its promise settles, for an async one) names it. Cheap
+ * enough to wrap every poll and request.
+ */
+export function track<T>(label: string, fn: () => T): T {
+  begin(label);
+  let result: T;
+  try {
+    result = fn();
+  } catch (error) {
+    end(label);
+    throw error;
+  }
+  if (result instanceof Promise) {
+    return result.finally(() => end(label)) as T;
+  }
+  end(label);
+  return result;
+}
+
+/** Labels of the jobs running now, for tests. */
+export const activeJobs = (): string[] => [...active.keys()];
+
+export interface LoopMonitor {
+  start(): void;
+  stop(): void;
+}
+
+export interface LoopMonitorOptions {
+  log: Pick<Console, "warn">;
+  now?: () => number;
+  stallMs?: number;
+  logEveryMs?: number;
+}
+
+/**
+ * The monitor running in this process. A board that hosts a runner starts a second server in its process; one monitor
+ * covers both, since they share the thread (and the job labels).
+ */
+let running: LoopMonitor | null = null;
+
+/** Always on while the server runs; its timer is unref'd so it never keeps the process alive. */
+export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
+  const now = options.now ?? (() => performance.now());
+  const stallMs = options.stallMs ?? STALL_MS;
+  const logEveryMs = options.logEveryMs ?? STALL_LOG_EVERY_MS;
+  let timer: NodeJS.Timeout | null = null;
+  let histogram: ReturnType<typeof monitorEventLoopDelay> | null = null;
+  let last = 0;
+  let loggedAt = -Infinity;
+  // Stalls since the last line that weren't logged on their own.
+  let quiet = 0;
+
+  const tick = () => {
+    const at = now();
+    const stall = at - last - TICK_MS;
+    last = at;
+    const labels = [...new Set([...seen, ...active.keys()])];
+    seen.clear();
+    if (stall < stallMs) return;
+    if (at - loggedAt < logEveryMs) {
+      quiet += 1;
+      return;
+    }
+    loggedAt = at;
+    const jobs = labels.length > 0 ? `while running: ${labels.sort().join(", ")}` : "with no tracked job running";
+    // The histogram covers every delay since the last line, this one and those too soon to log included.
+    const longest = histogram ? `, the longest ${Math.round(histogram.max / 1e6)} ms` : "";
+    const before = quiet > 0 ? `; ${quiet} more stall${quiet === 1 ? "" : "s"} since the last line${longest}` : "";
+    histogram?.reset();
+    quiet = 0;
+    options.log.warn(`[loop] the event loop was blocked for ${Math.round(stall)} ms ${jobs}${before}`);
+  };
+
+  const monitor: LoopMonitor = {
+    start() {
+      if (timer || running) return;
+      running = monitor;
+      last = now();
+      histogram = monitorEventLoopDelay({ resolution: 20 });
+      histogram.enable();
+      timer = setInterval(tick, TICK_MS);
+      timer.unref();
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+      histogram?.disable();
+      histogram = null;
+      if (running === monitor) running = null;
+    },
+  };
+  return monitor;
+}
+
+/** Path segments that are ids: a uuid, a number, a machine's task number (`E7`) or a long hex id. */
+const ID_SEGMENT = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,}|(?:#|%23)?[A-Z]?\d+|[0-9a-f]{24,})$/i;
+
+/**
+ * The job label of a request (`GET /api/tasks/:id`), with ids folded so the line names the route; null for anything
+ * outside the API, MCP and machine routes, the long-lived `/events` stream among them, which would be "running"
+ * during every stall.
+ */
+export function requestLabel(method: string, path: string): string | null {
+  if (!/^\/(?:api|mcp|machine)(?:\/|$)/.test(path)) return null;
+  const route = path
+    .split("/")
+    .map((part) => (ID_SEGMENT.test(part) ? ":id" : part))
+    .join("/");
+  return `${method} ${route}`;
+}

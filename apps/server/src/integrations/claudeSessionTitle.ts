@@ -12,7 +12,11 @@ const MAX_TITLE_LENGTH = 120;
 /** The folder a session's transcripts are kept in: its working directory with every non-alphanumeric made a dash. */
 export const claudeProjectSlug = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
-/** `<claudeDir>/projects/<folder>/<sessionId>.jsonl`, found by the working directory or else by looking in each folder. */
+/**
+ * `<claudeDir>/projects/<folder>/<sessionId>.jsonl`, found by the working directory or else by looking in each folder.
+ * Synchronous, for the title reader and the transcript view; the usage sweep uses its async twin,
+ * `findClaudeTranscript` in claudeUsage.ts, which must look in the same places.
+ */
 export function transcriptPath(claudeDir: string, sessionId: string, cwd: string | undefined): string | null {
   const root = join(claudeDir, "projects");
   const file = `${sessionId}.jsonl`;

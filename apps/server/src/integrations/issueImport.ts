@@ -175,12 +175,12 @@ export function createIssueImporter(deps: {
   };
 
   /** The import run keeps no session, so its own output is the only record of what it used (token-usage.md). */
-  const recordUsage = (
+  const recordUsage = async (
     taskId: string,
     run: { provider: AgentHarness; model: string | null },
     outcome: Pick<ImportOutcome, "usage" | "costUsd">,
   ) => {
-    deps.services().usage.recordRun({
+    await deps.services().usage.recordRun({
       harness: run.provider,
       sessionId: null,
       // Each run its own id: a retry adds to the task's import spend rather than replacing it.
@@ -233,7 +233,7 @@ export function createIssueImporter(deps: {
         importTools: [],
         denyTools: [],
       });
-      recordUsage(record.taskId, resolved, outcome);
+      await recordUsage(record.taskId, resolved, outcome);
       return { title: outcome.title, description: outcome.description, labels: outcome.labels, ...epic };
     } catch (error) {
       log.warn(
@@ -341,7 +341,7 @@ export function createIssueImporter(deps: {
       denyTools: writeToolDenyRules(servers, system.importTools),
       ...(installed ? { mcpServers: installed } : {}),
     });
-    recordUsage(record.taskId, resolved, outcome);
+    await recordUsage(record.taskId, resolved, outcome);
     return {
       title: outcome.title,
       description: outcome.description,

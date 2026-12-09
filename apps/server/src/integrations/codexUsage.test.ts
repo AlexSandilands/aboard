@@ -34,15 +34,15 @@ const count = (total: object) => ({
   payload: { type: "token_count", info: { total_token_usage: total, last_token_usage: total } },
 });
 
-function read(body: string) {
+async function read(body: string) {
   const path = join(tmp(), `rollout-x-${ID}.jsonl`);
   writeFileSync(path, body);
-  return readUsageFile(path, null, codexUsageReader)!.buckets;
+  return (await readUsageFile(path, null, codexUsageReader))!.buckets;
 }
 
 describe("codex usage", () => {
-  it("counts each response's record once, splitting cached input out, with the turn's model", () => {
-    const buckets = read(
+  it("counts each response's record once, splitting cached input out, with the turn's model", async () => {
+    const buckets = await read(
       jsonl(
         context("gpt-5.2-codex"),
         record("r1", usage(100, 60, 10, 5)),
@@ -63,8 +63,8 @@ describe("codex usage", () => {
     ]);
   });
 
-  it("falls back to the growth of the running total on rollouts without records, ignoring repeats", () => {
-    const buckets = read(
+  it("falls back to the growth of the running total on rollouts without records, ignoring repeats", async () => {
+    const buckets = await read(
       jsonl(context("gpt-5"), count(usage(100, 40, 10)), count(usage(100, 40, 10)), count(usage(300, 140, 25))),
     );
     expect(buckets).toEqual([
@@ -72,24 +72,36 @@ describe("codex usage", () => {
     ]);
   });
 
-  it("treats a total that went down as a fresh start", () => {
-    const buckets = read(jsonl(context("gpt-5"), count(usage(100, 0, 10)), count(usage(20, 0, 1))));
+  it("treats a total that went down as a fresh start", async () => {
+    const buckets = await read(jsonl(context("gpt-5"), count(usage(100, 0, 10)), count(usage(20, 0, 1))));
     expect(buckets[0]!.tokens).toEqual(tokens({ input: 120, output: 11 }));
   });
 
-  it("finds the rollout in sessions or, once archived, in archived_sessions, under the same source name", () => {
+  it("finds the rollout in sessions or, once archived, in archived_sessions, under the same source name", async () => {
     const home = tmp();
     const name = `rollout-2026-11-07T17-28-39-${ID}.jsonl`;
     mkdirSync(join(home, "sessions", "2026", "11", "07"), { recursive: true });
     writeFileSync(join(home, "sessions", "2026", "11", "07", name), "");
-    expect(codexUsageFile(home, ID)).toEqual({
+    expect(await codexUsageFile(home, ID)).toEqual({
       path: join(home, "sessions", "2026", "11", "07", name),
       sourceFile: name,
     });
     rmSync(join(home, "sessions"), { recursive: true });
     mkdirSync(join(home, "archived_sessions"));
     writeFileSync(join(home, "archived_sessions", name), "");
-    expect(codexUsageFile(home, ID)).toEqual({ path: join(home, "archived_sessions", name), sourceFile: name });
-    expect(codexUsageFile(home, "nope")).toBeNull();
+    expect(await codexUsageFile(home, ID)).toEqual({ path: join(home, "archived_sessions", name), sourceFile: name });
+    expect(await codexUsageFile(home, "nope")).toBeNull();
+  });
+
+  it("looks only in today's and yesterday's folders unless asked to search the whole tree", async () => {
+    const home = tmp();
+    const now = new Date(2026, 10, 8, 9, 0);
+    const name = `rollout-2026-11-07T17-28-39-${ID}.jsonl`;
+    mkdirSync(join(home, "sessions", "2026", "11", "07"), { recursive: true });
+    writeFileSync(join(home, "sessions", "2026", "11", "07", name), "");
+    expect((await codexUsageFile(home, ID, { deep: false, now }))?.sourceFile).toBe(name);
+    const later = new Date(2026, 10, 20, 9, 0);
+    expect(await codexUsageFile(home, ID, { deep: false, now: later })).toBeNull();
+    expect((await codexUsageFile(home, ID, { deep: true, now: later }))?.sourceFile).toBe(name);
   });
 });
