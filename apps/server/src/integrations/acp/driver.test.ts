@@ -19,6 +19,7 @@ import { antigravityDriver } from "../headlessDrivers.ts";
 import { runPolicy } from "../runPolicy.ts";
 import { antigravityAcpProfile } from "./antigravity.ts";
 import { answerPermission } from "./driver.ts";
+import { tokens } from "../usageFiles.ts";
 import { createHeadlessExecutor, type HeadlessExecutor, type RunToolsMinter } from "../headlessExecutor.ts";
 
 // The ACP driver end to end: the executor, Antigravity's profile, a real `/mcp/run` endpoint and a fake agent that
@@ -759,6 +760,56 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       await expect.poll(() => existsSync(ready), { timeout: 5_000 }).toBe(true);
       stop.abort(new Error("stopped by the test"));
       await expect(running).rejects.toThrow("stopped by the test");
+    });
+  });
+
+  describe("what a run used", () => {
+    // As agy 1.5.24 reports a turn (fixture acp-usage-two-turns.jsonl).
+    const turn = (fresh: number, cached: number, output: number) => ({
+      inputTokens: fresh,
+      outputTokens: output,
+      cachedReadTokens: cached,
+      cachedWriteTokens: 0,
+      thoughtTokens: output - 1,
+      totalTokens: fresh + cached + output,
+    });
+
+    it("reports one turn's tokens under the model the run asked for", async () => {
+      const { outcome } = await runPlan(
+        { turns: [[{ say: "ok" }]], usage: [turn(100, 0, 5)], currentModelId: "gemini-4-neon-high" },
+        { model: "gemini-4-carbon-low" },
+      );
+      expect(outcome.usage).toEqual([{ model: "gemini-4-carbon-low", tokens: tokens({ input: 100, output: 5 }) }]);
+    });
+
+    it("adds the reminder turn to the first, under the model the session started on", async () => {
+      const { outcome } = await runPlan(
+        {
+          turns: [[{ say: "fine" }], [{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "ok" } } }]],
+          usage: [turn(17335, 0, 40), turn(2184, 15278, 75)],
+          currentModelId: "gemini-4-neon-high",
+        },
+        { outputSchema: SCHEMA },
+      );
+      expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve" } });
+      expect(outcome.usage).toEqual([
+        { model: "gemini-4-neon-high", tokens: tokens({ input: 19519, output: 115, cacheRead: 15278 }) },
+      ]);
+    });
+
+    it("keeps what a failed run used", async () => {
+      const { outcome } = await runPlan({
+        turns: [[{ say: "partial" }]],
+        stopReasons: ["max_tokens"],
+        usage: [turn(50, 10, 3)],
+      });
+      expect(outcome).toMatchObject({ ok: false, error: "it ran out of output tokens" });
+      expect(outcome.usage).toEqual([{ model: null, tokens: tokens({ input: 50, output: 3, cacheRead: 10 }) }]);
+    });
+
+    it("reports nothing when no turn says what it used", async () => {
+      const { outcome } = await runPlan({ turns: [[{ say: "ok" }]], currentModelId: "gemini-4-neon-high" });
+      expect(outcome.usage).toEqual([]);
     });
   });
 

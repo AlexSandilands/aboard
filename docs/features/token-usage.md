@@ -15,7 +15,7 @@ disk is read. Each stored row says where it came from (`source`):
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `transcript` | Claude Code: `<claudeDir>/projects/<folder>/<id>.jsonl` and `<id>/subagents/*.jsonl` (subagents count toward the session). Codex: `rollout-*-<id>.jsonl` in `$CODEX_HOME/sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`.                                                                            |
 | `t3_turn`    | A T3 Code thread's per-turn usage (`GET /api/orchestration/threads/:id`), for each provider thread behind it that has no transcript here: a remote T3, a cleaned-up file, or a driver the board has no reader for (OpenCode, ACP agents).                                                                                |
-| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Autopilot runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost.                                                                            |
+| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Autopilot runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost; Antigravity (over ACP) reports each turn's usage in `session/prompt`'s result and no cost. |
 
 A session is counted from one source only. A transcript wins: reading one drops any run rows stored for the same
 session, and a run whose session has a transcript is read from the transcript instead of its output.
@@ -34,9 +34,21 @@ checked. A Copilot session shows "not tracked" in the panel and adds nothing. It
 
 ### Antigravity
 
-Not read: the board has no reader for agy's sessions (`readerFor` returns null), so an Antigravity session shows "not
-tracked" and adds nothing. Any harness without a reader is shown that way. A T3 Code thread on T3's `antigravity`
-driver is counted from T3's own turns (`t3_turn`), as for any driver without a reader.
+The board's own Antigravity runs are counted from ACP: each `session/prompt` result carries the turn's documented
+`usage`, and the ACP driver (`acp/driver.ts`) adds up every turn of the run, the result reminder's too, and stores the
+sum as `run_output` under the run's model, else the model `session/new` reports the session started on
+(`models.currentModelId`). On agy 1.5.24 (fixtures `antigravity/acp-usage-*.jsonl`) a turn's
+`totalTokens = inputTokens + cachedReadTokens + outputTokens`: `inputTokens` leaves out the cached reads,
+`outputTokens` takes in the thinking (`thoughtTokens` is a part of it, not added again), and `cachedWriteTokens` was 0
+on Gemini and Claude alike; any it reports count as 5-minute writes. agy names a model with its thinking level
+(`gemini-4-neon-high`), which prices at its base model's entry. Runs carry no cost of their own, so theirs is estimated.
+A run that ends by timing out or being stopped has no outcome to carry the sum, so its tokens aren't counted: Claude
+Code's and Codex's are found again in their transcripts, but ACP's usage is Antigravity's only record.
+
+An Antigravity session linked by hand (the interactive CLI) is still not read: its only record is agy's undocumented
+protobuf files, so the board has no reader for it (`readerFor` returns null) and the session shows "not tracked". Any
+harness without a reader is shown that way. A T3 Code thread on T3's `antigravity` driver is counted from T3's own
+turns (`t3_turn`), as for any driver without a reader.
 
 ### Parsing
 
@@ -215,7 +227,7 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
 | Tables                                       | `apps/server/src/db/migrations/050_session_usage.sql`, `db/repos/sessionUsage.ts`        |
 | Incremental file reading                     | `apps/server/src/integrations/usageFiles.ts`                                             |
 | Finding a session's files, the path cache    | `apps/server/src/integrations/usageLocator.ts`                                           |
-| Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts`              |
+| Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts` (`acpTurnUsage`, summed in `acp/driver.ts`) |
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |

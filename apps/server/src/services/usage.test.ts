@@ -333,6 +333,36 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("prices an Antigravity run from its ACP usage, while a session linked by hand stays not tracked", async () => {
+    const { s, task, usage } = setup();
+    const a = task("A");
+    await usage.recordRun({
+      harness: "antigravity",
+      sessionId: null,
+      runId: "run-agy",
+      taskId: a.id,
+      purpose: "review",
+      model: null,
+      // As the ACP driver reports it: the session's model, named with its thinking level.
+      usage: [
+        { model: "gemini-4-neon-high", tokens: { ...EMPTY_TOKEN_USAGE, input: 1_000_000, cacheRead: 1_000_000 } },
+      ],
+      costUsd: null,
+      at: AT,
+    });
+    s.links.add(a.id, { agentSession: { harness: "antigravity", sessionId: S1, cwd: CWD } }, "test");
+    const rows = usage.taskUsage(a.id)!.rows;
+    expect(rows.find((r) => r.kind === "run")).toMatchObject({
+      harness: "antigravity",
+      untracked: false,
+      costSource: "estimated",
+      costUsd: 3.15,
+      unpricedTokens: 0,
+    });
+    expect(rows.find((r) => r.kind === "session")).toMatchObject({ harness: "antigravity", untracked: true });
+    usage.stop();
+  });
+
   it("keeps a session's usage when it is unlinked, and drops it with the last task that linked it", async () => {
     const { s, task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");

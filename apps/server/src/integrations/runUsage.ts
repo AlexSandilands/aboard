@@ -56,6 +56,23 @@ export function claudeRunUsage(result: unknown): RunModelUsage[] {
   ];
 }
 
+/**
+ * One turn of an ACP conversation: `session/prompt`'s result carries the turn's `usage` (agy 1.5.24; fixtures
+ * antigravity/acp-usage-*.jsonl). Its `inputTokens` leaves out the cached reads, `outputTokens` takes in the thinking
+ * (`thoughtTokens` is a part of it), and the cache writes have no lifetime, so they count as 5-minute ones. Null when the
+ * turn reports none.
+ */
+export function acpTurnUsage(promptResult: unknown): TokenUsage | null {
+  const usage = objectAt(objectAt(promptResult)?.usage);
+  if (!usage) return null;
+  return tokens({
+    input: count(usage.inputTokens),
+    output: count(usage.outputTokens),
+    cacheRead: count(usage.cachedReadTokens),
+    cacheWrite5m: count(usage.cachedWriteTokens),
+  });
+}
+
 /** `codex exec --json`: each `turn.completed` carries that turn's usage; Codex doesn't name the model there. */
 export function codexRunUsage(stdout: string): RunModelUsage[] {
   let total: TokenUsage | null = null;

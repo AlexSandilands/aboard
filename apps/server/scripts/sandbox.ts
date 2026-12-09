@@ -583,6 +583,15 @@ async function start(argv: string[]): Promise<void> {
     shutdown(1);
     return;
   }
+  // The Stats page's Plan limits, which would otherwise read the developer's own CLI logins.
+  if (!live && (seed === "showcase" || seed === "stats")) {
+    const { demoProviderLimits } = await import("../src/dev/providerLimitsDemo.ts");
+    await fetch(`${serverUrl}/api/demo/provider-limits`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Origin: url.replace(/\/$/, "") },
+      body: JSON.stringify({ providers: demoProviderLimits(Date.now()) }),
+    }).catch((error: Error) => console.error(`[sandbox] couldn't seed plan limits: ${error.message}`));
+  }
   console.log(`${READY_PREFIX} ${JSON.stringify(state)}`);
   console.log(`[sandbox] open ${url}  ·  stop with \`pnpm sandbox stop\` (or Ctrl+C)`);
   if (state.runner) console.log(`[sandbox] runner at ${state.runner.url} (data in ${state.runner.home})`);

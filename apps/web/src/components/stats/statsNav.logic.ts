@@ -7,6 +7,8 @@ import { isQuiet, runsByAutomation } from "./stats.logic";
  * the page and the URL hash a rail jump sets. Rail labels don't name the period, so they read the same at any width.
  */
 export const STATS_SECTIONS = [
+  // Not a chart of the period: each enabled provider's quota now, shown only when a provider is enabled.
+  { id: "stats.limits", label: "Plan limits", cards: [] },
   {
     id: "stats.throughput",
     label: "Throughput",
@@ -118,14 +120,24 @@ export function statsSectionOf(id: string): StatsSection | null {
   );
 }
 
+/** What the page shows beyond the stats response: Plan limits when a provider is enabled. */
+export interface StatsNavExtras {
+  planLimits?: boolean;
+}
+
 /**
- * The sections the page has for this response, in page order: Machines only when the board has machines set up (and
- * so not while the stats load). The rail lists these, and search looks through them.
+ * The sections the page has for this response, in page order: Plan limits only when a provider is enabled, Machines
+ * only when the board has machines set up (and so not while the stats load). The rail lists these, and search looks
+ * through them.
  */
 export function visibleStatsSections(
   data: Pick<StatsResponse, "machines"> | null | undefined,
+  { planLimits = false }: StatsNavExtras = {},
 ): ReadonlyArray<StatsSection> {
-  return STATS_SECTIONS.filter((section) => section.id !== "stats.machines" || (data?.machines.length ?? 0) > 0);
+  return STATS_SECTIONS.filter((section) => {
+    if (section.id === "stats.limits") return planLimits;
+    return section.id !== "stats.machines" || (data?.machines.length ?? 0) > 0;
+  });
 }
 
 /** Whether the page draws its charts for this response: not while loading, and not when nothing happened. */
@@ -175,10 +187,11 @@ function labelRank(label: string, word: string): number | null {
 export function searchStatsNav(
   data: Pick<StatsResponse, "series" | "machines"> | null | undefined,
   query: string,
+  extras: StatsNavExtras = {},
 ): StatsSearchEntry[] {
   const words = normalize(query).split(" ").filter(Boolean);
   if (words.length === 0 || !hasStatsCharts(data)) return [];
-  const entries: StatsSearchEntry[] = visibleStatsSections(data).flatMap((section) => [
+  const entries: StatsSearchEntry[] = visibleStatsSections(data, extras).flatMap((section) => [
     { id: section.id, kind: "section" as const, label: section.label, location: "Section" },
     ...visibleStatsCards(section, data).map((card) => ({
       id: card.id,

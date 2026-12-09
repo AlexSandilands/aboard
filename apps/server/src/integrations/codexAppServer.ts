@@ -3,11 +3,11 @@ import { BRAND } from "@repo/contracts";
 import { spawnCli } from "./claudeCli.ts";
 import { killTree, liveGroups } from "./processTree.ts";
 
-// Asking Codex for its models over `codex app-server`, the JSON-RPC server Codex's own clients (and T3 Code) list
-// models with: one JSON message per line on stdin and stdout. The server answers `initialize`, then `model/list` page by
-// page, and doesn't exit on its own once it has, so the process is ended as soon as the last page is in, and on a
-// timeout. Checked on codex-cli 0.166.0, which exits at end of stdin before answering a request still queued, so stdin
-// stays open until the answers are in. See docs/features/agent-sessions.md.
+// Asking Codex over `codex app-server`, the JSON-RPC server Codex's own clients (and T3 Code) use: one JSON message per
+// line on stdin and stdout. The server answers `initialize`, then our requests one at a time (`model/list` page by page,
+// `account/rateLimits/read`), and doesn't exit on its own once it has, so the process is ended as soon as the last answer
+// is in, and on a timeout. Checked on codex-cli 0.166.0, which exits at end of stdin before answering a request still
+// queued, so stdin stays open until the answers are in. See docs/features/agent-sessions.md and plan-limits.md.
 
 /** The `result` of each `model/list` page, in order. */
 export type CodexModelPages = unknown[];
@@ -18,15 +18,65 @@ const MAX_PAGES = 20;
 /** How long `codex app-server` gets to exit after SIGTERM before it is killed. */
 const FORCE_KILL_MS = 2000;
 
+/** An error answer from the server: its JSON-RPC code says what kind (-32601: a method this Codex doesn't have). */
+export class CodexRpcError extends Error {
+  constructor(
+    readonly method: string,
+    readonly code: number | null,
+    readonly reason: string,
+  ) {
+    super(`Codex refused ${method}: ${reason}`);
+  }
+}
+
+interface AppServerOpts {
+  cwd: string;
+  timeoutMs: number;
+  env?: NodeJS.ProcessEnv;
+  args?: readonly string[];
+}
+
 /**
- * Runs `<exe> app-server`, sends `initialize` and `initialized`, then asks `model/list` (following `nextCursor`) and
- * returns every page's `result`. Rejects when the process can't start, exits early, answers an error or takes longer
- * than `timeoutMs`; the process is always ended.
+ * Runs `<exe> app-server`, asks `model/list` (following `nextCursor`) and returns every page's `result`. Rejects when
+ * the process can't start, exits early, answers an error or takes longer than `timeoutMs`; the process is always ended.
  */
-export function codexModelPages(
+export function codexModelPages(exe: string, opts: AppServerOpts): Promise<CodexModelPages> {
+  return codexAppServer(exe, opts, "list its models", { method: "model/list", params: {} }, (result, results) => {
+    const cursor = (result as { nextCursor?: unknown } | null)?.nextCursor;
+    return typeof cursor === "string" && cursor && results.length < MAX_PAGES
+      ? { method: "model/list", params: { cursor } }
+      : null;
+  });
+}
+
+/** `account/rateLimits/read`'s result: this login's rate limits. Rejects as codexModelPages does. */
+export async function codexRateLimits(exe: string, opts: AppServerOpts): Promise<unknown> {
+  const [result] = await codexAppServer(
+    exe,
+    opts,
+    "report its rate limits",
+    { method: "account/rateLimits/read", params: {} },
+    () => null,
+  );
+  return result;
+}
+
+interface AppServerRequest {
+  method: string;
+  params: Record<string, unknown>;
+}
+
+/**
+ * Sends `initialize` and `initialized`, then `first`, then whatever `next` asks after each answer, until it returns
+ * null; resolves with every answer's `result` in order. `doing` finishes the timeout's message ("Codex didn't …").
+ */
+function codexAppServer(
   exe: string,
-  opts: { cwd: string; timeoutMs: number; env?: NodeJS.ProcessEnv; args?: readonly string[] },
-): Promise<CodexModelPages> {
+  opts: AppServerOpts,
+  doing: string,
+  first: AppServerRequest,
+  next: (result: unknown, results: readonly unknown[]) => AppServerRequest | null,
+): Promise<unknown[]> {
   const args = [...(opts.args ?? []), "app-server"];
   return new Promise((resolve, reject) => {
     const { child, group } = spawnCli(exe, args, opts);
@@ -40,7 +90,7 @@ export function codexModelPages(
       if (group !== undefined) liveGroups.delete(group);
     });
 
-    const pages: CodexModelPages = [];
+    const results: unknown[] = [];
     let nextId = 1;
     let pending: { id: number; method: string } | null = null;
     let settled = false;
@@ -57,17 +107,17 @@ export function codexModelPages(
         forceKill.unref();
       }
       if (error) reject(error);
-      else resolve(pages);
+      else resolve(results);
     };
     const timer = setTimeout(
-      () => finish(new Error(`Codex didn't list its models within ${Math.round(opts.timeoutMs / 1000)} seconds`)),
+      () => finish(new Error(`Codex didn't ${doing} within ${Math.round(opts.timeoutMs / 1000)} seconds`)),
       opts.timeoutMs,
     );
     const send = (message: Record<string, unknown>) => {
       if (!child.stdin.writable) return;
       child.stdin.write(`${JSON.stringify(message)}\n`);
     };
-    const request = (method: string, params: Record<string, unknown>) => {
+    const request = ({ method, params }: AppServerRequest) => {
       pending = { id: nextId++, method };
       send({ id: pending.id, method, params });
     };
@@ -78,18 +128,24 @@ export function codexModelPages(
       const { method } = pending;
       pending = null;
       if (message.error) {
-        const reason = (message.error as { message?: unknown }).message;
-        finish(new Error(`Codex refused ${method}: ${typeof reason === "string" ? reason : "no reason given"}`));
+        const { message: reason, code } = message.error as { message?: unknown; code?: unknown };
+        finish(
+          new CodexRpcError(
+            method,
+            typeof code === "number" ? code : null,
+            typeof reason === "string" ? reason : "no reason given",
+          ),
+        );
         return;
       }
       if (method === "initialize") {
         send({ method: "initialized" });
-        request("model/list", {});
+        request(first);
         return;
       }
-      pages.push(message.result);
-      const cursor = (message.result as { nextCursor?: unknown } | null)?.nextCursor;
-      if (typeof cursor === "string" && cursor && pages.length < MAX_PAGES) request("model/list", { cursor });
+      results.push(message.result);
+      const then = next(message.result, results);
+      if (then) request(then);
       else finish(null);
     };
 
@@ -116,6 +172,9 @@ export function codexModelPages(
     // A closed pipe after the process ended is reported by close.
     child.stdin.on("error", () => {});
 
-    request("initialize", { clientInfo: { name: BRAND.id, title: BRAND.name, version: BRAND.version } });
+    request({
+      method: "initialize",
+      params: { clientInfo: { name: BRAND.id, title: BRAND.name, version: BRAND.version } },
+    });
   });
 }

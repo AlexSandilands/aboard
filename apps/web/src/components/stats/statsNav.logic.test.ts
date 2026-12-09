@@ -28,6 +28,7 @@ describe("STATS_SECTIONS", () => {
 
   it("puts the sections in the page's order, with no Breakdowns section", () => {
     expect(STATS_SECTIONS.map((section) => section.label)).toEqual([
+      "Plan limits",
       "Throughput",
       "Tokens & cost",
       "Models",
@@ -136,5 +137,22 @@ describe("Machines", () => {
     expect(ids(data)).toContain("stats.machines");
     expect(visibleStatsCards(statsSection("stats.machines"), data).map((c) => c.id)).toEqual(["stats.machines.where"]);
     expect(searchStatsNav(data, "machines")[0]?.id).toBe("stats.machines");
+  });
+});
+
+describe("Plan limits", () => {
+  const data = response({ tasks_completed: series(1) });
+  const ids = (extras?: { planLimits?: boolean }) => visibleStatsSections(data, extras).map((s) => s.id);
+
+  it("leads the page when a provider is enabled, and is left out otherwise", () => {
+    expect(ids({ planLimits: true })[0]).toBe("stats.limits");
+    expect(ids()).not.toContain("stats.limits");
+    expect(searchStatsNav(data, "limits")).toEqual([]);
+    expect(searchStatsNav(data, "limits", { planLimits: true })[0]?.id).toBe("stats.limits");
+  });
+
+  it("is a section of its own, with no cards", () => {
+    expect(statsSectionOf("stats.limits")?.label).toBe("Plan limits");
+    expect(visibleStatsCards(statsSection("stats.limits"), data)).toEqual([]);
   });
 });

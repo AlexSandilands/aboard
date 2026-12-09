@@ -26,6 +26,7 @@ import type {
   SocialFeed,
   StatsPeriod,
   StatsResponse,
+  ProviderLimitsResponse,
   SessionLaunchOptions,
   MoveCheck,
   T3LaunchOptions,
@@ -38,7 +39,7 @@ import type {
   TaskTemplate,
   ProvidersStatus,
 } from "@repo/contracts";
-import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import { taskActiveRun } from "~/components/autopilot/autopilot.logic";
 import { projectHasOrchestrateWork } from "~/components/autopilot/orchestrate.logic";
@@ -65,6 +66,8 @@ export const queryKeys = {
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,
   stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
+  /** Keyed by the providers read, so switching one on or off reads again. */
+  providerLimits: (providers: ReadonlyArray<AgentHarness>) => ["providerLimits", providers.join(",")] as const,
   t3Projects: ["t3Projects"] as const,
   iconCandidates: (projectId: string) => ["iconCandidates", projectId] as const,
   fsBrowse: (path: string) => ["fsBrowse", path] as const,
@@ -874,5 +877,30 @@ export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) 
     retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
     // Keeps the old charts up (dimmed by the page) while another period or project loads.
     placeholderData: (previous) => previous,
+  });
+}
+
+/**
+ * Every enabled provider's plan limits (docs/features/plan-limits.md), read each time the Stats page opens. The server
+ * keeps each read for five minutes, so opening the page again is cheap; nothing polls in the background.
+ */
+export function useProviderLimits(providers: ReadonlyArray<AgentHarness>) {
+  return useQuery({
+    queryKey: queryKeys.providerLimits(providers),
+    queryFn: ({ signal }) => api<ProviderLimitsResponse>("/api/provider-limits", { signal }),
+    enabled: providers.length > 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+/** Refresh: reads every provider's CLI again (at most once a minute; the answer's `refreshAfter` says when next). */
+export function useRefreshProviderLimits(providers: ReadonlyArray<AgentHarness>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<ProviderLimitsResponse>("/api/provider-limits?refresh=1"),
+    // Nothing on the board changes, so no event carries the answer: it goes into the cache here.
+    onSuccess: (data) => queryClient.setQueryData(queryKeys.providerLimits(providers), data),
   });
 }

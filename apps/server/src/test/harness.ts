@@ -21,6 +21,7 @@ const NO_PROCESSES: IntegrationOverrides = {
   listMcpServers: () => Promise.resolve([]),
   listUserMcpServers: () => Promise.resolve(null),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
+  providerLimitProbes: { resolve: () => null },
 };
 
 /** A runner's readiness check that ran and found nothing it could tell: every item unknown. */
