@@ -172,8 +172,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
                 totalCount: pr.commitCount ?? messages.length,
                 nodes: messages.map((m) => ({
                   commit: {
-                    messageHeadline: m.headline,
-                    messageBody: m.body ?? "",
+                    message: m.body ? `${m.headline}\n\n${m.body}` : m.headline,
                     parents: { totalCount: m.merge ? 2 : 1 },
                   },
                 })),

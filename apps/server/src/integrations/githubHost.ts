@@ -123,7 +123,7 @@ const MERGE_TARGET_QUERY = `query PullRequestMergeTarget($owner: String!, $name:
       id state headRefOid baseRefName mergeStateStatus title number
       commits(last: ${SQUASH_COMMITS}) {
         totalCount
-        nodes { commit { messageHeadline messageBody parents { totalCount } } }
+        nodes { commit { message parents { totalCount } } }
       }
     }
   }
@@ -148,8 +148,7 @@ const MergeTargetData = z.object({
           z
             .object({
               commit: z.object({
-                messageHeadline: z.string(),
-                messageBody: z.string(),
+                message: z.string(),
                 parents: z.object({ totalCount: z.number() }),
               }),
             })
@@ -161,19 +160,23 @@ const MergeTargetData = z.object({
 });
 type MergeTargetPr = z.infer<typeof MergeTargetData>["repository"]["pullRequest"];
 
-/** The message a squash of the PR writes, from the commits the merge read gave. */
+/**
+ * The message a squash of the PR writes, from the commits the merge read gave. It splits each commit's full `message`
+ * itself: GitHub's `messageHeadline` cuts a long subject with "…" and moves the rest to `messageBody`.
+ */
 const squashMessageOf = (pr: MergeTargetPr): CommitMessage => {
-  const commits = pr.commits.nodes.flatMap((node) =>
-    node
-      ? [
-          {
-            headline: node.commit.messageHeadline,
-            body: node.commit.messageBody,
-            isMerge: node.commit.parents.totalCount > 1,
-          },
-        ]
-      : [],
-  );
+  const commits = pr.commits.nodes.flatMap((node) => {
+    if (!node) return [];
+    const message = node.commit.message.replace(/\r\n/g, "\n");
+    const newline = message.indexOf("\n");
+    return [
+      {
+        headline: newline === -1 ? message : message.slice(0, newline),
+        body: newline === -1 ? "" : message.slice(newline + 1),
+        isMerge: node.commit.parents.totalCount > 1,
+      },
+    ];
+  });
   return squashCommitMessage({
     title: pr.title,
     number: pr.number,

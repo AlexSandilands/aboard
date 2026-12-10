@@ -657,6 +657,15 @@ describe("github merge into an epic's branch", () => {
     expect(gh.mutations.map((m) => m.input.commitBody)).toEqual([undefined, stackedMessage.commitBody]);
   });
 
+  it("keeps a long subject whole, which GitHub's own headline field would cut", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    const long = "feat(server): write the board's own commit message whenever it squash-merges a task PR";
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: [{ headline: long }, { headline: "b" }] }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input.commitBody).toBe(`- ${long}\n- b`);
+  });
+
   it("leaves the body out past the commits it read, keeping their trailers", async () => {
     const { gh, github } = setup([link()]);
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
