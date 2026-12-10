@@ -5,6 +5,7 @@ import {
   type CreateTemplateInput,
   type CustomHandoff,
   type MergeMethod,
+  type SessionPermissions,
   type TaskResolution,
   type TaskStatus,
   type TaskSummary,
@@ -571,6 +572,25 @@ export const useMergeMethods = create<MergeMethodState>()(
       remember: (repoKey, method) => set((s) => ({ lastByRepo: { ...s.lastByRepo, [repoKey]: method } })),
     }),
     { name: storageKey("merge-methods") },
+  ),
+);
+
+/**
+ * The permissions last picked per CLI in a session launch dialog, offered first next time. Read through
+ * `rememberedPermissions`, which falls back to the CLI's own settings for anything unknown.
+ */
+interface SessionPermissionsState {
+  byHarness: Partial<Record<AgentHarness, SessionPermissions>>;
+  remember: (harness: AgentHarness, permissions: SessionPermissions) => void;
+}
+
+export const useSessionPermissions = create<SessionPermissionsState>()(
+  persist(
+    (set) => ({
+      byHarness: {},
+      remember: (harness, permissions) => set((s) => ({ byHarness: { ...s.byHarness, [harness]: permissions } })),
+    }),
+    { name: storageKey("session-permissions") },
   ),
 );
 

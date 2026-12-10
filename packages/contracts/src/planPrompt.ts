@@ -7,7 +7,7 @@ import type { PlanSkillRef } from "./reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
 import { CliEffort } from "./modelTiers.ts";
-import { CliModel } from "./sessionLaunch.ts";
+import { CliModel, SessionPermissions } from "./sessionLaunch.ts";
 import { StartT3ThreadInput } from "./t3Launch.ts";
 
 /**
@@ -213,6 +213,8 @@ export const StartPlanningSessionInput = z.object({
   model: CliModel.nullable(),
   /** `--effort` / `--reasoning-effort`; null or absent runs the CLI's own default. */
   effort: CliEffort.nullable().optional(),
+  /** Absent runs the CLI on its user's own settings. */
+  permissions: SessionPermissions.optional(),
   taskIds: PlanTaskIds,
 });
 export type StartPlanningSessionInput = z.infer<typeof StartPlanningSessionInput>;

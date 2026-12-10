@@ -51,8 +51,10 @@ import { announceSession } from "./announceSession";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { ComposerControl } from "./T3LaunchPickers";
+import { BypassCheckoutHint, SessionPermissionsPicker, usePickedPermissions } from "./SessionPermissionsPicker";
 import {
   branchRows,
+  bypassInCheckout,
   emptySessionPickState,
   harnessLabel,
   modelError,
@@ -274,6 +276,7 @@ function Composer({
   const handoffPickedModel =
     !handoffChoice || handoffChoice === "inherit" ? null : "tier" in handoffChoice ? "tier" : "model";
   const images = useLaunchImages();
+  const [permissions, setPermissions] = usePickedPermissions(harness);
   const cli = options?.clis.find((c) => c.harness === harness);
   // Codex can't be given a session id: the board can't link it, and its prompt asks it to link itself.
   const selfLinks = !AGENT_HARNESSES[harness].presetSessionId;
@@ -360,6 +363,7 @@ function Composer({
         // A model that takes no effort gets none, whatever was picked for the one before it.
         effort: levels.length > 0 ? ready.effort : null,
         workspace,
+        permissions,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
       },
       {
@@ -431,6 +435,7 @@ function Composer({
               <span>Plan with me</span>
             </ComposerControl>
           )}
+          <SessionPermissionsPicker value={permissions} onChange={setPermissions} />
           <div className="ms-auto flex shrink-0 items-center gap-1.5">
             {/* The CLI on a machine couldn't open a path of this one's. */}
             {options?.machine ? null : <AddImageControl state={images} />}
@@ -491,6 +496,7 @@ function Composer({
           />
         )}
       </HandoffWhereStrip>
+      {bypassInCheckout(permissions, workspace) ? <BypassCheckoutHint /> : null}
       {failure && !options ? (
         <LaunchUnavailable
           message={failure.message}

@@ -210,6 +210,26 @@ describe("terminals for sessions on a machine", () => {
     expect(link?.kind === "agent_session" && link.ref.machine?.name).toBe("engine");
   });
 
+  it("carry the bypass flag into the tmux script on the machine, and leave it out by default", async () => {
+    const { board, task, spawned } = await withTerminal("checked\n");
+    const start = (extra: Record<string, unknown>) =>
+      board.request(`/api/tasks/${task.id}/sessions`, {
+        method: "POST",
+        json: {
+          harness: "claude-code",
+          mode: "work",
+          prompt: "Go",
+          model: null,
+          workspace: { mode: "current" },
+          ...extra,
+        },
+      });
+    expect((await start({})).status).toBe(201);
+    expect((await start({ permissions: "bypass" })).status).toBe(201);
+    expect(JSON.stringify(spawned[0])).not.toContain("--dangerously-skip-permissions");
+    expect(JSON.stringify(spawned[1])).toContain("--dangerously-skip-permissions");
+  });
+
   it("open a running session by attaching to its tmux session, and ask about one outside tmux", async () => {
     const { board, runner, task, spawned, sync, engine } = await (async () => {
       const t = await withTerminal("open\nchecked\n");
