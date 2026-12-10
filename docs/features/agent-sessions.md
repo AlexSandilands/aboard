@@ -375,7 +375,8 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   **Your CLI's settings** (`default`, no flag: the CLI asks as its user set it up) or **Bypass** (`bypass`, every
   command and edit runs without asking). Bypass is the CLI's own flag: `--dangerously-skip-permissions` for Claude
   Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--allow-all-tools` for Copilot CLI
-  (`bypassFlags`). Antigravity's flag rather than `--settings '{"toolPermission":"always-proceed"}'`, since quotes
+  (`bypassFlags`; it approves tools, but Copilot may still ask before a path outside the folder or a URL: `--allow-all`
+  / `--yolo` would cover those too, and wait until a Copilot version is checked). Antigravity's flag rather than `--settings '{"toolPermission":"always-proceed"}'`, since quotes
   don't survive Command Prompt or the machine's tmux script. The last pick for each CLI is remembered in the browser
   (`useSessionPermissions`, `storageKey("session-permissions")`), so a dialog opens on it; anything else opens on the
   CLI's own settings, so nothing changes for anyone who doesn't pick. Bypass tints the pill in the warning colour, and
