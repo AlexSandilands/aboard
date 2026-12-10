@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
@@ -65,6 +65,24 @@ describe("startServer", { timeout: 20_000 }, () => {
     await expect(fetch(`${server.url}/api/health`)).rejects.toThrow("fetch failed");
     // Idempotent: a second quit signal must not throw on the closed DB.
     await server.close();
+  });
+
+  it("sweeps the ACP run folders of dead processes at startup, and keeps a live process's", async () => {
+    const acpTempDir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-acp-`));
+    dirs.push(acpTempDir);
+    const stale = join(acpTempDir, `${BRAND.id}-acp-999999999-aB3dE9`);
+    const staleCwd = join(acpTempDir, `${BRAND.id}-acp-cwd-999999999-aB3dE9`);
+    const mine = join(acpTempDir, `${BRAND.id}-acp-${process.pid}-aB3dE9`);
+    const untagged = join(acpTempDir, `${BRAND.id}-acp-aB3dE9`);
+    for (const dir of [stale, staleCwd, mine, untagged]) mkdirSync(dir);
+
+    const server = await startServer(testConfig(), withoutProcesses({ acpTempDir }));
+    await server.close();
+
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(staleCwd)).toBe(false);
+    expect(existsSync(mine)).toBe(true);
+    expect(existsSync(untagged)).toBe(true);
   });
 
   it("reports the runner role in health", async () => {

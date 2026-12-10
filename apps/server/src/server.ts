@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { Server } from "node:http";
+import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -7,6 +8,8 @@ import type { Context } from "hono";
 import { createApp, type AppContext } from "./app.ts";
 import type { Config } from "./config.ts";
 import { createContext } from "./context.ts";
+import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
+import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createHostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
@@ -133,6 +136,10 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   // After an update, installed copies of the board skill catch up with the app. A hosted runner leaves that to the
   // board it runs in, which installs the same skills into the same folders.
   if (!runtime.hostedBy) ctx.services.skillSync.syncAll();
+  // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts. A hosted
+  // runner leaves it to the board it runs in, which shares its temp folder and its process id.
+  const acpTempDir = overrides?.acpTempDir === undefined ? tmpdir() : overrides.acpTempDir;
+  if (acpTempDir && !runtime.hostedBy) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
   if (runtime.pollers) ctx.integrations.start();
   ctx.integrations.resumeImports();
   // Not a poller: it is how a task a machine holds stays the board's, so it runs whether or not the pollers do.

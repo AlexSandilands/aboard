@@ -2476,11 +2476,19 @@ they can reopen ([Edits](#acp-edits)).
   (`mcp_<server>_<tool>`), where its extra instructions go, how model and effort are set, and how it reports an
   error in its reply. Only Antigravity's profile exists; there is no setting for a custom ACP agent.
 - **One process per run**, with two temp folders the driver removes after the process has exited: a `--gemini-dir`
-  (`<brand>-acp-*`) so none of the user's MCP servers, settings or conversations load (the login still works), and
-  an empty workspace (`<brand>-acp-cwd-*`) as the session's `cwd`, so a checkout's own `.agents/hooks.json` never
+  (`<brand>-acp-<pid>-*`) so none of the user's MCP servers, settings or conversations load (the login still works), and
+  an empty workspace (`<brand>-acp-cwd-<pid>-*`) as the session's `cwd`, so a checkout's own `.agents/hooks.json` never
   runs (an edit's differ: [Edits](#acp-edits)). The checkout is reached by absolute path. The profile writes `{"toolPermission": "strict", "agentMode": ""}`
   to `antigravity-cli/settings.json` (every file, shell and MCP call asks first) and a `PreToolUse` hook to
   `config/hooks.json` ([The permission policy](#the-permission-policy)).
+- **Folders a restart left behind.** A board that restarts mid-run never reaches the `finally` that removes them, so
+  the names carry the id of the process that made them (`<pid>`), and at startup, before any run starts,
+  `sweepStaleAcpDirs` (`acp/driver.ts`, called from `startServer`) removes the ones whose process is gone. That also
+  clears a sandbox that was killed rather than stopped. Folders of a live process (another board, a sandbox, this
+  one) are kept, as are older ones without an id and anything that isn't a folder at the top level; links inside a
+  `--gemini-dir` are removed without being followed into the user's own `~/.gemini`. A hosted runner leaves the
+  sweep to the board it runs in. Tests pass `acpTempDir: null` (`withoutProcesses()`) so a server starting in a test
+  never scans the real temp folder.
 - **The session.** `initialize`, then `session/new` with the run's `/mcp/run` server (`{type: "http", name, url,
   headers: [Authorization: Bearer <token>]}`; never in argv or the environment) and the driver's instructions in
   `_meta.antigravity.systemPrompt.append` (`acpInstructions`): where the checkout is, the extra folders, the folder
