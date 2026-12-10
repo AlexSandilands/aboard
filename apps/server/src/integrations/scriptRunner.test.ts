@@ -1,9 +1,9 @@
 import { brandEnv } from "@repo/contracts";
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
 import { STDOUT_MAX } from "./captureProcess.ts";
 import {
   asciiJson,
@@ -107,10 +107,9 @@ describe("runScript with node", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
   it("ends the programs a timed-out script started", async () => {
     const dir = tempDir();
-    const marker = join(dir, "grandchild.txt");
     const started = join(dir, "started.txt");
-    // It says it started, so a slow Node start-up fails the test rather than passing it without a grandchild.
-    const grandchild = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(started)}, "up"); setTimeout(() => fs.writeFileSync(${JSON.stringify(marker)}, "alive"), 6000)`;
+    // It writes its pid once up, so a slow Node start-up fails the test rather than passing it without a grandchild.
+    const grandchild = `require("node:fs").writeFileSync(${JSON.stringify(started)}, String(process.pid)); setTimeout(() => {}, 60000)`;
     const result = await run({
       language: "node",
       timeoutMs: 3_000,
@@ -122,8 +121,17 @@ describe("runScript with node", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
     expect(result.timedOut).toBe(true);
     expect(existsSync(started)).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 7_000));
-    expect(existsSync(marker)).toBe(false);
+    const pid = Number(readFileSync(started, "utf8"));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // Gone as soon as the tree is killed, rather than waiting out a fixed sleep to see whether it wrote a file.
+    await vi.waitFor(() => expect(alive()).toBe(false), PROCESS_WAIT);
   }, 30_000);
 
   it("removes its temp folder, whether the script succeeds or fails", async () => {

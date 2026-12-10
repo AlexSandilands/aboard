@@ -87,6 +87,8 @@ export interface ReadinessOptions {
   /** The providers added and on in this machine's settings (the board's, as last sent). */
   enabledProviders: () => readonly ProviderId[];
   now?: () => number;
+  /** How long the check script and the sudo check may run; a test of a hung shell shortens them. */
+  timeouts?: { checkMs: number; sudoMs: number };
 }
 
 /**
@@ -171,6 +173,7 @@ export function createReadinessDetector(
   overrides: Partial<ReadinessProbes> = {},
 ): ReadinessDetector {
   const now = options.now ?? Date.now;
+  const { checkMs, sudoMs } = options.timeouts ?? { checkMs: CHECK_TIMEOUT_MS, sudoMs: SUDO_TIMEOUT_MS };
   const env = overrides.env ?? process.env;
   const shell = overrides.shell ?? userShell(env);
   const probes: ReadinessProbes = {
@@ -185,7 +188,7 @@ export function createReadinessDetector(
   const sudoCheck = (): Promise<MachineSudo | null> => {
     if (probes.platform === "win32") return Promise.resolve(null);
     const value = probes
-      .run(SUDO_CHECK_SCRIPT, SUDO_TIMEOUT_MS)
+      .run(SUDO_CHECK_SCRIPT, sudoMs)
       .then((result) => parseSudoCheck(result.stdout))
       .catch(() => null);
     sudoCached = { at: now(), value };
@@ -218,7 +221,7 @@ export function createReadinessDetector(
       };
     }
     const script = machineCheckScript({ clis: clis.map((h) => ({ id: h, exe: AGENT_HARNESSES[h].cli })) });
-    const checking = probes.run(script, CHECK_TIMEOUT_MS);
+    const checking = probes.run(script, checkMs);
     // Alongside the check, so a hung one doesn't hold it up.
     const sudoFound = sudo();
     const result = await checking;
