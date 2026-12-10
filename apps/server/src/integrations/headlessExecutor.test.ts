@@ -16,7 +16,7 @@ import { createAutopilotRunner } from "../autopilot/runner.ts";
 import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
 import { z } from "zod";
 import {
   agentArgs,
@@ -829,7 +829,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       const view = (await (await h.request(`/api/projects/${project.id}/checklist`)).json()) as ProjectChecklistView;
       expect(view.generation.state).toBe("idle");
       expect(view.checklist?.checks).toHaveLength(1);
-    });
+    }, PROCESS_WAIT);
     expect(called).toEqual(["ask", "checklist"]);
   });
 

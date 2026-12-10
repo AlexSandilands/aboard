@@ -23,7 +23,7 @@ import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
@@ -1335,7 +1335,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           ),
         );
         for (const threadId of ["thread-1", "thread-2", "thread-3"]) {
-          await vi.waitFor(() => expect(launched.at(-1)).toBe(threadId));
+          await vi.waitFor(() => expect(launched.at(-1)).toBe(threadId), PROCESS_WAIT);
           // Long enough for the others to launch too, were they not waiting their turn.
           await new Promise((resolve) => setTimeout(resolve, 300));
           expect(launched.at(-1)).toBe(threadId);
@@ -1367,7 +1367,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           return { ...out, link };
         };
         // The first launch is in and holding its repository's gate.
-        await vi.waitFor(() => expect(h.services.links.listByKind("t3_thread")).toHaveLength(1));
+        await vi.waitFor(() => expect(h.services.links.listByKind("t3_thread")).toHaveLength(1), PROCESS_WAIT);
         const second = await runner.start({
           run: { ...run, id: randomUUID(), taskId: task.id },
           prompt: "Do it",

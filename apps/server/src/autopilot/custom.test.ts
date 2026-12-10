@@ -6,7 +6,7 @@ import {
   type PlanInput,
   type PrSnapshot,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunGit } from "../integrations/backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import type { ShellRequest, ShellResult } from "../integrations/shellCommand.ts";
@@ -19,6 +19,15 @@ const HOUR = 3_600_000;
 
 /** Lets the clock move on, so stamps taken before and after differ. */
 const tick = () => new Promise((r) => setTimeout(r, 5));
+
+/**
+ * Starts the clock 30s into a five-minute slot and lets it run on from there, so a schedule test can't straddle a
+ * slot boundary and see its trigger fire twice (CI 554).
+ */
+function pinClockInSlot() {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(Date.UTC(2026, 9, 17, 12, 0, 30));
+}
 
 const engines: AutopilotEngine[] = [];
 afterEach(() => {
@@ -263,6 +272,7 @@ describe("custom automations: triggers", () => {
   });
 
   describe("an agent on a schedule", () => {
+    beforeEach(pinClockInSlot);
     const minutes = (everyMinutes: number) => ({
       kind: "schedule" as const,
       schedule: { kind: "minutes" as const, everyMinutes },
@@ -1404,6 +1414,7 @@ describe("custom automations: REST", () => {
 });
 
 describe("custom automations: an agent with a check script", () => {
+  beforeEach(pinClockInSlot);
   const minutes = { kind: "schedule" as const, schedule: { kind: "minutes" as const, everyMinutes: 5 } };
   const SLOT = 5 * 60_000;
   const check = { language: "node" as const, body: "print items", timeoutSeconds: 30 };

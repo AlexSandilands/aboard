@@ -11,6 +11,7 @@ import { startServer, type RunningServer } from "./server.ts";
 import type { Services } from "./services/types.ts";
 import { harnessHomesFrom } from "./services/skillSync.ts";
 import { withoutProcesses } from "./test/harness.ts";
+import { DISK_TEST_TIMEOUT } from "./test/timeouts.ts";
 
 // A board that also runs tasks for another board (docs/features/remote-machines.md#a-board-that-is-also-a-runner),
 // with real servers: board A hosts the runner, board B pairs with it and hands it a task.
@@ -124,7 +125,7 @@ async function pairedBoards() {
   return { a, b, machineId: machine.id, runnerUrl: status.url! };
 }
 
-describe("a board that also runs tasks for another board", { timeout: 30_000 }, () => {
+describe("a board that also runs tasks for another board", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("is off by default, and starts and stops its runner with the setting", async () => {
     const a = await startBoard();
     expect(await json<HostedRunnerStatus>(fetch(`${a.url}/api/runner`))).toMatchObject({
