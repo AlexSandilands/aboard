@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeJobs, createLoopMonitor, requestLabel, track } from "./loopMonitor.ts";
+import { activeJobs, createLoopMonitor, type LoopMonitor, requestLabel, track } from "./loopMonitor.ts";
 
 describe("loop monitor", () => {
   let clock = 0;
   const warn = vi.fn<(line: string) => void>();
-  const monitor = () => createLoopMonitor({ log: { warn }, now: () => clock });
+  const monitors: LoopMonitor[] = [];
+  const monitor = () => {
+    const m = createLoopMonitor({ log: { warn }, now: () => clock });
+    monitors.push(m);
+    return m;
+  };
   /** One tick of the drift timer, which came `late` ms after it was due. */
   const tick = (late = 0) => {
     clock += 100 + late;
@@ -16,7 +21,11 @@ describe("loop monitor", () => {
     clock = 0;
     warn.mockClear();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    // There is one monitor per process, so one a failed test left running would keep the next tests' from starting.
+    for (const m of monitors.splice(0)) m.stop();
+    vi.useRealTimers();
+  });
 
   it("logs a stall with the jobs that ran during it, a synchronous one already finished included", () => {
     const m = monitor();

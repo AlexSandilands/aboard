@@ -913,6 +913,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       autopilotSync.stop();
       projectChecks.stop();
       runnerHost.updater.stop();
+      // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
+      bridge.wake();
     },
     t3ThreadUsage: (threadId) => t3.threadUsage(threadId),
     sessionTranscript: (taskId, input) => transcripts.read(taskId, input),
