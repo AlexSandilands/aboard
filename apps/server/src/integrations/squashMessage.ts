@@ -40,7 +40,7 @@ interface Trailer {
  * every line of it is a trailer or a continuation of one (a line starting with whitespace).
  */
 function splitTrailers(body: string): { text: string; trailers: Trailer[] } {
-  const trimmed = body.replace(/\r\n/g, "\n").trimEnd();
+  const trimmed = body.replace(/\r\n/g, "\n").trim();
   const cut = trimmed.lastIndexOf("\n\n");
   const last = cut === -1 ? trimmed : trimmed.slice(cut + 2);
   const lines = last.split("\n");

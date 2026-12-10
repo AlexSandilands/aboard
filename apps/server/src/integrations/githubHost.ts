@@ -172,7 +172,8 @@ const squashMessageOf = (pr: MergeTargetPr): CommitMessage => {
     return [
       {
         headline: newline === -1 ? message : message.slice(0, newline),
-        body: newline === -1 ? "" : message.slice(newline + 1),
+        // The blank line after the subject isn't part of the body.
+        body: newline === -1 ? "" : message.slice(newline + 1).replace(/^\s*\n/, ""),
         isMerge: node.commit.parents.totalCount > 1,
       },
     ];

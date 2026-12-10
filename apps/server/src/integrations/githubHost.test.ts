@@ -666,6 +666,19 @@ describe("github merge into an epic's branch", () => {
     expect(gh.mutations[0]!.input.commitBody).toBe(`- ${long}\n- b`);
   });
 
+  it("keeps every commit's trailers when each body is only trailers", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    const other = "Co-Authored-By: Other <o@example.com>";
+    const messages = [
+      { headline: "a", body: CLAUDE },
+      { headline: "b", body: other },
+    ];
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input.commitBody).toBe(`- a\n- b\n\n${CLAUDE}\n${other}`);
+  });
+
   it("leaves the body out past the commits it read, keeping their trailers", async () => {
     const { gh, github } = setup([link()]);
     gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });

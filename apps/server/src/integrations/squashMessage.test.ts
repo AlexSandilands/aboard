@@ -69,6 +69,13 @@ describe("squashCommitMessage", () => {
     );
   });
 
+  it("reads trailers from a body that is only trailers, blank lines around it or not", () => {
+    const message = squashCommitMessage(
+      source([commit("a", `\n${CLAUDE}\n`), commit("b", "\n\nCo-Authored-By: Other <o@example.com>")]),
+    );
+    expect(message.body).toBe(`- a\n- b\n\n${CLAUDE}\nCo-Authored-By: Other <o@example.com>`);
+  });
+
   it("keeps a trailer's continuation lines with it", () => {
     const body = "Why.\n\nReviewed-by: A\n  and B\nRefs: #4";
     expect(squashCommitMessage(source([commit("x", body)])).body).toBe(body);
