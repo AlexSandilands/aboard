@@ -21,6 +21,42 @@ export const CliModel = z
   .max(100)
   .regex(/^[\w.:@/[\]-]+$/, "letters, digits and . : @ / [ ] - only");
 
+/**
+ * How much a new session may do without asking: `default` passes no flag, so the CLI follows its user's own settings;
+ * `bypass` skips every approval prompt (each CLI's own "dangerously" flag). One meaning on every CLI, so no provider is
+ * left out (ADR 0022).
+ */
+export const SessionPermissions = z.enum(["default", "bypass"]);
+export type SessionPermissions = z.infer<typeof SessionPermissions>;
+
+export const SESSION_PERMISSION_MODES: ReadonlyArray<{
+  value: SessionPermissions;
+  label: string;
+  description: string;
+}> = [
+  { value: "default", label: "Your CLI's settings", description: "Ask as the CLI is set up to: no flag is passed." },
+  { value: "bypass", label: "Bypass", description: "Run every command and edit without asking." },
+];
+
+/**
+ * The flags that skip a CLI's approval prompts. Antigravity's flag rather than `--settings` with JSON: quotes don't
+ * survive Command Prompt and the machine's tmux script.
+ */
+export function bypassFlags(harness: AgentHarness): string[] {
+  switch (harness) {
+    case "claude-code":
+      return ["--dangerously-skip-permissions"];
+    case "codex":
+      return ["--dangerously-bypass-approvals-and-sandbox"];
+    case "copilot-cli":
+      return ["--allow-all-tools"];
+    case "antigravity":
+      return ["--dangerously-skip-permissions"];
+    default:
+      return assertNever(harness, "harness");
+  }
+}
+
 /** Whether the board can start a harness's CLI here: the configured path, else the CLI on PATH. */
 export const AgentCliStatus = z.object({
   harness: AgentHarness,
@@ -113,6 +149,8 @@ export const StartSessionInput = z.object({
   /** `--effort`, `--reasoning-effort` or Codex's `model_reasoning_effort`; null or absent runs the CLI's own default. */
   effort: CliEffort.nullable().optional(),
   workspace: SessionWorkspace,
+  /** Absent runs the CLI on its user's own settings, as before this was asked. */
+  permissions: SessionPermissions.optional(),
   /** Names the session instead of the mode's label: a custom hand-off's name, e.g. "Sandbox check on #164". */
   label: z.string().trim().min(1).max(120).optional(),
   /**
@@ -170,7 +208,7 @@ export const sessionLabel = (mode: StartSessionInput["mode"], taskNumber: number
 
 /**
  * The CLI's argv for a new session: its model and effort, its id, a name to find it by, and the first prompt as one
- * argument.
+ * argument. Bypass adds the CLI's flag that skips approval prompts (`bypassFlags`).
  * Copilot CLI takes the prompt with `-i` (interactive), Antigravity fused to `-i=`; Claude Code and Codex as their
  * positional argument, after `--`.
  * Codex takes neither a session id nor a name (it picks its own id, and the session links itself), and its effort is
@@ -182,13 +220,18 @@ export function newSessionArgv(input: {
   sessionId: string | null;
   model: string | null;
   effort?: CliEffort | null;
+  /** Absent is `default`: no flag. */
+  permissions?: SessionPermissions;
   name: string;
   prompt: string;
 }): string[] {
   // An effort the CLI doesn't take is left off rather than failing the session at once.
   const effort = cliEffortFor(input.harness, input.effort);
   const info = AGENT_HARNESSES[input.harness];
-  const model = input.model ? ["--model", input.model] : [];
+  const model = [
+    ...(input.model ? ["--model", input.model] : []),
+    ...(input.permissions === "bypass" ? bypassFlags(input.harness) : []),
+  ];
   const sessionId = (): string => {
     if (!input.sessionId) throw new Error(`${info.label} needs a session id`);
     return input.sessionId;

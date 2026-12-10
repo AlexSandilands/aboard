@@ -59,7 +59,7 @@ export function ComposerStrip({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-const Chevron = () => <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />;
+export const Chevron = () => <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />;
 
 export function ProviderIcon({ driver, className }: { driver: string; className?: string }) {
   if (driver === "claudeAgent") return <ClaudeAI aria-hidden className={cn("size-4", className)} />;

@@ -1,7 +1,9 @@
 import type { SessionLaunchOptions } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  bypassInCheckout,
   emptySessionPickState,
+  rememberedPermissions,
   initialModel,
   initialWhere,
   modelError,
@@ -217,5 +219,23 @@ describe("a custom hand-off's workspace in the session dialog", () => {
     expect(presetWhere({ isRepo: false, defaultBaseRef: null, branches: [] }, "task_worktree")).toEqual({
       mode: "current",
     });
+  });
+});
+
+describe("session permissions", () => {
+  it("opens each CLI on its last pick, else its own settings", () => {
+    const byHarness = { "claude-code": "bypass", codex: "default", antigravity: "auto" };
+    expect(rememberedPermissions(byHarness, "claude-code")).toBe("bypass");
+    expect(rememberedPermissions(byHarness, "codex")).toBe("default");
+    expect(rememberedPermissions(byHarness, "copilot-cli")).toBe("default");
+    // A mode this version doesn't know.
+    expect(rememberedPermissions(byHarness, "antigravity")).toBe("default");
+  });
+
+  it("warns only about bypass in the project's checkout", () => {
+    expect(bypassInCheckout("bypass", { mode: "current" })).toBe(true);
+    expect(bypassInCheckout("bypass", { mode: "new_worktree", baseRef: "main" })).toBe(false);
+    expect(bypassInCheckout("default", { mode: "current" })).toBe(false);
+    expect(bypassInCheckout("bypass", null)).toBe(false);
   });
 });

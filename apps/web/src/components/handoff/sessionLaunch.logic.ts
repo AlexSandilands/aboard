@@ -1,6 +1,7 @@
 import {
   AGENT_HARNESSES,
   CliModel,
+  SessionPermissions,
   taskNumberList,
   type AgentHarness,
   type CliEffort,
@@ -245,3 +246,19 @@ export function whereBranchLabel(where: SessionWhere): string {
 /** The picked branch, to mark in the picker. */
 export const whereBranch = (where: SessionWhere): string | null =>
   where.mode === "existing_worktree" ? where.branch : where.mode === "new_worktree" ? where.baseRef : null;
+
+/**
+ * The permissions a CLI's dialog opens on: the last one picked for it, else its own settings. What was stored may be
+ * from a later version (a mode since removed), so it is checked.
+ */
+export function rememberedPermissions(
+  byHarness: Partial<Record<AgentHarness, unknown>>,
+  harness: AgentHarness,
+): SessionPermissions {
+  const parsed = SessionPermissions.safeParse(byHarness[harness]);
+  return parsed.success ? parsed.data : "default";
+}
+
+/** Whether to warn that a bypassing session runs in the project's own checkout, with nothing between it and the work there. */
+export const bypassInCheckout = (permissions: SessionPermissions, workspace: SessionWorkspace | null): boolean =>
+  permissions === "bypass" && workspace?.mode === "current";

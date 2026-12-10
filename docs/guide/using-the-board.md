@@ -236,7 +236,8 @@ says to open its pull request against it, and the T3 dialog opens on a new workt
 When Claude Code, Codex or Antigravity is installed and added in **Settings → Agents → Providers** (on your PATH, or at the path
 set there), **New Claude Code session…**, **New Codex session…** and **New Antigravity session…** open the CLI in a
 terminal with the task's prompt already typed in. The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
-suggested tier, set in **Settings → Agents → Models**) and choose where it runs: a new git worktree
+suggested tier, set in **Settings → Agents → Models**), choose whether the CLI asks before it acts (**Your CLI's
+settings**, the default) or runs everything without asking (**Bypass**, remembered for each CLI) and choose where it runs: a new git worktree
 from a branch you pick (the default), the task's own worktree, or the project's own folder. The board links the session to the task straight
 away; a Codex or Antigravity session links itself once it starts, since those CLIs pick their own session id. On Windows Terminal, a task's sessions open as tabs of one window named after the task, and
 opening a session that is still running brings that window back to the front. On Windows a prompt with a `%` in it,

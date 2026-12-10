@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { type AgentHarness, LAUNCHABLE_HARNESSES } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { EMPTY_MODEL_TIERS, ModelTiers } from "./modelTiers.ts";
-import { CliModel, isTaskWindowName, newSessionArgv, sessionLabel, taskWindowName } from "./sessionLaunch.ts";
+import {
+  bypassFlags,
+  CliModel,
+  isTaskWindowName,
+  newSessionArgv,
+  sessionLabel,
+  taskWindowName,
+} from "./sessionLaunch.ts";
 import { profileCliEffort, profileCliModel, tierProfile } from "./modelProfiles.ts";
 
 const tierCliModel = (tiers: ModelTiers, tier: "light" | "deep", harness: AgentHarness) =>
@@ -141,6 +148,67 @@ describe("new session argv", () => {
     expect(
       newSessionArgv({ harness: "claude-code", sessionId: ID, model: null, effort: null, name: "n", prompt: "p" }),
     ).not.toContain("--effort");
+  });
+
+  it("adds each CLI's bypass flag before the prompt only for bypass", () => {
+    expect(
+      newSessionArgv({
+        harness: "claude-code",
+        sessionId: ID,
+        model: "opus",
+        permissions: "bypass",
+        name: "n",
+        prompt: "Go",
+      }),
+    ).toEqual([
+      "claude",
+      "--model",
+      "opus",
+      "--dangerously-skip-permissions",
+      "--session-id",
+      ID,
+      "--name",
+      "n",
+      "--",
+      "Go",
+    ]);
+    expect(
+      newSessionArgv({
+        harness: "codex",
+        sessionId: null,
+        model: null,
+        permissions: "bypass",
+        name: "n",
+        prompt: "Go",
+      }),
+    ).toEqual(["codex", "--dangerously-bypass-approvals-and-sandbox", "--", "Go"]);
+    expect(
+      newSessionArgv({
+        harness: "copilot-cli",
+        sessionId: ID,
+        model: null,
+        permissions: "bypass",
+        name: "n",
+        prompt: "p",
+      }),
+    ).toContain("--allow-all-tools");
+    expect(
+      newSessionArgv({
+        harness: "antigravity",
+        sessionId: null,
+        model: null,
+        permissions: "bypass",
+        name: "n",
+        prompt: "Go",
+      }),
+    ).toEqual(["agy", "--dangerously-skip-permissions", "-i=Go"]);
+    for (const harness of LAUNCHABLE_HARNESSES) {
+      expect(bypassFlags(harness)).not.toEqual([]);
+      for (const permissions of ["default", undefined] as const) {
+        const argv = newSessionArgv({ harness, sessionId: ID, model: null, permissions, name: "n", prompt: "p" });
+        for (const flag of bypassFlags(harness)) expect(argv, `${harness} ${permissions}`).not.toContain(flag);
+      }
+    }
   });
 
   it("labels sessions by mode", () => {

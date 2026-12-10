@@ -371,6 +371,17 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   offers the levels the scan lists for the model, else the CLI's own (`CLI_EFFORTS`), or "Default effort", which passes
   no flag; a model that takes no effort hides it, and picking a model that doesn't take the chosen level resets it to
   the default. The planning dialog has the same two pickers, starting on the CLI's default;
+- permissions, a pill after **Plan with me** (after the model in the planning dialog; `SessionPermissionsPicker`):
+  **Your CLI's settings** (`default`, no flag: the CLI asks as its user set it up) or **Bypass** (`bypass`, every
+  command and edit runs without asking). Bypass is the CLI's own flag: `--dangerously-skip-permissions` for Claude
+  Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--allow-all-tools` for Copilot CLI
+  (`bypassFlags`). Antigravity's flag rather than `--settings '{"toolPermission":"always-proceed"}'`, since quotes
+  don't survive Command Prompt or the machine's tmux script. The last pick for each CLI is remembered in the browser
+  (`useSessionPermissions`, `storageKey("session-permissions")`), so a dialog opens on it; anything else opens on the
+  CLI's own settings, so nothing changes for anyone who doesn't pick. Bypass tints the pill in the warning colour, and
+  in the project's checkout (**This checkout**, and always for planning) a warning under the composer says the session
+  edits the folder you work in without asking. A custom hand-off started straight from the menu sends no
+  `permissions` and runs on the CLI's settings. An **Auto** mode waits until each CLI's own auto mode has been checked;
 - images, pasted or dropped into the prompt or picked with the image button (up to 10). A CLI can't take an image on
   its command line, so the server gives them to the task and adds `[Attached image "<name>" is saved at: <path>]`
   lines (T3 Code's wording) to the prompt and to the short prompt; Claude Code opens the file with Read. A planning
@@ -397,7 +408,7 @@ server runs the options' three git calls (`rev-parse`, `for-each-ref`, the defau
    Autopilot's cleanup never removes these: they are the user's. For a task worktree it makes nothing, after checking
    with `git worktree list` that the folder is a live worktree of the project (not its own checkout) with that branch
    checked out (`findWorktree`), since the path comes from the browser;
-2. builds `claude [--model m] [--effort e] --session-id <uuid> --name "Implementing #N" -- <prompt>` (`--` so a
+2. builds `claude [--model m] [bypass flag] [--effort e] --session-id <uuid> --name "Implementing #N" -- <prompt>` (`--` so a
    prompt starting with `-` isn't read as an option), or Copilot's
    `copilot [--model m] [--reasoning-effort e] --session-id <uuid> --name … -i <prompt>`, with a session id the board
    picks, or Codex's `codex [--model m] [-c model_reasoning_effort=e] -- <prompt>`, which takes neither an id nor a
@@ -691,7 +702,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Autopilot sessions), resume and terminal info                        |
 | `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: the ssh route, the tmux script and its quoting, the preflight, the runner's MCP on the command line (tested)      |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting (and `textArgument` for free text), Windows Terminal detection, the launch for each terminal and shell, named windows, spawning   |
-| `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options and input, `newSessionArgv`, `taskWindowName`, `sessionLabel`                                                  |
+| `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options and input, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `taskWindowName`, `sessionLabel`          |
 | `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
 | `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
 | `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
@@ -712,4 +723,5 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/mcp/tools/transcripts.ts`                                            | `get_session_transcript`                                                                                                                  |
 | `apps/web/src/components/sessions/`                                                   | Status and warning copy, the warning dialog, shared menu items, `useSessionActions`                                                       |
 | `apps/web/src/components/handoff/SessionLaunchDialog.tsx`                             | The new-session dialog (`sessionLaunch.logic.ts`)                                                                                         |
+| `apps/web/src/components/handoff/SessionPermissionsPicker.tsx`                        | The permissions pill, its remembered pick per CLI and the Bypass-in-checkout warning                                                      |
 | `apps/web/src/components/settings/TerminalSection.tsx`                                | Settings → Integrations → Terminal                                                                                                        |

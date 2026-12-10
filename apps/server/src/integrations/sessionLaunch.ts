@@ -31,6 +31,7 @@ import {
   type ModelChoice,
   type SessionAvailability,
   type SessionLaunchOptions,
+  type SessionPermissions,
   type StartPlanningSessionInput,
   type StartSessionInput,
   type StartSessionResult,
@@ -347,6 +348,7 @@ export function createSessionLaunch(deps: {
       sessionId: string | null;
       model: string | null;
       effort: CliEffort | null;
+      permissions: SessionPermissions;
       prompt: string;
       cwd: string;
       branch: string | null;
@@ -382,6 +384,7 @@ export function createSessionLaunch(deps: {
         sessionId,
         model: session.model,
         effort: session.effort,
+        permissions: session.permissions,
         // A custom hand-off's label is the user's own text, so it is made safe for this command line.
         name: nameArgument(label, h.platform),
         prompt,
@@ -545,6 +548,7 @@ export function createSessionLaunch(deps: {
       sessionId,
       model: input.model,
       effort,
+      permissions: input.permissions ?? "default",
       prompt: launchToken ? withLaunchToken(input.prompt, input.harness, launchToken) : input.prompt,
       cwd: prepared.cwd,
       branch: prepared.branch,
@@ -715,6 +719,7 @@ export function createSessionLaunch(deps: {
         sessionId,
         model: input.model,
         effort,
+        permissions: input.permissions ?? "default",
         prompt: withAttachedImages(input.prompt, images),
         cwd,
         branch,
@@ -752,6 +757,7 @@ export function createSessionLaunch(deps: {
         sessionId: AGENT_HARNESSES[input.harness].presetSessionId ? randomUUID() : null,
         model: input.model,
         effort,
+        permissions: input.permissions ?? "default",
         prompt: withAttachedImages(input.prompt, images),
         cwd: root,
         branch: null,

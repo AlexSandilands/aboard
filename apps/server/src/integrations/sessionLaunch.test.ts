@@ -177,6 +177,23 @@ describe("starting a session from the board", () => {
     expect(app.spawned).toHaveLength(2);
   });
 
+  it("adds the CLI's bypass flag only when the session bypasses permissions", async () => {
+    const app = appWith();
+    await app.start({});
+    await app.start({ permissions: "default" });
+    await app.start({ permissions: "bypass" });
+    await app.start({ harness: "copilot-cli", permissions: "bypass" });
+    expect(app.spawned.map((spec) => spec.args.includes("--dangerously-skip-permissions"))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(app.spawned[3]!.args).toContain("--allow-all-tools");
+    expect((await app.start({ permissions: "auto" })).status).toBe(400);
+    expect(app.spawned).toHaveLength(4);
+  });
+
   it("starts Copilot CLI with -i, labels a planning session and lets the task's other sessions share its window", async () => {
     const app = appWith();
     await app.start({});
@@ -752,6 +769,14 @@ describe("starting a planning session from the board", () => {
     expect(body.linkId).toBe(first!.id);
     expect(app.spawned).toHaveLength(1);
     expect(app.spawned[0]!.args).toContain("Planning #1, #2");
+  });
+
+  it("bypasses the CLI's permissions only when asked", async () => {
+    const app = appWith();
+    await plan(app, { taskIds: [app.task.id] });
+    await plan(app, { taskIds: [app.task.id], permissions: "bypass" });
+    expect(app.spawned[0]!.args).not.toContain("--dangerously-skip-permissions");
+    expect(app.spawned[1]!.args).toContain("--dangerously-skip-permissions");
   });
 
   it("starts nothing when a task can't be planned there", async () => {

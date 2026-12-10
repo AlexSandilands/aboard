@@ -36,6 +36,7 @@ import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchIma
 import { effortAfterModelChange } from "./cliEffort.logic";
 import { announceSession } from "./announceSession";
 import { ComposerStrip } from "./T3LaunchPickers";
+import { BypassCheckoutHint, SessionPermissionsPicker, usePickedPermissions } from "./SessionPermissionsPicker";
 import { harnessLabel, modelError } from "./sessionLaunch.logic";
 
 /** The planning prompt for these tasks, with the skill the project (or the board) chose. */
@@ -212,6 +213,7 @@ function PlanSession({
   const levels = modelLevels(scanned.data, harness, model.trim() || null);
   const start = useStartPlanningSession({ silent: true });
   const images = useLaunchImages();
+  const [permissions, setPermissions] = usePickedPermissions(harness);
   const badModel = modelError(model);
   const blocker = !cli?.available
     ? `${harnessLabel(harness)} isn't installed`
@@ -230,6 +232,7 @@ function PlanSession({
         model: model.trim() || null,
         // A model that takes no effort gets none, whatever was picked for the one before it.
         effort: levels.length > 0 ? effort : null,
+        permissions,
         taskIds: tasks.map((t) => t.id),
       },
       {
@@ -292,6 +295,7 @@ function PlanSession({
               }}
               onEffort={setEffort}
             />
+            <SessionPermissionsPicker value={permissions} onChange={setPermissions} />
             <div className="ms-auto flex shrink-0 items-center gap-1.5">
               <AddImageControl state={images} />
               <button
@@ -313,6 +317,8 @@ function PlanSession({
             Runs in this checkout: {project.workspaceRoot ?? "no project folder"}
           </span>
         </ComposerStrip>
+        {/* Planning always runs in the checkout. */}
+        {permissions === "bypass" ? <BypassCheckoutHint planning /> : null}
       </form>
     </>
   );
