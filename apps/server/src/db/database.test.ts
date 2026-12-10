@@ -777,6 +777,16 @@ describe("migrations", () => {
     });
   });
 
+  it("adds a task's operation models, empty for the tasks it has (068)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    openDatabase(path, { migrateTo: "067_mcp_provider" }).close();
+    const db = openDatabase(path);
+    const columns = (db.prepare("PRAGMA table_info(tasks)").all() as Array<{ name: string }>).map((c) => c.name);
+    expect(columns).toContain("operation_models_json");
+    db.close();
+  });
+
   describe("the provider for the user's own MCP servers (067)", () => {
     const after = (providers: string | null): DatabaseSync => {
       dir = mkdtempSync(join(tmpdir(), "board-db-"));

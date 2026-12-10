@@ -12,6 +12,8 @@ import {
   parseTaskNumberRef,
   taskNumberValue,
   sameModelChoice,
+  sameTaskOperationModels,
+  applyTaskOperationModels,
   resolutionNeedsTask,
   startedEpicTasks,
   templateHasPlan,
@@ -598,6 +600,7 @@ export function createTasksService(
           autoReview: null,
           reviewModel: null,
           prReviewers: null,
+          operationModels: {},
           // A manual task's explicit Off is the same as Default, and it can't be flagged On (refused above).
           autopilot: manual ? null : (input.autopilot ?? null),
           autoMerge: manual ? null : (input.autoMerge ?? null),
@@ -736,6 +739,19 @@ export function createTasksService(
           }
           next.prReviewers = input.prReviewers;
           changed.push("prReviewers");
+        }
+        if (input.operationModels !== undefined) {
+          const models = applyTaskOperationModels(current.operationModels, input.operationModels);
+          if (!sameTaskOperationModels(models, current.operationModels)) {
+            if (current.kind === "epic" && Object.keys(models).length) {
+              throw new AppError(
+                "VALIDATION",
+                "Autopilot runs on an epic's tasks, not the epic: set models on its tasks.",
+              );
+            }
+            next.operationModels = models;
+            changed.push("operationModels");
+          }
         }
         if (current.kind === "epic" && input.manual) throw new AppError("VALIDATION", EPIC_MANUAL_MESSAGE);
         const manual = input.manual ?? current.manual;

@@ -13,6 +13,8 @@ import {
   MAX_PR_REVIEWERS,
   type ModelChoice,
   type TaskPrReviewers,
+  TaskOperationId,
+  type TaskOperationModelsInput,
   MODEL_TIERS,
   ModelTier,
   PlanInput,
@@ -184,6 +186,36 @@ export const prReviewersField = z
       "model's id, or provider:model) runs exactly those. Each reviewer posts its own review, and fixes wait for all " +
       "of them. null follows Review PRs' own setting. Set it only when the user has asked for it; never on your own.",
   );
+
+const operationModelArg = (what: string) =>
+  reviewModelField.nullable().optional().describe(`${what} null follows the automation's, then the board's setting.`);
+
+export const operationModelsField = z
+  // Strict, so a misspelt or unsupported operation is refused rather than quietly dropped.
+  .strictObject({
+    taskRun: operationModelArg("Start planned tasks: the run that implements the task."),
+    prFix: operationModelArg("Fix PRs: runs that address review feedback and failing CI on its pull request."),
+    customTask: operationModelArg("The user's own automations that act on this task."),
+  })
+  .describe(
+    "The model Autopilot runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
+      "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
+      "field clears them all. Set it only when the user has asked for it; never on your own.",
+  );
+
+/** The change a tool's `operationModels` argument makes, each model read as `reviewModelValue` reads it. */
+export const operationModelsValue = (
+  value: Partial<Record<TaskOperationId, string | null>> | null,
+  settings: Pick<AppSettings, "modelProfiles" | "providers">,
+): TaskOperationModelsInput | null => {
+  if (value === null) return null;
+  const out: TaskOperationModelsInput = {};
+  for (const op of TaskOperationId.options) {
+    const choice = value[op];
+    if (choice !== undefined) out[op] = reviewModelValue(choice, settings);
+  }
+  return out;
+};
 
 /** The stored reviewers for a tool's `prReviewers` argument: a count, or the models (as `reviewModelValue` reads them). */
 export const prReviewersValue = (

@@ -23,6 +23,8 @@ import {
   autopilotValue,
   reviewModelField,
   reviewModelValue,
+  operationModelsField,
+  operationModelsValue,
   prReviewersField,
   prReviewersValue,
   manualField,
@@ -530,6 +532,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
               "never set it on your own.",
           ),
         prReviewers: prReviewersField.nullable().optional(),
+        operationModels: operationModelsField.nullable().optional(),
         labels: labelsField.optional().describe("Replaces the whole label list; [] clears it."),
         suggestedModel: suggestedModelField.nullable().optional().describe("null clears it."),
         autopilot: autopilotField.optional(),
@@ -568,6 +571,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
               : {}),
             ...(args.prReviewers !== undefined
               ? { prReviewers: prReviewersValue(args.prReviewers, services.settings.get()) }
+              : {}),
+            ...(args.operationModels !== undefined
+              ? { operationModels: operationModelsValue(args.operationModels, services.settings.get()) }
               : {}),
             ...(args.labels !== undefined ? { labels: args.labels } : {}),
             ...(args.suggestedModel !== undefined ? { suggestedModel: args.suggestedModel } : {}),

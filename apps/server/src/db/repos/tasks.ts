@@ -4,7 +4,9 @@ import {
   overrideValue,
   parseModelChoice,
   parseTaskNumberRef,
+  readTaskOperationModels,
   type ModelChoice,
+  type TaskOperationModels,
 } from "@repo/contracts";
 import type {
   AttentionRequest,
@@ -51,6 +53,8 @@ export interface TaskRecord {
   reviewModel: ModelChoice | null;
   /** Review PRs' reviewers for this task's PRs; null follows the automation. */
   prReviewers: TaskPrReviewers | null;
+  /** The task's own model per operation Autopilot runs on it; empty follows the automation, then the board. */
+  operationModels: TaskOperationModels;
   /** Autopilot flag: null is Default, which never auto-starts the task. */
   autopilot: boolean | null;
   /** Auto-merge flag: null is Default, which, like false, never lets merge_task_pr merge the task's PR. */
@@ -111,6 +115,7 @@ interface TaskRow {
   auto_review: number | null;
   review_model_json: string | null;
   pr_reviewers_json: string | null;
+  operation_models_json: string | null;
   autopilot: number | null;
   auto_merge: number | null;
   priority: number;
@@ -161,6 +166,7 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   autoReview: r.auto_review === null ? null : r.auto_review !== 0,
   reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
   prReviewers: parsePrReviewers(r.pr_reviewers_json),
+  operationModels: readTaskOperationModels(parseJson(r.operation_models_json)),
   autopilot: r.autopilot === null ? null : r.autopilot !== 0,
   autoMerge: r.auto_merge === null ? null : r.auto_merge !== 0,
   priority: r.priority !== 0,
@@ -206,6 +212,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   auto_review: t.autoReview === null ? null : t.autoReview ? 1 : 0,
   review_model_json: overrideValue(t.reviewModel) ? JSON.stringify(t.reviewModel) : null,
   pr_reviewers_json: t.prReviewers ? JSON.stringify(t.prReviewers) : null,
+  operation_models_json: Object.keys(t.operationModels).length ? JSON.stringify(t.operationModels) : null,
   autopilot: t.autopilot === null ? null : t.autopilot ? 1 : 0,
   auto_merge: t.autoMerge === null ? null : t.autoMerge ? 1 : 0,
   priority: t.priority ? 1 : 0,

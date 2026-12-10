@@ -2898,7 +2898,9 @@ each with what it needs from the provider and a default that is a tier or inheri
 
 **Which choice applies** (`resolveOperationChoice`), most specific first; `inherit` defers to the next:
 
-1. The task's reviewer override, then the project's (`reviewModel`; the two reviewer operations only).
+1. The task's own choice: its reviewer override, then the project's (`reviewModel`; the two reviewer operations
+   only), or its model for the operation (`operationModels`; Start task, Fix PR and custom automations on it only,
+   see [per-task models](#per-task-models)).
 2. The automation's **Model** field (kind `model`, config key `modelChoice`, default inherit) at its scope, then a
    custom agent action's own `model` (`RunnerRequest.modelChoice`). A Review PRs reviewer's model stands here in
    place of the Model field ([several reviewers](#several-reviewers)).
@@ -2911,6 +2913,26 @@ each with what it needs from the provider and a default that is a tier or inheri
    label), else its suggested tier, else the light tier. Anything else takes the light tier.
 
 A choice naming a custom model that was since deleted is passed over with a note, and the next level decides.
+
+#### Per-task models
+
+A task can pick its own model for the operations Autopilot runs on it (`TaskOperationId` in
+`packages/contracts/src/operations.ts`, `OperationInfo.taskOverride`): **Start task** (`taskRun`), **Fix PR**
+(`prFix`) and **Custom automations** on it (`customTask`). Its PR reviewers are `prReviewers` ([several
+reviewers](#several-reviewers)) and its reviewers' model `reviewModel`, so neither is here. `task.operationModels`
+(`tasks.operation_models_json`, migration `068_task_operation_models`, `TaskOperationModels`) holds only the
+operations set; one left out, or inherit, follows the automation, then the board. It sits above the automation's
+Model field, so a task can run on a model its automation doesn't. The runner reads it for the run's operation
+(`runContext` in `autopilot/runner.ts`), for headless runs and T3 launches alike.
+
+- An update (`UpdateTaskInput.operationModels`, `TaskOperationModelsInput`) changes only the operations it names: a
+  model sets one, null or inherit clears it, and null for the whole field clears them all (`applyTaskOperationModels`).
+  The activity log records an `operationModels` field change; an epic refuses any (Autopilot runs on its tasks).
+- It travels with the task: a held task's copy carries it as an optional `CopiedTaskFields` entry (an entry from
+  before it leaves the task's as it is), and backups dump the column like any other.
+- Agents set it with `update_task(operationModels: {taskRun?, prFix?, customTask?})`, each a tier, a custom model's
+  id or `provider:model`, only when the user asks; `get_task` shows an "Autopilot models:" line ([mcp.md](mcp.md)).
+- Only providers that can run the operation are offered, as on every picker (ADR 0022); all three need only `edit`.
 
 **Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
 returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with its

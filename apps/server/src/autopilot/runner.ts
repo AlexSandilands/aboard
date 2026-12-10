@@ -12,6 +12,7 @@ import {
   describeResolution,
   describeRunModel,
   harnessCliSetting,
+  isTaskOperation,
   resolveOperationChoice,
   isRequestShapeId,
   requestShapeMismatch,
@@ -79,13 +80,20 @@ import { createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "
 /** The T3 command id of a run's launch or nudge: T3 de-duplicates by it, so a retry never starts a second thread. */
 export const runCommandId = (runId: string) => `autopilot-${runId}`;
 
-/** What a run resolves its model against: its task's own model and the automation's choices, config first. */
+/** The fields of a run's task its model is resolved against. */
+type RunTask = Pick<TaskSummary, "labels" | "suggestedModel" | "operationModels">;
+
+/**
+ * What a run resolves its model against: the task's own choice for the operation (`operationModels`), the automation's
+ * choices, config first, and the task's own model.
+ */
 const runContext = (
-  request: Pick<RunnerRequest, "modelChoice" | "mcpProvider">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider">,
   options: RunnerOptions,
-  task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
+  task: RunTask | null,
 ) => ({
   task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
+  taskOverride: task && isTaskOperation(request.operation) ? (task.operationModels?.[request.operation] ?? null) : null,
   automation: [options.modelChoice, request.modelChoice],
   ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
 });
@@ -98,7 +106,7 @@ const runContext = (
 export function headlessRun(
   request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape" | "mcpProvider">,
   options: RunnerOptions,
-  task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
+  task: RunTask | null,
   settings: OperationSettings,
   needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,

@@ -385,6 +385,26 @@ describe("local review loop over MCP", () => {
     expect((await call(agent, "update_task", { task: taskRef, prReviewers: 9 })).isError).toBe(true);
   });
 
+  it("sets the task's Autopilot models through update_task, one operation at a time, and get_task says so", async () => {
+    const id = () => h.services.tasks.resolveId(taskRef);
+    await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: "deep", prFix: "codex:gpt-5.5" } });
+    expect(h.services.tasks.summary(id()).operationModels).toEqual({
+      taskRun: { tier: "deep" },
+      prFix: { provider: "codex", model: "gpt-5.5" },
+    });
+    expect((await call(agent, "get_task", { task: taskRef })).text).toContain(
+      "Autopilot models: Start task on deep, Fix PR on codex:gpt-5.5 (set on this task)",
+    );
+    await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: null } });
+    expect(h.services.tasks.summary(id()).operationModels).toEqual({ prFix: { provider: "codex", model: "gpt-5.5" } });
+    await call(agent, "update_task", { task: taskRef, operationModels: null });
+    expect(h.services.tasks.summary(id()).operationModels).toEqual({});
+    expect((await call(agent, "get_task", { task: taskRef })).text).not.toContain("Autopilot models");
+    expect((await call(agent, "update_task", { task: taskRef, operationModels: { prReview: "deep" } })).isError).toBe(
+      true,
+    );
+  });
+
   it("refuses a bare model id for reviewModel, naming the added providers to put in front of it", async () => {
     h.services.settings.update({
       providers: [

@@ -2,6 +2,8 @@ import {
   OFFERED_HARNESSES,
   INHERIT,
   type ModelChoice,
+  TASK_OPERATION_LABELS,
+  type TaskOperationId,
   readsSessionStatus,
   storedTaskNumber,
   taskLabel,
@@ -1017,6 +1019,11 @@ export function renderTaskDetail(
         ? `the first ${task.prReviewers.count} of Review PRs' reviewers`
         : task.prReviewers.models.map(modelChoiceText).join(", ");
     lines.push(`PR reviewers: ${which} (set on this task; each posts its own review)`);
+  }
+  const operationModels = Object.entries(task.operationModels ?? {}) as Array<[TaskOperationId, ModelChoice]>;
+  if (operationModels.length) {
+    const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${modelChoiceText(choice)}`);
+    lines.push(`Autopilot models: ${which.join(", ")} (set on this task)`);
   }
   if (task.autoMerge !== null) {
     lines.push(

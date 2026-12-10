@@ -13,6 +13,7 @@ import {
   type OperationSettings,
   type ProviderSetting,
   type T3IntegrationStatus,
+  type TaskOperationModels,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
@@ -592,6 +593,7 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       task: {
         labels: string[];
         suggestedModel: { tier: "light" | "standard" | "deep"; reason: null } | null;
+        operationModels?: TaskOperationModels;
       } | null = null,
       s: OperationSettings = settings,
     ) => headlessRun({ operation: "taskRun", ...request }, options(config), task, s, edit);
@@ -639,6 +641,17 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(run({ modelChoice: { tier: "light" } }, {}, tier("deep", ["codex61"])).resolved.choice.profile?.id).toBe(
       "light",
     );
+    // The task's own model for the operation beats the automation's, and only for that operation.
+    const own = { ...tier("deep"), operationModels: { taskRun: { provider: "codex" as const, model: "gpt-5.5" } } };
+    expect(run({}, { modelChoice: { tier: "standard" } }, own).resolved).toMatchObject({
+      source: "task",
+      provider: "codex",
+      model: "gpt-5.5",
+    });
+    expect(run({ operation: "prFix" }, { modelChoice: { tier: "standard" } }, own).resolved).toMatchObject({
+      source: "automation",
+      model: "sonnet",
+    });
     // A Model setting naming a deleted custom model falls back to the action's own choice, with a note.
     const deleted = run({ modelChoice: { tier: "standard" } }, { modelChoice: { profile: "gone" } }, tier("deep"));
     expect(deleted.resolved).toMatchObject({ source: "automation", model: "sonnet" });

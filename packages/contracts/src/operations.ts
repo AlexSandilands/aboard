@@ -11,6 +11,7 @@ import {
   profileCliEffort,
   profileCliModel,
   resolveTaskModel,
+  sameModelChoice,
   type RunModel,
   type RunModelSource,
   type RunProfile,
@@ -303,11 +304,13 @@ export interface OperationInfo {
   default: ModelChoice;
   /** Task and project reviewer overrides apply to it. */
   reviewerOverrides?: boolean;
+  /** A task's own model for it (`task.operationModels`) applies to it, above the automation's (TaskOperationId). */
+  taskOverride?: boolean;
 }
 
 /** Every operation that runs a model, in the order a settings page lists them. */
 export const OPERATIONS: Record<OperationId, OperationInfo> = {
-  taskRun: { label: "Task runs", needs: ["edit"], taskScoped: true, default: INHERIT },
+  taskRun: { label: "Task runs", needs: ["edit"], taskScoped: true, default: INHERIT, taskOverride: true },
   launch: { label: "New sessions", needs: [], taskScoped: true, default: INHERIT },
   reviewer: {
     label: "Reviewer subagent",
@@ -330,7 +333,7 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: true,
     default: { tier: "standard" },
   },
-  prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT },
+  prFix: { label: "PR fix", needs: ["edit"], taskScoped: true, default: INHERIT, taskOverride: true },
   orchestrate: {
     label: "Orchestrate",
     // It reads PR and CI text anyone can write, through its run tools: board tools, start_task_session (ADR 0018), and
@@ -348,7 +351,13 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     default: { tier: "deep" },
   },
   digest: { label: "Digest", needs: ["noTools"], taskScoped: false, default: { tier: "light" } },
-  customTask: { label: "Custom automations on a task", needs: ["edit"], taskScoped: true, default: INHERIT },
+  customTask: {
+    label: "Custom automations on a task",
+    needs: ["edit"],
+    taskScoped: true,
+    default: INHERIT,
+    taskOverride: true,
+  },
   customDetached: {
     label: "Custom automations without a task",
     needs: [],
@@ -373,6 +382,60 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     default: { tier: "light" },
   },
 };
+
+/**
+ * The operations Autopilot runs on one task that the task can pick its own model for (`task.operationModels`): Start
+ * planned tasks, Fix PRs and custom automations on it. Its PR reviewers are `prReviewers`, and its reviewers'
+ * `reviewModel`.
+ */
+export const TaskOperationId = z.enum(["taskRun", "prFix", "customTask"]);
+export type TaskOperationId = z.infer<typeof TaskOperationId>;
+
+/** A task's own model per operation; one left out (or inherit) follows the automation, then the board. */
+export const TaskOperationModels = z.partialRecord(TaskOperationId, ModelChoiceSchema);
+export type TaskOperationModels = z.infer<typeof TaskOperationModels>;
+
+/**
+ * A change to a task's operation models: each operation named is set, or cleared by null or inherit; the rest stay.
+ * Null for the whole field clears them all.
+ */
+export const TaskOperationModelsInput = z.partialRecord(TaskOperationId, ModelChoiceSchema.nullable());
+export type TaskOperationModelsInput = z.infer<typeof TaskOperationModelsInput>;
+
+/** Each task operation as the task panel and get_task name it. */
+export const TASK_OPERATION_LABELS: Record<TaskOperationId, string> = {
+  taskRun: "Start task",
+  prFix: "Fix PR",
+  customTask: "Custom automations",
+};
+
+/** Whether an operation is one a task can pick its own model for. */
+export const isTaskOperation = (op: OperationId): op is TaskOperationId => OPERATIONS[op].taskOverride === true;
+
+/** A task's stored operation models, each read on its own; inherit and anything that doesn't parse are dropped. */
+export function readTaskOperationModels(stored: unknown): TaskOperationModels {
+  if (!stored || typeof stored !== "object") return {};
+  const out: TaskOperationModels = {};
+  for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
+    const id = TaskOperationId.safeParse(key);
+    const choice = ModelChoiceSchema.safeParse(value);
+    if (id.success && choice.success && choice.data !== INHERIT) out[id.data] = choice.data;
+  }
+  return out;
+}
+
+/** The task's operation models after a change; an empty result is stored as none. */
+export function applyTaskOperationModels(
+  current: TaskOperationModels,
+  change: TaskOperationModelsInput | null,
+): TaskOperationModels {
+  if (change === null) return {};
+  return readTaskOperationModels({ ...current, ...change });
+}
+
+/** Whether two tasks' operation models pick the same model for every operation. */
+export const sameTaskOperationModels = (a: TaskOperationModels, b: TaskOperationModels): boolean =>
+  TaskOperationId.options.every((op) => sameModelChoice(a[op] ?? null, b[op] ?? null));
 
 /** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
 export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];
@@ -405,7 +468,10 @@ export interface OperationSettings extends ModelSettings {
 /** What the operation is run for, each level optional. */
 export interface OperationContext {
   task?: { labels: readonly string[]; suggestedModel: SuggestedModel | null } | null;
-  /** The task's and the project's reviewer overrides (only read for operations they apply to). */
+  /**
+   * The task's own choice for the operation: its reviewer model for the reviewers, its `operationModels` entry for a
+   * TaskOperationId. With `projectOverride`, the project's reviewer model; each read only for operations it applies to.
+   */
   taskOverride?: ModelChoice | null;
   projectOverride?: ModelChoice | null;
   /** The automation's config at its scope, then its action's own choice; the first that isn't inherit wins. */
@@ -450,8 +516,8 @@ export function mcpProviderOf(
 }
 
 /**
- * The choice that applies to an operation, before a provider is picked, most specific first: the task's reviewer
- * override, the project's, the automation's config, the board's setting, the operation's default. `inherit` defers
+ * The choice that applies to an operation, before a provider is picked, most specific first: the task's own choice
+ * (its reviewer model, or its model for a TaskOperationId), the project's reviewer model, the automation's config, the board's setting, the operation's default. `inherit` defers
  * to the next. When all of them inherit, a task-scoped operation takes the task's own model (resolveTaskModel), and
  * anything else the light tier. A custom model since deleted is passed over with a note.
  */
@@ -464,6 +530,7 @@ export function resolveOperationChoice(
   type Level = [RunModelSource, ModelChoice | null | undefined];
   const levels: Level[] = [
     ...(info.reviewerOverrides ? [["task", ctx.taskOverride] as Level, ["project", ctx.projectOverride] as Level] : []),
+    ...(info.taskOverride ? [["task", ctx.taskOverride] as Level] : []),
     ...(ctx.automation ?? []).map((choice): Level => ["automation", choice]),
     ["board", settings.operationModels[op]],
     ["default", info.default],

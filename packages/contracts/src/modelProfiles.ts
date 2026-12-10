@@ -238,7 +238,7 @@ export function describeChoice(model: Pick<RunModel, "profile" | "explicit">): s
 }
 
 const SOURCE_WORDS: Partial<Record<RunModelSource, string>> = {
-  task: "the task's reviewer model",
+  task: "set on the task",
   project: "the project's reviewer model",
   automation: "the automation's choice",
   board: "the board's setting",

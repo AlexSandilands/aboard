@@ -16,7 +16,7 @@ import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ModelPriceOverrides } from "./modelPricing.ts";
 import { TaskUsage } from "./usage.ts";
-import { OperationId, OperationModels } from "./operations.ts";
+import { OperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
 import { ModelProfiles } from "./modelProfiles.ts";
 import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./modelTiers.ts";
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
@@ -753,6 +753,11 @@ export const TaskSummary = z.object({
    * the automation. Optional: a copy from before it existed has none.
    */
   prReviewers: TaskPrReviewers.nullable().optional(),
+  /**
+   * The task's own model for the operations Autopilot runs on it (Start planned tasks, Fix PRs, custom automations),
+   * above the automation's and the board's; one left out follows them. Optional: a copy from before it existed has none.
+   */
+  operationModels: TaskOperationModels.optional(),
   /** Per-task Autopilot flag: null is Default, true is On, false is Off. Start planned tasks only starts tasks flagged On. */
   autopilot: z.boolean().nullable(),
   /**
@@ -997,6 +1002,8 @@ export const UpdateTaskInput = z.object({
   reviewModel: ModelChoice.nullable().optional(),
   /** null follows Review PRs' own reviewers. */
   prReviewers: TaskPrReviewers.nullable().optional(),
+  /** Sets the task's model for each operation named; null (or inherit) for one clears it, null for all clears them. */
+  operationModels: TaskOperationModelsInput.nullable().optional(),
   /** null is Default: Start planned tasks never starts the task. */
   autopilot: z.boolean().nullable().optional(),
   /** null is Default: merge_task_pr refuses to merge the task's PR, as for false. */

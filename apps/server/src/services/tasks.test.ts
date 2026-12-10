@@ -239,6 +239,27 @@ describe("tasks", () => {
     const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
     expectCode(() => s.tasks.update(epic.id, { prReviewers: { count: 2 } }, "user"), "VALIDATION");
   });
+
+  it("changes only the operation models named, logs the change once, and keeps none on an epic", () => {
+    const { s, project } = setup();
+    const task = s.tasks.create({ projectId: project.id, title: "T" });
+    expect(s.tasks.summary(task.id).operationModels).toEqual({});
+    s.tasks.update(task.id, { operationModels: { taskRun: { tier: "deep" }, prFix: { tier: "light" } } }, "user");
+    const codex = { provider: "codex" as const, model: "gpt-5.5" };
+    s.tasks.update(task.id, { operationModels: { prFix: null, customTask: codex } }, "user");
+    expect(s.tasks.summary(task.id).operationModels).toEqual({ taskRun: { tier: "deep" }, customTask: codex });
+    // The same models again change nothing.
+    const again = s.tasks.update(task.id, { operationModels: { customTask: codex } }, "user");
+    expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([
+      { fields: ["operationModels"] },
+      { fields: ["operationModels"] },
+    ]);
+    s.tasks.update(task.id, { operationModels: null }, "user");
+    expect(s.tasks.summary(task.id).operationModels).toEqual({});
+    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
+    expectCode(() => s.tasks.update(epic.id, { operationModels: { taskRun: { tier: "deep" } } }, "user"), "VALIDATION");
+    s.tasks.update(epic.id, { operationModels: null }, "user");
+  });
 });
 
 describe("events", () => {
