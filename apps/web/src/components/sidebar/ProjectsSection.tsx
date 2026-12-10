@@ -28,7 +28,7 @@ import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/comp
 import { cn } from "~/lib/utils";
 import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
-import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
+import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { scrollToLane, useBoardFilters, useProjectFilter } from "~/components/board/boardNavigation";
 import { moveAmongVisible } from "./projectsOrder.logic";
@@ -55,10 +55,11 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const allIds = useMemo(() => board.projects.map((p) => p.id), [board.projects]);
+  const [allProjects, rememberDrop] = useDroppedOrder(board.projects);
+  const allIds = useMemo(() => allProjects.map((p) => p.id), [allProjects]);
   const projects = useMemo(
-    () => (scope.length ? board.projects.filter((p) => scope.includes(p.id)) : board.projects),
-    [board.projects, scope],
+    () => (scope.length ? allProjects.filter((p) => scope.includes(p.id)) : allProjects),
+    [allProjects, scope],
   );
   const ids = useMemo(() => projects.map((p) => p.id), [projects]);
 
@@ -69,7 +70,9 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const nextIds = moveAmongVisible(allIds, ids, String(active.id), String(over.id));
-    if (nextIds) applyProjectOrder(nextIds);
+    if (!nextIds) return;
+    rememberDrop(nextIds);
+    applyProjectOrder(nextIds);
   };
 
   const handleSelect = (projectId: string) => {

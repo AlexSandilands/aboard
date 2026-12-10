@@ -19,6 +19,7 @@ import {
 } from "~/components/ui/combobox";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { cn } from "~/lib/utils";
+import { useDroppedOrder } from "./useApplyProjectOrder";
 import { ALL_PROJECTS_VALUE, nextProjectScope, reorderFromMenuDrop } from "./projectScopeCombobox.logic";
 
 interface ScopeItem {
@@ -35,7 +36,7 @@ const ALL_PROJECTS: ScopeItem = { value: ALL_PROJECTS_VALUE, label: "All project
  * (not while a search narrows the list; "All projects" stays on top).
  */
 export function ProjectScopeCombobox({
-  projects,
+  projects: givenProjects,
   selectedIds,
   onChange,
   trigger,
@@ -61,6 +62,7 @@ export function ProjectScopeCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [projects, rememberDrop] = useDroppedOrder(givenProjects);
   // Set while a row is dragged and just after, so the click that ends the drag doesn't tick or untick the row.
   const draggingRef = useRef(false);
   // No keyboard sensor: the arrow keys and Space belong to the combobox.
@@ -80,7 +82,9 @@ export function ProjectScopeCombobox({
       event.over ? String(event.over.id) : null,
       query,
     );
-    if (next) onReorder?.(next);
+    if (!next || !onReorder) return;
+    rememberDrop(next);
+    onReorder(next);
   };
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const openSettings = useOpenSettings();
