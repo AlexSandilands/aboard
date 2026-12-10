@@ -139,8 +139,8 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
     expect(warnings).toEqual([`[autopilot] kept the worktree ${dirty.path}: it has uncommitted changes`]);
   });
 
-  it("removes a worktree as soon as the task's PR has merged", async () => {
-    const { s, cleanup, finishedRun } = await setup();
+  it("removes a merged task's worktree and deletes its branch, squash-merged included", async () => {
+    const { s, cleanup, finishedRun, mergePr } = await setup();
     const open = await finishedRun("open-pr", { pr: true });
     const merged = await finishedRun("merged-pr", { pr: true });
     const pr = s.tasks.summary(merged.task.id).links.find((l) => l.kind === "pr")!;
@@ -153,10 +153,14 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
       headRef: "autopilot/x",
       updatedAt: "2026-10-01T10:00:00Z",
     });
+    const squashed = await finishedRun("squashed", { pr: true });
+    mergePr(squashed.task.id, commit(squashed.path, "work.txt"));
 
     await cleanup.sweep();
     expect(existsSync(merged.path)).toBe(false);
     expect(existsSync(open.path)).toBe(true);
+    expect(existsSync(squashed.path)).toBe(false);
+    expect(hasBranch(branchOf(squashed.path))).toBe(false);
   });
 
   it("leaves worktrees it didn't make alone", async () => {
@@ -176,16 +180,6 @@ describe("Autopilot worktree cleanup", { timeout: PROCESS_TEST_TIMEOUT }, () => 
   };
   const branchOf = (path: string) => `autopilot/${basename(path)}`;
   const hasBranch = (branch: string) => git(repo.checkout, "branch", "--list", branch).trim() !== "";
-
-  it("deletes a squash-merged run's branch with its worktree", async () => {
-    const { cleanup, finishedRun, mergePr } = await setup();
-    const run = await finishedRun("squashed", { pr: true });
-    mergePr(run.task.id, commit(run.path, "work.txt"));
-
-    await cleanup.sweep();
-    expect(existsSync(run.path)).toBe(false);
-    expect(hasBranch(branchOf(run.path))).toBe(false);
-  });
 
   it("keeps the branch of a merged task that has a later unpushed commit", async () => {
     const { cleanup, finishedRun, mergePr } = await setup();

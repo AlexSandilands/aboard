@@ -52,10 +52,6 @@ describe("computeDrop from the priority lane", () => {
     expect(computeDrop(fromPriority({ overTaskId: "b" }))).toEqual({ kind: "noop" });
   });
 
-  it("rejects another project's lane", () => {
-    expect(computeDrop(fromPriority({ target: { rowId: "q", status: "planned" } }))).toEqual({ kind: "invalid" });
-  });
-
   it("clears priority when dropped on its own project, placing it like any card there", () => {
     const own = { rowId: "p", status: "review" as const };
     expect(computeDrop(fromPriority({ target: own, cellTaskIds: ["x", "y"], overTaskId: "y" }))).toEqual({

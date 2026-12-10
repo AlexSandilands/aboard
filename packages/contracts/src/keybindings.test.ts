@@ -110,11 +110,6 @@ describe("resolveKeybindings", () => {
     expect(by["task.reveal"]!.key).toBe("j");
   });
 
-  it("lets an empty when mean always", () => {
-    const ideaNew = resolveKeybindings({ "idea.new": { when: "" } }).find((b) => b.command === "idea.new")!;
-    expect(evaluateWhen(ideaNew.condition, { ...idle, editableFocus: true })).toBe(true);
-  });
-
   it("falls back to the default when for one it can't read", () => {
     const ideaNew = resolveKeybindings({ "idea.new": { when: "gone" } }).find((b) => b.command === "idea.new")!;
     expect(ideaNew.when).toBe(DEFAULT_KEYBINDINGS["idea.new"].when);

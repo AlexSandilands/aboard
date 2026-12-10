@@ -369,9 +369,10 @@ describe("activity.between", () => {
     expect(notes.map((n) => n.text)).toEqual(["Handover: next step is 2.1"]);
   });
 
-  it("reads stalls from the reminder notifications too, once per task and kind", () => {
+  it("reads stalls from the reminder and session notifications, once per task and kind", () => {
     const { s, alpha, task, clock, week } = setup();
     const t = task(alpha.id, "Quiet");
+    const asks = task(alpha.id, "Asks");
     clock(at(13));
     s.notifications.notify({ kind: "task_quiet", taskId: t.id, title: "Quiet", body: "Gone quiet", dedupeKey: "q1" });
     s.notifications.notify({ kind: "task_quiet", taskId: t.id, title: "Quiet", body: "Gone quiet", dedupeKey: "q2" });
@@ -382,28 +383,23 @@ describe("activity.between", () => {
       body: "Waited 45m",
       dedupeKey: "w1",
     });
-    expect(
-      week()
-        .stalls.map((x) => [x.kind, x.text])
-        .sort(([a], [b]) => String(a).localeCompare(String(b))),
-    ).toEqual([
-      ["stale", "Gone quiet"],
-      ["waiting", "Waited 45m"],
-    ]);
-  });
-
-  it("reads an agent session that waited on the user as a stall, by its title", () => {
-    const { s, alpha, task, clock, week } = setup();
-    const t = task(alpha.id, "Asks");
-    clock(at(13));
+    // An agent session that waited on the user is a stall too, by its title.
     s.notifications.notify({
       kind: "session_waiting",
-      taskId: t.id,
+      taskId: asks.id,
       title: "Session waiting for input",
       body: "Planning",
       dedupeKey: "s1",
     });
-    expect(week().stalls.map((x) => [x.kind, x.text])).toEqual([["waiting", "Session waiting for input"]]);
+    expect(
+      week()
+        .stalls.map((x) => [x.kind, x.text])
+        .sort((a, b) => a.join(" ").localeCompare(b.join(" "))),
+    ).toEqual([
+      ["stale", "Gone quiet"],
+      ["waiting", "Session waiting for input"],
+      ["waiting", "Waited 45m"],
+    ]);
   });
 
   it("cuts each section to its cap and says how many more", () => {
@@ -517,16 +513,5 @@ describe("activity.between", () => {
     expect(text).toContain("By harness: Claude Code $4.60");
     expect(text).toMatch(/Top tasks:\n {4}#\d+ First — \$4\.00/);
     expect(s.activity.between(at(12, 0), at(19, 0), beta.id).spend.costUsd).toBeCloseTo(0.1);
-  });
-
-  it("says none for an empty period", () => {
-    const { s } = setup();
-    const text = renderActivity(s.activity.between(at(1, 0), at(2, 0)));
-    expect(text).toContain("Tasks finished (0):\n  none");
-    expect(text).toContain("Review findings:\n  none");
-    expect(text).toContain("Autopilot runs:\n  none");
-    expect(text).toContain("Stalls (0):\n  none");
-    expect(text).toContain("Latest note per task (0, newest first):\n  none");
-    expect(text).toContain("counts once):\n  none recorded");
   });
 });

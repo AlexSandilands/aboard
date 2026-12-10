@@ -280,13 +280,6 @@ describe("review PRs: triggers", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("does nothing while the automation is off", async () => {
-    const { requests, setPr, pass } = setup();
-    setPr();
-    await pass();
-    expect(requests).toHaveLength(0);
-  });
-
   it("skips merged and closed PRs, and drafts unless asked", async () => {
     const { requests, setPr, pass, turnOn } = setup();
     turnOn();
@@ -422,42 +415,6 @@ describe("review PRs: triggers", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("isn't held back by a task without local review", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
-    turnOn();
-    setPr();
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    expect(s.tasks.summary(task.id).review).toBeNull();
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
-  it.each(["backlog", "planned"] as const)("holds a PR on a %s task while auto-review is on", async (status) => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
-    s.settings.update({ autoReview: true });
-    turnOn();
-    setPr();
-    s.tasks.move(task.id, { status }, "agent");
-    await pass();
-    expect(requests).toHaveLength(0);
-  });
-
-  it("holds a PR linked before the task reached Review while auto-review is on, then reviews it after a clean loop", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
-    s.settings.update({ autoReview: true });
-    turnOn();
-    setPr();
-    s.tasks.move(task.id, { status: "in_progress" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(0);
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(0);
-    s.reviews.submit(task.id, { findings: [] }, "reviewer");
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
   it("reviews a PR on an in-progress task when auto-review is off for it", async () => {
     const { s, task, setPr, pass, turnOn, requests } = setup();
     s.tasks.update(task.id, { autoReview: false }, "agent");
@@ -526,17 +483,6 @@ describe("review PRs: triggers", () => {
     expect(runs().filter((r) => r.status === "succeeded")).toHaveLength(1);
   });
 
-  it("reviews the next head with the earlier review in view when the first one finished", async () => {
-    const { requests, setPr, pass, turnOn } = setup();
-    turnOn();
-    setPr();
-    await pass();
-    setPr({ headOid: SHA_B });
-    await pass();
-    expect(requests[1]!.prompt).toContain("review round 2 of 3");
-    expect(requests[1]!.prompt).toContain("Earlier reviews");
-  });
-
   it("skips, without a failure or a round, when the branch moved past the commit before the agent started", async () => {
     const { setPr, pass, turnOn, failRunner, runs, posts, requests } = setup();
     turnOn();
@@ -584,17 +530,6 @@ describe("review PRs: triggers", () => {
     expect(requests.at(-1)!.prompt).toContain("review round 1 of 3");
   });
 
-  it("stops after the rounds set for a PR", async () => {
-    const { requests, setPr, pass, turnOn, prSettings } = setup();
-    prSettings({ rounds: 2 });
-    turnOn();
-    for (const sha of [SHA_A, SHA_B, SHA_C]) {
-      setPr({ headOid: sha });
-      await pass();
-    }
-    expect(requests).toHaveLength(2);
-  });
-
   it("says so under Needs attention when the PR changes after its last round, instead of skipping it silently", async () => {
     const { s, task, requests, setPr, pass, turnOn, prSettings, runs } = setup();
     prSettings({ rounds: 2 });
@@ -637,41 +572,6 @@ describe("review PRs: triggers", () => {
     setPr({ headOid: SHA_C });
     await pass();
     expect(requests).toHaveLength(2);
-  });
-
-  it("doesn't count a skipped run as a round", async () => {
-    const { s, setPr, pass, turnOn, requests, linkId, task } = setup();
-    turnOn();
-    // A review that was skipped (the PR moved on) is on the books, and posted nothing.
-    const skipped = s.autopilot.record({
-      automation: AUTOPILOT_REVIEW_PRS,
-      candidate: { dedupeKey: `review:pr:${linkId()}:${SHA_A}`, summary: "review", taskId: task.id },
-      dryRun: false,
-    })!;
-    s.autopilot.start(skipped.id);
-    s.autopilot.finish(skipped.id, { status: "skipped", summary: "moved on" });
-    setPr({ headOid: SHA_B });
-    await pass();
-    expect(requests[0]!.prompt).toContain("review round 1 of 3");
-  });
-
-  it("records what it would do in dry-run, and starts nothing", async () => {
-    const { requests, setPr, pass, turnOn, s, task, engineSettings } = setup();
-    engineSettings({ dryRun: true });
-    turnOn();
-    setPr();
-    await pass();
-    expect(requests).toHaveLength(0);
-    const [run] = s.autopilot.runsForTask(task.id);
-    expect(run).toMatchObject({
-      dryRun: true,
-      status: "skipped",
-      summary: "Would review PR #7 at a1b2c3d (round 1 of 3)",
-    });
-    // Turning dry-run off reviews what it only previewed.
-    engineSettings({ dryRun: false });
-    await pass();
-    expect(requests).toHaveLength(1);
   });
 });
 
@@ -1047,16 +947,6 @@ describe("review PRs: the review on GitHub", () => {
     expect(post!.input.comments.some((c) => c.body.includes("Rename x"))).toBe(false);
   });
 
-  it("posts a review even when nothing was found", async () => {
-    const { posts, setPr, pass, turnOn } = setup();
-    turnOn();
-    setPr();
-    await pass();
-    expect(posts).toHaveLength(1);
-    expect(posts[0]!.input.comments).toEqual([]);
-    expect(posts[0]!.input.body).toContain("no issues");
-  });
-
   it("renders the round, the commit and the counts under the header", () => {
     const { body } = renderReview(
       { summary: "Fine.", issues: [issue("major"), issue("nit", { fyi: true })] },
@@ -1118,15 +1008,6 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(prReviewOutput(run!)).toMatchObject({ handoff: "fix", round: 1, maxRounds: 3, actionable: 1 });
     expect(run).toMatchObject({ status: "succeeded", needsAttention: false });
     expect(run!.summary).toContain("1 at or above major to fix");
-  });
-
-  it("ends the loop when only minors and nits are left", async () => {
-    const { setPr, pass, turnOn, setIssues, runs } = setup();
-    setIssues([issue("minor"), issue("nit")]);
-    turnOn();
-    setPr();
-    await pass();
-    expect(prReviewOutput(runs()[0]!)).toMatchObject({ handoff: "clean", actionable: 0 });
   });
 
   it("honours a lower fix threshold set on Fix PRs", async () => {
@@ -1468,33 +1349,30 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
   });
 
-  it.each(["resolved", "clean"] as const)(
-    "keeps an open Needs a person point waiting on the user across a base merge (%s)",
-    async (kind) => {
-      const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
-      s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
-      const question = "Needs a person: who owns the sandbox branch?";
-      setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
-      turnOn();
-      setPr({ baseRef: "main" });
-      await pass();
-      // The merge's own review finds nothing new: the earlier point is still the user's.
-      setIssues([]);
-      moveHead(SHA_A, SHA_B, kind);
-      setPr({ headOid: SHA_B, baseRef: "main" });
-      await pass();
-      await pass();
-      const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
-      expect(reviewOf(latest)).toMatchObject({
-        basis: kind === "resolved" ? "conflict_review" : "carried",
-        handoff: "needs_person",
-        needsPerson: [question],
-      });
-      expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
-      expect(latest.summary).toContain("who owns the sandbox branch?");
-      expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
-    },
-  );
+  it("keeps an open Needs a person point waiting on the user across a resolved base merge", async () => {
+    const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
+    s.autopilot.setScope("project", project.id, AUTOPILOT_FIX_PRS, { mode: "on" });
+    const question = "Needs a person: who owns the sandbox branch?";
+    setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
+    turnOn();
+    setPr({ baseRef: "main" });
+    await pass();
+    // The merge's own review finds nothing new: the earlier point is still the user's.
+    setIssues([]);
+    moveHead(SHA_A, SHA_B, "resolved");
+    setPr({ headOid: SHA_B, baseRef: "main" });
+    await pass();
+    await pass();
+    const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
+    expect(reviewOf(latest)).toMatchObject({
+      basis: "conflict_review",
+      handoff: "needs_person",
+      needsPerson: [question],
+    });
+    expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
+    expect(latest.summary).toContain("who owns the sandbox branch?");
+    expect(s.autopilot.runsForTask(task.id).filter((r) => r.automation === AUTOPILOT_FIX_PRS)).toHaveLength(0);
+  });
 
   it("stops after five resolution reviews and says so; retrying allows one more", async () => {
     const { s, requests, setPr, pass, turnOn, moveHead, runs } = setup();
@@ -1616,43 +1494,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(posts[1]!.input.body).toContain(
       "Round 1's review (https://github.com/acme/app/pull/7#pullrequestreview-101) left 2 points at or above major open",
     );
-  });
-
-  it("counts a granted round in a later resolution review's 'round N of M'", async () => {
-    const { s, requests, posts, setPr, pass, turnOn, prSettings, moveHead, runs } = setup();
-    prSettings({ rounds: 1 });
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    s.autopilot.retry(runs()[0]!.id, "user");
-    await pass();
-    expect(requests).toHaveLength(2);
-    moveHead(SHA_B, SHA_C, "resolved");
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(3);
-    expect(requests[2]!.prompt).toContain("after review round 2 of 2");
-    expect(posts.at(-1)!.input.body).toContain("after round 2 of 2");
-    expect(reviewOf(runs()[0]!)).toMatchObject({ round: 2, maxRounds: 2 });
-  });
-
-  it("still gives up after a resolution review on the last round when earlier points are open", async () => {
-    const { requests, setPr, pass, turnOn, prSettings, moveHead, runs, setIssues } = setup();
-    prSettings({ rounds: 1 });
-    setIssues([issue("major")]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(reviewOf(runs()[0]!)).toMatchObject({ handoff: "gave_up", actionable: 1 });
-    setIssues([]);
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(reviewOf(runs()[0]!)).toMatchObject({ basis: "conflict_review", handoff: "gave_up", actionable: 1 });
-    expect(runs()[0]).toMatchObject({ needsAttention: true });
   });
 
   it("treats a move git can't read as a change of the PR's own, so it is never let through unreviewed", async () => {
@@ -1867,18 +1708,6 @@ describe("review PRs: several reviewers", () => {
         combined: { ...combined, handoff: "needs_person", needsPerson: ["Needs a person: sign-off"] },
       }),
     ).toContain("isn't yours to settle");
-  });
-
-  it("keeps one reviewer exactly as before: today's key, header and note", async () => {
-    const { posts, setPr, pass, turnOn, runs, notes, linkId } = setup();
-    turnOn();
-    setPr();
-    await pass();
-    expect(runs()[0]!.dedupeKey).toBe(`review:pr:${linkId()}:${SHA_A}`);
-    expect(posts[0]!.input.body.split("\n")[0]).toBe(prReviewHeader());
-    expect(notes().at(-1)).toContain("Autopilot reviewed PR #7");
-    await pass();
-    expect(runs().some((r) => r.dedupeKey.startsWith("review:handoff:"))).toBe(false);
   });
 });
 

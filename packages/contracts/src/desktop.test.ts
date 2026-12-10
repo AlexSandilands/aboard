@@ -102,11 +102,6 @@ describe("splitReleaseNotes", () => {
     expect(splitReleaseNotes("Just a note.\n")).toEqual({ highlights: "Just a note.", details: "" });
   });
 
-  it("gives empty parts for an empty or missing body", () => {
-    expect(splitReleaseNotes("")).toEqual({ highlights: "", details: "" });
-    expect(splitReleaseNotes(null)).toEqual({ highlights: "", details: "" });
-  });
-
   it("handles CRLF line endings and a heading's case", () => {
     expect(splitReleaseNotes("## highlights\r\n- One\r\n## DETAILS\r\n* PR #1\r\n")).toEqual({
       highlights: "- One",

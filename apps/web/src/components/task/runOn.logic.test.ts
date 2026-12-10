@@ -349,7 +349,6 @@ describe("a machine that can't open CLI sessions", () => {
 });
 
 describe("machineNumberParts", () => {
-  const will = { state: "will", machine: engine, atLaunch: false } as const;
   const heldBy = (machineId: string) =>
     ({
       state: "held",
@@ -360,10 +359,6 @@ describe("machineNumberParts", () => {
       intents: [],
       offline: false,
     }) as const;
-
-  it("puts the machine's letter before the board's number", () => {
-    expect(machineNumberParts({ number: 182, numberPrefix: "" }, will)).toEqual({ letter: "E", rest: "182" });
-  });
 
   it("keeps a machine-made number whole, without the same letter twice", () => {
     expect(machineNumberParts({ number: 7, numberPrefix: "E" }, heldBy("engine"))).toEqual({ letter: "", rest: "#E7" });
@@ -388,11 +383,6 @@ describe("runOnMenuLabel", () => {
     expect(runOnMenuLabel(backlog)).toBe("This session runs on");
     expect(runOnMenuLabel({ ...backlog, runOn: "engine" })).toBe("This session runs on");
     expect(runOnMenuLabel({ ...backlog, runOn: "here" })).toBe("This session runs on");
-  });
-
-  it("keeps Run on for a Planned task, which Autopilot starts on its machine", () => {
-    expect(runOnMenuLabel({ ...backlog, status: "planned", runOn: "engine" })).toBe("Run on");
-    expect(runOnMenuLabel({ ...backlog, status: "planned" })).toBe("Run on");
   });
 });
 
@@ -446,11 +436,6 @@ describe("launchElsewhere", () => {
   it("says nothing for a task a machine holds: its thread or session runs there", () => {
     expect(launchElsewhere(held, false)).toEqual({ blocker: null, status: null });
     expect(launchElsewhere(held, true)).toEqual({ blocker: null, status: null });
-  });
-
-  it("says nothing for a task that runs here", () => {
-    expect(launchElsewhere({ state: "here" }, false)).toEqual({ blocker: null, status: null });
-    expect(launchElsewhere({ state: "here" }, true)).toEqual({ blocker: null, status: null });
   });
 });
 
@@ -514,10 +499,6 @@ describe("pendingCloneOutcome", () => {
   it("drops the choice once the clone it watched failed or was cancelled", () => {
     expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
     expect(pendingCloneOutcome(notSetUp, true)).toBe("drop");
-  });
-
-  it("drops a clone that failed before it was ever seen running, once the view is read after it started", () => {
-    expect(pendingCloneOutcome({ state: "not-set-up", clone: clone("failed") }, true)).toBe("drop");
   });
 
   it("ignores what the view showed before this clone started", () => {

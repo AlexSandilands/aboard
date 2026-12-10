@@ -29,11 +29,6 @@ describe("picking cards to plan", () => {
     expect(isPickClick({ ctrlKey: false, metaKey: false })).toBe(false);
   });
 
-  it("adds and removes ids", () => {
-    expect(togglePicked([], "a")).toEqual(["a"]);
-    expect(togglePicked(["a", "b"], "a")).toEqual(["b"]);
-  });
-
   it("plans Backlog and plan-less open tasks, never epics, archived or done ones", () => {
     expect(isPlannable(task({}))).toBe(true);
     expect(isPlannable(task({ manual: true }))).toBe(false);

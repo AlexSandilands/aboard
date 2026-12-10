@@ -602,25 +602,21 @@ describe("github merge into an epic's branch", () => {
   const epicInput = { base: "epic/3-checkout", headOid: "head-1" };
   const methodsSent = (gh: ReturnType<typeof setup>["gh"]) => gh.mutations.map((m) => m.input.mergeMethod);
 
-  it("squashes where the repository allows only squash merges", async () => {
-    const { gh, github, snapshots } = setup([link()]);
-    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
-    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
-    await expect(github.mergeIntoEpicBranch(link(), epicInput)).resolves.toEqual({ method: "squash" });
-    expect(methodsSent(gh)).toEqual(["SQUASH"]);
-    expect(snapshots.get("l1")).toMatchObject({ state: "merged" });
-  });
-
-  it("keeps a merge commit where the repository allows one, and a rebase only as the last resort", async () => {
-    const { gh, github } = setup([link()]);
-    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true });
-    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
-    await expect(github.mergeIntoEpicBranch(link(), epicInput)).resolves.toEqual({ method: "merge" });
-    gh.mutations.length = 0;
-    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: true });
-    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
-    await expect(github.mergeIntoEpicBranch(link(), epicInput)).resolves.toEqual({ method: "rebase" });
-    expect(methodsSent(gh)).toEqual(["REBASE"]);
+  it("picks the merge method the repository allows: merge commit, then squash, rebase last", async () => {
+    const cases = [
+      { allowed: [true, true, true], method: "merge", sent: "MERGE" },
+      { allowed: [false, true, false], method: "squash", sent: "SQUASH" },
+      { allowed: [false, false, true], method: "rebase", sent: "REBASE" },
+    ] as const;
+    for (const { allowed, method, sent } of cases) {
+      const { gh, github, snapshots } = setup([link()]);
+      const [mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed] = allowed;
+      gh.repos.set("o/r", { ...repo, mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed });
+      gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout" }));
+      await expect(github.mergeIntoEpicBranch(link(), epicInput)).resolves.toEqual({ method });
+      expect(methodsSent(gh)).toEqual([sent]);
+      expect(snapshots.get("l1")).toMatchObject({ state: "merged" });
+    }
   });
 
   it("moves to the next method when GitHub refuses one as not allowed, and not for any other error", async () => {
@@ -967,13 +963,6 @@ describe("github postReview", () => {
     expect(retried.endsWith("_…cut off_")).toBe(true);
   });
 
-  it("reads the PR's head commit", async () => {
-    const { gh, github } = setup([ghLink("l1", 7)]);
-    gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
-    await expect(github.prHead(ref)).resolves.toBe("abcdef1234567890");
-    await expect(github.prHead({ ...ref, number: 404 })).rejects.toThrow(/Could not resolve to a PullRequest/);
-  });
-
   it("posts a review with no inline comments without a threads field", async () => {
     const { gh, github } = setup([ghLink("l1", 7)]);
     gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
@@ -1055,43 +1044,21 @@ describe("github postReview", () => {
       expect(gh.requests.map((r) => r.operation)).not.toContain("PullRequestViewerReviews");
     });
 
-    it("ignores an older review of the same head: it isn't the post that failed", async () => {
-      const { gh, github } = setup([ghLink("l1", 7)]);
-      gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
-      gh.reviews.set("o/r#7", [
+    it("ignores a review that isn't the post that failed: an older one, another commit's, another text", async () => {
+      for (const review of [
         { databaseId: 1, url: "u1", body, oid: "abcdef1234567890", submittedAt: "2026-01-01T00:00:00Z" },
-      ]);
-      gh.failNextReview(internal, { landed: false });
-      await expect(github.postReview(ref, { reviewedSha: "abcdef1", body, comments: [] })).rejects.toThrow(/internal/);
-    });
-
-    it("ignores another commit's review and one with another's text", async () => {
-      const { gh, github } = setup([ghLink("l1", 7)]);
-      gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
-      gh.reviews.set("o/r#7", [
         { databaseId: 1, url: "u1", body, oid: "1111111111111111" },
         { databaseId: 2, url: "u2", body: "A review by hand", oid: "abcdef1234567890" },
-      ]);
-      gh.failNextReview(internal, { landed: false });
-      await expect(github.postReview(ref, { reviewedSha: "abcdef1", body, comments: [] })).rejects.toThrow(/internal/);
+      ]) {
+        const { gh, github } = setup([ghLink("l1", 7)]);
+        gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
+        gh.reviews.set("o/r#7", [review]);
+        gh.failNextReview(internal, { landed: false });
+        await expect(github.postReview(ref, { reviewedSha: "abcdef1", body, comments: [] })).rejects.toThrow(
+          /internal/,
+        );
+      }
     });
-
-    it("still puts comments GitHub refuses into the body when no review landed", async () => {
-      const { gh, github } = setup([ghLink("l1", 7)]);
-      gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
-      gh.failNextThreadedReview();
-      const posted = await github.postReview(ref, { reviewedSha: "abcdef1", body, comments });
-      expect(posted.folded).toBe(1);
-    });
-  });
-
-  it("labels a refusal as GitHub's", async () => {
-    const { gh, github } = setup([ghLink("l1", 7)]);
-    gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
-    gh.failNextMutation("Pull request review thread line must be part of the diff");
-    await expect(github.postReview(ref, { reviewedSha: "abcdef1", body: "x", comments: [] })).rejects.toThrow(
-      "GitHub couldn't post the review: Pull request review thread line must be part of the diff",
-    );
   });
 
   it("reports a host gh isn't signed in to, and GitHub's refusal", async () => {

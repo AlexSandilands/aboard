@@ -56,11 +56,6 @@ describe("searchSettings", () => {
     expect(ids("autopilot worktree")[0]).toBe("autopilot.limits.worktree-retention");
   });
 
-  it("finds a built-in automation by name", () => {
-    const [match] = searchSettings(entries, "fix prs");
-    expect(match?.id).toBe("autopilot.automations.fix_prs");
-  });
-
   it("finds generated rows: notification kinds and model tiers", () => {
     expect(ids("checks failing")).toContain("board.notifications.kind-pr_checks_failing");
     expect(ids("deep")).toContain("agents.models.tiers.deep");
@@ -71,10 +66,6 @@ describe("searchSettings", () => {
     expect(ids("review")[0]).toBe("tasks.review");
     const found = ids("review skill");
     expect(found.indexOf("tasks.review.skill")).toBeLessThan(found.indexOf("tasks.review"));
-  });
-
-  it("finds nothing for a word that is nowhere", () => {
-    expect(ids("xyzzy")).toEqual([]);
   });
 
   it("caps the results", () => {

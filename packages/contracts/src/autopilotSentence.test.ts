@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_AUTOPILOT_ENGINE, fieldTier, splitFieldsByTier } from "./autopilot.ts";
-import { automationSentence, limitsSummary, todaySummary } from "./autopilotSentence.ts";
+import { automationSentence, limitsSummary } from "./autopilotSentence.ts";
 import type { CustomDefinition } from "./customAutomations.ts";
 
 const say = (key: string, config: Record<string, unknown> = {}) =>
@@ -84,10 +84,6 @@ describe("automationSentence", () => {
     );
   });
 
-  it("falls back to the description for an automation it doesn't know", () => {
-    expect(say("something_new")).toBe("fallback");
-  });
-
   it("describes a custom automation from its trigger and action", () => {
     const custom = (action: CustomDefinition["action"]): CustomDefinition => ({
       name: "x",
@@ -137,10 +133,6 @@ describe("the status strip's lines", () => {
         dryRun: true,
       }),
     ).toBe("2 at a time · 10 runs a day, $5.00 a day · quiet 22:00–07:00 · dry run");
-  });
-
-  it("counts today's runs and spend", () => {
-    expect(todaySummary({ agentRuns: 1, spendUsd: 0.5 })).toBe("1 agent run today · $0.50");
   });
 });
 

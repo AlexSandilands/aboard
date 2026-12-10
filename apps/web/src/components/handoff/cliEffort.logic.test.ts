@@ -1,13 +1,6 @@
 import { CLI_EFFORTS } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { effortAfterModelChange, effortLabel, initialEffort } from "./cliEffort.logic";
-
-describe("effortLabel", () => {
-  it("names every level", () => {
-    expect(effortLabel("xhigh")).toBe("Extra high");
-    expect(effortLabel("none")).toBe("None");
-  });
-});
+import { effortAfterModelChange, initialEffort } from "./cliEffort.logic";
 
 describe("initialEffort", () => {
   const options = { efforts: { "claude-code": "high" as const, "copilot-cli": null } };

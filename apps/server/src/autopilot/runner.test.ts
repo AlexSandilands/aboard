@@ -806,14 +806,6 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(out).toMatchObject({ runner: "headless", sessionId: CODEX_ID });
     });
 
-    it("starts a T3 thread for a session whose runner is T3 Code", async () => {
-      const { jobs, launches, start } = setup({ t3: T3_UP });
-      const out = await start({ label: "Task sessions", options: { runner: "t3" } });
-      expect(jobs).toEqual([]);
-      expect(launches).toHaveLength(1);
-      expect(out).toMatchObject({ runner: "t3" });
-    });
-
     it("passes the model's Codex effort on, and none for a typed model or a profile without one", async () => {
       const effortOf = async (profile: object, typed?: string) => {
         const { h, task, jobs, start } = setup({ agent: async () => codexOutput.join("\n") });

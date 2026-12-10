@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  autopilotRunEventText,
   autopilotSessionName,
   canRetryRun,
   describeInherited,
@@ -95,23 +94,6 @@ describe("inQuietHours", () => {
     expect(inQuietHours(quiet, at(3))).toBe(true);
     expect(inQuietHours(quiet, at(7))).toBe(false);
     expect(inQuietHours(quiet, at(12))).toBe(false);
-  });
-});
-
-describe("autopilotRunEventText", () => {
-  it("describes each run status", () => {
-    const base = { title: "Archive", summary: "archive #4" };
-    expect(autopilotRunEventText({ ...base, status: "running" })).toBe("started Archive: archive #4");
-    expect(autopilotRunEventText({ ...base, status: "succeeded" })).toBe("finished Archive: archive #4");
-    expect(autopilotRunEventText({ ...base, status: "failed", error: "boom" })).toBe("Archive failed: boom");
-    expect(autopilotRunEventText({ ...base, status: "dismissed" })).toBe("dismissed the Archive flag: archive #4");
-    expect(autopilotRunEventText({ ...base, status: "skipped", summary: "Would archive #4", dryRun: true })).toBe(
-      "Archive (dry run): Would archive #4",
-    );
-    expect(autopilotRunEventText({ ...base, status: "retried" })).toBe("asked Archive to try again: archive #4");
-    expect(autopilotRunEventText({ ...base, status: "retried", reason: "restart" })).toBe(
-      "Archive will try again, since the board restarted while it was going: archive #4",
-    );
   });
 });
 

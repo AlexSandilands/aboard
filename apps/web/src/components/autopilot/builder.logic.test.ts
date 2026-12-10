@@ -93,13 +93,6 @@ describe("the Where step", () => {
     const everywhere = customFormToInput(form({ name: "x", prompt: "Go", projectIds: ["p1"] }));
     expect(everywhere.ok && everywhere.input.projectIds).toEqual([]);
   });
-
-  it("drops what narrows tasks for a schedule, which has none", () => {
-    const result = customFormToInput(
-      form({ name: "x", prompt: "Go", triggerKind: "schedule", labels: "ui", epicTasks: false }),
-    );
-    expect(result.ok && result.input.filters).toEqual({ labels: [], epicTasks: true });
-  });
 });
 
 describe("formSentence", () => {

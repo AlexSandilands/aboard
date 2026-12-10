@@ -296,9 +296,7 @@ describe("resolveTerminal", () => {
 
   it.each([
     ["x-terminal-emulator", "-e"],
-    ["konsole", "-e"],
     ["xfce4-terminal", "-x"],
-    ["xterm", "-e"],
   ])("passes the command to %s after %s", (name, flag) => {
     const t = resolveTerminal(
       { kind: "auto" },

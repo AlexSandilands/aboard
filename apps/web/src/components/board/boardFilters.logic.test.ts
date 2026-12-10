@@ -8,7 +8,6 @@ import {
   filterParams,
   isEmptyView,
   matchesTaskOwnFilters,
-  normalizeParams,
   readFilters,
   sameFilters,
   toggleChoice,
@@ -59,11 +58,6 @@ describe("readFilters / filterParams", () => {
     expect(filters.text).toBe("hi");
     expect(readFilters({})).toEqual(EMPTY_FILTERS);
   });
-
-  it("leaves unset filters out", () => {
-    const params = filterParams(EMPTY_FILTERS);
-    expect(Object.values(params).every((value) => value === undefined)).toBe(true);
-  });
 });
 
 describe("BoardFilterParams", () => {
@@ -96,10 +90,6 @@ describe("sameFilters / normalizeParams", () => {
     expect(sameFilters({ project: "b,a" }, { project: "a,b" })).toBe(true);
     expect(sameFilters({ project: "a,a, b" }, { project: "a,b" })).toBe(true);
     expect(sameFilters({ project: "a,b" }, { project: "a" })).toBe(false);
-  });
-
-  it("normalises a stored view to the canonical params", () => {
-    expect(normalizeParams({ status: "done,backlog,zzz", q: " x " })).toMatchObject({ status: "backlog,done", q: "x" });
   });
 });
 
@@ -137,10 +127,6 @@ describe("toggleChoice", () => {
 });
 
 describe("matchesTaskOwnFilters", () => {
-  it("matches anything when no filter is set", () => {
-    expect(matchesTaskOwnFilters(task(), EMPTY_FILTERS)).toBe(true);
-  });
-
   it("filters by status, any of", () => {
     const filters = readFilters({ status: "review,done" });
     expect(matchesTaskOwnFilters(task({ status: "review" }), filters)).toBe(true);

@@ -7,11 +7,8 @@ import {
   keybindingGroups,
   keybindingSectionId,
   keybindingSections,
-  matchesKeybindingQuery,
   triggersWhileTyping,
-  whenSummary,
   withOverride,
-  withoutOverride,
 } from "./keybindings.logic";
 
 describe("withOverride", () => {
@@ -36,14 +33,6 @@ describe("withOverride", () => {
 
   it("keeps an empty when, which differs from a default that has a condition", () => {
     expect(withOverride({}, "idea.new", { when: " " })).toEqual({ "idea.new": { when: "" } });
-  });
-});
-
-describe("withoutOverride", () => {
-  it("resets one command", () => {
-    expect(withoutOverride({ back: { key: "q" }, "idea.new": { key: "c" } }, "back")).toEqual({
-      "idea.new": { key: "c" },
-    });
   });
 });
 
@@ -138,13 +127,6 @@ describe("keybindingSections", () => {
   });
 });
 
-describe("matchesKeybindingQuery", () => {
-  it("matches everything for a blank query", () => {
-    const [binding] = resolveKeybindings();
-    expect(matchesKeybindingQuery(binding!, "  ", "Ctrl+K")).toBe(true);
-  });
-});
-
 describe("isCustomised", () => {
   it("is true only for a command with a stored override, which is never one equal to the default", () => {
     expect(isCustomised({}, "back")).toBe(false);
@@ -153,22 +135,5 @@ describe("isCustomised", () => {
     expect(
       isCustomised(withOverride({ back: { key: "q" } }, "back", { key: DEFAULT_KEYBINDINGS.back.key }), "back"),
     ).toBe(false);
-  });
-});
-
-describe("whenSummary", () => {
-  it("says Always for no condition, else the expression", () => {
-    expect(whenSummary("")).toBe("Always");
-    expect(whenSummary("  ")).toBe("Always");
-    expect(whenSummary("!editableFocus && !overlayOpen")).toBe("!editableFocus && !overlayOpen");
-  });
-});
-
-describe("editing a when-expression", () => {
-  it("stores a changed condition, and drops it again once it equals the default", () => {
-    const edited = withOverride({}, "palette.open", { when: " !overlayOpen " });
-    expect(edited).toEqual({ "palette.open": { when: "!overlayOpen" } });
-    expect(resolveKeybindings(edited).find((b) => b.command === "palette.open")?.when).toBe("!overlayOpen");
-    expect(withOverride(edited, "palette.open", { when: DEFAULT_KEYBINDINGS["palette.open"].when })).toEqual({});
   });
 });

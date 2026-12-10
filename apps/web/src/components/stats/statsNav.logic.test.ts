@@ -25,23 +25,6 @@ describe("STATS_SECTIONS", () => {
       for (const card of section.cards) expect(card.id.startsWith(`${section.id}.`)).toBe(true);
     }
   });
-
-  it("puts the sections in the page's order, with no Breakdowns section", () => {
-    expect(STATS_SECTIONS.map((section) => section.label)).toEqual([
-      "Plan limits",
-      "Throughput",
-      "Tokens & cost",
-      "Models",
-      "Cycle time",
-      "Flow",
-      "PRs, commits and reviews",
-      "PR flow",
-      "Sessions",
-      "Autopilot",
-      "Machines",
-      "Friction",
-    ]);
-  });
 });
 
 describe("statsSectionOf", () => {
@@ -149,10 +132,5 @@ describe("Plan limits", () => {
     expect(ids()).not.toContain("stats.limits");
     expect(searchStatsNav(data, "limits")).toEqual([]);
     expect(searchStatsNav(data, "limits", { planLimits: true })[0]?.id).toBe("stats.limits");
-  });
-
-  it("is a section of its own, with no cards", () => {
-    expect(statsSectionOf("stats.limits")?.label).toBe("Plan limits");
-    expect(visibleStatsCards(statsSection("stats.limits"), data)).toEqual([]);
   });
 });

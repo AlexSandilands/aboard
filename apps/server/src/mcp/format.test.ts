@@ -81,11 +81,8 @@ describe("progressHints", () => {
     expect(hints[0]).toContain('update_step(task: "#7", step: "1.2", status: "in_progress")');
   });
 
-  it("stays quiet when a step is in progress and recently updated", () => {
+  it("stays quiet when the current step is in progress, blocked, or every step is done", () => {
     expect(progressHints(task("in_progress", phasesOf(step("a", "in_progress"), step("b", "todo"))), NOW)).toEqual([]);
-  });
-
-  it("stays quiet when the current step is blocked or every step is done", () => {
     expect(progressHints(task("in_progress", phasesOf(step("a", "blocked"), step("b", "todo"))), NOW)).toEqual([]);
     expect(progressHints(task("in_progress", phasesOf(step("a", "done"), step("b", "skipped"))), NOW)).toEqual([]);
   });

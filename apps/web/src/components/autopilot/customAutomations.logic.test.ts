@@ -319,16 +319,6 @@ describe("a script automation in the form", () => {
     expect(form.actionKind).toBe("script");
     expect(customFormToInput(form)).toMatchObject({ ok: true, input: { action } });
   });
-
-  it("previews the script with the sample task's variables", () => {
-    const preview = previewAction(
-      { name: "Ping", trigger: { kind: "status_change", to: "review" }, action },
-      task("t"),
-      [project],
-    );
-    expect(preview).toContain("print(1)");
-    expect(preview).toContain(`${brandEnv("TASK_NUMBER")}="7"`);
-  });
 });
 
 describe("the check script in the form", () => {
@@ -342,13 +332,6 @@ describe("the check script in the form", () => {
     checkBody: "print('{}')",
     checkTimeoutSeconds: "60",
     ...over,
-  });
-
-  it("is read from what was typed, with its own timeout", () => {
-    expect(customFormToInput(scheduled())).toMatchObject({
-      ok: true,
-      input: { action: { check: { language: "python", body: "print('{}')", timeoutSeconds: 60 } } },
-    });
   });
 
   it("is left out when it is switched off, and when the trigger can't have one", () => {

@@ -191,10 +191,11 @@ describe("Autopilot on a machine", () => {
     expect(onRunner.map((r) => r.run.taskId)).toEqual([second.id]);
   });
 
-  it("hands over the tasks a flagged task blocks that resolve to the same machine", async () => {
+  it("hands over dependents that resolve to the same machine and leaves those that resolve to the board", async () => {
     let machineId = "";
+    let onBoardId = "";
     const { board, machine, first, second, project } = await setup({
-      board: { machineFor: () => machineId },
+      board: { machineFor: (taskId) => (taskId === onBoardId ? null : machineId) },
     });
     machineId = machine.id;
     const elsewhere = board.services.tasks.create({
@@ -202,18 +203,19 @@ describe("Autopilot on a machine", () => {
       title: "Third",
       blockedBy: [second.id],
     });
+    const stays = board.services.tasks.create({
+      projectId: project.id,
+      title: "Fourth",
+      blockedBy: [first.id],
+    });
+    onBoardId = stays.id;
     await board.integrations.machineSync.handOver(first.id, machine.id, "user");
     expect(board.services.holds.get(second.id)?.machineId).toBe(machine.id);
     expect(board.services.holds.get(elsewhere.id)?.machineId).toBe(machine.id);
+    expect(board.services.holds.get(stays.id)).toBeNull();
   });
 
-  it("leaves dependents that resolve to the board where they are", async () => {
-    const { board, machine, first, second } = await setup();
-    await board.integrations.machineSync.handOver(first.id, machine.id, "user");
-    expect(board.services.holds.get(second.id)).toBeNull();
-  });
-
-  it("raises the machine's notifications in the board's inbox", async () => {
+  it("raises the machine's notifications in the board's inbox and marks them read when the machine does", async () => {
     const { board, runner, machine, first, sync } = await setup();
     await board.integrations.machineSync.handOver(first.id, machine.id, "user");
     runner.services.attention.request(first.id, "Which database?", "claude");
@@ -223,7 +225,13 @@ describe("Autopilot on a machine", () => {
         kind: "agent_request",
         taskId: first.id,
         body: expect.stringContaining("Which database?"),
+        readAt: null,
       },
+    ]);
+    runner.services.attention.clear(first.id, "user");
+    await sync();
+    expect(board.services.notifications.list().items).toMatchObject([
+      { kind: "agent_request", readAt: expect.any(String) },
     ]);
   });
 
@@ -362,7 +370,7 @@ describe("Autopilot on a machine", () => {
     expect(runner.services.tasks.summary(first.id).status).toBe("in_progress");
   });
 
-  it("hands over what Autopilot already did on the task, which the machine counts", async () => {
+  it("hands over the task's earlier runs as history the machine dedupes on but doesn't count against its caps", async () => {
     const { board, runner, machine, first } = await setup();
     const done = board.services.autopilot.record({
       automation: "review_prs",
@@ -370,22 +378,22 @@ describe("Autopilot on a machine", () => {
       dryRun: false,
     })!;
     board.services.autopilot.finish(done.id, { status: "succeeded" });
+    const earlier = board.services.autopilot.record({
+      automation: AUTOPILOT_START_PLANNED,
+      candidate: { dedupeKey: "start:earlier", summary: "start", taskId: first.id },
+      dryRun: false,
+    })!;
+    board.services.autopilot.start(earlier.id);
+    board.services.autopilot.finish(earlier.id, { status: "failed", error: "cut short", costUsd: 4 });
     await board.integrations.machineSync.handOver(first.id, machine.id, "user");
     expect(runner.services.autopilot.hasRun("review_prs", "review:pr:abc", false)).toBe(true);
+    expect(runner.services.autopilot.hasRun(AUTOPILOT_START_PLANNED, "start:earlier", false)).toBe(true);
+    expect(runner.services.autopilot.usage([AUTOPILOT_START_PLANNED], new Date(0).toISOString())).toMatchObject({
+      started: 0,
+      spendUsd: 0,
+    });
     // History, not news: the machine doesn't send it back as its own.
     expect(board.services.autopilot.runsForTask(first.id).find((r) => r.id === done.id)?.machine ?? null).toBeNull();
-  });
-
-  it("marks read on the board what the machine marked read", async () => {
-    const { board, runner, machine, first, sync } = await setup();
-    await board.integrations.machineSync.handOver(first.id, machine.id, "user");
-    runner.services.attention.request(first.id, "Which database?", "claude");
-    await sync();
-    runner.services.attention.clear(first.id, "user");
-    await sync();
-    expect(board.services.notifications.list().items).toMatchObject([
-      { kind: "agent_request", readAt: expect.any(String) },
-    ]);
   });
 
   it("doesn't raise twice what the board raised for its own edit", async () => {
@@ -419,23 +427,6 @@ describe("Autopilot on a machine", () => {
     await sync();
     await sync();
     expect(board.integrations.autopilotSync.machines()).toMatchObject([{ synced: true, pauseDelivered: true }]);
-  });
-
-  it("doesn't count the board's earlier runs against the machine's own caps", async () => {
-    const { board, runner, machine, first } = await setup();
-    const done = board.services.autopilot.record({
-      automation: AUTOPILOT_START_PLANNED,
-      candidate: { dedupeKey: "start:earlier", summary: "start", taskId: first.id },
-      dryRun: false,
-    })!;
-    board.services.autopilot.start(done.id);
-    board.services.autopilot.finish(done.id, { status: "failed", error: "cut short", costUsd: 4 });
-    await board.integrations.machineSync.handOver(first.id, machine.id, "user");
-    expect(runner.services.autopilot.hasRun(AUTOPILOT_START_PLANNED, "start:earlier", false)).toBe(true);
-    expect(runner.services.autopilot.usage([AUTOPILOT_START_PLANNED], new Date(0).toISOString())).toMatchObject({
-      started: 0,
-      spendUsd: 0,
-    });
   });
 
   it("puts a run back as it was when the machine refuses its retry", async () => {

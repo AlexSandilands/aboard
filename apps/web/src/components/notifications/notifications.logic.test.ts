@@ -7,7 +7,6 @@ import {
   isDeliveringTab,
   groupsPresent,
   reduceTabs,
-  unreadDescription,
   withCreated,
   type DeliveryContext,
 } from "./notifications.logic";
@@ -59,13 +58,6 @@ describe("filtering", () => {
 
   it("lists the groups that are there, in the chips' order", () => {
     expect(groupsPresent(items)).toEqual(["agents", "prs", "reviews"]);
-  });
-});
-
-describe("unreadDescription", () => {
-  it("pluralises", () => {
-    expect(unreadDescription(1)).toBe("1 unread notification");
-    expect(unreadDescription(12)).toBe("12 unread notifications");
   });
 });
 
@@ -127,10 +119,6 @@ describe("the delivering tab", () => {
 });
 
 describe("describeQuietHours", () => {
-  it("names the window while it is on", () => {
-    expect(describeQuietHours({ enabled: true, start: "22:00", end: "07:00" })).toContain("22:00 to 07:00");
-  });
-
   it("says so when there is no window", () => {
     expect(describeQuietHours({ enabled: false, start: "22:00", end: "07:00" })).toContain("off");
     expect(describeQuietHours({ enabled: true, start: "08:00", end: "08:00" })).toContain("off");

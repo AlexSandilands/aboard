@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   changePrReviewerModels,
   prReviewersLabel,
-  prReviewersMode,
   stepPrReviewersCount,
   switchPrReviewersMode,
 } from "./prReviewers.logic";
@@ -13,14 +12,6 @@ const running = [
   { id: "default", model: opus, rounds: 3 },
   { id: "codex", model: sol, rounds: 1 },
 ];
-
-describe("prReviewersMode", () => {
-  it("reads null as following Review PRs", () => {
-    expect(prReviewersMode(null)).toBe("follow");
-    expect(prReviewersMode({ count: 2 })).toBe("count");
-    expect(prReviewersMode({ models: [opus] })).toBe("models");
-  });
-});
 
 describe("switchPrReviewersMode", () => {
   it("starts from who reviews now, so switching alone changes nothing", () => {

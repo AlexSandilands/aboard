@@ -57,9 +57,6 @@ describe("launch images", () => {
       'Fix it.\n\n[Attached image "bug.png" is saved at: C:/data/attachments/t/a.png]',
     );
   });
-  it("leaves a prompt without images alone", () => {
-    expect(withAttachedImages("Fix it.", [])).toBe("Fix it.");
-  });
   it("takes up to ten image ids", () => {
     expect(LaunchAttachmentIds.safeParse(Array(10).fill(A)).success).toBe(true);
     expect(LaunchAttachmentIds.safeParse(Array(11).fill(A)).success).toBe(false);

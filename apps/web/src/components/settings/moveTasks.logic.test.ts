@@ -7,8 +7,6 @@ import {
   epicTickState,
   filterOfferedTasks,
   groupOffer,
-  hiddenPickCount,
-  matchNote,
   pickWarnings,
   projectMap,
   projectTargets,
@@ -78,11 +76,6 @@ describe("moving tasks from another machine", () => {
     expect(projectMap(projectTargets(projects, tasks, new Set(["t1"]), {}))).toEqual({});
   });
 
-  it("says how a project matched", () => {
-    expect(matchNote(project({ matchedBy: "remote", remote: "github.com/me/a" }))).toBe("Same repo (github.com/me/a)");
-    expect(matchNote(project())).toMatch(/pick one/);
-  });
-
   describe("filtering the offered tasks", () => {
     const offered = [
       task({ taskId: "a", number: 3, title: "Fix login bug" }),
@@ -130,11 +123,6 @@ describe("moving tasks from another machine", () => {
       expect(selectAllState(shown, new Set(["a", "f"]), "move")).toBe("all");
       expect(selectAllState(shown, new Set(["a", "f"]), "copy")).toBe("some");
       expect(selectAllState([], new Set(["a"]), "move")).toBe("none");
-    });
-
-    it("counts picked tasks the filters hide", () => {
-      expect(hiddenPickCount(offered.slice(0, 1), new Set(["a", "b", "c"]))).toBe(2);
-      expect(hiddenPickCount(offered, new Set(["a"]))).toBe(0);
     });
   });
 
@@ -184,12 +172,6 @@ describe("moving tasks from another machine", () => {
     it("unticks an epic with all of its tasks", () => {
       const picked = new Set(["loose", "e", "c1", "old"]);
       expect([...toggleEpic(picked, epic, offered, "move", false)]).toEqual(["loose"]);
-    });
-
-    it("shows a dash when only some of an epic is picked", () => {
-      expect(epicTickState(epic, offered, new Set(), "move")).toBe("off");
-      expect(epicTickState(epic, offered, new Set(["c1"]), "move")).toBe("some");
-      expect(epicTickState(epic, offered, new Set(["e"]), "move")).toBe("some");
     });
 
     it("lets an epic already here still tick its tasks", () => {

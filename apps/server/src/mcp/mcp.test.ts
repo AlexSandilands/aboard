@@ -827,20 +827,17 @@ describe("MCP endpoint", () => {
   it("hints a title key only for a system that doesn't link title keys itself", async () => {
     h.services.settings.update({ ticketSystems: [{ ...TEST_JIRA, autoLink: false }] });
     const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "CORE-5 Fix login" });
-    const ref = `#${task.number}`;
-    const detail = text(await client.callTool({ name: "get_task", arguments: { task: ref } }));
-    expect(detail).toContain(`Jira CORE-5: link(task: "${ref}", value: "CORE-5")`);
-  });
+    const manual = h.services.tasks.create({ projectId: project.id, title: "CORE-5 Fix login" });
+    const manualRef = `#${manual.number}`;
+    const hinted = text(await client.callTool({ name: "get_task", arguments: { task: manualRef } }));
+    expect(hinted).toContain(`Jira CORE-5: link(task: "${manualRef}", value: "CORE-5")`);
 
-  it("doesn't hint a title key of a system that links title keys itself", async () => {
     h.services.settings.update({ ticketSystems: [TEST_JIRA] });
-    const project = h.services.projects.create({ workspaceRoot: "C:/Fake/proj" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "CORE-5 Fix login" });
-    const ref = `#${task.number}`;
-    await client.callTool({ name: "unlink", arguments: { task: ref, value: "CORE-5" } });
-    const detail = text(await client.callTool({ name: "get_task", arguments: { task: ref } }));
-    expect(detail).not.toContain("CORE-5: link(");
+    const auto = h.services.tasks.create({ projectId: project.id, title: "CORE-6 Fix logout" });
+    const autoRef = `#${auto.number}`;
+    await client.callTool({ name: "unlink", arguments: { task: autoRef, value: "CORE-6" } });
+    const quiet = text(await client.callTool({ name: "get_task", arguments: { task: autoRef } }));
+    expect(quiet).not.toContain("CORE-6: link(");
   });
 
   it("unlink removes a link and refuses one the task doesn't have", async () => {

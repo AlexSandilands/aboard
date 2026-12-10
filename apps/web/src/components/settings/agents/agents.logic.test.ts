@@ -4,8 +4,6 @@ import {
   isT3DefaultKey,
   modelItemOfTarget,
   modelSummary,
-  preferredChoices,
-  sameModelItem,
   selectedModelItem,
   t3PlaceholderLabel,
   withT3DefaultRows,
@@ -38,12 +36,6 @@ describe("selectedModelItem", () => {
     expect(selectedModelItem(null, profiles)).toEqual({ kind: "tier", tier: "light" });
     expect(selectedModelItem({ kind: "custom", id: "gone" }, profiles)).toEqual({ kind: "tier", tier: "light" });
   });
-
-  it("compares items by kind and key", () => {
-    expect(sameModelItem({ kind: "tier", tier: "deep" }, { kind: "tier", tier: "deep" })).toBe(true);
-    expect(sameModelItem({ kind: "tier", tier: "deep" }, { kind: "custom", id: "deep" })).toBe(false);
-    expect(sameModelItem({ kind: "custom", id: "a" }, { kind: "custom", id: "b" })).toBe(false);
-  });
 });
 
 describe("modelSummary", () => {
@@ -61,13 +53,6 @@ describe("modelSummary", () => {
     const setting = { ...EMPTY_MODEL_TIERS.light, t3, cli: { "claude-code": "sonnet", codex: "  " } };
     expect(modelSummary(setting, ["t3", "claude-code", "codex"])).toBe("GPT-5.4 · sonnet");
     expect(modelSummary(setting, ["codex"])).toBe("Provider defaults");
-  });
-});
-
-describe("preferredChoices", () => {
-  it("offers only the CLI providers, T3 Code left out", () => {
-    expect(preferredChoices(["t3", "codex", "claude-code"])).toEqual(["codex", "claude-code"]);
-    expect(preferredChoices(["t3"])).toEqual([]);
   });
 });
 

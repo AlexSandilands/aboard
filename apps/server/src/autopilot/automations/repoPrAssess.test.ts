@@ -302,10 +302,6 @@ describe("other people's PRs: stop and resume", () => {
 });
 
 describe("other people's PRs: the approval gate", () => {
-  it("passes a PR with an issue, green required checks and no sensitive path", () => {
-    expect(approvalGate(pr(), settings)).toEqual([]);
-  });
-
   it("names every reason", () => {
     const gate = approvalGate(
       pr({

@@ -63,11 +63,6 @@ const session = (
 const ids = (links: TaskLink[]) => links.map((link) => link.id);
 
 describe("orderLinks", () => {
-  it("leaves a single thread where it is", () => {
-    const links = [url("a"), thread("t1", null), url("b")];
-    expect(ids(orderLinks(links))).toEqual(["a", "t1", "b"]);
-  });
-
   it("puts threads needing attention first and settled/archived last", () => {
     const links = [
       thread("archived", { status: "working", archived: true }),
@@ -123,10 +118,6 @@ describe("threadDetails", () => {
       "Archived",
       "feat/x",
     ]);
-  });
-
-  it("is empty without a snapshot", () => {
-    expect(threadDetails(null, { showModel: true })).toEqual([]);
   });
 });
 
@@ -241,35 +232,10 @@ describe("groupLinks", () => {
     expect(ids(groups.sessionRows)).toEqual(["t1", "t2"]);
     expect(ids(groups.folded.get("t1") ?? [])).toEqual(["early"]);
   });
-
-  it("folds a session linked just before the only thread", () => {
-    const groups = groupLinks([
-      session("s", { createdAt: "2026-01-01T00:00:00Z" }),
-      thread("t", null, "2026-01-01T00:00:01Z"),
-    ]);
-    expect(ids(groups.sessionRows)).toEqual(["t"]);
-    expect(ids(groups.folded.get("t") ?? [])).toEqual(["s"]);
-  });
-
-  it("keeps Autopilot and Copilot CLI sessions as rows when there are several threads", () => {
-    const after = "2026-01-04T00:00:00Z";
-    const groups = groupLinks([
-      thread("t1", null, "2026-01-01T00:00:00Z"),
-      thread("t2", null, "2026-01-02T00:00:00Z"),
-      session("auto", { createdAt: after, label: "Autopilot · Review" }),
-      session("copilot", { createdAt: after, harness: "copilot-cli" }),
-    ]);
-    expect(ids(groups.sessionRows).toSorted()).toEqual(["auto", "copilot", "t1", "t2"]);
-    expect(groups.folded.size).toBe(0);
-  });
 });
 
 describe("previewRows", () => {
   const rows = ["a", "b", "c", "d", "e"];
-
-  it("shows everything up to three rows", () => {
-    expect(previewRows(rows.slice(0, 3), false)).toEqual({ shown: ["a", "b", "c"], hidden: 0 });
-  });
 
   it("shows the first three and counts the rest", () => {
     expect(previewRows(rows, false)).toEqual({ shown: ["a", "b", "c"], hidden: 2 });

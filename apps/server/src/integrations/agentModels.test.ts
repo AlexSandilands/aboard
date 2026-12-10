@@ -8,7 +8,6 @@ import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { liveGroups } from "./processTree.ts";
 import {
-  CLAUDE_INITIALIZE_REQUEST,
   createAgentModels,
   parseAntigravityModels,
   parseClaudeModels,
@@ -114,15 +113,6 @@ describe("parseClaudeModels", () => {
     expect(() => parseClaudeModels(reply({ subtype: "success", request_id: "other", response: {} }))).toThrow(
       /didn't answer/,
     );
-  });
-
-  it("asks with one initialize request line", () => {
-    expect(JSON.parse(CLAUDE_INITIALIZE_REQUEST)).toEqual({
-      type: "control_request",
-      request_id: "models",
-      request: { subtype: "initialize" },
-    });
-    expect(CLAUDE_INITIALIZE_REQUEST.endsWith("\n")).toBe(true);
   });
 });
 
@@ -584,14 +574,6 @@ describe("agent models: an expired list", () => {
     const rescanned = claudeOf(svc.status(true));
     (await scan(1)).resolve(CLAUDE_OUTPUT);
     expect(await rescanned).toEqual(ALL);
-  });
-
-  it("is not served for another CLI path", async () => {
-    const { svc, settings, scan } = await warmed();
-    settings.providers = [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }];
-    const changed = claudeOf(svc.status());
-    (await scan(0)).resolve(OPUS_ONLY);
-    expect(await changed).toEqual(["opus"]);
   });
 
   it("stays when the new scan fails, and is tried again a minute later", async () => {

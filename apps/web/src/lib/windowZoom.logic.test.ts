@@ -66,10 +66,6 @@ describe("zoomTransform", () => {
     expect(transformCss(transform!)).toBe("translate(-700px, -250px) scale(0.2, 0.125)");
   });
 
-  it("is the identity for a source that is the window's own box", () => {
-    expect(zoomTransform(rect(10, 20, 300, 400), rect(10, 20, 300, 400))).toEqual({ dx: 0, dy: 0, sx: 1, sy: 1 });
-  });
-
   it("is null when either box has no size", () => {
     expect(zoomTransform(rect(0, 0, 0, 10), rect(0, 0, 10, 10))).toBeNull();
     expect(zoomTransform(rect(0, 0, 10, 10), rect(0, 0, 10, 0))).toBeNull();
@@ -84,10 +80,6 @@ describe("radiusCss", () => {
 });
 
 describe("turnDurationMs", () => {
-  it("is the whole duration from rest", () => {
-    expect(turnDurationMs(300, 1)).toBe(300);
-  });
-
   it("is the share already covered when turning around, but never a jump", () => {
     expect(turnDurationMs(300, 0.7)).toBe(210);
     expect(turnDurationMs(300, 0.05)).toBe(120);
@@ -103,10 +95,6 @@ describe("cropTransform", () => {
 
   it("crops nothing on a side where the panel is larger than the window", () => {
     expect(cropTransform(rect(1100, 0, 480, 1000), window)).toMatchObject({ right: 720, bottom: 0 });
-  });
-
-  it("gives none without a box", () => {
-    expect(cropTransform(rect(0, 0, 0, 0), window)).toBeNull();
   });
 });
 

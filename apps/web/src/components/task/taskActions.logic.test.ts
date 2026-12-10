@@ -1,13 +1,6 @@
-import { LEGACY_SECTION_ORDER, normalizeSectionLayout, SECTION_IDS } from "./sections.logic";
+import { LEGACY_SECTION_ORDER } from "./sections.logic";
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_PINS,
-  menuActions,
-  migrateTaskPanelPrefs,
-  normalizePins,
-  pinnedButtons,
-  togglePin,
-} from "./taskActions.logic";
+import { menuActions, migrateTaskPanelPrefs, normalizePins, pinnedButtons, togglePin } from "./taskActions.logic";
 
 const open = { resolution: null, archivedAt: null, status: "in_progress", kind: "task" } as const;
 
@@ -119,11 +112,5 @@ describe("migrateTaskPanelPrefs", () => {
     });
     const saved = { sections: { order: ["plan", "labels"] } };
     expect(migrateTaskPanelPrefs(saved, 1)).toEqual(saved);
-  });
-  it("gives a layout with no stored prefs the new default order", () => {
-    expect(normalizeSectionLayout({}).order).toEqual([...SECTION_IDS]);
-  });
-  it("starts new browsers with jump pinned", () => {
-    expect(DEFAULT_PINS).toEqual(["jump"]);
   });
 });

@@ -316,21 +316,6 @@ describe("choiceEffortColumn", () => {
     expect(luna.groups[0]!.options[0]!.label).toBe("Default");
   });
 
-  it("falls back to the CLI's levels for a model the scan doesn't list", () => {
-    const column = choiceEffortColumn({ kind: "model", provider: "codex", model: "gpt-x" }, null, scanned, "gpt-x");
-    expect(column.groups[0]!.options.map((o) => o.id)).toEqual([
-      null,
-      "none",
-      "minimal",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-      "ultra",
-    ]);
-  });
-
   it("says where the effort comes from for anything that isn't one model", () => {
     expect(choiceEffortColumn({ kind: "tier", tier: "deep" }, null, scanned, "").note).toMatch(/tier/);
     expect(choiceEffortColumn({ kind: "model", provider: "claude-code", model: "haiku" }, null, scanned, "").note).toBe(

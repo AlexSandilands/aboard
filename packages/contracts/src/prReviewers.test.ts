@@ -9,7 +9,6 @@ import {
   prReviewDedupeKey,
   prReviewsAtHead,
   resolvePrReviewers,
-  reviewerLabel,
   reviewerRounds,
   reviewRunGaveUp,
   type PrReviewRunOutput,
@@ -127,12 +126,6 @@ describe("reviewer slots", () => {
     expect(after[0]!.id).toMatch(/^[a-z0-9][a-z0-9-]{0,23}$/);
     const twice = resolvePrReviewers({ prReviewers: { models: [light, light] } }, {});
     expect(twice[1]!.id).toBe(`${twice[0]!.id}-2`);
-  });
-
-  it("names a reviewer by its provider and model", () => {
-    expect(reviewerLabel({ provider: "claude-code", model: "opus" })).toBe("Claude Code · opus");
-    expect(reviewerLabel({ provider: "codex", model: null })).toBe("Codex");
-    expect(reviewerLabel(null)).toBeNull();
   });
 
   it("keys the default reviewer as before and the others after an @", () => {

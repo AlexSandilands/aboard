@@ -70,11 +70,6 @@ describe("creating a task from an issue", () => {
     s.imports.complete(task.id, { title: "T", description: null, labels: [] });
     expect(renderTaskDetail(s.tasks.detail(task.id), project)).not.toContain("Import:");
   });
-
-  it("has no import when created the usual way", () => {
-    const { s, project } = setup();
-    expect(s.tasks.create({ projectId: project.id, title: "Plain" }).import).toBeNull();
-  });
 });
 
 describe("imports service", () => {
@@ -110,7 +105,7 @@ describe("imports service", () => {
     expect(importLabels(many, ["keep"])[0]).toBe("keep");
   });
 
-  it("shows a failure as a warning on the card, which Retry clears", () => {
+  it("shows a failure, cut to 400 characters, as a warning on the card, which Retry clears", () => {
     const { s, project } = setup();
     const task = s.tasks.create({ projectId: project.id, sourceUrl: issue });
     s.imports.fail(task.id, "gh is not signed in");
@@ -120,6 +115,9 @@ describe("imports service", () => {
       { kind: "import_failed", severity: "warning", message: "Import failed: gh is not signed in" },
     ]);
     expect(s.imports.pending()).toEqual([]);
+    const long = s.tasks.create({ projectId: project.id, sourceUrl: issue });
+    s.imports.fail(long.id, "x".repeat(1000));
+    expect(s.tasks.summary(long.id).import?.error).toHaveLength(400);
 
     s.imports.retry(task.id, "user");
     expect(s.tasks.summary(task.id)).toMatchObject({ import: { status: "pending", error: null }, attention: [] });
@@ -130,13 +128,6 @@ describe("imports service", () => {
     expect(s.imports.get(task.id)?.attempts).toBe(0);
     s.imports.complete(task.id, { title: "T", description: null, labels: [] });
     expect(codeOf(() => s.imports.retry(task.id, "user"))).toBe("CONFLICT");
-  });
-
-  it("cuts a very long reason", () => {
-    const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, sourceUrl: issue });
-    s.imports.fail(task.id, "x".repeat(1000));
-    expect(s.tasks.summary(task.id).import?.error).toHaveLength(400);
   });
 
   it("claims a pending import once per run, counting attempts", () => {

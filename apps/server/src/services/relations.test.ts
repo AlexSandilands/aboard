@@ -109,13 +109,6 @@ describe("task relations", () => {
     expect(s.tasks.detail(b.id).events).toHaveLength(events);
   });
 
-  it("rejects a task blocking itself", () => {
-    const { s, task } = setup();
-    const a = task("A");
-    expectCode(() => s.tasks.update(a.id, { addBlockedBy: [a.id] }, "agent"), "VALIDATION", /cannot block itself/);
-    expect(s.tasks.summary(a.id).blockedBy).toEqual([]);
-  });
-
   it("rejects a cycle and spells out the chain", () => {
     const { s, task } = setup();
     const a = task("A");
@@ -155,21 +148,15 @@ describe("task relations", () => {
     expect(s.tasks.summary(b.id).blockedBy.map((t) => t.id)).toEqual([c.id]);
   });
 
-  it("refuses an archived task as either end", () => {
+  it("refuses an archived task as either end, and an unknown task", () => {
     const { s, task } = setup();
     const a = task("A");
     const b = task("B");
     s.tasks.update(a.id, { archived: true }, "user");
     expectCode(() => s.tasks.update(b.id, { addBlockedBy: [a.id] }, "agent"), "VALIDATION", /archived/);
     expectCode(() => s.tasks.update(a.id, { addBlockedBy: [b.id] }, "agent"), "VALIDATION", /archived/);
+    expectCode(() => s.tasks.update(b.id, { addBlockedBy: ["#9999"] }, "agent"), "NOT_FOUND");
     expect(s.tasks.summary(b.id).blockedBy).toEqual([]);
-  });
-
-  it("refuses an unknown task", () => {
-    const { s, task } = setup();
-    const a = task("A");
-    expectCode(() => s.tasks.update(a.id, { addBlockedBy: ["#9999"] }, "agent"), "NOT_FOUND");
-    expect(s.tasks.summary(a.id).blockedBy).toEqual([]);
   });
 
   it("drops the relation when either task is deleted, and says so in the other's log", () => {

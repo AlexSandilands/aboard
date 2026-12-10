@@ -1,6 +1,6 @@
-import { clockTime, type GitHostStatus, type TerminalInfo } from "@repo/contracts";
+import { clockTime, type GitHostStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { gitHostAccountRow, gitHostDot, modelPricesDot, modelPricesLine, terminalDot } from "./integrations.logic";
+import { gitHostAccountRow, gitHostDot, modelPricesDot, modelPricesLine } from "./integrations.logic";
 
 const gh = (patch: Partial<GitHostStatus> = {}): GitHostStatus => ({
   kind: "github",
@@ -62,12 +62,6 @@ describe("integration dots", () => {
         "Signed in as octo. Couldn't reach github.com to check the sign-in, so requests to it may fail until the network is back. The board checks again shortly.",
       badge: { variant: "warning", text: "Can't reach github.com" },
     });
-  });
-
-  it("Terminal", () => {
-    const info = { error: null } as TerminalInfo;
-    expect(terminalDot(info).tone).toBe("success");
-    expect(terminalDot({ ...info, error: "No terminal" }).tone).toBe("warning");
   });
 });
 

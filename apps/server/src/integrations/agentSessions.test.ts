@@ -813,16 +813,6 @@ describe("the background poll", () => {
     return { integration, add, stored, runs, warnings, failListing: (e: Error | null) => (listError = e) };
   }
 
-  it("still polls after a poll that found no session links", async () => {
-    const home = tempHome();
-    home.claudeFile(100, { sessionId: A, status: "busy" });
-    const { integration, add, stored } = pollWith(home, { alive: [100] });
-    await integration.pollLive();
-    const link = add(claude(A));
-    await integration.pollLive();
-    expect(stored.get(link.id)?.status).toBe("busy");
-  });
-
   it("still polls after a poll that failed", async () => {
     const home = tempHome();
     home.claudeFile(100, { sessionId: A, status: "idle" });

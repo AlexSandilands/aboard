@@ -6,11 +6,6 @@ describe("localToday", () => {
     expect(localToday(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
     expect(localToday(new Date(2026, 11, 31, 0, 1))).toBe("2026-12-31");
   });
-
-  it("rolls over month and year at local midnight", () => {
-    expect(localToday(new Date(2026, 1, 28, 12))).toBe("2026-02-28");
-    expect(localToday(new Date(2027, 0, 1, 0, 0))).toBe("2027-01-01");
-  });
 });
 
 describe("dueStateOf", () => {

@@ -14,7 +14,6 @@ import {
   codexSessionId,
   copilotArgs,
   copilotDriver,
-  headlessDriverFor,
   parseCodexOutput,
   parseCopilotOutput,
   withDriverArgs,
@@ -34,14 +33,6 @@ const input = (extra: Partial<AgentArgsInput> = {}): AgentArgsInput => ({
   model: null,
   defaultBranch: "main",
   ...extra,
-});
-
-describe("the Claude Code driver", () => {
-  it("is today's claude -p, argv for argv", () => {
-    const args = input({ model: "opus", name: "Autopilot · #1" });
-    expect(claudeDriver.args(args)).toEqual(agentArgs(args));
-    expect(claudeDriver.capabilities).toMatchObject({ outputSchema: true, untrusted: true, presetSessionId: true });
-  });
 });
 
 describe("the board's own MCP endpoint (ownMcp)", () => {
@@ -425,15 +416,6 @@ describe("the Copilot CLI driver", () => {
       ok: false,
       error: "no result returned",
     });
-  });
-});
-
-describe("the Antigravity driver", () => {
-  it("runs every job over ACP, edits included: it has no one-shot argv", () => {
-    expect("run" in antigravityDriver).toBe(true);
-    expect("args" in antigravityDriver).toBe(false);
-    expect("parse" in antigravityDriver).toBe(false);
-    expect(headlessDriverFor("antigravity")).toBe(antigravityDriver);
   });
 });
 

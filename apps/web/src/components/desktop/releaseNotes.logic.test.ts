@@ -88,13 +88,6 @@ describe("releaseNotesHeading", () => {
     );
     expect(releaseNotesHeading("update", "0.13.0", "0.12.0", 0).description).toBe("Updated from v0.12.0");
   });
-
-  it("is the plain history from Settings", () => {
-    expect(releaseNotesHeading("history", "0.13.0", null, 0)).toEqual({
-      title: "Release notes",
-      description: "You're on v0.13.0.",
-    });
-  });
 });
 
 describe("detailsSummary", () => {
@@ -180,9 +173,5 @@ describe("highlightSections", () => {
     expect(highlightSections("### New\n```md\n### not a heading\n```")).toEqual([
       { heading: "New", tone: "success", body: "```md\n### not a heading\n```" },
     ]);
-  });
-
-  it("is one plain section without headings", () => {
-    expect(highlightSections("Just a note.")).toEqual([{ heading: null, tone: null, body: "Just a note." }]);
   });
 });

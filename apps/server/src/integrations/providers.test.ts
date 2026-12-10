@@ -28,30 +28,29 @@ const LIST = [
 describe("sameMcpUrl", () => {
   const board = "http://127.0.0.1:4317/mcp";
 
-  it("treats localhost and 127.0.0.1 as one host", () => {
-    expect(sameMcpUrl(board, "http://localhost:4317/mcp")).toBe(true);
-    expect(sameMcpUrl(board, "http://[::1]:4317/mcp")).toBe(true);
-  });
-
-  it("ignores a trailing slash, a query and case in the host", () => {
-    expect(sameMcpUrl(board, "http://127.0.0.1:4317/mcp/")).toBe(true);
-    expect(sameMcpUrl(board, "http://127.0.0.1:4317/mcp?token=x")).toBe(true);
-    expect(sameMcpUrl(board, "http://LocalHost:4317/mcp")).toBe(true);
-  });
-
-  it("tells another port, path, host or scheme apart", () => {
-    expect(sameMcpUrl(board, "http://127.0.0.1:4318/mcp")).toBe(false);
-    expect(sameMcpUrl(board, "http://127.0.0.1:4317/other")).toBe(false);
-    expect(sameMcpUrl(board, "http://example.com:4317/mcp")).toBe(false);
-    expect(sameMcpUrl(board, "https://127.0.0.1:4317/mcp")).toBe(false);
-  });
-
-  it("compares default ports", () => {
+  it("matches the same MCP URL however it is written", () => {
+    for (const url of [
+      "http://localhost:4317/mcp",
+      "http://[::1]:4317/mcp",
+      "http://127.0.0.1:4317/mcp/",
+      "http://127.0.0.1:4317/mcp?token=x",
+      "http://LocalHost:4317/mcp",
+    ]) {
+      expect(sameMcpUrl(board, url)).toBe(true);
+    }
     expect(sameMcpUrl("http://localhost/mcp", "http://127.0.0.1:80/mcp")).toBe(true);
   });
 
-  it("matches nothing that isn't a URL", () => {
-    expect(sameMcpUrl(board, "npx some-server")).toBe(false);
+  it("tells different or invalid URLs apart", () => {
+    for (const url of [
+      "http://127.0.0.1:4318/mcp",
+      "http://127.0.0.1:4317/other",
+      "http://example.com:4317/mcp",
+      "https://127.0.0.1:4317/mcp",
+      "npx some-server",
+    ]) {
+      expect(sameMcpUrl(board, url)).toBe(false);
+    }
     expect(sameMcpUrl("nope", "nope")).toBe(false);
   });
 });

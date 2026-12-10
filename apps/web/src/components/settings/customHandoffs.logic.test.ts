@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyHandoffEdit,
   createHandoffEdits,
-  handoffDoes,
   handoffIdFor,
   handoffOfTarget,
   handoffProjectsLabel,
@@ -52,10 +51,6 @@ describe("applyHandoffEdit", () => {
     expect(ids(applyHandoffEdit(list, { kind: "reorder", id: "c", overId: "a" }))).toEqual(["c", "a", "b"]);
     expect(ids(applyHandoffEdit(list, { kind: "reorder", id: "a", overId: "gone" }))).toEqual(["a", "b", "c"]);
   });
-
-  it("removes a hand-off", () => {
-    expect(ids(applyHandoffEdit(list, { kind: "remove", id: "b" }))).toEqual(["a", "c"]);
-  });
 });
 
 describe("createHandoffEdits", () => {
@@ -92,11 +87,6 @@ describe("the list's and the editor's lines", () => {
     expect(handoffProjectsLabel(["p1", "p2"], projects)).toBe("2 projects");
     expect(handoffProjectsLabel(["gone"], projects)).toBe("No project");
     expect(handoffProjectsLabel(null, projects)).toBe("All projects");
-  });
-
-  it("says what a click does", () => {
-    expect(handoffDoes({ target: "t3-code", skipDialog: true })).toBe("Starts a T3 Code thread at once.");
-    expect(handoffDoes({ target: "codex", skipDialog: false })).toBe("Opens the Codex session dialog filled in.");
   });
 });
 

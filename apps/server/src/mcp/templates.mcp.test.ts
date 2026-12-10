@@ -125,7 +125,12 @@ describe("templates over MCP", () => {
     expect(planless.text).toContain("has no plan");
   });
 
-  it("doesn't create a project when the template isn't found", async () => {
+  it("refuses a template that isn't found, naming the ones available and creating no project", async () => {
+    const here = await call(agent, "add_to_backlog", { title: "x", workspacePath, template: "Nope" });
+    expect(here.isError).toBe(true);
+    expect(here.text).toContain("NOT_FOUND");
+    expect(here.text).toContain("Available here: Bug, Feature, Spike.");
+
     const missing = await call(agent, "add_to_backlog", { title: "x", workspacePath: "/work/new", template: "Nope" });
     expect(missing.isError).toBe(true);
     expect(h.services.projects.list().map((p) => p.title)).toEqual(["Alpha"]);
@@ -142,13 +147,6 @@ describe("templates over MCP", () => {
     const ok = await call(agent, "add_to_backlog", { title: "x", workspacePath: "/work/new", template: "Bug" });
     expect(ok.isError).toBe(false);
     expect(h.services.projects.list()).toHaveLength(2);
-  });
-
-  it("names the templates available when one is not found", async () => {
-    const missing = await call(agent, "add_to_backlog", { title: "x", workspacePath, template: "Nope" });
-    expect(missing.isError).toBe(true);
-    expect(missing.text).toContain("NOT_FOUND");
-    expect(missing.text).toContain("Available here: Bug, Feature, Spike.");
   });
 
   it("shows the template in the task's activity", async () => {

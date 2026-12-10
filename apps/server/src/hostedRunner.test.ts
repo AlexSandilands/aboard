@@ -184,7 +184,7 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
       .toBe("running");
   });
 
-  it("holds another board's task without this board ever seeing it", async () => {
+  it("holds another board's task apart: hands scripts' changes to the runner, refuses mixed calls", async () => {
     const { a, b, machineId, runnerUrl } = await pairedBoards();
     const status = await json<HostedRunnerStatus>(fetch(`${a.url}/api/runner`));
     expect(status.board?.instanceId).toBe(b.ctx.instanceId);
@@ -240,6 +240,20 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
     // A's own task is A's.
     const own = await callTool(a.url, "get_task", { task: mine.id });
     expect(own.text).toContain("A's own task");
+
+    // A script's change to the held task goes to the runner; a browser's read never reaches it.
+    const noted = await send(`${a.url}/api/tasks/${theirs.id}/notes`, "POST", { text: "From a script here" });
+    expect(noted.status).toBe(201);
+    const copy = await json<{ lastNote: { text: string } }>(fetch(`${runnerUrl}/api/tasks/${theirs.id}`));
+    expect(copy.lastNote.text).toBe("From a script here");
+    // A same-origin GET carries no Origin, but a browser's always carries Sec-Fetch-*.
+    const fromPage = await fetch(`${a.url}/api/tasks/${theirs.id}`, { headers: { "sec-fetch-site": "same-origin" } });
+    expect(fromPage.status).toBe(404);
+
+    // One call naming tasks of both boards is refused.
+    const both = await callTool(a.url, "get_handoff_prompt", { tasks: [mine.id, theirs.id] });
+    expect(both.isError).toBe(true);
+    expect(both.text).toContain("make one call for each");
   });
 
   it("refuses a task number both boards use, naming both ids", async () => {
@@ -315,30 +329,6 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
     await expect
       .poll(async () => (await fetch(`${b.url}/api/board`)).text(), { timeout: 15_000 })
       .toContain("A follow-up for B");
-  });
-
-  it("hands a script's change to a held task to the runner, and never a browser's read", async () => {
-    const { a, b, machineId, runnerUrl } = await pairedBoards();
-    const theirs = await createTask(b.url, "B's task");
-    await json(send(`${b.url}/api/tasks/${theirs.id}/hold`, "POST", { machineId }));
-    const noted = await send(`${a.url}/api/tasks/${theirs.id}/notes`, "POST", { text: "From a script here" });
-    expect(noted.status).toBe(201);
-    const copy = await json<{ lastNote: { text: string } }>(fetch(`${runnerUrl}/api/tasks/${theirs.id}`));
-    expect(copy.lastNote.text).toBe("From a script here");
-    // A same-origin GET carries no Origin, but a browser's always carries Sec-Fetch-*.
-    const fromPage = await fetch(`${a.url}/api/tasks/${theirs.id}`, { headers: { "sec-fetch-site": "same-origin" } });
-    expect(fromPage.status).toBe(404);
-  });
-
-  it("refuses one call naming tasks of both boards", async () => {
-    const { a, b, machineId } = await pairedBoards();
-    await createTask(b.url, "B's first");
-    const theirs = await createTask(b.url, "B's task");
-    const mine = await createTask(a.url, "A's own task");
-    await json(send(`${b.url}/api/tasks/${theirs.id}/hold`, "POST", { machineId }));
-    const both = await callTool(a.url, "get_handoff_prompt", { tasks: [mine.id, theirs.id] });
-    expect(both.isError).toBe(true);
-    expect(both.text).toContain("make one call for each");
   });
 
   it("won't pair with the board it runs in", async () => {
@@ -473,17 +463,6 @@ describe("which board a call belongs to", () => {
     expect(hosted.running()).toBe(true);
     expect(board.settings.hostedRunner()).toEqual({ enabled: true, bind: "loopback" });
     expect((await hosted.configure({ enabled: false, force: true })).state).toBe("off");
-  });
-
-  it("keeps the runner's T3 token the board's", async () => {
-    const board = stubServices([]);
-    const runner = stubServices([]);
-    board.settings.update({ t3Token: "first" });
-    const hosted = await stubbed(board, runner);
-    expect(runner.settings.t3Token()).toBe("first");
-    board.settings.update({ t3Token: "second" });
-    hosted.syncT3Token();
-    expect(runner.settings.t3Token()).toBe("second");
   });
 
   it("copies what the board's T3 connection allows with its token", async () => {

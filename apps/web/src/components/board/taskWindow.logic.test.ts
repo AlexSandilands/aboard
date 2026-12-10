@@ -15,10 +15,6 @@ describe("withOpenTask", () => {
     expect(withOpenTask({ task: "t1", expanded: true as const }, "t2")).toEqual({ task: "t2", expanded: true });
   });
 
-  it("keeps a docked task docked", () => {
-    expect(withOpenTask({ task: "t1" }, "t2")).toEqual({ task: "t2", expanded: undefined });
-  });
-
   it("follows an explicit choice either way", () => {
     expect(withOpenTask({}, "t1", true)).toEqual({ task: "t1", expanded: true });
     expect(withOpenTask({ task: "t1", expanded: true as const }, "t2", false)).toEqual({

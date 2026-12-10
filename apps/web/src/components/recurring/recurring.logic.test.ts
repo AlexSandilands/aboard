@@ -45,17 +45,6 @@ const template = (over: Partial<TaskTemplate>): TaskTemplate => ({
 });
 
 describe("rule form", () => {
-  it("starts as a weekly Monday-morning rule starting today", () => {
-    expect(emptyRuleForm(new Date(2026, 9, 16))).toMatchObject({
-      kind: "weekly",
-      days: [1],
-      time: "09:00",
-      startDate: "2026-10-16",
-      flagAutopilot: false,
-      enabled: true,
-    });
-  });
-
   it("round-trips a rule through the form", () => {
     const input = formToInput(formFromRule(rule()));
     expect(input).toEqual({

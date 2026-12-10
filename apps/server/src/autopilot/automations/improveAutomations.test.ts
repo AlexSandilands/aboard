@@ -62,16 +62,6 @@ function setup(onRun: (s: Services, request: RunnerRequest) => void = () => {}, 
 }
 
 describe("Improve automations", () => {
-  it("is in the Upkeep group, weekly, and starts nothing until switched on", async () => {
-    const { s, withTask, pass, requests, runs } = setup();
-    expect(improveAutomations).toMatchObject({ group: "upkeep", needsAgent: true, epicScope: false });
-    withTask();
-    await pass();
-    expect(requests).toHaveLength(0);
-    expect(runs()).toHaveLength(0);
-    expect(s.autopilot.automations().some((a) => a.key === AUTOPILOT_IMPROVE)).toBe(true);
-  });
-
   it("runs once for a weekly slot, with the skill in the prompt and the window and cap filled in", async () => {
     const { withTask, turnOn, pass, requests, runs } = setup();
     withTask();

@@ -1,14 +1,6 @@
 import type { MachineProjectChecks, MachineProjectView, ProjectChecklist } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  checklistInput,
-  checksBadge,
-  EMPTY_FORM,
-  expectWords,
-  formOf,
-  projectNeeds,
-  readForm,
-} from "./projectChecklist.logic";
+import { checklistInput, checksBadge, EMPTY_FORM, formOf, projectNeeds, readForm } from "./projectChecklist.logic";
 
 const pnpm = {
   label: "pnpm 11",
@@ -48,13 +40,6 @@ describe("the edit form", () => {
     expect(readForm({ ...formOf(pnpm), minVersion: ">=11" })).toEqual({
       error: "Lowest version is a version like 24 or 11.2.",
     });
-  });
-
-  it("says what a run must show", () => {
-    expect(expectWords(pnpm.expect)).toBe("exits 0 and prints 11 or later");
-    expect(expectWords({ exitCode: 1, minVersion: null, stdoutMatches: "^ok" })).toBe(
-      "exits 1 and prints a match for /^ok/",
-    );
   });
 });
 

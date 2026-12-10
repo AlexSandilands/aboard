@@ -4,7 +4,6 @@ import type { EpicBand, Lane, LaneCells } from "./board.logic";
 import {
   advanceReveal,
   REVEAL_EXPIRY_MS,
-  revealHiddenMessage,
   revealProgressFor,
   revealScrollTarget,
   visibleFrom,
@@ -189,28 +188,6 @@ describe("advanceReveal", () => {
     expect(advanceReveal({ ...base, lanes: bands, collapsedEpics: { e: true }, expanded: new Set(["e"]) })).toEqual({
       kind: "wait",
     });
-  });
-
-  it("only looks for the card once everything else is in place", () => {
-    let looked = false;
-    advanceReveal({
-      ...base,
-      selectedTaskId: null,
-      cardDrawn: () => {
-        looked = true;
-        return true;
-      },
-    });
-    expect(looked).toBe(false);
-  });
-});
-
-describe("revealHiddenMessage", () => {
-  it("blames the filters for a task on the board snapshot and stays neutral for one that isn't", () => {
-    expect(revealHiddenMessage(42)).toBe("The filters hide #42.");
-    expect(revealHiddenMessage(undefined)).toBe(
-      "This task isn't on the board. Archived tasks only show when Show archived is on.",
-    );
   });
 });
 

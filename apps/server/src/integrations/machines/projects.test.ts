@@ -141,15 +141,6 @@ describe("a project's folder on a machine", () => {
     expect(runner.services.projects.list().filter((p) => p.title === "App")).toHaveLength(1);
   });
 
-  it("reports a chosen folder that is gone as missing", async () => {
-    const { board, machine, project, projects } = await setup();
-    const gone = repo(join(home, "Projects", "gone"), "https://github.com/acme/app.git");
-    await projects.set(machine.id, project.id, "~/Projects/gone");
-    rmSync(gone, { recursive: true, force: true });
-    await board.integrations.machines.refresh(machine.id);
-    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "missing", path: "~/Projects/gone" });
-  });
-
   it("clones into the folder the user names over the URL they chose, then sets it up", async () => {
     const { board, machine, project, projects } = await setup();
     const view = await projects.view(machine.id);

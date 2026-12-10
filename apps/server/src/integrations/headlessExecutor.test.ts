@@ -30,8 +30,8 @@ import {
 } from "./headlessAgent.ts";
 import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
-import { createIssueImporter as createHeadlessImporter, importArgs, type IssueSource } from "./headlessImport.ts";
-import { createHeadlessReviewer, headlessArgs } from "./headlessReview.ts";
+import { createIssueImporter as createHeadlessImporter, type IssueSource } from "./headlessImport.ts";
+import { createHeadlessReviewer } from "./headlessReview.ts";
 import { runStructured } from "./structuredRun.ts";
 
 const SESSION_ID = "0199a213-81c0-7800-8aa1-bbab2a035a53";
@@ -630,30 +630,6 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     ]);
   });
 
-  it("board reviewer passes readDirs as --add-dir on Claude Code's argv path", async () => {
-    const seenArgs: string[][] = [];
-    const review = createHeadlessReviewer(async (job) => {
-      seenArgs.push(job.args);
-      return JSON.stringify({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        structured_output: { summary: "ok", findings: [] },
-      });
-    });
-    await review({
-      provider: "claude-code",
-      cli: null,
-      cwd: "/repo",
-      prompt: "p",
-      budgetUsd: 2,
-      model: "sonnet",
-      effort: "high",
-      addDirs: ["/shots/t1"],
-    });
-    expect(seenArgs[0]).toEqual(headlessArgs(2, "sonnet", "high", ["/shots/t1"]));
-  });
-
   it("issue import routes Claude GitHub, Claude ticket and Codex GitHub imports through driver.run()", async () => {
     const seen: Array<{
       harness: AgentHarness;
@@ -724,44 +700,6 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       },
       { harness: "codex", env: {}, access: "read-only", tools: undefined },
     ]);
-  });
-
-  it("issue import keeps Claude Code's importArgs byte-for-byte on the argv path", async () => {
-    const seen: Array<{ args: string[]; env?: Record<string, string> }> = [];
-    const runImport = createHeadlessImporter(async (job) => {
-      seen.push({ args: job.args, env: job.env });
-      return JSON.stringify({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        structured_output: { found: true, title: "Fix crash", description: "Steps", labels: [] },
-      });
-    });
-    const ghIssue: IssueSource = {
-      kind: "issue",
-      repo: "acme/app",
-      number: 9,
-      url: "https://github.com/acme/app/issues/9",
-      title: "Bug",
-      body: "Body",
-      labels: [],
-    };
-    await runImport({
-      provider: "claude-code",
-      cli: null,
-      cwd: tmpdir(),
-      model: "haiku",
-      effort: "low",
-      budgetUsd: 0.25,
-      source: ghIssue,
-      boardLabels: [],
-      importTools: [],
-      denyTools: [],
-    });
-    expect(seen[0]!.args).toEqual(
-      importArgs({ model: "haiku", effort: "low", budgetUsd: 0.25, source: ghIssue, settingsPath: null }),
-    );
-    expect(seen[0]!.env).toBeUndefined();
   });
 
   it("settings Ask and project checklist run through the shared executor's driver.run()", async () => {

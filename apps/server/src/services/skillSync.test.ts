@@ -137,13 +137,15 @@ describe("skill sync", () => {
     expect(read()).toContain("My skill.");
   });
 
-  it("turning off keeps the copy unless asked to remove it", () => {
-    const { sync, claude, path } = setup();
+  it("turning off keeps the copies unless asked to remove them, which removes both skills", () => {
+    const { sync, claude, path, automationsPath } = setup();
     sync.enable("claude");
     expect(claude(sync.disable("claude", { remove: false }))).toMatchObject({ enabled: false, state: "up_to_date" });
     expect(existsSync(path)).toBe(true);
+    expect(existsSync(automationsPath)).toBe(true);
     expect(claude(sync.disable("claude", { remove: true }))).toMatchObject({ enabled: false, state: "not_installed" });
     expect(existsSync(dirname(path))).toBe(false);
+    expect(existsSync(dirname(automationsPath))).toBe(false);
   });
 
   it("refuses to remove an edited copy without force, and never touches other skills", async () => {
@@ -190,14 +192,6 @@ describe("skill sync", () => {
     expect(existsSync(automationsPath)).toBe(false);
     // The automations folder held a file of the user's, so it stays.
     expect(readFileSync(join(dirname(automationsPath), "notes.md"), "utf8")).toBe("mine");
-  });
-
-  it("removes both skills when none is edited", () => {
-    const { sync, claude, path, automationsPath } = setup();
-    sync.enable("claude");
-    expect(claude(sync.disable("claude", { remove: true })).state).toBe("not_installed");
-    expect(existsSync(dirname(path))).toBe(false);
-    expect(existsSync(dirname(automationsPath))).toBe(false);
   });
 
   it("overwrite restores both skills and records both hashes", () => {

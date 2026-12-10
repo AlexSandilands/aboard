@@ -1,4 +1,4 @@
-import type { PlanInput } from "@repo/contracts";
+import type { CreateTaskInput, PlanInput, UpdateTaskInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
@@ -674,26 +674,83 @@ describe("events", () => {
   });
 });
 
-describe("priority", () => {
-  it("starts off, is set on create, and logs a change once", () => {
-    const { s, project } = setup();
-    const plain = s.tasks.create({ projectId: project.id, title: "Plain" });
-    expect(plain.priority).toBe(false);
-    expect(s.tasks.create({ projectId: project.id, title: "Urgent", priority: true }).priority).toBe(true);
+describe("priority, due date and the auto-merge and Autopilot flags", () => {
+  // onCreate is empty for a field create doesn't take; an epic keeps only the cleared value.
+  const fields = [
+    {
+      field: "priority",
+      initial: false,
+      onCreate: [true],
+      set: true,
+      clears: [false],
+      epicRefused: true,
+      epicAccepted: false,
+    },
+    {
+      field: "dueDate",
+      initial: null,
+      onCreate: [],
+      set: "2026-11-02",
+      clears: [null],
+      epicRefused: "2026-11-02",
+      epicAccepted: null,
+    },
+    {
+      field: "autoMerge",
+      initial: null,
+      onCreate: [true],
+      set: true,
+      clears: [false, null],
+      epicRefused: false,
+      epicAccepted: null,
+    },
+    {
+      field: "autopilot",
+      initial: null,
+      onCreate: [true],
+      set: false,
+      clears: [null],
+      epicRefused: false,
+      epicAccepted: null,
+    },
+  ] as const;
+  const input = (field: (typeof fields)[number]["field"], value: unknown) =>
+    ({ [field]: value }) as UpdateTaskInput & CreateTaskInput;
 
-    expect(s.tasks.update(plain.id, { priority: true }, "user").priority).toBe(true);
-    const again = s.tasks.update(plain.id, { priority: true }, "user");
-    expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([{ fields: ["priority"] }]);
-    expect(s.tasks.update(plain.id, { priority: false }, "user").priority).toBe(false);
-  });
+  it.each(fields)(
+    "$field starts at its default, is set on create, logs a change once and clears",
+    ({ field, initial, onCreate, set, clears }) => {
+      const { s, project } = setup();
+      const plain = s.tasks.create({ projectId: project.id, title: "Plain" });
+      expect(plain[field]).toBe(initial);
+      for (const value of onCreate) {
+        const created = s.tasks.create({ ...input(field, value), projectId: project.id, title: "Set" });
+        expect(created[field]).toBe(value);
+        expect(s.tasks.summaries().find((t) => t.id === created.id)?.[field]).toBe(value);
+      }
 
-  it("is refused on epics, which have no card in the lane", () => {
-    const { s, project } = setup();
-    expectCode(() => s.tasks.create({ projectId: project.id, title: "E", kind: "epic", priority: true }), "VALIDATION");
-    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
-    expectCode(() => s.tasks.update(epic.id, { priority: true }, "user"), "VALIDATION");
-    expect(s.tasks.update(epic.id, { priority: false }, "user").priority).toBe(false);
-  });
+      expect(s.tasks.update(plain.id, input(field, set), "user")[field]).toBe(set);
+      const again = s.tasks.update(plain.id, input(field, set), "user");
+      expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([{ fields: [field] }]);
+      for (const value of clears) expect(s.tasks.update(plain.id, input(field, value), "user")[field]).toBe(value);
+    },
+  );
+
+  it.each(fields)(
+    "$field is refused on epics on create and update, while the cleared value is accepted",
+    ({ field, onCreate, epicRefused, epicAccepted }) => {
+      const { s, project } = setup();
+      for (const value of onCreate) {
+        expectCode(
+          () => s.tasks.create({ ...input(field, value), projectId: project.id, title: "E", kind: "epic" }),
+          "VALIDATION",
+        );
+      }
+      const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
+      expectCode(() => s.tasks.update(epic.id, input(field, epicRefused), "user"), "VALIDATION");
+      expect(s.tasks.update(epic.id, input(field, epicAccepted), "user")[field]).toBe(epicAccepted);
+    },
+  );
 });
 
 describe("manual tasks", () => {
@@ -776,84 +833,8 @@ describe("manual tasks", () => {
   });
 });
 
-describe("due date", () => {
-  it("starts empty, is set and cleared, and logs a change once", () => {
-    const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, title: "Plain" });
-    expect(task.dueDate).toBeNull();
-
-    expect(s.tasks.update(task.id, { dueDate: "2026-11-02" }, "user").dueDate).toBe("2026-11-02");
-    const again = s.tasks.update(task.id, { dueDate: "2026-11-02" }, "user");
-    expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([{ fields: ["dueDate"] }]);
-    expect(s.tasks.update(task.id, { dueDate: null }, "user").dueDate).toBeNull();
-  });
-
-  it("is refused on epics", () => {
-    const { s, project } = setup();
-    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
-    expectCode(() => s.tasks.update(epic.id, { dueDate: "2026-11-02" }, "user"), "VALIDATION");
-    expect(s.tasks.update(epic.id, { dueDate: null }, "user").dueDate).toBeNull();
-  });
-});
-
-describe("auto-merge flag", () => {
-  it("starts as Default, is set on create, and logs a change once", () => {
-    const { s, project } = setup();
-    const plain = s.tasks.create({ projectId: project.id, title: "Plain" });
-    expect(plain.autoMerge).toBeNull();
-    expect(s.tasks.create({ projectId: project.id, title: "On", autoMerge: true }).autoMerge).toBe(true);
-
-    expect(s.tasks.update(plain.id, { autoMerge: true }, "user").autoMerge).toBe(true);
-    const again = s.tasks.update(plain.id, { autoMerge: true }, "user");
-    expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([{ fields: ["autoMerge"] }]);
-    expect(s.tasks.update(plain.id, { autoMerge: false }, "user").autoMerge).toBe(false);
-    expect(s.tasks.update(plain.id, { autoMerge: null }, "user").autoMerge).toBeNull();
-  });
-
-  it("is refused on epics, which have no PR of their own to merge", () => {
-    const { s, project } = setup();
-    expectCode(
-      () => s.tasks.create({ projectId: project.id, title: "E", kind: "epic", autoMerge: true }),
-      "VALIDATION",
-    );
-    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
-    expectCode(() => s.tasks.update(epic.id, { autoMerge: false }, "user"), "VALIDATION");
-    expect(s.tasks.update(epic.id, { autoMerge: null }, "user").autoMerge).toBeNull();
-  });
-});
-
-describe("autopilot flag", () => {
-  it("starts as Default, is set on create, and logs a change once", () => {
-    const { s, project } = setup();
-    const plain = s.tasks.create({ projectId: project.id, title: "Plain" });
-    expect(plain.autopilot).toBeNull();
-    const flagged = s.tasks.create({ projectId: project.id, title: "Flagged", autopilot: true });
-    expect(flagged.autopilot).toBe(true);
-
-    const off = s.tasks.update(plain.id, { autopilot: false }, "user");
-    expect(off.autopilot).toBe(false);
-    const again = s.tasks.update(plain.id, { autopilot: false }, "user");
-    const updates = again.events.filter((e) => e.type === "updated");
-    expect(updates.map((e) => e.payload)).toEqual([{ fields: ["autopilot"] }]);
-
-    expect(s.tasks.update(plain.id, { autopilot: null }, "user").autopilot).toBeNull();
-    expect(s.tasks.summaries().find((t) => t.id === flagged.id)?.autopilot).toBe(true);
-  });
-
-  it("is refused on epics, which Autopilot never starts", () => {
-    const { s, project } = setup();
-    expectCode(
-      () => s.tasks.create({ projectId: project.id, title: "E", kind: "epic", autopilot: true }),
-      "VALIDATION",
-    );
-    const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
-    expectCode(() => s.tasks.update(epic.id, { autopilot: false }, "user"), "VALIDATION");
-    expect(s.tasks.update(epic.id, { autopilot: null }, "user").autopilot).toBeNull();
-  });
-});
-
 describe("suggested model", () => {
-  it("is set by set_plan and create, kept when omitted, and cleared with null", () => {
+  it("is set by set_plan and create, kept when omitted, logs nothing when unchanged, and cleared with null", () => {
     const { s, project } = setup();
     const created = s.tasks.create({
       projectId: project.id,
@@ -867,23 +848,19 @@ describe("suggested model", () => {
 
     s.plans.setPlan(created.id, plan("a"), "agent");
     expect(s.tasks.detail(created.id).suggestedModel).toEqual({ tier: "deep", reason: "Migration" });
+    // The same suggestion again, a blank reason read as none, logs nothing.
+    s.tasks.update(created.id, { suggestedModel: { tier: "light" } }, "user");
+    s.tasks.update(created.id, { suggestedModel: { tier: "light", reason: "" } }, "user");
+    expect(s.tasks.summary(created.id).suggestedModel).toEqual({ tier: "light", reason: null });
 
     const cleared = s.tasks.update(created.id, { suggestedModel: null }, "user");
     expect(cleared.suggestedModel).toBeNull();
     expect(cleared.events.filter((e) => e.type === "suggested_model_changed").map((e) => e.payload)).toEqual([
       { tier: "light", reason: null },
       { tier: "deep", reason: "Migration" },
+      { tier: "light", reason: null },
       { tier: null, reason: null },
     ]);
-  });
-
-  it("logs nothing when the suggestion is unchanged", () => {
-    const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, title: "T" });
-    s.tasks.update(task.id, { suggestedModel: { tier: "standard" } }, "user");
-    const again = s.tasks.update(task.id, { suggestedModel: { tier: "standard", reason: "" } }, "user");
-    expect(again.events.filter((e) => e.type === "suggested_model_changed")).toHaveLength(1);
-    expect(s.tasks.summary(task.id).suggestedModel).toEqual({ tier: "standard", reason: null });
   });
 
   it("round-trips the model tier settings, storing blank descriptions as none", () => {

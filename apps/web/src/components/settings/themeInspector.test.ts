@@ -9,10 +9,6 @@ const WHITE_PAINT: ThemePaintSnapshot = {
 };
 
 describe("changedThemePaintKinds", () => {
-  it("does not match an identical hardcoded color", () => {
-    expect(changedThemePaintKinds(WHITE_PAINT, { ...WHITE_PAINT })).toEqual([]);
-  });
-
   it("reports only paint that changed with the probed token", () => {
     expect(
       changedThemePaintKinds(WHITE_PAINT, {

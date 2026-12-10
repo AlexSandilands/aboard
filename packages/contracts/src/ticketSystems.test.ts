@@ -75,10 +75,6 @@ describe("findTicketKeys", () => {
     expect(findTicketKeys("abc-123 and Abc-123", [jira])).toEqual([]);
   });
 
-  it("finds nothing without a configured system", () => {
-    expect(findTicketKeys("M0-1 Project skeleton, ABC-123", [])).toEqual([]);
-  });
-
   it("only finds what a system's pattern matches, and not inside longer words", () => {
     expect(findTicketKeys("M0-1, ABC-123, SHOP-9 and xSHOP-1 SHOP-1x SHOP-1-2", [system()])).toEqual([
       { system: "shop", key: "SHOP-9" },

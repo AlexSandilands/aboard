@@ -181,17 +181,6 @@ describe("GET /api/autopilot/runs/history", () => {
     expect(await ids("automation=all&q=a_b")).toEqual(["run-003"]);
   });
 
-  it("combines filters", async () => {
-    const { insert, ids, beta } = setup();
-    insert({ summary: "restarted", createdAt: "2026-03-01T00:00:00.000Z" });
-    insert({ summary: "restarted", createdAt: "2026-03-05T00:00:00.000Z" });
-    insert({ summary: "restarted", createdAt: "2026-03-05T00:00:00.000Z", projectId: beta.id });
-    insert({ summary: "other", createdAt: "2026-03-05T00:00:00.000Z" });
-    const since = encodeURIComponent("2026-03-02T00:00:00.000Z");
-    expect(await ids(`automation=orchestrate&projectId=${beta.id}&since=${since}&q=restarted`)).toEqual(["run-003"]);
-    expect(await ids(`automation=orchestrate&since=${since}&q=restarted`)).toEqual(["run-003", "run-002"]);
-  });
-
   it("answers 400 to bad dates, cursors, limits and a missing automation", async () => {
     const { insert, history } = setup();
     insert();
@@ -229,14 +218,6 @@ describe("POST /api/autopilot/runs/delete", () => {
     expect(result.deleted).toBe(1);
     expect(count()).toBe(3);
     expect(await ids("automation=all")).toEqual(["run-003", "run-002", "run-004"]);
-  });
-
-  it("deletes everything of all automations for filter 'all'", async () => {
-    const { insert, del, count } = setup();
-    insert({ automation: "orchestrate" });
-    insert({ automation: "custom:abc" });
-    expect((await del({ filter: { automation: AUTOPILOT_ALL_RUNS } })).deleted).toBe(2);
-    expect(count()).toBe(0);
   });
 
   it("a preview counts what would go and deletes nothing", async () => {

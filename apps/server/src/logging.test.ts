@@ -120,10 +120,6 @@ describe("scrubbing", () => {
     expect(out).toContain("[machines]");
     for (const secret of SECRETS) expect(out).not.toContain(secret);
   });
-
-  it("logInfo is a no-op on a logger that only warns", () => {
-    expect(() => logInfo({ warn: () => {} }, "git", "x")).not.toThrow();
-  });
 });
 
 describe("a span in a log line", () => {

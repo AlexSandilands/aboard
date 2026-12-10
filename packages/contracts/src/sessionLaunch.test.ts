@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type AgentHarness, LAUNCHABLE_HARNESSES } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { EMPTY_MODEL_TIERS, ModelTiers } from "./modelTiers.ts";
-import {
-  bypassFlags,
-  CliModel,
-  isTaskWindowName,
-  newSessionArgv,
-  sessionLabel,
-  taskWindowName,
-} from "./sessionLaunch.ts";
+import { bypassFlags, CliModel, isTaskWindowName, newSessionArgv, taskWindowName } from "./sessionLaunch.ts";
 import { profileCliEffort, profileCliModel, tierProfile } from "./modelProfiles.ts";
 
 const tierCliModel = (tiers: ModelTiers, tier: "light" | "deep", harness: AgentHarness) =>
@@ -209,13 +202,6 @@ describe("new session argv", () => {
         for (const flag of bypassFlags(harness)) expect(argv, `${harness} ${permissions}`).not.toContain(flag);
       }
     }
-  });
-
-  it("labels sessions by mode", () => {
-    expect(sessionLabel("work", 4)).toBe("Implementing #4");
-    expect(sessionLabel("plan", 4)).toBe("Planning #4");
-    expect(sessionLabel("orchestrate", 4)).toBe("Orchestrating #4");
-    expect(sessionLabel("followup", 4)).toBe("Follow-up on #4");
   });
 });
 

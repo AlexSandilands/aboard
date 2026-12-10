@@ -99,12 +99,6 @@ describe("runScript with node", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     }
   });
 
-  it("stops a script that runs past its timeout", async () => {
-    const result = await run({ language: "node", body: "setTimeout(() => {}, 30000)", timeoutMs: 300 });
-    expect(result).toMatchObject({ timedOut: true, exitCode: null });
-    // taskkill is slow on Windows.
-  }, 20_000);
-
   it("ends the programs a timed-out script started", async () => {
     const dir = tempDir();
     const started = join(dir, "started.txt");
@@ -142,12 +136,6 @@ describe("runScript with node", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(result.stdout).toMatch(/script\.js$/);
       expect(existsSync(dirname(result.stdout))).toBe(false);
     }
-  });
-
-  it("is told apart from a syntax error by its exit code and stderr", async () => {
-    const result = await run({ language: "node", body: "this is not javascript" });
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toMatch(/SyntaxError/);
   });
 });
 

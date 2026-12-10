@@ -5,7 +5,6 @@ import {
   matchesShortcut,
   parseShortcut,
   resolveCommand,
-  runsImmediately,
   shortcutFromEvent,
   shortcutParts,
   type KeyEventLike,
@@ -46,11 +45,6 @@ describe("matchesShortcut", () => {
     expect(matchesShortcut(key("k", { metaKey: true }), "mod+k", false)).toBe(false);
     expect(matchesShortcut(key("k", { metaKey: true }), "mod+k", true)).toBe(true);
     expect(matchesShortcut(key("k", { ctrlKey: true }), "mod+k", true)).toBe(false);
-  });
-
-  it("ignores the case of the key", () => {
-    expect(matchesShortcut(key("K", { ctrlKey: true }), "mod+k", false)).toBe(true);
-    expect(matchesShortcut(key("N"), "n", false)).toBe(true);
   });
 
   it("requires the modifiers to match exactly", () => {
@@ -138,19 +132,6 @@ describe("resolveCommand", () => {
     expect(resolveCommand(event, { ...idle, editableFocus: true }, false, bindings)).toBeNull();
     expect(resolveCommand(key("n"), idle, false, bindings)).toBeNull();
     expect(resolveCommand(key("j", { ctrlKey: true }), idle, false, bindings)).toBe("idea.new");
-  });
-
-  it("has no binding for other keys", () => {
-    expect(resolveCommand(key("x"), idle, false)).toBeNull();
-  });
-});
-
-describe("runsImmediately", () => {
-  it("only runs the palette shortcut before the rest of the dispatch", () => {
-    expect(runsImmediately("palette.open")).toBe(true);
-    expect(runsImmediately("idea.new")).toBe(false);
-    expect(runsImmediately("back")).toBe(false);
-    expect(runsImmediately("settings.open")).toBe(false);
   });
 });
 

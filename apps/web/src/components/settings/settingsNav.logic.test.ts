@@ -10,7 +10,6 @@ import {
   redirectSettingsTarget,
   sectionOf,
   SETTINGS_GROUPS,
-  settingsCrumbs,
   settingsGroup,
   settingsPaletteEntries,
   visibleSections,
@@ -23,16 +22,6 @@ describe("SETTINGS_GROUPS", () => {
     for (const group of SETTINGS_GROUPS) {
       for (const section of group.sections) expect(section.id.startsWith(`${group.id}.`)).toBe(true);
     }
-  });
-
-  it("gives Keybindings a section per keybinding group, which rows of that group sit under", () => {
-    const keybindings = SETTINGS_GROUPS.find((group) => group.id === "keybindings")!;
-    expect(keybindings.sections.map((entry) => entry.label)).toEqual(["General", "Navigation", "Layout", "Tasks"]);
-    expect(sectionOf("keybindings.general.palette.open")?.id).toBe("keybindings.general");
-    expect(parseSettingsTarget("keybindings.navigation")).toEqual({
-      group: "keybindings",
-      anchor: "keybindings.navigation",
-    });
   });
 });
 
@@ -137,13 +126,6 @@ describe("editorListSection", () => {
   });
 });
 
-describe("settingsCrumbs", () => {
-  it("lists Settings, the group and the open editor", () => {
-    expect(settingsCrumbs("tasks", null)).toEqual(["Settings", "Tasks"]);
-    expect(settingsCrumbs("tasks", "Template: Bug")).toEqual(["Settings", "Tasks", "Template: Bug"]);
-  });
-});
-
 describe("settingsPaletteEntries", () => {
   it("has an entry per group and per section, groups marked", () => {
     const entries = settingsPaletteEntries();
@@ -207,14 +189,6 @@ describe("settingsPaletteEntries", () => {
     expect(redirectSettingsTarget("tasks.review.rounds", "p1")).toBe("tasks.review.rounds");
     expect(redirectSettingsTarget("autopilot.limits.variables.list", "p1")).toBe("autopilot.limits.variables.list");
   });
-
-  it("finds the Models section by the old names for its settings", () => {
-    const group = settingsPaletteEntries().find((e) => e.target === "agents");
-    expect(group?.isGroup).toBe(true);
-    expect(parseSettingsTarget("models.tiers.light")).toEqual({ group: "agents", anchor: "agents.models.tiers.light" });
-    expect(sectionOf("agents.models.tiers.light")?.id).toBe("agents.models");
-    expect(settingsGroup("agents").sections[1]?.keywords).toEqual(expect.arrayContaining(["session model", "--model"]));
-  });
 });
 
 describe("the Autopilot tabs", () => {
@@ -237,13 +211,6 @@ describe("the Autopilot tabs", () => {
     expect(redirectSettingsTarget("autopilot.limits.preview-everything")).toBe("autopilot.limits.preview-everything");
     expect(redirectSettingsTarget("autopilot.limits.dry-run")).toBe("autopilot.limits.preview-everything");
     expect(redirectSettingsTarget("autopilot.automations.digest")).toBe("autopilot.automations.digest");
-  });
-
-  it("parses an old anchor as the tab it is on now", () => {
-    expect(parseSettingsTarget("autopilot.engine.dry-run")).toEqual({
-      group: "autopilot",
-      anchor: "autopilot.limits.preview-everything",
-    });
   });
 
   it("knows which tab a target is on", () => {

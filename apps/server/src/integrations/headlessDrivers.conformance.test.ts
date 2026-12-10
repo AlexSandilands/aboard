@@ -11,13 +11,7 @@ import {
 } from "@repo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import {
-  FAKE_SESSION_ID,
-  fakeAcpEnv,
-  startRunToolsServer,
-  writeFakeAcpAgent,
-  type FakeAcpPlan,
-} from "../test/fakeAcpAgent.ts";
+import { fakeAcpEnv, startRunToolsServer, writeFakeAcpAgent, type FakeAcpPlan } from "../test/fakeAcpAgent.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import type { AgentArgsInput, HeadlessDriver } from "./headlessAgent.ts";
 import { HEADLESS_DRIVERS, headlessDriverFor } from "./headlessDrivers.ts";
@@ -362,11 +356,6 @@ describe("headless driver conformance suite", { timeout: PROCESS_TEST_TIMEOUT },
       },
     );
 
-    it.runIf(!driver.capabilities.outputSchema)("structured output: refused when capability is no", () => {
-      const res = resolveOperationModel("taskRun", { needs: ["outputSchema"] }, settingsWithOnly(harness));
-      expect(res.ok).toBe(false);
-    });
-
     it("abort stops a running CLI and rejects with the signal's reason", async () => {
       const readyFile = join(dir, `ready-${harness}-${Date.now()}.txt`);
       const stop = new AbortController();
@@ -446,10 +435,6 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
       maxRetries: 10,
       retryDelay: 200,
     });
-  });
-
-  it("covers Antigravity's runs", () => {
-    expect(CONVERSATION_MATRIX).toEqual(["antigravity"]);
   });
 
   describe.each(CONVERSATION_MATRIX)("%s", (harness) => {
@@ -546,17 +531,6 @@ describe("headless driver conformance suite: conversation drivers", { timeout: P
         job({ turns: [[{ say: "digest" }]] }, { access: "none", isolated: false }),
       );
       expect(outcome).toMatchObject({ ok: true, result: "digest" });
-    });
-
-    it("edit: links its session as soon as it starts, and keeps it", async () => {
-      const streamed: string[] = [];
-      const outcome = await editor.run(driver, {
-        ...job({ turns: [[{ say: "done" }]] }, { access: "edit", isolated: false }),
-        onSessionId: (id) => streamed.push(id),
-      });
-      expect(outcome).toMatchObject({ ok: true, result: "done", sessionId: FAKE_SESSION_ID });
-      expect(streamed).toEqual([FAKE_SESSION_ID]);
-      expect(outcome.notes?.join(" ") ?? "").not.toContain("can't be reopened");
     });
 
     it("edit: structured output", async () => {

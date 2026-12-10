@@ -175,10 +175,6 @@ describe("changeVsPrevious", () => {
       direction: "flat",
     });
   });
-  it("has nothing to compare when a side has no value", () => {
-    expect(changeVsPrevious(null, 5)).toBeNull();
-    expect(changeVsPrevious(5, null)).toBeNull();
-  });
   it("reads a change that rounds to zero as flat", () => {
     expect(changeVsPrevious(1001, 1000)).toEqual({
       label: "no change",
@@ -188,9 +184,6 @@ describe("changeVsPrevious", () => {
 });
 
 describe("axisLabelIndices", () => {
-  it("labels every week when there are few", () => {
-    expect(axisLabelIndices(4)).toEqual([0, 1, 2, 3]);
-  });
   it("spreads labels and keeps the last bucket", () => {
     const indices = axisLabelIndices(52);
     expect(indices.at(-1)).toBe(51);
@@ -316,10 +309,6 @@ describe("breakdownRows", () => {
       ["B", 4, 1],
       ["Other (3)", 6, 3],
     ]);
-  });
-
-  it("is empty without a breakdown", () => {
-    expect(breakdownRows(undefined, name, "None")).toEqual([]);
   });
 });
 

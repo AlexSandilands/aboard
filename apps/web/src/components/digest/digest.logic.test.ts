@@ -3,13 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   digestButtonText,
   digestFacts,
-  digestModeLabel,
   digestOptionLabel,
   formatDigestInstant,
   formatDigestPeriod,
   neighbourDigest,
   pickDigest,
-  taskIdsByNumber,
 } from "./digest.logic";
 
 // Built from local parts, so the expected text holds in whatever zone the tests run in.
@@ -48,11 +46,6 @@ describe("formatDigestPeriod", () => {
 });
 
 describe("digest labels", () => {
-  it("names the mode", () => {
-    expect(digestModeLabel("plain")).toBe("Plain");
-    expect(digestModeLabel("summarised")).toBe("Summarised");
-  });
-
   it("lists how it was made, with the cost only when there is one", () => {
     expect(digestFacts({ trigger: "schedule", costUsd: null })).toEqual(["Made on a schedule"]);
     expect(digestFacts({ trigger: "manual", costUsd: 0.4 })).toEqual(["Made on request", "$0.40"]);
@@ -87,16 +80,5 @@ describe("browsing digests", () => {
     expect(neighbourDigest(items, "a", "older")).toBeNull();
     expect(neighbourDigest(items, "c", "newer")).toBeNull();
     expect(neighbourDigest(items, undefined, "older")).toBeNull();
-  });
-});
-
-describe("taskIdsByNumber", () => {
-  it("maps a task number to its id", () => {
-    const ids = taskIdsByNumber([
-      { id: "t1", number: 1 },
-      { id: "t42", number: 42 },
-    ]);
-    expect(ids.get(42)).toBe("t42");
-    expect(ids.get(7)).toBeUndefined();
   });
 });

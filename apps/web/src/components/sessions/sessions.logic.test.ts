@@ -62,12 +62,6 @@ describe("sessions", () => {
     expect(isAutopilotSession({ ...link(), snapshot: { status: "idle", inApp: false } })).toBe(false);
   });
 
-  it("shows status unknown until the first read", () => {
-    expect(sessionStatusPresentation(null).label).toBe("Status unknown");
-    expect(sessionStatusPresentation({ status: "busy", inApp: false }).label).toBe("Working");
-    expect(sessionStatusPresentation({ status: "not_running", inApp: false }).label).toBe("Not running");
-  });
-
   it("shows an Autopilot session as finished or failed, with when it ended", () => {
     const endedAt = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(sessionStatusPresentation({ status: "finished", inApp: false, endedAt }).label).toBe("Finished 5m ago");

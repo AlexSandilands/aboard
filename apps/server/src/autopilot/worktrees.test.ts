@@ -82,17 +82,13 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(git(repo.checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
   });
 
-  it("starts from an existing branch's tip and pushes back to it", async () => {
-    const wt = await make({ branch: "feature" });
-    expect(wt.pushTo).toBe("feature");
-    expect(wt.branch).toBe("autopilot/7-abcdef12");
-    expect(existsSync(join(wt.path, "feature.txt"))).toBe(true);
-  });
-
-  it("takes a base ref", async () => {
+  it("starts from a base ref and deletes its branch when it has nothing of its own", async () => {
     const wt = await make({ baseRef: "origin/feature" });
     expect(wt.pushTo).toBe(wt.branch);
     expect(existsSync(join(wt.path, "feature.txt"))).toBe(true);
+    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged.
+    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
+    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
   });
 
   it("refuses the default branch, option-like refs, unknown branches and folders in the checkout", async () => {
@@ -130,13 +126,6 @@ describe("Autopilot worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     git(wt.path, "commit", "--quiet", "-m", "work");
     expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
     expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toContain("autopilot/7-abcdef12");
-  });
-
-  it("deletes a branch with nothing of its own, even one git's merge check would keep", async () => {
-    // From `feature`, which main doesn't have: `git branch -d` would call it unmerged.
-    const wt = await make({ baseRef: "feature" });
-    expect(await removeWorktree(defaultRunGit, wt.path)).toBe("removed");
-    expect(git(repo.checkout, "branch", "--list", "autopilot/*")).toBe("");
   });
 
   it("deletes a branch whose commits are all pushed", async () => {

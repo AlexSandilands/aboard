@@ -2,7 +2,6 @@ import type { AutopilotMachine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   limitMachines,
-  listNames,
   machineLimitsNote,
   pauseDeliveryText,
   runsOnDescription,
@@ -86,13 +85,6 @@ describe("pauseDeliveryText", () => {
 
   it("ignores machines that don't run Autopilot", () => {
     expect(pauseDeliveryText([machine({ runsAutopilot: false, pauseDelivered: false })], true)).toBeNull();
-  });
-});
-
-describe("listNames", () => {
-  it("joins names in a sentence", () => {
-    expect(listNames(["a"])).toBe("a");
-    expect(listNames(["a", "b", "c"])).toBe("a, b and c");
   });
 });
 

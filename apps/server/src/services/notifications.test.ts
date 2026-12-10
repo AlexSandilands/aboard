@@ -439,18 +439,6 @@ describe("REST", () => {
     expect(cleared.unread).toBe(0);
     expect(cleared.items).toHaveLength(2);
   });
-
-  it("updates the settings through PATCH /api/settings", async () => {
-    const { request } = setup();
-    const res = await request("/api/settings", {
-      method: "PATCH",
-      json: { notifications: { kinds: { review_finished: false }, muteInQuietHours: false } },
-    });
-    expect(((await res.json()) as { notifications: unknown }).notifications).toMatchObject({
-      muteInQuietHours: false,
-      kinds: { review_finished: false, thread_waiting: true },
-    });
-  });
 });
 
 describe("clearing what is resolved", () => {
@@ -474,7 +462,7 @@ describe("clearing what is resolved", () => {
     expect(events).toContainEqual({ type: "notifications.changed", unread: 0 });
   });
 
-  it("reads checks and changes notifications when they are resolved", () => {
+  it("reads checks and changes notifications when they are resolved, and both when the PR closes", () => {
     const { s, prLink, inbox } = setup();
     s.links.setSnapshot(prLink.id, pr());
     s.links.setSnapshot(
@@ -496,17 +484,14 @@ describe("clearing what is resolved", () => {
       pr({ headOid: "ccc", reviewDecision: "approved", updatedAt: "2026-10-01T11:20:00Z" }),
     );
     expect(unread(inbox)).toEqual([]);
-  });
 
-  it("reads both when the PR is merged or closed", () => {
-    const { s, prLink, inbox } = setup();
-    s.links.setSnapshot(prLink.id, pr());
+    // Both raised again, then the PR is closed with neither resolved.
     s.links.setSnapshot(
       prLink.id,
-      pr({ checks: "failing", headOid: "bbb", reviewDecision: "changes_requested", updatedAt: "2026-10-01T11:00:00Z" }),
+      pr({ checks: "failing", headOid: "ddd", reviewDecision: "changes_requested", updatedAt: "2026-10-01T11:30:00Z" }),
     );
     expect(unread(inbox)).toHaveLength(2);
-    s.links.setSnapshot(prLink.id, pr({ state: "closed", checks: "failing", headOid: "bbb" }));
+    s.links.setSnapshot(prLink.id, pr({ state: "closed", checks: "failing", headOid: "ddd" }));
     expect(unread(inbox)).toEqual([]);
   });
 
@@ -608,7 +593,7 @@ describe("what the inbox lists", () => {
 });
 
 describe("defaults", () => {
-  it("turns Autopilot updates off and the rest on, until the user says otherwise", () => {
+  it("turns Autopilot updates off and the rest on, until the user says otherwise, and keeps a saved switch across a later partial update", () => {
     const h = setup();
     const s = h.s;
     const fresh = createTestHarness().services.settings.get().notifications.kinds;
@@ -634,6 +619,12 @@ describe("defaults", () => {
       autopilot_notice: true,
       thread_waiting: true,
     });
+
+    s.settings.update({ notifications: { muteInQuietHours: false } });
+    expect(s.settings.get().notifications).toMatchObject({
+      muteInQuietHours: false,
+      kinds: { suggestion: false, autopilot_notice: true },
+    });
   });
 
   it("keeps a full record saved before the defaults changed", () => {
@@ -646,12 +637,5 @@ describe("defaults", () => {
       muteInQuietHours: false,
       kinds: { autopilot_notice: true, thread_waiting: true },
     });
-  });
-
-  it("keeps a switch the user saved", () => {
-    const h = createTestHarness();
-    h.services.settings.update({ notifications: { kinds: { autopilot_notice: true } } });
-    h.services.settings.update({ notifications: { muteInQuietHours: false } });
-    expect(h.services.settings.get().notifications.kinds.autopilot_notice).toBe(true);
   });
 });

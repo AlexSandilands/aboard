@@ -141,8 +141,10 @@ describe("digests.collect", () => {
     expect(s.digests.collect(at(11, 1), at(12)).projects[0]!.moves).toEqual([]);
   });
 
-  it("leaves out projects with the digest switched Off, and still covers the others", () => {
+  it("leaves out archived projects and those with the digest switched Off, and still covers the others", () => {
     const { s, alpha, beta, task, clock } = setup();
+    const gamma = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
+    s.projects.update(gamma.id, { archived: true });
     const a = task(alpha.id, "Add exports");
     const b = task(beta.id, "Fix build");
     s.autopilot.setScope("board", null, "digest", { mode: "on" });
@@ -150,12 +152,6 @@ describe("digests.collect", () => {
     clock(at(9));
     s.tasks.move(a.id, { status: "in_progress" }, "agent");
     s.tasks.move(b.id, { status: "in_progress" }, "agent");
-    expect(s.digests.collect(at(8), at(10)).projects.map((p) => p.title)).toEqual(["Alpha"]);
-  });
-
-  it("leaves out archived projects", () => {
-    const { s, beta } = setup();
-    s.projects.update(beta.id, { archived: true });
     expect(s.digests.collect(at(8), at(10)).projects.map((p) => p.title)).toEqual(["Alpha"]);
   });
 });

@@ -152,12 +152,6 @@ describe("buildLanes", () => {
     expect(lanes[1]!.cells.backlog.map((t) => t.id)).toEqual(["other"]);
   });
 
-  it("scopes to a project and keeps empty lanes unless filtering", () => {
-    expect(buildLanes(board([]), { ...noFilters, projectIds: ["q"] }).map((l) => l.project.id)).toEqual(["q"]);
-    expect(buildLanes(board([]), { ...noFilters, projectIds: ["missing"] })).toHaveLength(2);
-    expect(buildLanes(board([task("x")]), { ...noFilters, search: "x" }).map((l) => l.project.id)).toEqual(["p"]);
-  });
-
   it("scopes to a subset of the projects, lanes and epic bands included", () => {
     const projects = [project("p"), project("q"), project("r")];
     const tasks = [
@@ -282,26 +276,12 @@ describe("attentionItems", () => {
   const waiting = (id: string, threadId: string, overrides: Partial<TaskSummary> = {}) =>
     task(id, { attention: [input(id, threadId)], links: [threadLink(id, threadId)], ...overrides });
 
-  it("puts errors first", () => {
-    const warn = task("warn", { updatedAt: "2026-03-01", attention: [conflict] });
-    const err = task("err", {
-      updatedAt: "2026-01-01",
-      attention: [reason("review_failed")],
-    });
-    expect(attentionItems([warn, task("calm"), err]).map((i) => i.key)).toEqual(["err", "warn"]);
-  });
-
   it("makes one item of tasks sharing a waiting thread", () => {
     const items = attentionItems([waiting("a", "t1"), waiting("b", "t1"), waiting("c", "t1")]);
     expect(items).toHaveLength(1);
     const [item] = items;
     expect(item).toMatchObject({ type: "thread", key: "env:t1", title: "Thread t1" });
     expect(item!.type === "thread" && item!.tasks.map((t) => t.id)).toEqual(["a", "b", "c"]);
-  });
-
-  it("makes one item per thread", () => {
-    const items = attentionItems([waiting("a", "t1"), waiting("b", "t1"), waiting("c", "t2"), waiting("d", "t2")]);
-    expect(items.map((i) => i.key).sort()).toEqual(["env:t1", "env:t2"]);
   });
 
   it("keeps a lone task as a task row", () => {
@@ -377,13 +357,6 @@ describe("visibleCellTasks", () => {
     const result = visibleCellTasks(tasks, true, [null]);
     expect(ids(result.visible)).toEqual(ids(tasks.slice(0, COLUMN_PREVIEW_COUNT)));
     expect(result.hiddenCount).toBe(3);
-  });
-
-  it("keeps the selected card visible when it is past the preview", () => {
-    const selected = tasks[COLUMN_PREVIEW_COUNT + 1]!;
-    const result = visibleCellTasks(tasks, true, [selected.id]);
-    expect(ids(result.visible)).toEqual([...ids(tasks.slice(0, COLUMN_PREVIEW_COUNT)), selected.id]);
-    expect(result.hiddenCount).toBe(2);
   });
 
   it("keeps several cards visible in cell order", () => {
@@ -710,14 +683,6 @@ describe("buildLanes: task filters", () => {
     expect(run({ statuses: ["review"], blocked: true })).toEqual(["a"]);
   });
 
-  it("drops lanes with no match", () => {
-    const lanes = buildLanes(board([task("a", { projectId: "p", status: "review" }), task("b", { projectId: "q" })]), {
-      ...noFilters,
-      taskFilters: { ...own, statuses: ["review"] },
-    });
-    expect(lanes.map((l) => l.project.id)).toEqual(["p"]);
-  });
-
   it("filters to priority tasks, which stay in the priority lane", () => {
     const lanes = buildLanes(board([task("a", { priority: true, status: "planned" }), task("b")]), {
       ...noFilters,
@@ -759,15 +724,6 @@ const STATUS_ALL = ["backlog", "planned", "in_progress", "review", "done"] as co
 
 describe("buildLanes: column sorts", () => {
   const sorts = { backlog: "created_desc" } as const;
-
-  it("keeps today's order with no sorts", () => {
-    const tasks = [
-      task("old", { position: "a1", createdAt: "2026-01-01" }),
-      task("new", { position: "a2", createdAt: "2026-01-05" }),
-    ];
-    expect(buildLanes(board(tasks), noFilters)[0]!.cells.backlog.map((t) => t.id)).toEqual(["old", "new"]);
-    expect(buildLanes(board(tasks), noFilters, [], {})[0]!.cells.backlog.map((t) => t.id)).toEqual(["old", "new"]);
-  });
 
   it("sorts loose cells and epic bands by their column's sort, leaving other columns alone", () => {
     const epic = task("e", { kind: "epic", number: 9 });

@@ -95,14 +95,11 @@ describe("settings Ask", () => {
     expect(job!.prompt).toContain("How do I stop Autopilot at night?");
   });
 
-  it("drops an id that isn't in the list but keeps the answer", async () => {
-    const h = setup(() => Promise.resolve(cliResult({ settingId: "made.up.setting", answer: "Somewhere." })));
-    expect(await ask(h)).toMatchObject({ ok: true, answer: "Somewhere.", settingId: null });
-  });
-
-  it("takes a null setting as no match", async () => {
-    const h = setup(() => Promise.resolve(cliResult({ settingId: null, answer: "There is no such setting." })));
-    expect(await ask(h)).toMatchObject({ ok: true, settingId: null });
+  it("takes an unknown or null setting id as no match, keeping the answer", async () => {
+    const unknown = setup(() => Promise.resolve(cliResult({ settingId: "made.up.setting", answer: "Somewhere." })));
+    expect(await ask(unknown)).toMatchObject({ ok: true, answer: "Somewhere.", settingId: null });
+    const none = setup(() => Promise.resolve(cliResult({ settingId: null, answer: "There is no such setting." })));
+    expect(await ask(none)).toMatchObject({ ok: true, answer: "There is no such setting.", settingId: null });
   });
 
   it("reports a failed run, a timeout and an odd answer as a message", async () => {

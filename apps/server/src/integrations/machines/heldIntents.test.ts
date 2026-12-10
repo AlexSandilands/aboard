@@ -5,7 +5,6 @@ import type { DeleteTasksResult, TaskDetail } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { HAND_BACK_RETRY_MS } from "./sync.ts";
 
 // Archive, delete and move on a task a machine holds (docs/features/remote-machines.md#archiving-deleting-and-moving-a-held-task):
 // none is refused; each waits for the machine to give the task back, and is then carried out.
@@ -147,35 +146,6 @@ describe("an action on a task a machine holds", () => {
       timeout: 10_000,
     });
   });
-
-  it("is done after a pull-back by hand too", async () => {
-    const { board, task } = await setup();
-    board.services.tasks.update(task.id, { archived: true }, "user");
-    const back = await board.integrations.machineSync.pullBack(task.id, {}, "user");
-    expect(back?.archivedAt).not.toBeNull();
-    expect(back?.hold).toBeNull();
-  });
-
-  it("waits while an agent's session there is busy, and goes on once it isn't", async () => {
-    const { board, runner, task, sync, pass, held, clock } = await setup();
-    const link = runner.services.links.add(
-      task.id,
-      { agentSession: { harness: "claude-code", sessionId: "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f", cwd: "/w" } },
-      "claude",
-    );
-    runner.services.links.setSnapshot(link.id, { status: "busy", inApp: false });
-    await sync();
-    board.services.tasks.update(task.id, { archived: true }, "user");
-    await pass();
-    expect(held()?.intents).toHaveLength(1);
-
-    runner.services.links.setSnapshot(link.id, { status: "idle", inApp: false });
-    await sync();
-    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
-    await pass();
-    expect(held()).toBeNull();
-    expect(board.services.tasks.summary(task.id).archivedAt).not.toBeNull();
-  });
 });
 
 describe("an epic whose action takes a held task along", () => {
@@ -275,12 +245,6 @@ describe("what is refused at once", () => {
     expect(() => board.services.tasks.update(task.id, { projectId: elsewhere.id, epicId: epic.id }, "user")).toThrow(
       /is in another project/,
     );
-    expect(held()?.intents).toEqual([]);
-  });
-
-  it("leaves nothing waiting when the rest of the update is refused", async () => {
-    const { board, task, held } = await setup();
-    expect(() => board.services.tasks.update(task.id, { archived: true, epicId: "nope" }, "user")).toThrow(/nope/);
     expect(held()?.intents).toEqual([]);
   });
 

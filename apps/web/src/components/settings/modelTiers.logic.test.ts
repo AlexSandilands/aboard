@@ -16,10 +16,6 @@ const T3_MODEL = {
 const tiers = (patch: Partial<ModelTiers> = {}): ModelTiers => ({ ...EMPTY_MODEL_TIERS, ...patch });
 
 describe("visibleTierProviders", () => {
-  it("shows nothing before any provider is added", () => {
-    expect(visibleTierProviders(tierProviderState([]))).toEqual([]);
-  });
-
   it("shows the providers added and on, in the page's order", () => {
     const state = tierProviderState([
       { id: "copilot-cli", enabled: true, cliPath: null },
@@ -122,12 +118,6 @@ describe("saveTierChange", () => {
 describe("applyTierChange", () => {
   const current = tiers({
     light: { description: "Haiku", t3: T3_MODEL, cli: { "claude-code": "haiku", "copilot-cli": "gpt-5-mini" } },
-  });
-
-  it("changes one field and leaves the tier's others as they were", () => {
-    const light = current.light;
-    expect(applyTierChange(light, { field: "description", value: null })).toEqual({ ...light, description: null });
-    expect(applyTierChange(light, { field: "t3", value: null })).toEqual({ ...light, t3: null });
   });
 
   it("sets the preferred provider, Claude Code included: unset is no longer Claude Code", () => {

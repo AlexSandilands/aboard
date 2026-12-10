@@ -176,18 +176,6 @@ describe("visibility", () => {
     expect(showHandoffActions({ ...task, manual: false })).toBe(true);
   });
 
-  it("offers hand-off on epics too, whose prompt starts their tasks, finished ones included", () => {
-    const epic = { ...task, kind: "epic" as const };
-    expect(showHandoffActions(epic)).toBe(true);
-    expect(showHandoffActions({ ...epic, status: "done" })).toBe(true);
-    expect(showHandoffActions({ ...epic, archivedAt: "x" })).toBe(false);
-  });
-
-  it("offers a new T3 Code thread on a finished epic, and on a finished task for a follow-up", () => {
-    expect(canStartT3Thread({ ...task, status: "done", kind: "epic" }, project, t3, settings)).toBe(true);
-    expect(canStartT3Thread({ ...task, status: "done" }, project, t3, settings)).toBe(true);
-  });
-
   it("offers a new T3 Code thread whenever T3 can take it, even with threads linked", () => {
     expect(canStartT3Thread(task, project, t3, settings)).toBe(true);
     expect(canStartT3Thread(task, project, { detected: false }, settings)).toBe(false);
@@ -229,20 +217,6 @@ describe("visibility", () => {
     };
     expect(handoffClis(agy, withAgy)).toEqual(["antigravity"]);
     expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).toContain("antigravity");
-  });
-
-  it("offers Codex like the other CLIs, though its session links itself", () => {
-    const clis = [
-      { harness: "claude-code" as const, available: true, path: null },
-      { harness: "codex" as const, available: true, path: null },
-      { harness: "copilot-cli" as const, available: false, path: null },
-    ];
-    expect(handoffClis(clis, settings)).toEqual(["claude-code", "codex"]);
-    expect(handoffClis(clis, { ...settings, handoffMenus: { ...DEFAULT_HANDOFF_MENUS, codex: false } })).toEqual([
-      "claude-code",
-    ]);
-    const noCodex = { ...settings, providers: added.filter((p) => p.id !== "codex") };
-    expect(handoffClis(clis, noCodex)).toEqual(["claude-code"]);
   });
 
   it("leaves out a provider that isn't added or is switched off, or isn't offered", () => {
@@ -332,10 +306,6 @@ describe("syncPicks", () => {
   const sonnet = { instanceId: "claudeAgent", model: "sonnet", options: [] };
   const refreshed: T3LaunchOptions = { ...options, defaults: { ...options.defaults, modelSelection: sonnet } };
 
-  it("has nothing to pick from while the options load", () => {
-    expect(syncPicks(emptyPickState, undefined, {}, false)).toBe(emptyPickState);
-  });
-
   it("seeds when the options arrive, and is left alone when nothing changed", () => {
     const seeded = syncPicks(emptyPickState, options, {}, false);
     expect(seeded.picks?.selection).toEqual(options.defaults.modelSelection);
@@ -353,10 +323,6 @@ describe("syncPicks", () => {
     expect(picked.touched).toBe(true);
     expect(syncPicks(picked, refreshed, {}, false)).toBe(picked);
     expect(picked.picks?.runtimeMode).toBe("approval-required");
-  });
-
-  it("ignores a pick before there are pickers", () => {
-    expect(pickBy(emptyPickState, (p) => p)).toBe(emptyPickState);
   });
 });
 

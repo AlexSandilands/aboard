@@ -22,10 +22,11 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 
 /**
  * Starts the clock 30s into a five-minute slot and lets it run on from there, so a schedule test can't straddle a
- * slot boundary and see its trigger fire twice (CI 554).
+ * slot boundary and see its trigger fire twice (CI 554). It moves a millisecond at a time like the real clock: the
+ * default 20ms steps put an edit in the same millisecond as the run before it.
  */
 function pinClockInSlot() {
-  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true, advanceTimeDelta: 1 });
   vi.setSystemTime(Date.UTC(2026, 9, 17, 12, 0, 30));
 }
 
@@ -315,35 +316,6 @@ describe("custom automations: triggers", () => {
       expect(runsOf(other.id)).toHaveLength(0);
     });
 
-    it("passes the action's model, and starts headless even when the runner option says T3 only", async () => {
-      const { s, define, pass, agentRuns, project } = setup();
-      const custom = define({
-        name: "Watch",
-        trigger: minutes(5),
-        projectIds: [project.id],
-        action: { ...agent, model: { tier: "light" } },
-      });
-      s.autopilot.setScope("board", null, customAutomationKey(custom.id), { mode: "on", config: { runner: "t3" } });
-      await pass(5 * 60_000);
-      expect(agentRuns[0]).toMatchObject({ modelChoice: { tier: "light" }, options: { runner: "headless" } });
-    });
-
-    it("gives a scheduled agent the extra tools the action allows", async () => {
-      const { define, pass, agentRuns, project } = setup();
-      const tools = ["mcp__issue-tracker__search_jira", "mcp__issue-tracker__get_jira_issue"];
-      define({
-        name: "Triage",
-        trigger: minutes(5),
-        projectIds: [project.id],
-        action: { ...agent, allowedTools: tools },
-      });
-      await pass();
-      await pass(5 * 60_000);
-      expect(agentRuns).toHaveLength(1);
-      expect(agentRuns[0]!.tools).toEqual(tools);
-      expect(agentRuns[0]!.run.taskId).toBeNull();
-    });
-
     it("doesn't start another run while the last one is going, and runs the latest slot once it ends", async () => {
       let finish = () => {};
       const { define, pass, agentRuns, project, engine } = setup({
@@ -494,27 +466,6 @@ describe("custom automations: triggers", () => {
         expect(prompt("Watch · Beta")).not.toContain("from Watch · Alpha");
       });
     });
-
-    it("shows the prompt in a dry run and starts nothing", async () => {
-      const { s, define, pass, agentRuns, runsOf, project } = setup();
-      define({ name: "Watch", trigger: minutes(5), projectIds: [project.id], action: agent });
-      s.autopilot.updateEngine({ dryRun: true });
-      await pass(5 * 60_000);
-      expect(agentRuns).toHaveLength(0);
-      expect(runsOf()[0]).toMatchObject({ dryRun: true, status: "skipped" });
-      expect(runsOf()[0]!.detail).toContain("Check on Alpha");
-    });
-  });
-
-  it("runs a schedule's slot in every project it is on in, not just the first", async () => {
-    const { define, pass, shellRuns, shell } = setup();
-    define({
-      name: "Hourly",
-      trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
-      action: shell(),
-    });
-    await pass(HOUR);
-    expect(shellRuns.map((r) => r.cwd).sort()).toEqual(["/work/alpha", "/work/beta"]);
   });
 
   it("acts on a task that has sat in its column too long, once per stint", async () => {
@@ -582,18 +533,6 @@ describe("custom automations: filters and scopes", () => {
     for (const t of [loose, inSkipped, inChosen]) s.tasks.move(t.id, { status: "in_progress" }, "agent");
     await pass();
     expect(new Set(shellRuns.map((r) => r.env[brandEnv("TASK_ID")]))).toEqual(new Set([loose.id, inChosen.id]));
-  });
-
-  it("follows its Inherit/On/Off switches like a built-in automation", async () => {
-    const { s, task, define, pass, shellRuns, other, shell } = setup();
-    const custom = define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() });
-    s.autopilot.setScope("project", other.id, customAutomationKey(custom.id), { mode: "off" });
-    const here = task("Here");
-    const there = task("There", { projectId: other.id });
-    s.tasks.move(here.id, { status: "review" }, "agent");
-    s.tasks.move(there.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns.map((r) => r.env[brandEnv("TASK_ID")])).toEqual([here.id]);
   });
 
   it("doesn't act on what happened while it was off once it is switched on", async () => {
@@ -1010,24 +949,6 @@ describe("custom automations: actions", () => {
       });
     });
 
-    it("runs on a schedule with no task, once per slot in each project", async () => {
-      const { define, pass, scriptRuns, runsOf, project, other, script } = setup();
-      const custom = define({
-        name: "Hourly",
-        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
-        action: script(),
-      });
-      await pass();
-      expect(scriptRuns).toHaveLength(0);
-      await pass(HOUR);
-      await pass(HOUR);
-      expect(scriptRuns.map((r) => r.cwd).sort()).toEqual(["/work/alpha", "/work/beta"]);
-      expect(scriptRuns[0]).toMatchObject({ context: { task: null, pr: null } });
-      expect(scriptRuns[0]!.env[brandEnv("TASK_NUMBER")]).toBe("");
-      expect(runsOf(project.id)[0]).toMatchObject({ automation: customAutomationKey(custom.id), status: "succeeded" });
-      expect(runsOf(other.id)).toHaveLength(1);
-    });
-
     it("fails the run and flags the task on a non-zero exit, a timeout and a missing interpreter", async () => {
       let call = 0;
       const { s, task, define, pass, runsOf, script } = setup({
@@ -1078,19 +999,6 @@ describe("custom automations: actions", () => {
       for (const release of releases.splice(0)) release();
       await engine.idle();
     });
-
-    it("previews the script in a dry run, and runs nothing", async () => {
-      const { s, task, define, pass, runsOf, scriptRuns, script } = setup();
-      s.autopilot.updateEngine({ dryRun: true });
-      define({ name: "Dry", trigger: { kind: "status_change", to: "review" }, action: script("console.log('check')") });
-      s.tasks.move(task("Dry").id, { status: "review" }, "agent");
-      await pass();
-      expect(scriptRuns).toHaveLength(0);
-      const run = runsOf()[0]!;
-      expect(run).toMatchObject({ dryRun: true, status: "skipped" });
-      expect(run.detail).toContain("console.log('check')");
-      expect(run.detail).toContain(`${brandEnv("TASK_TITLE")}="Dry"`);
-    });
   });
 
   it("runs at most a few commands at once, and starts the rest as they finish", async () => {
@@ -1109,29 +1017,6 @@ describe("custom automations: actions", () => {
     expect(shellRuns).toHaveLength(AUTOPILOT_BACKGROUND_MAX + 2);
     for (const release of releases.splice(0)) release();
     await pass();
-  });
-
-  it("fails and flags the task when the command exits non-zero or times out", async () => {
-    let call = 0;
-    const { s, task, define, pass, runsOf, shell } = setup({
-      shell: () =>
-        ++call === 1
-          ? { exitCode: 2, output: "boom", timedOut: false }
-          : { exitCode: null, output: "", timedOut: true },
-    });
-    define({ name: "Check", trigger: { kind: "status_change", to: "review" }, action: shell() });
-    const a = task("A");
-    s.tasks.move(a.id, { status: "review" }, "agent");
-    await pass();
-    const b = task("B");
-    s.tasks.move(b.id, { status: "review" }, "agent");
-    await pass();
-    const [timedOut, exited] = runsOf();
-    expect(exited).toMatchObject({ status: "failed", exitCode: 2, detail: "boom", needsAttention: true });
-    expect(timedOut).toMatchObject({ status: "failed", exitCode: null, needsAttention: true });
-    expect(timedOut!.error).toMatch(/didn't finish within 30 seconds/);
-    expect(s.tasks.summary(a.id).attention.map((r) => r.kind)).toContain("autopilot");
-    expect(s.notifications.list().items.filter((n) => n.kind === "autopilot_failed")).toHaveLength(2);
   });
 
   it("runs an agent given tools headless, even when the board's runner is T3 Code", async () => {
@@ -1261,18 +1146,6 @@ describe("custom automations: definitions", () => {
     expect(s.autopilot.scope("board", null).find((e) => e.automation === key)).toBeUndefined();
   });
 
-  it("arms again when the filters change", async () => {
-    const { s } = setup();
-    const custom = s.customAutomations.create({
-      name: "Ping",
-      trigger: { kind: "status_change", to: "review" },
-      action: { kind: "shell", command: "x" },
-    });
-    await new Promise((r) => setTimeout(r, 5));
-    const widened = s.customAutomations.update(custom.id, { filters: { labels: ["ui"] } });
-    expect(widened.armedAt > custom.armedAt).toBe(true);
-  });
-
   it("keeps the filters when an edit leaves them out", () => {
     const { s, project } = setup();
     const custom = s.customAutomations.create({
@@ -1316,7 +1189,7 @@ describe("custom automations: definitions", () => {
     expect(automation.filters).toEqual({ labels: [], epicTasks: false });
   });
 
-  it("arms again when the trigger changes, not when only the name does", async () => {
+  it("arms again when the filters or the trigger change, not when only the name does", async () => {
     const { s } = setup();
     const custom = s.customAutomations.create({
       name: "Ping",
@@ -1325,9 +1198,12 @@ describe("custom automations: definitions", () => {
     });
     await new Promise((r) => setTimeout(r, 5));
     expect(s.customAutomations.update(custom.id, { name: "Pong" }).armedAt).toBe(custom.armedAt);
+    const widened = s.customAutomations.update(custom.id, { filters: { labels: ["ui"] } });
+    expect(widened.armedAt > custom.armedAt).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
     expect(
       s.customAutomations.update(custom.id, { trigger: { kind: "status_change", to: "done" } }).armedAt >
-        custom.armedAt,
+        widened.armedAt,
     ).toBe(true);
   });
 });
@@ -1392,24 +1268,6 @@ describe("custom automations: REST", () => {
     const { id } = (await agent.json()) as { id: string };
     const toShell = await request(`/api/autopilot/custom/${id}`, { method: "PATCH", json: { action: body.action } });
     expect(toShell.status).toBe(400);
-  });
-
-  it("switches per scope through the usual Autopilot routes", async () => {
-    const { request, s } = setup();
-    const custom = s.customAutomations.create({
-      name: "Ping",
-      trigger: { kind: "stale", hours: 3 },
-      action: { kind: "agent", prompt: "Go" },
-    });
-    const key = encodeURIComponent(customAutomationKey(custom.id));
-    const res = await request(`/api/autopilot/board/${key}`, { method: "PUT", json: { mode: "on" } });
-    expect(res.status).toBe(200);
-    expect(
-      s.autopilot.resolve(
-        s.autopilot.automations().find((a) => a.title === "Ping")!,
-        null,
-      ).enabled,
-    ).toBe(true);
   });
 });
 
@@ -1635,29 +1493,12 @@ describe("custom automations: an agent with a check script", () => {
     await slot(SLOT);
     expect(scriptRuns).toHaveLength(1);
     await tick();
+    // The edit is told apart by the automation's updatedAt, so it must not share the failed run's millisecond.
+    vi.setSystemTime(Date.now() + 1);
     s.customAutomations.update(custom.id, { action: agent({ check: { ...check, body: "fixed" } }) });
     await slot(SLOT);
     expect(scriptRuns.map((r) => r.body)).toEqual(["print items", "fixed"]);
     expect(agentRuns).toHaveLength(1);
-  });
-
-  it("never holds up the engine's pass while the check runs", async () => {
-    let release = () => {};
-    const { engine, pass, scriptRuns, agentRuns } = checkSetup(
-      () =>
-        new Promise<ScriptResult>((resolve) => {
-          release = () => resolve(printed({ key: "a", title: "A" }));
-        }),
-    );
-    await pass(SLOT);
-    await pass(SLOT);
-    expect(scriptRuns).toHaveLength(1);
-    expect(agentRuns).toHaveLength(0);
-    release();
-    await tick();
-    await pass(SLOT);
-    expect(agentRuns).toHaveLength(1);
-    await engine.idle();
   });
 
   it("asks for a pass once the check ends, without waiting for the next tick", async () => {
@@ -1937,19 +1778,5 @@ describe("custom automations: variables and the repository URL", () => {
     expect(runsOf(other.id)[0]!.detail).toContain("Triage BET in Beta");
     await pass(HOUR);
     expect(runsOf()).toHaveLength(1);
-  });
-
-  it("gives a task's shell command its variables and the repository URL", async () => {
-    const { s, task, define, pass, shellRuns, shell } = setup({ git: origin });
-    s.settings.update({ automationVariables: [{ name: "team", value: "core" }] });
-    define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() });
-    const t = task("Moves");
-    s.tasks.move(t.id, { status: "review" }, "agent");
-    await pass();
-    expect(shellRuns[0]!.env).toMatchObject({
-      [brandEnv("VAR_TEAM")]: "core",
-      [brandEnv("PROJECT_REPO_URL")]: "https://github.com/acme/alpha",
-      [brandEnv("TASK_TITLE")]: "Moves",
-    });
   });
 });

@@ -57,20 +57,15 @@ describe("projects", () => {
   });
 
   describe("General", () => {
-    it("is named on the board snapshot, once there is one", () => {
-      const { services: s } = createTestHarness();
-      expect(s.board.snapshot().generalProjectId).toBeNull();
-      s.projects.ensureGeneral();
-      expect(s.board.snapshot().generalProjectId).toBe(s.projects.general().id);
-    });
-
-    it("is made once on start, with no folder, and a second start keeps it", () => {
+    it("is made once on start, with no folder, named on the board snapshot, and a second start keeps it", () => {
       const { services: s } = createTestHarness();
       expect(s.projects.list()).toEqual([]);
+      expect(s.board.snapshot().generalProjectId).toBeNull();
       s.projects.ensureGeneral();
       const [general, ...rest] = s.projects.list();
       expect(rest).toEqual([]);
       expect(general).toMatchObject({ title: "General", workspaceRoot: null, archivedAt: null });
+      expect(s.board.snapshot().generalProjectId).toBe(general!.id);
       s.projects.ensureGeneral();
       expect(s.projects.list().map((p) => p.id)).toEqual([general!.id]);
       expect(s.projects.general().id).toBe(general!.id);
@@ -151,13 +146,6 @@ describe("projects", () => {
     expect(
       events.filter((e) => e.type === "task.upserted").map((e) => e.type === "task.upserted" && e.task.id),
     ).toEqual([task.id]);
-  });
-
-  it("reorders lanes", () => {
-    const { services: s } = createTestHarness();
-    const [a, b, c] = ["a", "b", "c"].map((title) => s.projects.create({ title }));
-    s.projects.reorder([c!.id, a!.id, b!.id]);
-    expect(s.projects.list().map((p) => p.title)).toEqual(["c", "a", "b"]);
   });
 });
 

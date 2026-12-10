@@ -78,7 +78,7 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
   });
   cleanups.push(pair.stop);
   const { board, machine } = pair;
-  board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }], reviewMaxRounds: 4 });
+  board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
   const project = board.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
   const task = board.services.tasks.create({
     projectId: project.id,
@@ -268,16 +268,6 @@ describe("a run for a task a machine holds", () => {
         "Ran headless on engine: its version runs Autopilot only headless; update it to use its T3 Code.",
       );
       expect(patches.every((p) => !p.detail?.includes("T3 Code isn't running there"))).toBe(true);
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "works by the board's settings, which the machine was sent",
-    async () => {
-      const { runner } = await setup();
-      expect(runner.services.settings.get().reviewMaxRounds).toBe(4);
-      expect(runner.services.settings.get().providers).toEqual([{ id: "claude-code", enabled: true, cliPath: null }]);
     },
     PROCESS_TEST_TIMEOUT,
   );

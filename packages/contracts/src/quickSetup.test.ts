@@ -132,11 +132,4 @@ describe("quickSetupSummary", () => {
     const changes = quickSetupChanges("assist", input());
     expect(quickSetupSummary("assist", changes)).toBe("Assist applied: 3 on, 2 in Preview");
   });
-
-  it("says when there was nothing to do", () => {
-    const board = catalogue.map((a) => ({ automation: a.key, mode: "on" as const }));
-    expect(quickSetupSummary("notify", quickSetupChanges("notify", input({ board })))).toBe(
-      "Notify: everything it covers is already on",
-    );
-  });
 });

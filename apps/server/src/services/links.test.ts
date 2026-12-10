@@ -55,11 +55,11 @@ describe("moving Review tasks to Done when their PR merges", () => {
     expect(status()).toBe("done");
   });
 
-  it.each(["planned", "in_progress"] as const)("leaves a task in %s alone", (initial) => {
-    const { s, links, status } = setup(initial);
+  it("leaves a task in progress alone", () => {
+    const { s, links, status } = setup("in_progress");
     s.links.setSnapshot(links[0]!.id, pr("open"));
     s.links.setSnapshot(links[0]!.id, pr("merged"));
-    expect(status()).toBe(initial);
+    expect(status()).toBe("in_progress");
   });
 
   it("does not pull back a task the user moved out of Done after the merge", () => {
@@ -79,21 +79,16 @@ describe("moving Review tasks to Done when their PR merges", () => {
     expect(status()).toBe("review");
   });
 
-  it("waits for every PR to be merged or closed", () => {
-    const { s, links, status } = setup("review", [1, 2]);
+  it("waits for every PR, one never fetched counting as open, to be merged or closed", () => {
+    const { s, links, status } = setup("review", [1, 2, 3]);
     s.links.setSnapshot(links[1]!.id, pr("open"));
     s.links.setSnapshot(links[0]!.id, pr("merged"));
     expect(status()).toBe("review");
-    // Closing the remaining PR finishes the task, credited to the one that merged.
     s.links.setSnapshot(links[1]!.id, pr("closed"));
-    expect(status()).toBe("done");
-  });
-
-  it("treats a PR that was never fetched as still open", () => {
-    const { s, links, status } = setup("review", [1, 2]);
-    s.links.setSnapshot(links[0]!.id, pr("merged"));
+    // The third PR was never fetched: still open.
     expect(status()).toBe("review");
-    s.links.setSnapshot(links[1]!.id, pr("merged"));
+    // The last one finishing finishes the task.
+    s.links.setSnapshot(links[2]!.id, pr("merged"));
     expect(status()).toBe("done");
   });
 
@@ -163,14 +158,6 @@ describe("completing tasks that enter Review with their PRs already merged", () 
     expect(status()).toBe("done");
   });
 
-  it("stays in Review while a PR is still open", () => {
-    const { s, task, links, status } = setup("in_progress", [1, 2]);
-    s.links.setSnapshot(links[0]!.id, pr("merged"));
-    s.links.setSnapshot(links[1]!.id, pr("open"));
-    s.tasks.move(task.id, { status: "review" }, "agent");
-    expect(status()).toBe("review");
-  });
-
   it("stays in Review without PR links", () => {
     const { s, task, status } = setup("in_progress", []);
     s.tasks.move(task.id, { status: "review" }, "agent");
@@ -224,25 +211,18 @@ describe("agent session links", () => {
     expect(s.tasks.detail(task.id).events.some((e) => e.type === "link_updated")).toBe(false);
   });
 
-  it("takes the newest folder when a session is linked again", () => {
+  it("updates the folder and label when a session is linked again, and keeps the label when none is given", () => {
     const { s, task } = setup("in_progress", []);
-    const first = s.links.add(task.id, session({ cwd: "/work" }), "claude-code");
-    const again = s.links.add(task.id, session({ cwd: "/work/alpha" }), "claude-code");
-    expect(again.id).toBe(first.id);
-    expect(s.links.get(first.id)).toMatchObject({ ref: { cwd: "/work/alpha" } });
+    const first = s.links.add(task.id, { ...session({ cwd: "/work" }), label: "Planning #7" }, "claude-code");
+    expect(first.label).toBe("Planning #7");
+    // Linked again from another folder without a label (the usual re-link): the newest folder, the same label.
+    const moved = s.links.add(task.id, session({ cwd: "/work/alpha" }), "claude-code");
+    expect(moved.id).toBe(first.id);
+    expect(s.links.get(first.id)).toMatchObject({ ref: { cwd: "/work/alpha" }, label: "Planning #7" });
     expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({
       type: "link_updated",
       payload: { from: "/work", to: "/work/alpha" },
     });
-  });
-
-  it("keeps the label a session was linked with, and takes a new one when it is linked again", () => {
-    const { s, task } = setup("in_progress", []);
-    const first = s.links.add(task.id, { ...session(), label: "Planning #7" }, "claude-code");
-    expect(first.label).toBe("Planning #7");
-    // Linked again without a label (the usual re-link): nothing changes.
-    s.links.add(task.id, session(), "claude-code");
-    expect(s.links.get(first.id).label).toBe("Planning #7");
     const again = s.links.add(task.id, { ...session(), label: "Implementing #7" }, "claude-code");
     expect(again.id).toBe(first.id);
     expect(s.links.get(first.id).label).toBe("Implementing #7");

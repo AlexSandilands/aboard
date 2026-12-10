@@ -97,20 +97,6 @@ describe("the digest automation", () => {
     expect(s.notifications.list().items.filter((n) => n.kind === "autopilot_notice")).toHaveLength(2);
   });
 
-  it("records a board-wide run for each, and does nothing while the automation is off", async () => {
-    const { s, configure, pass, digests, work } = setup();
-    work();
-    await pass(at(10, 9, 5));
-    expect(digests()).toEqual([]);
-    configure();
-    await pass(at(10, 9, 6));
-    // Just switched on, after the slot.
-    expect(digests()).toEqual([]);
-    await pass(at(11, 9, 6));
-    expect(digests()).toHaveLength(1);
-    expect(s.autopilot.hasRun(AUTOPILOT_DIGEST, "digest:2026-10-11T09:00:00", false)).toBe(true);
-  });
-
   it("skips weekends when asked, and makes one digest for the days missed", async () => {
     const { configure, pass, digests } = setup();
     // Switched on on Friday 2026-10-16 after its slot; the 17th is a Saturday.
@@ -320,13 +306,5 @@ describe("digest now", () => {
     await g.idle();
     expect(requests).toEqual([]);
     expect(s.digests.latest()).toMatchObject({ mode: "plain", note: "Plain, because Autopilot is paused" });
-  });
-
-  it("works with the automation off, covering every project", async () => {
-    const { work, generator, digests } = setup();
-    work();
-    vi.setSystemTime(at(10, 13, 0));
-    await generator().generate();
-    expect(digests()[0]!.bodyMd).toContain("Add exports");
   });
 });

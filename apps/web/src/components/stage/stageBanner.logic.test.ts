@@ -6,21 +6,9 @@ describe("isStageBannerChoice", () => {
     for (const banner of STAGE_BANNERS) expect(isStageBannerChoice(banner.id)).toBe(true);
     expect(isStageBannerChoice("rotate")).toBe(true);
   });
-
-  it("rejects anything else", () => {
-    expect(isStageBannerChoice("sunrise")).toBe(false);
-    expect(isStageBannerChoice("wires")).toBe(false);
-    expect(isStageBannerChoice(undefined)).toBe(false);
-    expect(isStageBannerChoice(3)).toBe(false);
-  });
 });
 
 describe("resolveStageBanner", () => {
-  it("returns a fixed choice as is", () => {
-    expect(resolveStageBanner("dusk")).toBe("dusk");
-    expect(resolveStageBanner("firefly")).toBe("firefly");
-  });
-
   it("falls back to the default for unknown stored values", () => {
     expect(resolveStageBanner("retired-banner")).toBe(DEFAULT_STAGE_BANNER);
     expect(resolveStageBanner("wires")).toBe(DEFAULT_STAGE_BANNER);

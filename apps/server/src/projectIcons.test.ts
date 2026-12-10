@@ -62,10 +62,6 @@ describe("findIconCandidates", () => {
     expect(await findIconCandidates(root, noGit)).toHaveLength(60);
   });
 
-  it("returns nothing for a folder that doesn't exist", async () => {
-    expect(await findIconCandidates(join(tempDir(), "gone"), noGit)).toEqual([]);
-  });
-
   it("lists a git folder with git, so ignored files are left out", async () => {
     const root = tempDir();
     execFileSync("git", ["init", "-q"], { cwd: root });

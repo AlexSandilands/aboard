@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe("board view persistence", () => {
-  it("gives a view saved before the pin settings their defaults", async () => {
+  it("gives a view saved before the pin settings and column sorts their defaults", async () => {
     const { useBoardView } = await loadStore({
       showPriorityLane: false,
       collapsedColumns: { done: true },
@@ -42,26 +42,23 @@ describe("board view persistence", () => {
       pinPriorityLane: false,
       pinnedLaneHeight: "medium",
     });
-  });
-
-  it("keeps stored pin settings and saves changes to them", async () => {
-    const { useBoardView, saved } = await loadStore({ pinPriorityLane: true, pinnedLaneHeight: "small" });
-    expect(useBoardView.getState()).toMatchObject({ pinPriorityLane: true, pinnedLaneHeight: "small" });
-    useBoardView.getState().setPinnedLaneHeight("large");
-    useBoardView.getState().setPinPriorityLane(false);
-    expect(saved()?.state).toMatchObject({ pinPriorityLane: false, pinnedLaneHeight: "large" });
-  });
-
-  it("gives a view saved before column sorts every column its default order", async () => {
-    const { useBoardView } = await loadStore({ showPriorityLane: true, collapsedColumns: {}, cellOverrides: {} });
     expect(useBoardView.getState().columnSorts).toEqual({});
   });
 
-  it("keeps stored column sorts, saves changes and forgets a column put back on its default", async () => {
-    const { useBoardView, saved } = await loadStore({ columnSorts: { backlog: "created_desc" } });
+  it("keeps stored pin settings and column sorts, and saves changes to them", async () => {
+    const { useBoardView, saved } = await loadStore({
+      pinPriorityLane: true,
+      pinnedLaneHeight: "small",
+      columnSorts: { backlog: "created_desc" },
+    });
+    expect(useBoardView.getState()).toMatchObject({ pinPriorityLane: true, pinnedLaneHeight: "small" });
     expect(useBoardView.getState().columnSorts).toEqual({ backlog: "created_desc" });
+    useBoardView.getState().setPinnedLaneHeight("large");
+    useBoardView.getState().setPinPriorityLane(false);
+    expect(saved()?.state).toMatchObject({ pinPriorityLane: false, pinnedLaneHeight: "large" });
     useBoardView.getState().setColumnSort("done", "updated");
     expect(saved()?.state).toMatchObject({ columnSorts: { backlog: "created_desc", done: "updated" } });
+    // Putting a column back on its default order forgets it.
     useBoardView.getState().setColumnSort("backlog", "manual");
     useBoardView.getState().setColumnSort("done", "finished");
     expect(useBoardView.getState().columnSorts).toEqual({});

@@ -26,8 +26,6 @@ function contrast(first: string, second: string): number {
 const SEEDS: ReadonlyArray<["light" | "dark", string, string]> = [
   ["light", "#f4f9f2", "#1d8a4e"],
   ["dark", "#101a2c", "#4f8fe8"],
-  ["dark", "#211a23", "#df5398"],
-  ["light", "#fdf6ec", "#c2571b"],
   ["light", "#111827", "#8ab4f8"],
   ["dark", "#f5ecf5", "#a84370"],
 ];

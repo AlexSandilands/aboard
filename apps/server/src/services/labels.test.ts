@@ -27,7 +27,7 @@ describe("task labels", () => {
     expect(task.events.map((e) => e.type)).toEqual(["created", "labels_changed"]);
   });
 
-  it("replaces the list on update, logging what was added and removed", () => {
+  it("replaces the list on update, logging what was added and removed, and nothing when the set is unchanged", () => {
     const { s, project, events } = setup();
     const task = s.tasks.create({ projectId: project.id, title: "A", labels: ["ui", "server"] });
     events.length = 0;
@@ -40,13 +40,9 @@ describe("task labels", () => {
     });
     const upserted = events.find((e) => e.type === "task.upserted");
     expect(upserted?.type === "task.upserted" && upserted.task.labels).toEqual(["docs", "server"]);
-  });
 
-  it("logs nothing when the set is unchanged", () => {
-    const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, title: "A", labels: ["ui"] });
-    const updated = s.tasks.update(task.id, { labels: ["UI"] }, "user");
-    expect(updated.events.filter((e) => e.type === "labels_changed")).toHaveLength(1);
+    const unchanged = s.tasks.update(task.id, { labels: ["SERVER", "docs"] }, "user");
+    expect(unchanged.events.filter((e) => e.type === "labels_changed")).toHaveLength(2);
   });
 
   it("rejects empty, over-long and too many labels", () => {
