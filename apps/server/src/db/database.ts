@@ -13,14 +13,57 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta.url));
  */
 export function openDatabase(path: string, options: { migrateTo?: string } = {}): Db {
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  if (path === ":memory:" && options.migrateTo === undefined && canSnapshot(db)) {
+    // Tests open thousands of these, and running every migration costs ~40 ms each (several times that on
+    // Windows CI), so the first one is migrated and later ones start from a copy of it.
+    if (migratedSnapshot) db.deserialize(migratedSnapshot);
+    configure(db);
+    if (!migratedSnapshot) {
+      migrate(db);
+      migratedSnapshot = db.serialize();
+    }
+    return db;
+  }
+  configure(db);
   migrate(db, options.migrateTo);
   return db;
 }
 
+/** A fully migrated empty in-memory database, copied into each later `openDatabase(":memory:")`. */
+let migratedSnapshot: Uint8Array | undefined;
+
+/** serialize() and deserialize() arrived in Node 24.16. */
+function canSnapshot(db: Db): boolean {
+  return typeof db.serialize === "function" && typeof db.deserialize === "function";
+}
+
+function configure(db: Db): void {
+  // NORMAL is safe under WAL (a crash can't corrupt the database, a power cut may lose the last commits) and skips
+  // the fsync on every commit that FULL does.
+  db.exec(
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+  );
+}
+
+let migrationFiles: string[] | undefined;
+const migrationSql = new Map<string, string>();
+
 /** Migration file names in the order they apply. */
 export function migrationNames(): string[] {
-  return [...readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")), ...Object.keys(CODE_MIGRATIONS)].sort();
+  migrationFiles ??= [
+    ...readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")),
+    ...Object.keys(CODE_MIGRATIONS),
+  ].sort();
+  return [...migrationFiles];
+}
+
+function readMigration(file: string): string {
+  let sql = migrationSql.get(file);
+  if (sql === undefined) {
+    sql = readFileSync(MIGRATIONS_DIR + file, "utf8");
+    migrationSql.set(file, sql);
+  }
+  return sql;
 }
 
 /** The last migration applied: the schema version a backup records. */
@@ -42,7 +85,7 @@ export function migrate(db: Db, upTo?: string): void {
     if (upTo !== undefined && file > upTo) break;
     if (applied.has(file)) continue;
     const code = CODE_MIGRATIONS[file];
-    const sql = code ? "" : readFileSync(MIGRATIONS_DIR + file, "utf8");
+    const sql = code ? "" : readMigration(file);
     // Rebuilding a table (SQLite's 12-step ALTER) drops it, which with foreign keys on would cascade-delete
     // every child row. Such a migration marks itself and runs with them off; the pragma is a no-op inside a
     // transaction, so it is set around it, and foreign_key_check stands in for the checks we skipped.
