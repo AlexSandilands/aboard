@@ -88,7 +88,14 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([
       {
         operation: "MergePullRequest",
-        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", expectedHeadOid: "head-1" },
+        input: {
+          pullRequestId: "PR_o/r#7",
+          mergeMethod: "SQUASH",
+          expectedHeadOid: "head-1",
+          // The board's own squash message: the PR title and its one commit, which has no body.
+          commitHeadline: "Add poller (#7)",
+          commitBody: "",
+        },
       },
     ]);
     const after = h.services.tasks.summary(task.id);

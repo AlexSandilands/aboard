@@ -31,6 +31,21 @@ const rollup = (...nodes: Array<Record<string, unknown>>) => ({
 
 const checkRun = (status: string, conclusion: string) => ({ __typename: "CheckRun", name: "ci", status, conclusion });
 
+/** The squash message for fakePr's PR #7: its title and one commit with no body. */
+const defaultMessage = { commitHeadline: "Add poller (#7)", commitBody: "" };
+
+const CLAUDE = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
+/** Two commits with the same trailer and the base merged in between, as a task PR into an epic's branch has. */
+const stackedCommits = [
+  { headline: "feat(web): add a thing", body: `Why it is needed.\n\n${CLAUDE}` },
+  { headline: "Merge branch 'epic/3-checkout' into feat/thing", merge: true },
+  { headline: "fix(web): review findings", body: CLAUDE },
+];
+const stackedMessage = {
+  commitHeadline: "Add poller (#7)",
+  commitBody: `- feat(web): add a thing\n- fix(web): review findings\n\n${CLAUDE}`,
+};
+
 const repo = {
   squashMergeAllowed: true,
   mergeCommitAllowed: true,
@@ -619,6 +634,67 @@ describe("github merge into an epic's branch", () => {
     }
   });
 
+  it("writes the squash's message itself: the title, each commit's subject and the trailers once at the end", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input).toEqual({
+      pullRequestId: "PR_o/r#7",
+      mergeMethod: "SQUASH",
+      expectedHeadOid: "head-1",
+      ...stackedMessage,
+    });
+  });
+
+  it("sends no message with a merge commit or a rebase, and one with a squash tried after a refusal", async () => {
+    const { gh, github } = setup([link()]);
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: true });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(methodsSent(gh)).toEqual(["MERGE", "REBASE"]);
+    for (const { input } of gh.mutations) expect(input).not.toHaveProperty("commitBody");
+
+    gh.mutations.length = 0;
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits }));
+    gh.failNextMutation("Merge commits are not allowed on this repository.");
+    await expect(github.mergeIntoEpicBranch(link(), epicInput)).resolves.toEqual({ method: "squash" });
+    expect(gh.mutations.map((m) => m.input.commitBody)).toEqual([undefined, stackedMessage.commitBody]);
+  });
+
+  it("keeps a long subject whole, which GitHub's own headline field would cut", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    const long = "feat(server): write the board's own commit message whenever it squash-merges a task PR";
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: [{ headline: long }, { headline: "b" }] }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input.commitBody).toBe(`- ${long}\n- b`);
+  });
+
+  it("keeps every commit's trailers when each body is only trailers", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    const other = "Co-Authored-By: Other <o@example.com>";
+    const messages = [
+      { headline: "a", body: CLAUDE },
+      { headline: "b", body: other },
+    ];
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input.commitBody).toBe(`- a\n- b\n\n${CLAUDE}\n${other}`);
+  });
+
+  it("leaves the body out past the commits it read, keeping their trailers", async () => {
+    const { gh, github } = setup([link()]);
+    gh.repos.set("o/r", { ...repo, mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false });
+    gh.prs.set("o/r#7", fakePr({ baseRefName: "epic/3-checkout", messages: stackedCommits, commitCount: 300 }));
+    await github.mergeIntoEpicBranch(link(), epicInput);
+    expect(gh.mutations[0]!.input).toMatchObject({ commitHeadline: "Add poller (#7)", commitBody: CLAUDE });
+  });
+
   it("moves to the next method when GitHub refuses one as not allowed, and not for any other error", async () => {
     const { gh, github } = setup([link()]);
     // The settings say a merge commit is fine; a ruleset on the branch says otherwise.
@@ -708,7 +784,7 @@ describe("github merge into the default branch", () => {
     expect(gh.mutations).toEqual([
       {
         operation: "MergePullRequest",
-        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", expectedHeadOid: "head-1" },
+        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", expectedHeadOid: "head-1", ...defaultMessage },
       },
     ]);
     expect(snapshots.get("l1")).toMatchObject({ state: "merged", baseRef: "main" });
@@ -830,10 +906,27 @@ describe("github merge", () => {
     expect(gh.mutations).toEqual([
       {
         operation: "MergePullRequest",
-        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", expectedHeadOid: "head-1" },
+        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", expectedHeadOid: "head-1", ...defaultMessage },
       },
     ]);
     expect(snapshots.get("l1")).toMatchObject({ state: "merged" });
+  });
+
+  it("writes its own message on a squash, and leaves a merge commit's to GitHub", async () => {
+    const link = ready();
+    const { gh, github } = setup([link]);
+    gh.prs.set("o/r#7", fakePr({ messages: stackedCommits }));
+    await github.merge(link, { action: "merge", method: "squash" });
+    await github.merge(link, { action: "auto", method: "squash" });
+    expect(gh.mutations.map((m) => m.input)).toEqual([
+      expect.objectContaining(stackedMessage),
+      expect.objectContaining(stackedMessage),
+    ]);
+
+    gh.mutations.length = 0;
+    await github.merge(link, { action: "merge", method: "merge" });
+    expect(gh.mutations[0]!.input).not.toHaveProperty("commitHeadline");
+    expect(gh.mutations[0]!.input).not.toHaveProperty("commitBody");
   });
 
   it("refuses when the head moved since the snapshot, and shows the new head", async () => {
@@ -873,7 +966,10 @@ describe("github merge", () => {
     gh.prs.set("o/r#7", fakePr({ mergeStateStatus: "BLOCKED" }));
     await github.merge(link, { action: "auto", method: "squash" });
     expect(gh.mutations).toEqual([
-      { operation: "EnableAutoMerge", input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH" } },
+      {
+        operation: "EnableAutoMerge",
+        input: { pullRequestId: "PR_o/r#7", mergeMethod: "SQUASH", ...defaultMessage },
+      },
     ]);
     expect(snapshots.get("l1")).toMatchObject({ autoMerge: "squash" });
 

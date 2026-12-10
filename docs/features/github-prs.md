@@ -221,10 +221,31 @@ ordinary PR.
 - Then `mergePullRequest` with `expectedHeadOid`, or `enablePullRequestAutoMerge` when a merge queue
   is on or auto-merge was asked for and the PR can't merge right away (anything but `CLEAN`,
   `HAS_HOOKS`, `UNSTABLE`). `disable_auto` calls `disablePullRequestAutoMerge`.
+- A squash writes the board's own message ([below](#the-squash-commit-message)), read with the PR's commits just
+  before the merge. Auto-merge's message is fixed when it is turned on: a commit pushed after that isn't listed in
+  it. A merge commit or a rebase keeps GitHub's.
 - GitHub's error is shown as is. The branch is never deleted by the board; the repo may delete it on merge.
 - Then the link is refreshed. A merged PR then finishes the task the usual way (below).
 
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
+
+### The squash commit message
+
+GitHub's default squash message stacks every commit's message, so `Co-Authored-By` trailers land in the middle of
+it, and an `epic/…` branch is rebase-merged into `main` with those messages as they are. Every squash the board makes
+(the panel's Merge and auto-merge, [`merge_task_pr`](#merge_task_pr), Autopilot's merge into an epic's branch) sends
+its own `commitHeadline` and `commitBody` instead, built by `squashCommitMessage`
+(`apps/server/src/integrations/squashMessage.ts`) from the PR's commits as the host's `mergeTarget` read gives them:
+
+- **Title:** `<PR title> (#N)`, as GitHub's default.
+- **Body:** with one commit, its body without its trailers; with several, a `- <subject>` line for each. Merge
+  commits (the base merged in, as Fix PRs does) are left out. The body may be empty.
+- **Trailers:** each commit's last paragraph when every line of it is a trailer (git's rule), deduped by key
+  ignoring case and by value, in first-seen order, written once at the end. `Co-authored-by` and `Co-Authored-By` are
+  the same key; the first spelling seen is kept.
+
+The read takes the last 100 commits (`commits(last: 100)`, one GraphQL page, which GitHub caps at 100). A PR with
+more gets no body, and its trailers come only from those 100.
 
 This repo's own `main` requires green checks but no approval ([GitHub setup](github-setup.md)), so a green PR is
 `CLEAN` and the board can merge it. A required review would leave it `BLOCKED` until someone else approves.
@@ -334,6 +355,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
 | `apps/server/src/integrations/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
 | `apps/server/src/integrations/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
+| `apps/server/src/integrations/squashMessage.ts`          | `squashCommitMessage`: the message a squash the board makes writes |
 | `apps/server/src/integrations/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
 | `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
 | `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |

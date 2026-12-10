@@ -1208,7 +1208,10 @@ Autopilot explains integration branches and gives each target a sentence, its ga
   The dedupe key is `merge:<linkId>:<headOid>`. The action re-checks all
   of it, then calls `ctx.gitHosts.mergeIntoEpicBranch` (`integrations/prMerge.ts`): a fresh read (the host's `mergeTarget`) of the PR and the repository's default
   branch, `checkAutopilotMergeTarget` (refuses the default branch, a base that isn't an `epic/` branch, and a PR
-  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. The method comes from the repository's `mergeCommitAllowed`,
+  retargeted since the check, with `MergeTargetError`), and `mergePullRequest` at `expectedHeadOid`. A squash
+  sends the board's own commit message (title, subjects, trailers once at the end;
+  [the squash commit message](github-prs.md#the-squash-commit-message)), since the epic's branch lands on `main` by
+  rebase with its commits' messages as they are; a merge commit or a rebase keeps GitHub's. The method comes from the repository's `mergeCommitAllowed`,
   `squashMergeAllowed` and `rebaseMergeAllowed` as that same read says now, not the snapshot's `mergeMethods`, which
   may be stale: `epicMergeMethods` orders them merge, squash, rebase (a merge commit keeps each task's commits), and
   when GitHub refuses one as "not allowed" (a ruleset on `epic/*`, say) the next is tried in the same call. A
