@@ -3,6 +3,7 @@ import type { Project } from "@repo/contracts";
 import { FolderPlusIcon, ListFilterIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
+import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
 import { Button } from "~/components/ui/button";
 import { SidebarInput } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
@@ -130,6 +131,7 @@ function SidebarProjectFilter({
   anchorRef: RefObject<HTMLDivElement | null>;
 }) {
   const setProjectScope = useSetProjectScope();
+  const applyProjectOrder = useApplyProjectOrder();
   const selected = projects.filter((p) => selectedIds.includes(p.id));
   const label =
     selected.length === 0
@@ -140,6 +142,7 @@ function SidebarProjectFilter({
       projects={projects}
       selectedIds={selectedIds}
       onChange={(ids) => void setProjectScope(ids)}
+      onReorder={applyProjectOrder}
       anchor={anchorRef}
       trigger={<SidebarHeaderIconButton label={label} />}
     >
