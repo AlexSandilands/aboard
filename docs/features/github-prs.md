@@ -244,8 +244,8 @@ its own `commitHeadline` and `commitBody` instead, built by `squashCommitMessage
   ignoring case and by value, in first-seen order, written once at the end. `Co-authored-by` and `Co-Authored-By` are
   the same key; the first spelling seen is kept.
 
-The read takes the last 250 commits (`commits(last: 250)`, one GraphQL page). A PR with more gets no body, and its
-trailers come only from those 250.
+The read takes the last 100 commits (`commits(last: 100)`, one GraphQL page, which GitHub caps at 100). A PR with
+more gets no body, and its trailers come only from those 100.
 
 This repo's own `main` requires green checks but no approval ([GitHub setup](github-setup.md)), so a green PR is
 `CLEAN` and the board can merge it. A required review would leave it `BLOCKED` until someone else approves.

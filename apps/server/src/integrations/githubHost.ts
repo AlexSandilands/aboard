@@ -113,8 +113,8 @@ const ViewerReviews = z.object({
   }),
 });
 
-/** The most commits a squash's message is written from: GitHub's limit for one page of a connection. */
-const SQUASH_COMMITS = 250;
+/** The most commits a squash's message is written from: one page, which GitHub's GraphQL API caps at 100. */
+const SQUASH_COMMITS = 100;
 const MERGE_TARGET_QUERY = `query PullRequestMergeTarget($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed

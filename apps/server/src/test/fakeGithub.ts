@@ -67,6 +67,13 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
 
   const handle = (query: string, variables: Record<string, unknown>): unknown => {
     const operation = /^(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? "anonymous";
+    // GitHub refuses the whole document when a connection asks for more than 100 nodes.
+    for (const match of query.matchAll(/\b(first|last):\s*(\d+)/g)) {
+      if (Number(match[2]) > 100) {
+        const message = `Requesting ${match[2]} records on the connection exceeds the \`${match[1]}\` limit of 100 records.`;
+        return { data: null, errors: [{ type: "EXCESSIVE_PAGE_SIZE", message }] };
+      }
+    }
     if (operation === "PollPullRequests") {
       const { owner, name } = variables as { owner: string; name: string };
       const repo = repoOf(owner, name);
