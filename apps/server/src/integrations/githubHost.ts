@@ -36,6 +36,7 @@ import {
 import { createGithubRateLimits, type GithubApiKind } from "./githubRateLimits.ts";
 import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
 import type { FetchFn } from "./t3.ts";
+import { squashCommitMessage, type CommitMessage } from "./squashMessage.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 // GitHub's GitHost: GraphQL and REST with the token gh holds for each host (ADR 0006). The board's own rules (which PRs
@@ -112,11 +113,19 @@ const ViewerReviews = z.object({
   }),
 });
 
+/** The most commits a squash's message is written from: one page, which GitHub's GraphQL API caps at 100. */
+const SQUASH_COMMITS = 100;
 const MERGE_TARGET_QUERY = `query PullRequestMergeTarget($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
     defaultBranchRef { name }
-    pullRequest(number: $number) { id state headRefOid baseRefName mergeStateStatus }
+    pullRequest(number: $number) {
+      id state headRefOid baseRefName mergeStateStatus title number
+      commits(last: ${SQUASH_COMMITS}) {
+        totalCount
+        nodes { commit { message parents { totalCount } } }
+      }
+    }
   }
 }`;
 const MergeTargetData = z.object({
@@ -131,9 +140,55 @@ const MergeTargetData = z.object({
       headRefOid: z.string(),
       baseRefName: z.string(),
       mergeStateStatus: z.string().nullish(),
+      title: z.string(),
+      number: z.number(),
+      commits: z.object({
+        totalCount: z.number(),
+        nodes: z.array(
+          z
+            .object({
+              commit: z.object({
+                message: z.string(),
+                parents: z.object({ totalCount: z.number() }),
+              }),
+            })
+            .nullable(),
+        ),
+      }),
     }),
   }),
 });
+type MergeTargetPr = z.infer<typeof MergeTargetData>["repository"]["pullRequest"];
+
+/**
+ * The message a squash of the PR writes, from the commits the merge read gave. It splits each commit's full `message`
+ * itself: GitHub's `messageHeadline` cuts a long subject with "…" and moves the rest to `messageBody`.
+ */
+const squashMessageOf = (pr: MergeTargetPr): CommitMessage => {
+  const commits = pr.commits.nodes.flatMap((node) => {
+    if (!node) return [];
+    const message = node.commit.message.replace(/\r\n/g, "\n");
+    const newline = message.indexOf("\n");
+    return [
+      {
+        headline: newline === -1 ? message : message.slice(0, newline),
+        // The blank line after the subject isn't part of the body.
+        body: newline === -1 ? "" : message.slice(newline + 1).replace(/^\s*\n/, ""),
+        isMerge: node.commit.parents.totalCount > 1,
+      },
+    ];
+  });
+  return squashCommitMessage({
+    title: pr.title,
+    number: pr.number,
+    commits,
+    complete: commits.length >= pr.commits.totalCount,
+  });
+};
+
+/** GitHub's fields for a merge's own commit message, sent only on a squash: a merge commit or rebase keeps its own. */
+const messageFields = (method: string, message: CommitMessage | undefined) =>
+  method === "SQUASH" && message ? { commitHeadline: message.headline, commitBody: message.body } : {};
 
 const EPIC_PR_QUERY = `query EpicPullRequest($owner: String!, $name: String!, $head: String!) {
   repository(owner: $owner, name: $name) {
@@ -336,6 +391,14 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
     return parsed.data.repository.pullRequest;
   };
 
+  const readMergeTarget = async (ref: PrRef) => {
+    const [owner, name] = splitRepo(ref.repo);
+    const raw = await api.graphql(ref.host, MERGE_TARGET_QUERY, { owner, name, number: ref.number });
+    const parsed = MergeTargetData.safeParse(raw);
+    if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
+    return parsed.data;
+  };
+
   /**
    * The newest submitted review the signed-in account left on the PR at this head with Autopilot's header, submitted
    * since `since` (an older one at the same head isn't the post that failed), or null. It is how a post that GitHub
@@ -439,18 +502,19 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
         state.isMergeQueueEnabled === true ||
         (input.action === "auto" && !IMMEDIATELY_MERGEABLE.has(state.mergeStateStatus?.toUpperCase() ?? ""));
       const mergeMethod = input.method!.toUpperCase();
+      // The commits a squash is written from are read only for a squash: the other methods keep their own messages.
+      const message =
+        mergeMethod === "SQUASH" ? squashMessageOf((await readMergeTarget(ref)).repository.pullRequest) : undefined;
+      const fields = messageFields(mergeMethod, message);
       await api.graphql(ref.host, auto ? ENABLE_AUTO_MERGE_MUTATION : MERGE_MUTATION, {
         input: auto
-          ? { pullRequestId: state.id, mergeMethod }
-          : { pullRequestId: state.id, mergeMethod, expectedHeadOid: state.headRefOid },
+          ? { pullRequestId: state.id, mergeMethod, ...fields }
+          : { pullRequestId: state.id, mergeMethod, expectedHeadOid: state.headRefOid, ...fields },
       });
     },
     async mergeTarget(ref) {
-      const [owner, name] = splitRepo(ref.repo);
-      const raw = await api.graphql(ref.host, MERGE_TARGET_QUERY, { owner, name, number: ref.number });
-      const parsed = MergeTargetData.safeParse(raw);
-      if (!parsed.success) throw new Error("GitHub returned an unexpected PR shape");
-      const { pullRequest: pr, defaultBranchRef } = parsed.data.repository;
+      const parsed = await readMergeTarget(ref);
+      const { pullRequest: pr, defaultBranchRef } = parsed.repository;
       const state = pr.state.toUpperCase();
       return {
         id: pr.id,
@@ -459,7 +523,8 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
         base: pr.baseRefName,
         defaultBranch: defaultBranchRef?.name ?? null,
         mergeState: asMergeState(pr.mergeStateStatus),
-        mergeMethods: allowedMergeMethods(parsed.data.repository),
+        mergeMethods: allowedMergeMethods(parsed.repository),
+        squashMessage: squashMessageOf(pr),
       };
     },
     async mergeAt(ref, target, methods) {
@@ -467,7 +532,12 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
       for (const method of methods) {
         try {
           await api.graphql(ref.host, MERGE_MUTATION, {
-            input: { pullRequestId: target.id, mergeMethod: method.toUpperCase(), expectedHeadOid: target.headOid },
+            input: {
+              pullRequestId: target.id,
+              mergeMethod: method.toUpperCase(),
+              expectedHeadOid: target.headOid,
+              ...messageFields(method.toUpperCase(), target.squashMessage),
+            },
           });
           return method;
         } catch (error) {
