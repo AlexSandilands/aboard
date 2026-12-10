@@ -45,8 +45,8 @@ pnpm --filter @repo/server test -- src/services/tasks.test.ts   # one test file
 pnpm check          # format:check, lint, typecheck, knip, docs:check, github:check, test: run before saying you're done
 ```
 
-Commit hooks format, lint and check the commit message; don't bypass them. CI runs `pnpm check` on
-ubuntu and windows, so run it before pushing.
+Commit hooks format, lint and check the commit message; don't bypass them. CI runs the same checks on
+ubuntu and windows, so run `pnpm check` before pushing.
 
 ## Conventions
 

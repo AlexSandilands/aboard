@@ -12,13 +12,17 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+# The checks the ruleset requires are `check (ubuntu-latest)` and `check (windows-latest)`. Each is a small job that
+# passes once its OS's test jobs and the static checks pass, so the work behind it can be split across parallel jobs
+# without renaming a required check (docs/features/github-setup.md).
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -27,5 +31,69 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm desktop:build
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm knip
+      - run: pnpm docs:check
+      - run: pnpm github:check
+
+  test-ubuntu:
+    name: test (ubuntu-latest, ${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    strategy: &test-strategy
+      fail-fast: false
+      matrix:
+        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app.
+        suite: [packages, server 1/3, server 2/3, server 3/3]
+    steps: &test-steps
+      - name: Keep Defender off the checkout and temp folders
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # Real-time scanning of every file git, pnpm and the tests write is much of the Windows slowdown.
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\pnpm"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test contracts, desktop, web and scripts
+        if: matrix.suite == 'packages'
+        run: pnpm -r --no-bail --filter '!@repo/server' test && pnpm exec vitest run --dir scripts
+      - name: Build the desktop app
+        if: matrix.suite == 'packages'
+        run: pnpm desktop:build
+      - name: Test the server (shard ${{ matrix.suite }})
+        if: startsWith(matrix.suite, 'server ')
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: pnpm --filter @repo/server exec vitest run --shard="${SUITE#server }"
+
+  test-windows:
+    name: test (windows-latest, ${{ matrix.suite }})
+    runs-on: windows-latest
+    strategy: *test-strategy
+    steps: *test-steps
+
+  check-ubuntu:
+    name: check (ubuntu-latest)
+    if: always()
+    needs: [static, test-ubuntu]
+    runs-on: ubuntu-latest
+    steps: &check-steps
+      - name: Every job it needs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then echo "A job it needs ended $result"; exit 1; fi
+          done
+
+  check-windows:
+    name: check (windows-latest)
+    if: always()
+    needs: [static, test-windows]
+    runs-on: ubuntu-latest
+    steps: *check-steps
