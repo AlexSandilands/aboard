@@ -50,7 +50,7 @@ export function createAutopilotCustomRepo(sql: Sql) {
     },
     /** Oldest first, the order the catalogue lists them in. */
     all(): CustomAutomation[] {
-      return sql.all<CustomRow>("SELECT * FROM autopilot_custom ORDER BY created_at, id").map(toCustom);
+      return sql.all<CustomRow>("SELECT * FROM autopilot_custom ORDER BY created_at, rowid").map(toCustom);
     },
     /** The automation called `name` (any case). */
     byName(name: string): CustomAutomation | null {

@@ -54,7 +54,7 @@ export function createAutopilotRecurringRepo(sql: Sql) {
     /** Oldest first, so a project's rules keep the order they were made in. */
     forProject(projectId: string): RecurringRule[] {
       return sql
-        .all<RuleRow>("SELECT * FROM autopilot_recurring WHERE project_id = ? ORDER BY created_at, id", projectId)
+        .all<RuleRow>("SELECT * FROM autopilot_recurring WHERE project_id = ? ORDER BY created_at, rowid", projectId)
         .map(toRule);
     },
     /** The rule called `name` (any case) in a project. */

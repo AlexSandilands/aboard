@@ -72,7 +72,7 @@ const rowOf = (m: MachineRecord): MachineRow => ({
 export function createMachinesRepo(sql: Sql) {
   return {
     all(): MachineRecord[] {
-      return sql.all<MachineRow>("SELECT * FROM machines ORDER BY created_at, id").map(recordOf);
+      return sql.all<MachineRow>("SELECT * FROM machines ORDER BY created_at, rowid").map(recordOf);
     },
     get(id: string): MachineRecord | null {
       const row = sql.get<MachineRow>("SELECT * FROM machines WHERE id = ?", id);

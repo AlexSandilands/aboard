@@ -50,7 +50,7 @@ export function createMachineAuthRepo(sql: Sql) {
       sql.run("DELETE FROM machine_pairing_codes");
     },
     tokens(): MachineTokenRecord[] {
-      return sql.all<TokenRow>("SELECT * FROM machine_tokens ORDER BY created_at, id").map(tokenOf);
+      return sql.all<TokenRow>("SELECT * FROM machine_tokens ORDER BY created_at, rowid").map(tokenOf);
     },
     token(id: string): MachineTokenRecord | null {
       const row = sql.get<TokenRow>("SELECT * FROM machine_tokens WHERE id = ?", id);
