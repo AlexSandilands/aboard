@@ -3,7 +3,6 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
-import { afterAll } from "vitest";
 import { isGitRedirect, testEnv } from "./gitEnv.ts";
 
 export const git = (cwd: string, ...args: string[]): string =>
@@ -31,11 +30,15 @@ function isolateGitEnv(own: Record<string, string>): () => void {
 /** The repositories as built once per test file, and copied for each fixture. */
 let template: string | null = null;
 
-// Registered when a test file imports this module, so no file has to remember it. Modules are isolated per file.
-afterAll(() => {
+/**
+ * Removes the template after each test file, from a setup file (src/test/afterFile.ts): the suite shares modules
+ * across files (`isolate: false`), so a hook registered when this module is first imported would only run for the
+ * first file that imports it.
+ */
+export function removeGitTemplate(): void {
   if (template) rmSync(template, { recursive: true, force: true });
   template = null;
-});
+}
 
 /** Every way git may write `path` into its config: as given, with escaped backslashes, and with forward slashes. */
 const pathSpellings = (path: string) => [path, path.replaceAll("\\", "\\\\"), path.replaceAll("\\", "/")];

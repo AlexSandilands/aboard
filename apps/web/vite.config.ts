@@ -62,5 +62,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // The files share one module graph per worker rather than re-importing React and the board's modules for
+    // each, which halves the suite. A file that leaves module state behind for the next would break this.
+    isolate: false,
   },
 });
