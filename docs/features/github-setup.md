@@ -36,7 +36,9 @@ fails the release's version check has to stay, or the ruleset has to be switched
 `scripts/github-setup.ts` also sets:
 
 - **Squash and rebase merges, no merge commits.** A squash is titled with the PR title and has the commit messages
-  as the body, so `main` gets one Conventional commit per PR and keeps `Co-Authored-By` trailers. Squash is for
+  as the body, so `main` gets one Conventional commit per PR and keeps `Co-Authored-By` trailers. A squash the board
+  makes writes a tidier message: the commit subjects as a list and the trailers once at the end
+  ([the squash commit message](github-prs.md#the-squash-commit-message)). Squash is for
   every PR except an integration branch's, which is rebase-merged ([below](#merging-an-integration-branch)).
   Autopilot's merges of task PRs into an epic's branch prefer a merge commit, then squash: with merge commits off
   they squash ([Autopilot](autopilot.md)).
@@ -48,7 +50,8 @@ Secret scanning and push protection are on already and aren't managed by the scr
 ### Merging an integration branch
 
 An integration epic's branch (`epic/<number>-<slug>`, [Epics](epics.md#delivery)) collects its tasks' PRs, each
-squashed into one Conventional commit with its `(#N)`. Merge its PR into `main` with **Rebase and merge**: each of
+squashed into one Conventional commit with its `(#N)` and, when the board squashed it, its trailers once at the end
+([the squash commit message](github-prs.md#the-squash-commit-message)). Merge its PR into `main` with **Rebase and merge**: each of
 those commits lands on `main` on its own, so `git bisect`, `git revert` and `git blame` see the task PRs rather than
 one commit for the whole epic. The board's merge dialog doesn't remember a rebase of
 an `epic/…` branch (`rememberMergeMethod`), so the next PR is offered squash again; on GitHub's own merge button,

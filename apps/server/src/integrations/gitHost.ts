@@ -13,6 +13,7 @@ import type {
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import { messageOf } from "./util.ts";
+import type { CommitMessage } from "./squashMessage.ts";
 
 // Everything the board does on a git host, behind one interface so another host (GitLab, Bitbucket, Gitea) can plug in
 // without touching the poller, merges, Autopilot, prompts or the run tools (docs/decisions/0014-git-hosts.md). GitHub
@@ -432,6 +433,8 @@ export interface MergeTarget {
   mergeState: PrMergeState | undefined;
   /** The merge methods the repository's settings allow now. */
   mergeMethods: MergeMethod[];
+  /** The message `mergeAt` writes when it squashes; unset leaves it to the host's default. */
+  squashMessage?: CommitMessage;
 }
 
 /** The commands an agent fixing a PR runs to read it and reply on it, in the host's own CLI. */

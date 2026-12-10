@@ -13,6 +13,10 @@ export interface FakePr extends GraphqlPr {
   isMergeQueueEnabled?: boolean;
   /** The PR's commits, oldest first, for the fresh thread read; its head alone when unset. */
   history?: string[];
+  /** The PR's commit messages for the merge read, oldest first; one commit titled like the PR when unset. */
+  messages?: { headline: string; body?: string; merge?: boolean }[];
+  /** How many commits the PR has, when more than `messages` holds. */
+  commitCount?: number;
 }
 
 /**
@@ -150,6 +154,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
       const key = `${owner}/${name}#${number}`;
       const pr = prs.get(key);
       if (!pr) return { data: null, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a PullRequest" }] };
+      const messages = pr.messages ?? [{ headline: pr.title }];
       return {
         data: {
           repository: {
@@ -161,6 +166,18 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
               headRefOid: pr.headRefOid,
               baseRefName: pr.baseRefName ?? "main",
               mergeStateStatus: pr.mergeStateStatus ?? "CLEAN",
+              title: pr.title,
+              number,
+              commits: {
+                totalCount: pr.commitCount ?? messages.length,
+                nodes: messages.map((m) => ({
+                  commit: {
+                    messageHeadline: m.headline,
+                    messageBody: m.body ?? "",
+                    parents: { totalCount: m.merge ? 2 : 1 },
+                  },
+                })),
+              },
             },
           },
         },
