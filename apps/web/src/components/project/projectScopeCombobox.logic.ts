@@ -11,3 +11,23 @@ export function nextProjectScope(shown: ReadonlyArray<string>, next: ReadonlyArr
   const wasAll = shown.includes(ALL_PROJECTS_VALUE);
   return pickedAll && !wasAll ? [] : next.filter((value) => value !== ALL_PROJECTS_VALUE);
 }
+
+/**
+ * The order of every project after dragging the `activeId` row onto the `overId` row of the menu, or null when the
+ * drop changes nothing or isn't allowed: onto itself, from or onto the pinned "All projects" row, or while a search
+ * narrows the list (the rows shown then aren't the whole order).
+ */
+export function reorderFromMenuDrop(
+  projectIds: ReadonlyArray<string>,
+  activeId: string,
+  overId: string | null,
+  query: string,
+): string[] | null {
+  if (query.trim() !== "" || overId === null || activeId === overId) return null;
+  const from = projectIds.indexOf(activeId);
+  const to = projectIds.indexOf(overId);
+  if (from < 0 || to < 0) return null;
+  const next = [...projectIds];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}

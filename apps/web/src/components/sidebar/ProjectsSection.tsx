@@ -19,7 +19,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { useQueryClient } from "@tanstack/react-query";
 import { FolderPlusIcon, SettingsIcon } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -27,10 +26,9 @@ import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
-import { useReorderProjects } from "~/state/mutations";
-import { queryKeys } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { scrollToLane, useBoardFilters, useProjectFilter } from "~/components/board/boardNavigation";
 import { moveAmongVisible } from "./projectsOrder.logic";
@@ -45,8 +43,7 @@ const collisionDetection: CollisionDetection = (args) => {
 /** "Projects": drag to reorder lanes, click to jump to a lane. With some projects ticked, only those are listed. */
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
-  const queryClient = useQueryClient();
-  const reorderProjects = useReorderProjects();
+  const applyProjectOrder = useApplyProjectOrder();
   // In-progress-only looks across every project, so the project scope waits and every project is listed.
   const inProgressOnly = useBoardFilters().inProgress;
   const projectFilter = useProjectFilter();
@@ -58,10 +55,11 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const allIds = useMemo(() => board.projects.map((p) => p.id), [board.projects]);
+  const [allProjects, rememberDrop] = useDroppedOrder(board.projects);
+  const allIds = useMemo(() => allProjects.map((p) => p.id), [allProjects]);
   const projects = useMemo(
-    () => (scope.length ? board.projects.filter((p) => scope.includes(p.id)) : board.projects),
-    [board.projects, scope],
+    () => (scope.length ? allProjects.filter((p) => scope.includes(p.id)) : allProjects),
+    [allProjects, scope],
   );
   const ids = useMemo(() => projects.map((p) => p.id), [projects]);
 
@@ -73,15 +71,8 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
     if (!over || active.id === over.id) return;
     const nextIds = moveAmongVisible(allIds, ids, String(active.id), String(over.id));
     if (!nextIds) return;
-    // Optimistic order; the server's project.upserted events carry the new positions.
-    queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (current) => {
-      if (!current) return current;
-      const byId = new Map(current.projects.map((p) => [p.id, p]));
-      return { ...current, projects: nextIds.flatMap((id) => byId.get(id) ?? []) };
-    });
-    reorderProjects.mutate(nextIds, {
-      onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.board }),
-    });
+    rememberDrop(nextIds);
+    applyProjectOrder(nextIds);
   };
 
   const handleSelect = (projectId: string) => {
