@@ -40,7 +40,7 @@ import {
   type CombinedPrReview,
   reviewerLabel,
   type PrSnapshot,
-  t3RunWorking,
+  runAgentWorking,
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
@@ -233,13 +233,15 @@ const onCommentsOnly = (triggers: readonly string[]): boolean => {
 /**
  * When the agent of a finished attempt stopped: a run handed to a T3 thread (a nudge or a new thread) ends as soon as
  * the thread starts, so it is the thread's last activity. Null when that can't be told (the thread is gone, T3
- * didn't say, or it has seen no activity since the hand-off), so the attempt is never judged to have done nothing.
+ * didn't say, or it has seen no activity since the hand-off; a terminal session, whose files don't say), so the
+ * attempt is never judged to have done nothing.
  */
 export function attemptEndedAt(
   task: Pick<TaskSummary, "links">,
   run: Pick<AutopilotRun, "runner" | "threadUrl" | "finishedAt">,
 ): string | null {
   if (!run.finishedAt) return null;
+  if (run.runner === "terminal") return null;
   if (run.runner !== "t3") return run.finishedAt;
   const thread = task.links.find((l) => l.kind === "t3_thread" && l.url === run.threadUrl);
   const last = thread?.kind === "t3_thread" ? thread.snapshot?.lastActivityAt : null;
@@ -772,10 +774,12 @@ export function fixPrompt({
 
 /**
  * The task's T3 thread, when a nudge can reach it: not settled or archived, and seen by the live poll lately (else T3
- * Code may be gone, and the nudge would fail and use a round). Never for an automation set to run headless.
+ * Code may be gone, and the nudge would fail and use a round). Never for an automation set to run headless or in a
+ * terminal. The task's own Fix PR pick doesn't count here: it says how a session of Fix PRs' own runs, and a nudge
+ * keeps the live thread's model.
  */
 const liveThread = (task: TaskSummary, runner: Config["runner"], at: number) => {
-  if (runner === "headless") return null;
+  if (runner === "headless" || runner === "terminal") return null;
   const thread = implementingThread(task);
   return thread?.snapshot && !thread.snapshot.settled && threadSeen(thread, at) ? thread : null;
 };
@@ -954,7 +958,7 @@ export interface FixRunOutput {
   round: number;
   attempt: number;
   triggers: string[];
-  via: "nudge" | "t3" | "headless";
+  via: "nudge" | "t3" | "headless" | "terminal";
   /** When the PR was read for the attempt, so a PR comment after it is still news (`attemptReadAt`). */
   prReadAt?: string;
 }
@@ -1015,10 +1019,10 @@ export const fixPrs = defineAutomation({
           // One at a time: a fix or a review of this PR still going may change what needs fixing.
           if (ofLink.some((f) => isActive(f.run))) return [];
           if (reviews.some((r) => isActive(r) && isReviewOfLink(r.dedupeKey, link.id))) return [];
-          // A nudge or a T3 thread ends its run at once; the agent is still at it while its thread is busy, even after
-          // a first push.
+          // A nudge, a T3 thread or a terminal ends its run at once; the agent is still at it while its thread or
+          // session is busy, even after a first push.
           const at = now.getTime();
-          if (ofLink.some((f) => t3RunWorking(task, f.run, at))) return [];
+          if (ofLink.some((f) => runAgentWorking(task, f.run, at))) return [];
           // A skipped attempt did nothing, so what it was given hasn't been handled.
           const used = ofLink.filter((f) => f.run.status !== "skipped");
           const handled = new Set(used.flatMap((f) => f.triggers));
@@ -1365,7 +1369,11 @@ export const fixPrs = defineAutomation({
 
     // A nudge the machine couldn't deliver started afresh, in a thread of its own or headless.
     const nudged = thread !== null && started.runner === "t3" && started.threadUrl === thread.url;
-    const via: FixRunOutput["via"] = nudged ? "nudge" : started.runner === "t3" ? "t3" : "headless";
+    const via: FixRunOutput["via"] = nudged
+      ? "nudge"
+      : started.runner === "t3" || started.runner === "terminal"
+        ? started.runner
+        : "headless";
     const output: FixRunOutput = {
       kind: "pr_fix",
       linkId: data.linkId,
@@ -1382,7 +1390,9 @@ export const fixPrs = defineAutomation({
         ? "Asked the task's T3 thread to fix"
         : via === "t3"
           ? "Started a T3 thread to fix"
-          : "Ran a headless fix of";
+          : via === "terminal"
+            ? "Opened a terminal session to fix"
+            : "Ran a headless fix of";
     return {
       ...patch,
       summary: `${how} PR #${data.number} at ${shortSha(data.headOid)}: ${what} (${describeAttempt(data)})`,

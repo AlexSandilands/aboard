@@ -38,9 +38,11 @@ function task(patch: Partial<SectionTask> = {}): SectionTask {
     autopilot: null,
     autoReview: null,
     reviewModel: null,
+    operationModels: {},
     autoMerge: null,
     priority: false,
     manual: false,
+    resolution: null,
     progress: { done: 0, total: 0 },
     currentStep: null,
     description: null,
@@ -387,25 +389,36 @@ describe("summarizeSection", () => {
       "May start · Priority",
     );
     expect(summarizeSection("autopilot", task({ autopilot: true, autoReview: true, autoMerge: true }))).toBe(
-      "May start, review, merge",
+      "May start, merge",
     );
-    // An explicit Off reads like Default: nothing is on.
+    // An explicit Off reads like Default: nothing is on. Auto-review and the reviewer are Local review's.
     expect(summarizeSection("autopilot", task({ autopilot: false, autoReview: false }))).toBe("Not automated");
-    expect(summarizeSection("autopilot", task({ autoReview: true, reviewModel: { tier: "deep" } }))).toBe(
-      "May review · Reviewer deep",
+    expect(summarizeSection("autopilot", task({ autoReview: true, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
+      "Not automated",
     );
     expect(
-      summarizeSection("autopilot", task({ reviewModel: { provider: "claude-code", model: "claude-opus-5-5" } })),
-    ).toBe("Not automated · Reviewer claude-opus-5-5");
-    // A task that sets nothing follows the board's Auto-review, as its chip does.
-    expect(summarizeSection("autopilot", task(), NOW, true)).toBe("May review");
-    expect(summarizeSection("autopilot", task({ autoReview: false }), NOW, true)).toBe("Not automated");
+      summarizeSection(
+        "autopilot",
+        task({
+          autopilot: true,
+          operationModels: { taskRun: { model: { tier: "deep" } }, prFix: { model: { tier: "light" } } },
+        }),
+      ),
+    ).toBe("May start · 2 models set");
     expect(summarizeSection("autopilot", task({ manual: true, autoReview: true }))).toBe("For a person");
     expect(summarizeSection("autopilot", task({ manual: true, priority: true }))).toBe("For a person · Priority");
   });
 
   it("review", () => {
-    expect(summarizeSection("review", task())).toBe("Not reviewed yet");
+    expect(summarizeSection("review", task())).toBe("Not reviewed yet · Auto-review off");
+    // A task that sets nothing follows the board's Auto-review.
+    expect(summarizeSection("review", task(), NOW, true)).toBe("Not reviewed yet · Auto-review on");
+    expect(summarizeSection("review", task({ autoReview: false, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
+      "Not reviewed yet · Auto-review off · Reviewer deep",
+    );
+    // Closed and manual tasks get no new rounds, so there's nothing to set.
+    expect(summarizeSection("review", task({ manual: true, reviewModel: { tier: "deep" } }))).toBe("Not reviewed yet");
+    expect(summarizeSection("review", task({ resolution: "wont_do" }))).toBe("Not reviewed yet");
     expect(summarizeSection("review", task({ review: summary("running"), reviews: [round(["open"])] }))).toBe(
       "Reviewing",
     );

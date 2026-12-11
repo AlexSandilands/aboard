@@ -3,6 +3,7 @@ import { AgentHarness } from "./agentSessions.ts";
 import { AutopilotRun } from "./autopilot.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { TaskPrReviewers } from "./prReview.ts";
+import { TaskOperationModels } from "./operations.ts";
 import { SuggestedModel } from "./modelTiers.ts";
 import { FindingSeverity, FindingStatus, ReviewRoundStatus, ReviewTrigger } from "./reviews.ts";
 import { NotificationKind } from "./notifications.ts";
@@ -54,6 +55,8 @@ export const CopiedTaskFields = z.object({
   reviewModel: ModelChoice.nullable(),
   /** Added after format 2 without raising it: an entry without it leaves the task's as it is. */
   prReviewers: TaskPrReviewers.nullable().optional(),
+  /** Added after format 2 without raising it, like prReviewers. */
+  operationModels: TaskOperationModels.optional(),
   autopilot: z.boolean().nullable(),
   autoMerge: z.boolean().nullable(),
   priority: z.boolean(),

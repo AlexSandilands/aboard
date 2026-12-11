@@ -40,6 +40,8 @@ const FIELD_LABEL: Record<string, string> = {
   planContext: "plan context",
   autoReview: "auto-review setting",
   reviewModel: "reviewer model",
+  operationModels: "Autopilot models",
+  prReviewers: "PR reviewers",
   autopilot: "Autopilot flag",
 };
 const FINDING_STATUS_LABEL: Record<string, string> = { fixed: "fixed", wont_fix: "won't fix" };

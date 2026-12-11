@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
-import { T3ModelSelection } from "./t3Launch.ts";
+import { T3ModelBinding } from "./t3Launch.ts";
 
 // A task suggests a tier rather than a model, so planning agents never need to know any harness's model
 // catalog. The user maps each tier to a model in settings.
@@ -88,7 +88,7 @@ export const ModelTierSetting = z.object({
   /** e.g. "Sonnet 5.5, medium effort"; shown in copied prompts. */
   description: z.string().nullable(),
   /** The label is captured when saved, so prompts can name the model without asking T3. */
-  t3: z.object({ selection: T3ModelSelection, label: z.string() }).nullable(),
+  t3: T3ModelBinding.nullable(),
   /**
    * The `--model` a new Claude Code or Copilot CLI session runs on for this tier. Optional: settings saved before
    * it existed have none. Checked as a CliModel when saved (sessionLaunch.ts imports this file).

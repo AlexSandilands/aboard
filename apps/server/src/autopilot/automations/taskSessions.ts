@@ -3,6 +3,7 @@ import {
   AUTOPILOT_ORCHESTRATE,
   AUTOPILOT_TASK_SESSIONS,
   BRAND,
+  ranWhere,
   taskHandoffPrompt,
   taskLabel,
   type AutopilotRun,
@@ -261,7 +262,9 @@ export const taskSessions = defineAutomation({
       return {
         ...patch,
         summary:
-          started.runner === "headless" ? `Ran a headless session on ${ref}` : `Started a session on ${ref} in T3 Code`,
+          started.runner === "headless"
+            ? `Ran a headless session on ${ref}`
+            : `Started a session on ${ref} ${ranWhere(started.runner)}`,
       };
     } catch (error) {
       if (error instanceof RunAbandonedError) return { status: "skipped", summary: `Skipped ${ref}: ${error.message}` };

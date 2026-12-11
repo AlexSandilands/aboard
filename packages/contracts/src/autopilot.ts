@@ -348,8 +348,12 @@ export type AutopilotScopeEntry = z.infer<typeof AutopilotScopeEntry>;
 
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
 
-/** Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. */
-export const RunnerChoice = z.enum(["auto", "t3", "headless"]);
+/**
+ * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal: the CLI's interactive
+ * session in a terminal here, as the hand-off menu opens one; a run that must be headless, or one on a machine, runs
+ * headless instead.
+ */
+export const RunnerChoice = z.enum(["auto", "t3", "headless", "terminal"]);
 export type RunnerChoice = z.infer<typeof RunnerChoice>;
 
 /** The runner choices as the settings list them; `short` is for one-line summaries. */
@@ -357,7 +361,12 @@ export const RUNNER_CHOICES: ReadonlyArray<{ value: RunnerChoice; label: string;
   { value: "auto", label: "Auto (T3 Code when connected, else headless)", short: "Auto" },
   { value: "t3", label: "T3 Code only", short: "T3 Code" },
   { value: "headless", label: "Headless only (a CLI in a worktree)", short: "Headless" },
+  { value: "terminal", label: "In a terminal (the CLI's interactive session)", short: "Terminal" },
 ];
+
+/** Where a run went, after "Started #12": "headless", "in T3 Code" or "in a terminal". */
+export const ranWhere = (runner: string | null | undefined): string =>
+  runner === "headless" ? "headless" : runner === "terminal" ? "in a terminal" : "in T3 Code";
 
 /**
  * What every agent automation runs with unless it overrides it (docs/features/autopilot.md#agent-defaults). The model
@@ -476,7 +485,7 @@ export const AutopilotRun = z.object({
   /** What the action did, or would do in dry-run. */
   summary: z.string(),
   dryRun: z.boolean(),
-  /** How an agent action ran (set by the runner), e.g. "t3" or "headless". */
+  /** How an agent action ran (set by the runner): "t3", "headless" or "terminal". */
   runner: z.string().nullable(),
   sessionId: z.string().nullable(),
   threadUrl: z.string().nullable(),

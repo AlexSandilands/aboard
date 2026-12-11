@@ -4,12 +4,15 @@ import { AUTOPILOT_FIX_PRS } from "./prReview.ts";
 import { prWaitsForLocalReview } from "./reviews.ts";
 import type { TaskLink, TaskSummary } from "./schemas.ts";
 
-// What the board can tell about a T3 thread an Autopilot run handed work to. A T3 run ends once its thread has
-// started (or its nudge was sent), long before the agent is done, so automations (and the PR row's "Autopilot is
-// fixing") read the thread's snapshot instead.
+// What the board can tell about a T3 thread or terminal session an Autopilot run handed work to. Such a run ends once
+// its thread has started, its nudge was sent or its terminal opened, long before the agent is done, so automations
+// (and the PR row's "Autopilot is fixing") read the thread's or session's snapshot instead.
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
-const BUSY_THREAD = new Set(["working", "waiting", "input", "approval"]);
+const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+
+/** The one T3 status that means the agent itself is working, rather than waiting on subagents, monitors or the user. */
+const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
 
 /**
  * How long a thread counts as working without a snapshot (just started, T3's poll hasn't seen it) or with one the poll
@@ -43,6 +46,62 @@ export function t3RunWorking(
   if (at - Date.parse(seenAt) >= UNSEEN_MS) return false;
   return reported ? busy.has(snapshot.status) : true;
 }
+
+type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
+
+/**
+ * Session statuses that mean an agent is at work. Codex and Copilot CLI only say whether they're running, so a terminal
+ * of theirs counts until it is closed.
+ */
+const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", "running"]);
+/** The one session status that means the agent itself is working. */
+const WORKING_SESSION: ReadonlySet<string> = new Set(["busy"]);
+
+/**
+ * The session a terminal run opened: the link with the run's session id, or for a CLI that picks its own id (and links
+ * itself) the newest session linked since the run began.
+ */
+function terminalRunSession(task: Pick<TaskSummary, "links">, run: AutopilotRun): SessionLink | null {
+  const sessions = task.links.filter((l): l is SessionLink => l.kind === "agent_session");
+  if (run.sessionId) return sessions.find((l) => l.ref.sessionId === run.sessionId) ?? null;
+  const began = Date.parse(run.startedAt ?? run.createdAt);
+  return sessions.findLast((l) => Date.parse(l.createdAt) >= began) ?? null;
+}
+
+/**
+ * Whether the terminal session a finished run opened is still working on the task, read as `t3RunWorking` reads a
+ * thread: a snapshot counts only when it was read after the run ended (the read at link time sees a CLI that hasn't
+ * started), and without one the session counts for ten minutes from the run's end. `busy` narrows the statuses that
+ * count.
+ */
+export function terminalRunWorking(
+  task: Pick<TaskSummary, "links">,
+  run: AutopilotRun,
+  at: number,
+  busy: ReadonlySet<string> = BUSY_SESSION,
+): boolean {
+  if (run.status === "running" || run.runner !== "terminal") return false;
+  const endedAt = run.finishedAt ?? run.updatedAt;
+  const session = terminalRunSession(task, run);
+  const reported =
+    session?.snapshot && session.syncedAt !== null && Date.parse(session.syncedAt) >= Date.parse(endedAt);
+  if (reported) return busy.has(session.snapshot!.status);
+  return at - Date.parse(endedAt) < UNSEEN_MS;
+}
+
+/**
+ * Whether the agent a finished run handed the work to is still at it: its T3 thread (`t3RunWorking`) or its terminal
+ * session (`terminalRunWorking`). `working` counts only an agent that is itself working, not one waiting on
+ * subagents, monitors or the user.
+ */
+export const runAgentWorking = (
+  task: Pick<TaskSummary, "links">,
+  run: AutopilotRun,
+  at: number,
+  working = false,
+): boolean =>
+  t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD) ||
+  terminalRunWorking(task, run, at, working ? WORKING_SESSION : BUSY_SESSION);
 
 /** How long a just-linked thread counts as busy before the live poll has read its status. */
 const JUST_STARTED_MS = 2 * 60_000;
@@ -94,9 +153,6 @@ const isBusyLink = (l: TaskLink, now: number): l is BusyLink =>
 /** Every link on the task that is an agent at work on it (`isBusyLink`), oldest first. */
 export const busyLinks = (task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink[] =>
   task.links.filter((l): l is BusyLink => isBusyLink(l, now));
-
-/** The one T3 status that means the agent itself is working, rather than waiting on subagents, monitors or the user. */
-const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
 
 /**
  * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`
@@ -184,7 +240,7 @@ export interface PrAgentWaitInput {
  * Whether Review PRs holds off on a task's PR because its head is about to move: the local loop is still going
  * (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a T3 thread
  * of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom automation
- * run that is queued, running or whose T3 thread is still `working`). A thread waiting on CI or the user doesn't hold
+ * run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread waiting on CI or the user doesn't hold
  * it: it may be waiting on this very review. A submitted round with minors left open counts as an ended loop, but the
  * agent is told to fix them, so it is the agent being at work that holds the PR, with auto-review on or off. That stops
  * holding 45 minutes after the later of the round's submission and the head move.
@@ -196,7 +252,6 @@ export function prWaitsForAgent({ task, autoReview, runs, headSince, now }: PrAg
   if (now - Math.max(headSince, submitted) >= AGENT_WAIT_CEILING_MS) return false;
   if (workingLinks(task, now).length > 0) return true;
   return runs.some(
-    (r) =>
-      isAgentRun(r) && (r.status === "queued" || r.status === "running" || t3RunWorking(task, r, now, WORKING_THREAD)),
+    (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
   );
 }

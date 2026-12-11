@@ -643,6 +643,20 @@ describe("fix PRs: nudge or new session", () => {
     expect(requests[0]!.kind).toBeUndefined();
   });
 
+  it("still nudges the live thread when the task's own Fix PR pick runs headless or in a terminal", async () => {
+    // The pick says how a session of Fix PRs' own runs; a nudge keeps the live thread and its model.
+    for (const runs of ["headless", "terminal"] as const) {
+      const { requests, setPr, pass, turnOn, withThread, s, task } = setup();
+      turnOn();
+      const model = { provider: "codex" as const, model: "gpt-5.5" };
+      s.tasks.update(task.id, { operationModels: { prFix: { model, runs } } }, "user");
+      withThread("working");
+      setPr({ checks: "failing" });
+      await pass();
+      expect(requests[0]!.kind).toBe("nudge");
+    }
+  });
+
   it("starts a session when the thread has settled", async () => {
     const { requests, setPr, pass, turnOn, withThread } = setup();
     turnOn();
@@ -2025,6 +2039,10 @@ describe("fix PRs: runs that end in no action", () => {
       expect(attemptEndedAt(withT3("2026-10-02T10:30:00Z") as never, run)).toBe("2026-10-02T10:30:00Z");
       // No activity seen since the hand-off: the board can't tell when the agent stopped.
       expect(attemptEndedAt(withT3("2026-10-02T09:00:00Z") as never, run)).toBeNull();
+    });
+
+    it("is unknown for a terminal session, whose files don't say when it stopped", () => {
+      expect(attemptEndedAt({ links: [] }, { ...run, runner: "terminal", threadUrl: null })).toBeNull();
     });
 
     it("is unknown without the thread or its last activity", () => {

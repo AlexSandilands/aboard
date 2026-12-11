@@ -2,7 +2,8 @@ import {
   taskLabel,
   AUTOPILOT_START_PLANNED,
   ReviewSkillRef,
-  t3RunWorking,
+  runAgentWorking,
+  ranWhere,
   taskHandoffPrompt,
   type AutopilotField,
   type TaskSummary,
@@ -110,9 +111,10 @@ function unattendedNote(skill: ReviewSkillRef): string {
 
 /**
  * How many agents Start planned and Task sessions started are still working. A headless run is a running run, which the engine counts
- * itself. A T3 run ends once its thread has started, so this counts the tasks (In Progress, In Review where the agent
+ * itself. A T3 or terminal run ends once its thread or terminal has started, so this counts the tasks (In Progress, In Review where the agent
  * runs its review loop, or still Planned when the thread hasn't moved them yet) whose latest such run began a
- * T3 thread that is still busy: working, waiting on subagents, or waiting on the user, and not settled or archived. A
+ * T3 thread or terminal session that is still busy: working, waiting on subagents, or waiting on the user, and not
+ * settled or archived (`runAgentWorking`). A
  * snapshot only counts as evidence when the live poll took it after the run ended: the launch-time poll sees a thread
  * that hasn't run yet ("idle"). Without one, or when the poll stopped refreshing it, the thread counts for ten minutes
  * from the run's end or the snapshot. The slot frees when the thread idles, finishes, fails, settles or is archived, or
@@ -131,7 +133,7 @@ export function workingAgents(services: Services, now: Date): number {
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     // A run a machine's Autopilot made takes that machine's room, not this server's.
-    return run && !run.machine ? t3RunWorking(task, run, at) : false;
+    return run && !run.machine ? runAgentWorking(task, run, at) : false;
   }).length;
 }
 
@@ -345,8 +347,8 @@ export const startPlanned = defineAutomation({
         : failed(messageOf(error));
     }
 
-    // A T3 thread is only up, and has the grace period to move the task; a headless agent is over, so it either
-    // moved the task or never will. The grace period starts once the thread is up: the runner may have waited for T3.
+    // A T3 thread or a terminal is only up, and has the grace period to move the task; a headless agent is over, so it
+    // either moved the task or never will. The grace period starts once the thread is up: the runner may have waited for T3.
     const deadline = Date.now() + config.graceMinutes * 60_000;
     const patch = patchOf(started);
     const thread = started.runner === "t3" && started.threadUrl ? { url: started.threadUrl, since: Date.now() } : null;
@@ -362,7 +364,7 @@ export const startPlanned = defineAutomation({
     }
     return {
       ...patch,
-      summary: `Started ${taskLabel(task)} ${started.runner === "headless" ? "headless" : "in T3 Code"}`,
+      summary: `Started ${taskLabel(task)} ${ranWhere(started.runner)}`,
     };
   },
 });

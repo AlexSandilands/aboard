@@ -122,10 +122,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   docked?: boolean;
   /** Right at the end of the search text moves into the popup's effort column. */
   onFocusEffort?: () => void;
+  /** A sidebar tab was chosen: true when the caller handled it (a tab that opens another frame), so the list stays. */
+  onSelectTab?: (id: string) => boolean;
+  className?: string;
 }) {
   const { model, searchInputRef, onPick, onRequestClose } = props;
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState(() => initialTab(model));
+  // The tab picked here, while the model still has it; until then the model's own. A model that is still loading (T3
+  // Code's catalog) has no tabs yet, so its first tab is only known once it arrives.
+  const [chosenTab, setTab] = useState<string | null>(null);
+  const tab = chosenTab !== null && model.tabs.some((entry) => entry.id === chosenTab) ? chosenTab : initialTab(model);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [searchHeight, setSearchHeight] = useState(0);
   const listRef = useRef<LegendListRef | null>(null);
@@ -141,6 +147,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const focusSearch = () => searchInputRef.current?.focus({ preventScroll: true });
   const selectTab = (id: string) => {
+    if (props.onSelectTab?.(id)) return;
     setTab(id);
     window.requestAnimationFrame(focusSearch);
   };
@@ -174,6 +181,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         className={cn(
           "relative flex w-screen max-w-90 flex-row overflow-hidden",
           props.docked ? "max-sm:h-56 max-sm:w-full max-sm:max-w-none" : "h-86.5 max-h-(--available-height)",
+          props.className,
         )}
         style={!props.docked && isSearching && searchHeight ? { height: searchHeight } : undefined}
         data-model-picker-content="true"

@@ -527,7 +527,7 @@ export function choiceEffortColumn(
 // ── What a choice resolves to ────────────────────────────────────────────
 
 const SOURCE_WORDS: Record<ResolvedModel["source"], string> = {
-  task: "the task's reviewer model",
+  task: "set on the task",
   project: "the project's reviewer model",
   automation: "the automation's setting",
   board: "set under Operations",

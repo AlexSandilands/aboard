@@ -592,15 +592,16 @@ export function createAgentSessionsIntegration(deps: {
       .filter((l): l is SessionLink => l.kind === "agent_session" && here(l));
 
   /**
-   * Reads and stores each link's status. A session Autopilot ran takes it from the run: working while the run goes,
-   * finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
+   * Reads and stores each link's status. A headless session Autopilot ran takes it from the run: working while the run
+   * goes, finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
    */
   const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
     const s = deps.services();
     const runs = new Map(
       links.flatMap((l) => {
         const run = s.autopilot.runForSession(l.ref.sessionId);
-        return run ? [[l.id, run] as const] : [];
+        // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
+        return run && run.runner !== "terminal" ? [[l.id, run] as const] : [];
       }),
     );
     const read = await reader.read(
