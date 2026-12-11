@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { openDatabase } from "./database.ts";
+import { migrationNames, openDatabase, schemaVersion } from "./database.ts";
 
 describe("migrations", () => {
   let dir: string | null = null;
@@ -809,5 +809,24 @@ describe("migrations", () => {
         rmSync(dir!, { recursive: true, force: true });
       }
     });
+  });
+});
+
+describe("in-memory databases", () => {
+  it("each start fully migrated and empty, from their own copy of the migrated schema", () => {
+    const first = openDatabase(":memory:");
+    first.exec("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '', '')");
+    const second = openDatabase(":memory:");
+    expect(schemaVersion(second)).toBe(migrationNames().at(-1));
+    expect(second.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 0 });
+    expect(second.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    first.close();
+    second.close();
+  });
+
+  it("stop at migrateTo rather than starting from the migrated copy", () => {
+    const db = openDatabase(":memory:", { migrateTo: "003_task_number_counter.sql" });
+    expect(schemaVersion(db)).toBe("003_task_number_counter.sql");
+    db.close();
   });
 });

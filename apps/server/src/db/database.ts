@@ -37,11 +37,23 @@ function canSnapshot(db: Db): boolean {
   return typeof db.serialize === "function" && typeof db.deserialize === "function";
 }
 
+/**
+ * FULL syncs the WAL on every commit, so a commit survives a power cut. A machine's change log depends on that: the
+ * runner serves an entry right after committing it, and a board that applied it skips any entry with that id again.
+ */
+let commitSync: "FULL" | "NORMAL" = "FULL";
+
+/**
+ * For the test suite only: NORMAL skips the per-commit fsync (several seconds a file on Windows CI). Under WAL a crash
+ * still can't corrupt the database; only a power cut can lose the last commits, which no test has.
+ */
+export function skipCommitSync(): void {
+  commitSync = "NORMAL";
+}
+
 function configure(db: Db): void {
-  // NORMAL is safe under WAL (a crash can't corrupt the database, a power cut may lose the last commits) and skips
-  // the fsync on every commit that FULL does.
   db.exec(
-    "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+    `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`,
   );
 }
 

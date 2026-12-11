@@ -148,7 +148,11 @@ once and queued for the machine ([remote machines](features/remote-machines.md#h
 ## Data model
 
 SQLite through `node:sqlite` ([ADR 0002](decisions/0002-node-sqlite.md)), with WAL, foreign keys on and
-a 5-second busy timeout. Migrations are `apps/server/src/db/migrations/NNN_name.sql`, applied in name
+a 5-second busy timeout. Commits sync to disk (`synchronous = FULL`), so a commit survives a power cut, which a
+machine's change log relies on; only the test suite turns that off (`src/test/fastCommits.ts`). In a process, the
+first `openDatabase(":memory:")` runs the migrations and keeps a serialized copy, and later ones start from that copy
+(Node 24.16+; older Node migrates each one). So a value a migration generates, such as a `randomblob` id, is the same
+in every in-memory board of a test worker. Migrations are `apps/server/src/db/migrations/NNN_name.sql`, applied in name
 order at startup, each in its own transaction, and recorded in `migrations`. One that needs code (such as
 parsing URLs) is a function in `db/codeMigrations.ts` under the next number instead, and runs in the same order. Never edit a shipped one;
 add the next number. A migration that rebuilds a table (SQLite's create, copy, drop, rename) starts with

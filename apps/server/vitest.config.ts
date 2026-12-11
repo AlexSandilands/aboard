@@ -10,7 +10,13 @@ export default defineConfig({
   test: {
     // noRealClis refuses the real gh, ssh, claude and codex: they reach GitHub and the developer's own logins.
     // Setup files run again for every test file, so afterFile's hooks are per file.
-    setupFiles: ["src/test/inheritedEnv.ts", "src/test/noRealClis.ts", "src/test/afterFile.ts"],
+    // fastCommits turns off the per-commit fsync that a real board keeps.
+    setupFiles: [
+      "src/test/inheritedEnv.ts",
+      "src/test/noRealClis.ts",
+      "src/test/afterFile.ts",
+      "src/test/fastCommits.ts",
+    ],
     // The files in a worker share one module graph rather than importing the server again for each, which is most
     // of a small file's time (and far more on Windows). A helper that keeps state between files has to reset it from
     // a setup file, as src/test/afterFile.ts does.

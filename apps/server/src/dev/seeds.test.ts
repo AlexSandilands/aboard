@@ -126,6 +126,52 @@ describe("seed scenarios", () => {
     expect(new Set(findings.map((f) => f.status))).toEqual(new Set(["open", "fixed", "wont_fix"]));
   });
 
+  it("stats spreads finished tasks and runs over the weeks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
+    dirs.push(dir);
+    const dbPath = join(dir, "data.sqlite");
+    seedDatabase(dbPath, "stats", { workspaceRoot: dir });
+    const ctx = createContext({
+      dbPath,
+      port: 0,
+      webPort: 0,
+      token: null,
+      t3Home: "/nonexistent",
+      pollers: false,
+      userHome: "/nonexistent",
+      sessionDirs: {
+        claudeDir: "/nonexistent/.claude",
+        copilotDir: "/nonexistent/.copilot",
+        antigravityDir: "/nonexistent/.gemini/antigravity-cli",
+        antigravityAppDir: "/nonexistent/.gemini/antigravity",
+        codexHome: "/nonexistent/.codex",
+      },
+    });
+    const stats = await ctx.services.stats.weekly(12);
+    // The run history page has Orchestrate and custom-automation runs with answers across projects to page through.
+    const agentRuns = ctx.services.autopilot.history({ automation: "orchestrate", limit: 100 });
+    ctx.db.close();
+    expect(agentRuns.runs.length).toBeGreaterThan(30);
+    expect(new Set(agentRuns.runs.map((r) => r.projectId)).size).toBeGreaterThan(1);
+    expect(agentRuns.runs.some((r) => r.output !== null)).toBe(true);
+    const completed = stats.series.tasks_completed!;
+    expect(completed.values.filter((n) => (n ?? 0) > 0).length).toBeGreaterThan(8);
+    expect(stats.series["cycle_time.in_progress_to_done"]!.total).toBeGreaterThan(0);
+    expect(stats.series["autopilot.runs"]!.total).toBeGreaterThan(40);
+    // Priced from the seeded LiteLLM list on disk, with nothing fetched.
+    expect(stats.prices).toMatchObject({ source: "litellm", status: "cached" });
+    // Finished tasks built by several models, in several tiers, with planning, review and fixes.
+    const { byBuild, byPlanAndBuild } = stats.models;
+    expect(new Set(byBuild.map((g) => g.buildModel)).size).toBeGreaterThan(2);
+    expect(new Set(byBuild.map((g) => g.tier)).size).toBeGreaterThan(2);
+    expect(byPlanAndBuild.length).toBeGreaterThan(byBuild.length);
+    for (const phase of ["plan", "build", "review", "fixes"] as const) {
+      expect(byBuild.some((g) => g.phases[phase].meanCostUsd > 0)).toBe(true);
+    }
+    expect(byBuild.some((g) => g.fixAttemptsPerTask > 0)).toBe(true);
+    // Seeding plus the stats read (which spawns git for commits) took 17 s on a busy Windows runner, over the default.
+  }, 60_000);
+
   it("threads seeds PR, T3 thread and session snapshots, flags and merge controls", () => {
     const { details } = seeded("threads");
     const links = details.flatMap((t) => t.links);
