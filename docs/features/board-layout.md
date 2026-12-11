@@ -297,6 +297,13 @@ stored reads as off. Each change saves through `useUpdateTask` at once. The acti
 card's star stay as shortcuts to the same field. Each control's hint is a tooltip and also its group's description,
 so screen readers read it; the rows carry no helper or warning lines of their own.
 
+Below the settings and the flag notice come the task's runs, newest first, under a **Runs · N** toggle (`RunList`,
+#61). Open, only the latest 3 show (`RUN_LIST_CAP`), with **Show N older** / **Show fewer** below; that choice isn't
+saved and starts closed on each task. Folded, the heading adds how many runs it hides. The fold is one choice for every
+task, `runsFolded` in the task-panel prefs (stored, default open). Runs that need you show either way, capped or
+folded, in their place: queued and running runs, and the one behind the Needs attention flag (`dismissableRun`).
+`visibleRuns` in `autopilot.logic.ts` decides what shows.
+
 Auto-review and the reviewer model are Local review's (#55 moved them there, out of the chips and a Reviewer row):
 the section's body opens with an **Auto-review** switch (`autoReview`: whether moving to Review opens a local review
 round; it follows the board's setting until it differs, and only then saves an explicit On or Off) and a **Reviewer**
