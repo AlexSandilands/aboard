@@ -2057,7 +2057,8 @@ with that error.
   The run records the session id and ends once the terminal is open; a terminal that won't open fails the run with
   the command to run by hand. Whether the agent is still at work comes from that session's link
   (`terminalRunWorking`, with `t3RunWorking` behind `runAgentWorking` in `runThreads.ts`), which Start planned's
-  concurrency, Fix PRs and the PR row's fixing state use; Fix PRs and Review PRs never nudge a terminal run. A run
+  concurrency, Fix PRs and the PR row's fixing state use (Codex and Copilot only report `running`, so their terminal
+  counts as at work until it is closed); Fix PRs and Review PRs never nudge a terminal run. A run
   that needs to be headless (read-only, extra tools), a run with no task, and a board without a terminal launcher
   (a runner) run headless instead.
 - **A T3 that can't be reached is waited for.** A T3 launch or nudge that fails because T3 isn't answering

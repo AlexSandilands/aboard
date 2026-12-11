@@ -276,7 +276,8 @@ its Advanced settings. The **runner**:
   T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
   or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
   **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Autopilot reads whether the agent is still at work
-  from the session. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
+  from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until you close its
+  terminal, and until then it takes one of Autopilot's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
   agent with tools) still run headless, and so does a run on a task another machine holds.
 
 A task can pick its own model and place for each run Autopilot starts on it, in its panel's Autopilot section:
