@@ -1,6 +1,6 @@
 // Ported from T3 Code's ProviderModelPicker (MIT, see NOTICE): the trigger, and the popup holding the picker with
 // its docked effort column. The adapters (ModelChoicePicker, CliModelPicker, T3ModelPicker) build what it lists.
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
@@ -8,7 +8,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { ModelPickerContent, type TypedRowsFor } from "./ModelPickerContent";
-import type { PickerIcon as PickerIconKind, PickerModel, PickerRow } from "./modelPicker.logic";
+import type { PickerIcon as PickerIconKind, PickerModel, PickerRow, PickerTab } from "./modelPicker.logic";
 import { PickerIcon } from "./PickerIcon";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
@@ -41,6 +41,26 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
+/**
+ * Another picker the main one opens in its own frame, from a tab of its sidebar: T3 Code's catalog beside the CLIs'
+ * models. It takes the whole popup, with a back button to the main list.
+ */
+export interface DrillIn {
+  /** The sidebar tab that opens it, after the main model's own. */
+  tab: PickerTab;
+  /** Open in it: what is saved is one of its picks. */
+  selected: boolean;
+  /** Its frame's title beside the back button. */
+  title: string;
+  model: () => PickerModel;
+  loading?: boolean;
+  emptyLabel?: string;
+  onPick: (row: PickerRow) => void;
+  renderEffortColumn: () => ReactNode;
+  /** It was opened: what it lists can be fetched now. */
+  onEnter?: () => void;
+}
+
 export interface ModelPickerProps {
   /**
    * What the list shows. A function is called only while the popup is open: building the rows reads every provider's
@@ -68,6 +88,14 @@ export interface ModelPickerProps {
   effortColumn?: ReactNode;
   /** Builds the effort column only while the popup is open, in place of `effortColumn`. */
   renderEffortColumn?: () => ReactNode;
+  /** A second picker opened from a sidebar tab (DrillIn). */
+  drillIn?: DrillIn;
+  /**
+   * The trigger: the composer's control, or a full-width row of a menu (a reviewer in a list) that opens the picker
+   * beside it, with `leading` before its mark.
+   */
+  variant?: "control" | "row";
+  leading?: ReactNode;
 }
 
 /** Calls `model` once the popup renders it, not while the picker sits closed. */
@@ -90,7 +118,9 @@ export function ModelPicker(props: ModelPickerProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const openSettings = useOpenSettings();
-  const docked = props.effortColumn !== undefined || props.renderEffortColumn !== undefined;
+  const { drillIn } = props;
+  const [drilled, setDrilled] = useState(false);
+  const docked = props.effortColumn !== undefined || props.renderEffortColumn !== undefined || drillIn !== undefined;
 
   /** Focuses the selected level, else the first; with "any", the column's first enabled row. */
   const focusEffort = (rows: "levels" | "any") => {
@@ -104,9 +134,9 @@ export function ModelPicker(props: ModelPickerProps) {
     row?.scrollIntoView({ block: "nearest" });
   };
 
-  const pick = (row: PickerRow) => {
+  const pick = (row: PickerRow, onPick = props.onPick) => {
     if (props.disabled) return;
-    props.onPick(row);
+    onPick(row);
     if (!docked || row.closes) {
       setOpen(false);
       return;
@@ -118,52 +148,134 @@ export function ModelPicker(props: ModelPickerProps) {
   const label = props.triggerLabel ?? "Choose a model";
   const tooltip = [label, props.triggerSuffix].filter(Boolean).join(" · ");
 
-  const content = (
-    <LazyContent
-      model={props.model}
-      typedRows={props.typedRows}
-      loading={props.loading}
-      emptyLabel={props.emptyLabel}
-      searchInputRef={searchInputRef}
-      onPick={pick}
-      onRequestClose={() => setOpen(false)}
-      onOpenSettings={(target) => openSettings(target)}
-      {...(docked ? { docked, onFocusEffort: () => focusEffort("any") } : {})}
-    />
-  );
+  const shared = {
+    searchInputRef,
+    onRequestClose: () => setOpen(false),
+    onOpenSettings: (target: string) => openSettings(target),
+    ...(docked ? { docked, onFocusEffort: () => focusEffort("any") } : {}),
+  };
+  const mainModel = (): PickerModel => {
+    const built = typeof props.model === "function" ? props.model() : props.model;
+    return drillIn ? { ...built, tabs: [...built.tabs, drillIn.tab] } : built;
+  };
+  const enter = () => {
+    drillIn?.onEnter?.();
+    setDrilled(true);
+    window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+  };
+  const leave = () => {
+    setDrilled(false);
+    window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+  };
+  const content =
+    drillIn && drilled ? (
+      // Keyed, so the main list's tab and search don't carry over into T3's, nor back.
+      <div key="drill" className="flex min-h-0 flex-col max-sm:w-full">
+        <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-muted/30 px-1.5">
+          <button
+            type="button"
+            aria-label="Back to all models"
+            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:bg-foreground/10"
+            onClick={leave}
+          >
+            <ChevronLeftIcon aria-hidden className="size-3.5" />
+            <PickerIcon icon={drillIn.tab.icon} className="size-4" />
+          </button>
+          <span className="min-w-0 truncate text-sm text-foreground">{drillIn.title}</span>
+        </div>
+        <LazyContent
+          model={drillIn.model}
+          loading={drillIn.loading}
+          emptyLabel={drillIn.emptyLabel}
+          onPick={(row) => pick(row, drillIn.onPick)}
+          className="min-h-0 flex-1"
+          {...shared}
+        />
+      </div>
+    ) : (
+      <LazyContent
+        key="main"
+        model={mainModel}
+        typedRows={props.typedRows}
+        loading={props.loading}
+        emptyLabel={props.emptyLabel}
+        onPick={pick}
+        onSelectTab={(id) => {
+          if (id !== drillIn?.tab.id) return false;
+          enter();
+          return true;
+        }}
+        {...shared}
+      />
+    );
+  const effort = drillIn && drilled ? drillIn.renderEffortColumn : props.renderEffortColumn;
 
   return (
-    <Popover open={open} onOpenChange={(next) => setOpen(props.disabled ? false : next)}>
-      <PopoverTrigger
-        render={
-          <ComposerControl
-            size={props.size}
-            aria-label={[props.ariaLabel, label, props.triggerSuffix].filter(Boolean).join(", ")}
-            className={cn("min-w-0 max-w-64 shrink justify-between whitespace-nowrap", props.className)}
-            disabled={props.disabled}
-          />
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        // Opens on the frame of what is saved: T3 Code's for a T3 Code model.
+        if (next) {
+          setDrilled(Boolean(drillIn?.selected));
+          if (drillIn?.selected) drillIn.onEnter?.();
         }
-      >
-        <span className={cn("flex min-w-0 flex-1 items-center", props.size === "xs" ? "gap-1" : "gap-1.5")}>
+        setOpen(props.disabled ? false : next);
+      }}
+    >
+      {props.variant === "row" ? (
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              aria-label={[props.ariaLabel, label, props.triggerSuffix].filter(Boolean).join(", ")}
+              className={cn(
+                "flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm ps-2 pe-1 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-64 data-popup-open:bg-accent",
+                props.className,
+              )}
+              disabled={props.disabled}
+            />
+          }
+        >
+          {props.leading}
           {props.triggerIcon ? <PickerIcon icon={props.triggerIcon} /> : null}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className={cn("min-w-0 flex-1 truncate text-left", !props.triggerLabel && "text-muted-foreground")}
-                />
-              }
-            >
-              {label}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{tooltip}</TooltipPopup>
-          </Tooltip>
+          <span className={cn("min-w-0 flex-1 truncate", !props.triggerLabel && "text-muted-foreground")}>{label}</span>
           {props.triggerSuffix ? (
-            <span className="max-w-24 shrink-0 truncate text-muted-foreground">{props.triggerSuffix}</span>
+            <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{props.triggerSuffix}</span>
           ) : null}
-        </span>
-        <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
-      </PopoverTrigger>
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 opacity-50" />
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger
+          render={
+            <ComposerControl
+              size={props.size}
+              aria-label={[props.ariaLabel, label, props.triggerSuffix].filter(Boolean).join(", ")}
+              className={cn("min-w-0 max-w-64 shrink justify-between whitespace-nowrap", props.className)}
+              disabled={props.disabled}
+            />
+          }
+        >
+          <span className={cn("flex min-w-0 flex-1 items-center", props.size === "xs" ? "gap-1" : "gap-1.5")}>
+            {props.triggerIcon ? <PickerIcon icon={props.triggerIcon} /> : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    className={cn("min-w-0 flex-1 truncate text-left", !props.triggerLabel && "text-muted-foreground")}
+                  />
+                }
+              >
+                {label}
+              </TooltipTrigger>
+              <TooltipPopup side="top">{tooltip}</TooltipPopup>
+            </Tooltip>
+            {props.triggerSuffix ? (
+              <span className="max-w-24 shrink-0 truncate text-muted-foreground">{props.triggerSuffix}</span>
+            ) : null}
+          </span>
+          <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
+        </PopoverTrigger>
+      )}
       <PopoverPopup
         ref={(popup) => {
           popupRef.current = popup;
@@ -174,6 +286,8 @@ export function ModelPicker(props: ModelPickerProps) {
           };
         }}
         initialFocus={searchInputRef}
+        // A row of a menu opens the picker beside the menu, not over it.
+        {...(props.variant === "row" ? { side: "right" as const, sideOffset: 6 } : {})}
         align="start"
         collisionAvoidance={docked ? { align: "shift", fallbackAxisSide: "none" } : undefined}
         className="before:hidden"
@@ -194,7 +308,7 @@ export function ModelPicker(props: ModelPickerProps) {
                 searchInputRef.current?.focus();
               }}
             >
-              {props.renderEffortColumn ? <Deferred render={props.renderEffortColumn} /> : props.effortColumn}
+              {effort ? <Deferred render={effort} /> : props.effortColumn}
             </div>
           </div>
         ) : (

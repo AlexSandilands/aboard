@@ -9,6 +9,12 @@ export function prReviewersMode(value: TaskPrReviewers | null | undefined): PrRe
 }
 
 /**
+ * Whether the menu offers "A number of them": only when Review PRs lists more than one reviewer, since a number of one
+ * is Follow. A count saved before stays offered, so it can be seen and changed.
+ */
+export const offersCount = (listed: number, mode: PrReviewersMode): boolean => listed > 1 || mode === "count";
+
+/**
  * The task's value after switching how it picks. A number starts at what it runs now, models start as the reviewers
  * it runs now, so switching alone changes nothing about who reviews.
  */

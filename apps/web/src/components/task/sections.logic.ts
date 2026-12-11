@@ -222,9 +222,11 @@ export type SectionTask = Pick<
   | "autopilot"
   | "autoReview"
   | "reviewModel"
+  | "operationModels"
   | "autoMerge"
   | "priority"
   | "manual"
+  | "resolution"
   | "progress"
   | "currentStep"
   | "description"
@@ -341,28 +343,53 @@ export function relationChipGroups(task: Pick<SectionTask, "blockedBy" | "blocks
 }
 
 /**
- * What Autopilot may do with the task, as the collapsed Autopilot section says it: "May start, review", or "Not
- * automated". It reads the same chips the open section shows (`mayState`), so a task that follows the board's
- * Auto-review counts review when the board has it on; the reviewer's model comes after it.
+ * What Autopilot may do with the task, as the collapsed Autopilot section says it: "May start, merge", or "Not
+ * automated", then how many of its runs the task picks its own model for. Auto-review is Local review's to say.
  */
 function autopilotSummary(
-  task: Pick<SectionTask, "kind" | "autopilot" | "autoReview" | "reviewModel" | "autoMerge" | "priority" | "manual">,
-  globalReview: boolean,
+  task: Pick<SectionTask, "kind" | "autopilot" | "autoMerge" | "operationModels" | "priority" | "manual">,
 ): string {
   // An epic has no flags: its section is only the runs.
   if (task.kind === "epic") return "Runs on this epic";
   // A manual task has no Autopilot, review or merge settings that apply to it.
   if (task.manual) return task.priority ? "For a person · Priority" : "For a person";
-  const on = mayState(task, globalReview);
-  const may = [on.start ? "start" : null, on.review ? "review" : null, on.merge ? "merge" : null].filter(
+  const may = [task.autopilot === true ? "start" : null, task.autoMerge === true ? "merge" : null].filter(
     (part) => part !== null,
   );
-  const reviewer =
-    task.reviewModel === null || task.reviewModel === "inherit"
-      ? null
-      : `Reviewer ${"tier" in task.reviewModel ? task.reviewModel.tier : "profile" in task.reviewModel ? task.reviewModel.profile : task.reviewModel.model}`;
-  const parts = [may.length ? `May ${may.join(", ")}` : "Not automated", reviewer, task.priority ? "Priority" : null];
+  const models = Object.keys(task.operationModels ?? {}).length;
+  const parts = [
+    may.length ? `May ${may.join(", ")}` : "Not automated",
+    models ? `${plural(models, "model")} set` : null,
+    task.priority ? "Priority" : null,
+  ];
   return parts.filter((part) => part !== null).join(" · ");
+}
+
+/** The task's own reviewer model, as the collapsed Local review section names it; null when it inherits. */
+function reviewerLabel(model: SectionTask["reviewModel"]): string | null {
+  if (model === null || model === "inherit") return null;
+  return `Reviewer ${"tier" in model ? model.tier : "profile" in model ? model.profile : model.model}`;
+}
+
+/**
+ * The collapsed Local review section: the latest round, else whether one opens by itself (a task that sets nothing
+ * follows the board's Auto-review), then the task's own reviewer. Closed and manual tasks get no new rounds.
+ */
+function reviewSummary(task: SectionTask, globalReview: boolean): string {
+  const settable = task.resolution === null && !task.manual;
+  let state: string;
+  if (!task.review) {
+    state = settable
+      ? `Not reviewed yet · Auto-review ${mayState(task, globalReview).review ? "on" : "off"}`
+      : "Not reviewed yet";
+  } else if (task.review.state === "pending" || task.review.state === "running") {
+    state = reviewBadgeLabel(task.review);
+  } else {
+    const open = task.reviews.flatMap((r) => r.findings).filter((f) => f.status === "open").length;
+    state = open ? plural(open, "open finding") : reviewBadgeLabel(task.review);
+  }
+  const reviewer = settable ? reviewerLabel(task.reviewModel) : null;
+  return reviewer ? `${state} · ${reviewer}` : state;
 }
 
 /**
@@ -416,14 +443,10 @@ export function summarizeSection(
       ].filter((part) => part !== null);
       return parts.length ? parts.join(" · ") : task.blockedBy.length ? "Unblocked" : "None";
     }
-    case "review": {
-      if (!task.review) return "Not reviewed yet";
-      if (task.review.state === "pending" || task.review.state === "running") return reviewBadgeLabel(task.review);
-      const open = task.reviews.flatMap((r) => r.findings).filter((f) => f.status === "open").length;
-      return open ? plural(open, "open finding") : reviewBadgeLabel(task.review);
-    }
+    case "review":
+      return reviewSummary(task, globalReview);
     case "autopilot":
-      return sectionAttention("autopilot", task)?.message ?? autopilotSummary(task, globalReview);
+      return sectionAttention("autopilot", task)?.message ?? autopilotSummary(task);
     case "plan": {
       const { done, total } = task.progress;
       if (total === 0) return "No plan yet";

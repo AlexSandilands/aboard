@@ -22,9 +22,10 @@ import {
   typedRows,
   type PickedChoice,
 } from "./choicePicker.logic";
+import type { ReactNode } from "react";
 import { EffortColumn } from "./EffortColumn";
-import { ModelPicker } from "./ModelPicker";
-import type { PickerIcon } from "./modelPicker.logic";
+import { ModelPicker, type DrillIn } from "./ModelPicker";
+import type { EffortGroup, PickerIcon } from "./modelPicker.logic";
 
 /** Asks the CLIs for their models only once one is added: the scan starts the CLI. */
 const hasHarness = (settings: OperationSettings | undefined) =>
@@ -54,6 +55,12 @@ export function ModelChoicePicker({
   size,
   className,
   disabled,
+  variant,
+  leading,
+  extraGroups,
+  drillIn,
+  display,
+  suffix,
 }: {
   value: ModelChoice | null;
   onChange: (next: ModelChoice | null) => void;
@@ -68,6 +75,15 @@ export function ModelChoicePicker({
   size?: "sm" | "xs";
   className?: string;
   disabled?: boolean;
+  variant?: "control" | "row";
+  leading?: ReactNode;
+  /** More groups under a provider's model's effort (where a task's run happens), and what picking in them does. */
+  extraGroups?: { groups: EffortGroup[]; onPick: (group: string, id: string | null) => void };
+  drillIn?: DrillIn;
+  /** What the trigger shows instead of `value`'s own (a pick the drill-in made), with what follows the name. */
+  display?: { label: string; icon: PickerIcon; suffix: string | null } | null;
+  /** After the effort in the trigger, such as where the run happens. */
+  suffix?: string | null;
 }) {
   const settings = useOperationSettings(op);
   const scanned = useAgentModels(hasHarness(settings));
@@ -87,12 +103,11 @@ export function ModelChoicePicker({
   // Built only while the popup is open (ModelPicker calls it then), and once per render.
   const model = lazy(() => choicePickerModel(input));
   const explicit = value && value !== INHERIT && "provider" in value ? value : null;
-  const trigger = choiceTrigger(
-    value,
-    settings,
-    scanned.data,
-    (value ? (inherit ?? unset) : (unset ?? inherit))?.label ?? null,
-  );
+  const trigger = display ?? {
+    ...choiceTrigger(value, settings, scanned.data, (value ? (inherit ?? unset) : (unset ?? inherit))?.label ?? null),
+    suffix: suffix ?? null,
+  };
+  const effortSuffix = explicit?.effort ? effortLabel(explicit.effort) : null;
   return (
     <ModelPicker
       model={model}
@@ -104,28 +119,40 @@ export function ModelChoicePicker({
       disabled={disabled}
       triggerLabel={trigger.label}
       triggerIcon={trigger.icon}
-      triggerSuffix={explicit?.effort ? effortLabel(explicit.effort) : null}
+      triggerSuffix={display ? display.suffix : [effortSuffix, trigger.suffix].filter(Boolean).join(" · ") || null}
+      variant={variant}
+      leading={leading}
+      {...(drillIn ? { drillIn } : {})}
       onPick={(row) => {
         const picked = parsePickKey(row.key);
         if (picked) onChange(choiceForPick(picked, value, scanned.data));
       }}
-      renderEffortColumn={() => (
-        <EffortColumn
-          column={choiceEffortColumn(
-            parsePickKey(model().selectedKey ?? ""),
-            explicit?.effort ?? null,
-            scanned.data,
-            explicit ? (findScanned(scanned.data, explicit.provider, explicit.model)?.label ?? explicit.model) : "",
-          )}
-          onPick={(_group, id) => {
-            if (!explicit) return;
-            const level = CliEffort.safeParse(id);
-            const { effort: _old, ...rest } = explicit;
-            onChange(level.success ? { ...rest, effort: level.data } : rest);
-          }}
-          onToggle={() => {}}
-        />
-      )}
+      renderEffortColumn={() => {
+        const column = choiceEffortColumn(
+          parsePickKey(model().selectedKey ?? ""),
+          explicit?.effort ?? null,
+          scanned.data,
+          explicit ? (findScanned(scanned.data, explicit.provider, explicit.model)?.label ?? explicit.model) : "",
+        );
+        // The extra groups belong to a provider's model: a tier or inherit keeps the automation's way of running.
+        const extra = explicit && extraGroups ? extraGroups.groups : [];
+        return (
+          <EffortColumn
+            column={{ ...column, groups: [...column.groups, ...extra] }}
+            onPick={(group, id) => {
+              if (extra.some((g) => g.id === group)) {
+                extraGroups?.onPick(group, id);
+                return;
+              }
+              if (!explicit) return;
+              const level = CliEffort.safeParse(id);
+              const { effort: _old, ...rest } = explicit;
+              onChange(level.success ? { ...rest, effort: level.data } : rest);
+            }}
+            onToggle={() => {}}
+          />
+        );
+      }}
     />
   );
 }

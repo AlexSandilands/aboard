@@ -3,32 +3,42 @@ import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-reac
 import { useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
 import { copyToClipboard, InlineInput } from "~/components/task/InlineInput";
+import { ReviewModelPicker, Row } from "~/components/task/AutopilotFlags";
+import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
 import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
 import { TaskSection } from "~/components/task/TaskSection";
 import { ReviewBadge } from "./ReviewBadge";
 import { Badge } from "~/components/ui/badge";
+import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { fetchReviewPrompt, useResolveFinding, useStartReview } from "~/state/mutations";
+import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
 import { useSettings } from "~/state/queries";
 import { findingLocation, reviewBadgeVariant, SEVERITY_VARIANT, sortFindings, visibleFindings } from "./review.logic";
 
-const STATUS_LABEL: Record<ReviewFinding["status"], string> = { open: "Open", fixed: "Fixed", wont_fix: "Won't fix" };
+const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
+  open: "Open",
+  fixed: "Fixed",
+  wont_fix: "Won't fix",
+};
 
 /**
- * The task's local review: whether auto-review is on (set under Autopilot), actions to run a review or copy the loop
- * prompt, the latest round's findings and anything still open from earlier rounds.
+ * The task's local review: actions to run a review or copy the loop prompt, its Auto-review switch and reviewer model,
+ * the latest round's findings and anything still open from earlier rounds.
  */
 export function ReviewSection({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const { mutate: startReview, isPending: starting } = useStartReview();
+  const { mutate: updateTask } = useUpdateTask();
   // Closed and manual tasks only keep the section when there's a history to show; neither gets a new round.
   const noRounds = task.resolution !== null || task.manual;
   if (noRounds && task.reviews.length === 0) return null;
 
   const latest = task.reviews.at(-1);
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
-  const effectiveOn = task.autoReview ?? settings?.autoReview ?? false;
+  const globalReview = settings?.autoReview ?? false;
+  const effectiveOn = mayState(task, globalReview).review;
+  const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
 
   return (
     <TaskSection
@@ -36,11 +46,6 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
       summary={task.review && <ReviewBadge summary={task.review} />}
       actions={
         <>
-          {noRounds ? null : (
-            <span className="text-2xs text-muted-foreground">
-              Auto-review {effectiveOn ? "on" : "off"} (set under Autopilot)
-            </span>
-          )}
           {task.manual ? null : (
             <PanelControl
               part="meta"
@@ -75,6 +80,27 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
         </>
       }
     >
+      {noRounds ? null : (
+        <div className="flex flex-col gap-1 px-1.5 pb-1">
+          <Row
+            label="Auto-review"
+            hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
+          >
+            <Switch
+              size="sm"
+              checked={effectiveOn}
+              aria-label="Auto-review"
+              onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
+            />
+          </Row>
+          <Row
+            label="Reviewer"
+            hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
+          >
+            <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
+          </Row>
+        </div>
+      )}
       {latest && task.review ? (
         <div className="flex flex-col gap-1 px-1.5">
           <RoundHeader review={latest} badge={task.review} />

@@ -37,6 +37,17 @@ describe("automationUpdate", () => {
     expect(automationUpdate({ setting: "may", flag: "review", on: true }, true)).toEqual({ autoReview: null });
   });
 
+  it("writes one operation's pick, leaving the task's others alone", () => {
+    expect(
+      automationUpdate({ setting: "operationModel", op: "prFix", choice: { model: { tier: "deep" } } }, false),
+    ).toEqual({
+      operationModels: { prFix: { model: { tier: "deep" } } },
+    });
+    expect(automationUpdate({ setting: "operationModel", op: "taskRun", choice: null }, false)).toEqual({
+      operationModels: { taskRun: null },
+    });
+  });
+
   it("writes the other settings to their own fields", () => {
     expect(automationUpdate({ setting: "reviewModel", model: { tier: "deep" } }, false)).toEqual({
       reviewModel: { tier: "deep" },

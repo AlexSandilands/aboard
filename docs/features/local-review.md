@@ -10,8 +10,10 @@ for a review or relayed what it found.
 
 ### The loop
 
-Turn it on in Settings → Tasks → Review ("Review before the PR"). A task can override the setting in its
-panel (Automation → Auto-review: Default / On / Off), or an agent can with `update_task(autoReview)`.
+Turn it on in Settings → Tasks → Review ("Review before the PR"). A task can override the setting with the
+**Auto-review** switch in its panel's Local review section, or an agent can with `update_task(autoReview)`. The switch
+shows what applies to the task; a task that sets nothing follows the board, and the switch saves an explicit On or Off
+only when it differs from the board's setting.
 
 1. The implementing agent finishes and calls `move_task` to `review`. The board opens **review round 1**.
    The `move_task` result tells the agent to run the loop and includes a **reviewer brief**.
@@ -81,7 +83,7 @@ keep counting across cycles.
 
 The reviewer subagent and the board reviewer are two operations (`reviewer`, `boardReviewer` in
 [Autopilot's Models](autopilot.md#models)), each with a `ModelChoice` (a tier, a custom model, a model typed for one
-provider, or inherit). The nearest level wins: the task (Automation → Reviewer in the task panel, or
+provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
 (Settings → Projects → This project's overrides, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and
 `.boardReviewer`, each its own row under Settings → Agents → Operations; Tasks → Review shows what they resolve to

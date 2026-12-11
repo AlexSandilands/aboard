@@ -1,14 +1,14 @@
-import type { ModelChoice } from "@repo/contracts";
+import type { ModelChoice, TaskOperationChoice, TaskOperationId, TaskOperationModelsInput } from "@repo/contracts";
 
 /**
- * What Autopilot may do on a task: start it (Start planned tasks), review it (a local review round when it moves to
- * Review) and merge it (merge_task_pr). Each is one chip in the panel's Autopilot section.
+ * What may happen to a task without a person: Autopilot starts it (Start planned tasks), a local review round opens
+ * when it moves to Review (Auto-review, a switch in the Local review section), and its PR merges (merge_task_pr).
  */
 export type MayFlag = "start" | "review" | "merge";
 
-export const MAY_FLAGS: ReadonlyArray<{ flag: MayFlag; label: string; hint: string }> = [
+/** The chips of the Autopilot section's "Autopilot may" row: Auto-review lives with Local review. */
+export const MAY_FLAGS: ReadonlyArray<{ flag: Exclude<MayFlag, "review">; label: string; hint: string }> = [
   { flag: "start", label: "start it", hint: "Start planned tasks may start this task once it is planned" },
-  { flag: "review", label: "review it", hint: "Open a local review round when the task moves to Review" },
   {
     flag: "merge",
     label: "merge it",
@@ -27,10 +27,11 @@ export function mayState(
   return { start: task.autopilot === true, review: task.autoReview ?? globalReview, merge: task.autoMerge === true };
 }
 
-/** The update a change in the Autopilot section sends, so each control writes its own field. */
+/** The update a change in the Autopilot or Local review section sends, so each control writes its own field. */
 export type AutomationChange =
   | { setting: "may"; flag: MayFlag; on: boolean }
   | { setting: "reviewModel"; model: ModelChoice | null }
+  | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null }
   | { setting: "priority"; on: boolean }
   | { setting: "manual"; on: boolean };
 
@@ -58,6 +59,7 @@ export function automationUpdate(
   | { autoMerge: boolean | null }
   | { autoReview: boolean | null }
   | { reviewModel: ModelChoice | null }
+  | { operationModels: TaskOperationModelsInput }
   | { priority: boolean }
   | { manual: boolean } {
   switch (change.setting) {
@@ -65,6 +67,9 @@ export function automationUpdate(
       return mayUpdate(change.flag, change.on, globalReview);
     case "reviewModel":
       return { reviewModel: change.model };
+    case "operationModel":
+      // Only this operation's pick: the others are left as they are.
+      return { operationModels: { [change.op]: change.choice } };
     case "priority":
       return { priority: change.on };
     case "manual":

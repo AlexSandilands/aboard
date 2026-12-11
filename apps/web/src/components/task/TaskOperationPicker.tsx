@@ -1,0 +1,161 @@
+import {
+  AUTOPILOT_FIX_PRS,
+  AUTOPILOT_START_PLANNED,
+  ModelChoice as ModelChoiceSchema,
+  RunnerChoice,
+  type TaskDetail,
+  type TaskOperationChoice,
+  type TaskOperationId,
+} from "@repo/contracts";
+import { useState } from "react";
+import { entryFor } from "~/components/autopilot/autopilot.logic";
+import { setOption } from "~/components/handoff/handoff.logic";
+import { inheritDetail } from "~/components/models/choicePicker.logic";
+import { EffortColumn } from "~/components/models/EffortColumn";
+import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
+import { t3EffortColumn, t3PickerModel, t3SelectionForKey } from "~/components/models/t3Picker.logic";
+import {
+  useAutopilotEpicScope,
+  useAutopilotOverview,
+  useAutopilotScope,
+  useIntegrationsStatus,
+  useOperationSettings,
+  useSettingsSelect,
+  useT3ModelCatalog,
+} from "~/state/queries";
+import {
+  choiceForModel,
+  choiceForRuns,
+  inheritText,
+  pickerValue,
+  runsGroups,
+  runsSuffix,
+  t3Choice,
+} from "./taskOperationPicker.logic";
+
+/** The automation whose runs an operation is, when one is: custom automations each have their own. */
+const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
+  taskRun: AUTOPILOT_START_PLANNED,
+  prFix: AUTOPILOT_FIX_PRS,
+  customTask: null,
+};
+
+/** The automation's config where the server reads it for the task: its epic's scope, else its project's. */
+function useAutomationConfig(task: TaskDetail, key: string | null): Record<string, unknown> | null {
+  const automation = useAutopilotOverview().data?.automations.find((a) => a.key === key);
+  const epicId = task.parent?.id ?? null;
+  const projectScope = useAutopilotScope(task.projectId, key !== null && epicId === null).data;
+  const epicScope = useAutopilotEpicScope(task.projectId, epicId ?? "", key !== null && epicId !== null).data;
+  if (!automation) return null;
+  return {
+    ...automation.defaults,
+    ...entryFor(epicId === null ? projectScope : epicScope, automation).effectiveConfig,
+  };
+}
+
+/**
+ * The task's own pick for one of Autopilot's operations on it: the board's model picker, whose CLI models add where they
+ * run (headless or in a terminal), and a T3 Code tab that opens T3's own picker in the popup's place. Inherit takes the
+ * automation's model and runner at the task's scope.
+ */
+export function TaskOperationPicker({
+  task,
+  op,
+  label,
+  onChange,
+}: {
+  task: TaskDetail;
+  op: TaskOperationId;
+  label: string;
+  onChange: (next: TaskOperationChoice | null) => void;
+}) {
+  const settings = useOperationSettings(op);
+  const t3Offered = useSettingsSelect((s) => s.providers.some((p) => p.id === "t3-code" && p.enabled)) ?? false;
+  const t3TokenSet = useSettingsSelect((s) => s.t3TokenSet) ?? false;
+  const t3 = useIntegrationsStatus(t3Offered).data?.t3;
+  const t3Ready = t3TokenSet && t3?.detected === true;
+  const saved = task.operationModels?.[op] ?? null;
+  // The board's echo of a change comes back over SSE. Until it does, the pick shows as made, and a second pick right
+  // after the first (an effort, then Runs) builds on it rather than on the saved one.
+  const [pending, setPending] = useState<{ over: typeof saved; next: TaskOperationChoice | null } | null>(null);
+  const choice = pending && pending.over === saved ? pending.next : saved;
+  const pick = (next: TaskOperationChoice | null) => {
+    setPending({ over: saved, next });
+    onChange(next);
+  };
+  const picked = choice && "t3" in choice ? choice.t3 : null;
+  // T3's catalog is fetched once its frame opens (or opens on a T3 pick), not for every picker in the panel.
+  const [wantCatalog, setWantCatalog] = useState(false);
+  const catalog = useT3ModelCatalog(t3Offered && t3Ready && wantCatalog);
+  const config = useAutomationConfig(task, AUTOMATION_OF[op]);
+  if (!settings) return null;
+  const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
+  const runner = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
+  const detail = inheritDetail(op, { task, automation: [automationModel] }, settings);
+  const t3Reason = !t3TokenSet
+    ? "Add a T3 Code token under Settings → Agents to pick its models."
+    : t3?.detected === true
+      ? null
+      : "T3 Code isn't running.";
+  return (
+    <ModelChoicePicker
+      op={op}
+      value={pickerValue(choice)}
+      inherit={{ label: "Inherit", detail: inheritText(detail, runner) }}
+      ariaLabel={`${label} model for this task`}
+      size="xs"
+      className="-ms-1.75 min-w-28"
+      suffix={runsSuffix(choice)}
+      display={picked ? { label: picked.label, icon: { kind: "t3code" }, suffix: null } : null}
+      onChange={(next) => pick(choiceForModel(next, choice))}
+      extraGroups={{ groups: runsGroups(choice), onPick: (_group, id) => pick(choiceForRuns(choice, id)) }}
+      {...(t3Offered
+        ? {
+            drillIn: {
+              tab: {
+                id: "t3-code",
+                label: "T3 Code: a T3 thread, on T3's models",
+                icon: { kind: "t3code" },
+                disabledReason: t3Reason,
+                notice: null,
+                warning: null,
+                settingsTarget: null,
+                typed: false,
+              },
+              selected: picked !== null && t3Reason === null,
+              title: "T3 Code",
+              onEnter: () => setWantCatalog(true),
+              loading: catalog.isFetching,
+              emptyLabel: catalog.error
+                ? `Couldn't read T3 Code's models: ${catalog.error.message}`
+                : "No models found",
+              model: () =>
+                catalog.data
+                  ? t3PickerModel(catalog.data, picked?.selection ?? null)
+                  : { tabs: [], rows: [], selectedKey: null },
+              onPick: (row) => {
+                if (!catalog.data) return;
+                const next = t3SelectionForKey(catalog.data, picked?.selection ?? null, row.key);
+                if (next) pick(t3Choice(catalog.data, next));
+              },
+              renderEffortColumn: () => {
+                const data = catalog.data;
+                const selection = picked?.selection ?? null;
+                return data ? (
+                  <EffortColumn
+                    column={t3EffortColumn(data, selection)}
+                    onPick={(id, value) => {
+                      if (selection && value !== null) pick(t3Choice(data, setOption(selection, id, value)));
+                    }}
+                    onToggle={(id, checked) => {
+                      if (selection) pick(t3Choice(data, setOption(selection, id, checked)));
+                    }}
+                  />
+                ) : null;
+              },
+            },
+          }
+        : {})}
+    />
+  );
+}

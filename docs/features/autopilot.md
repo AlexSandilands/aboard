@@ -830,8 +830,11 @@ applies to each.
   longer used. A new reviewer's id is `r` plus five random base-36 characters,
   so it never takes a removed one's id (and with it that reviewer's rounds on an open PR). The task panel's Autopilot
   section has a **PR reviewers** row (`PrReviewersControl.tsx`, logic in `task/prReviewers.logic.ts`): Follow Review
-  PRs (null), A number of them (`{count}`, a stepper up to the reviewers listed) or Pick models (`{models}`), reading
-  Review PRs' config where the server does: the task's epic, else its project. Switching starts from who reviews now. Review PRs' run rows (This week,
+  PRs (null), A number of them (`{count}`, a stepper up to the reviewers listed, over Review PRs' list with the ones
+  past N dimmed; offered only when Review PRs lists two or more, or the task already has a count: `offersCount`) or
+  Pick models (`{models}`: a row per reviewer that opens the model picker beside the menu, × to remove, **Add
+  reviewer**), reading Review PRs' config where the server does: the task's epic, else its project. It is a popover,
+  not a menu, so the stepper and the pickers inside it work. Switching starts from who reviews now. Review PRs' run rows (This week,
   the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
   `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
@@ -2038,11 +2041,23 @@ binds the run's `update` into it, so the session, thread or worktree is on the r
 run that fails afterwards still shows it. A runner throws when the work couldn't be done, and the run fails
 with that error.
 
-- **`kind: "start"`** (the default) begins a new session. The automation's `runner` option picks the runner:
-  **Auto** (a T3 Code thread when T3 is detected and its live poll is ok, else headless), **T3 only** (fails
-  when T3 isn't connected) or **Headless only**. Once Auto has asked T3 it never falls back to headless: the
+- **`kind: "start"`** (the default) begins a new session. The automation's `runner` option, or the task's own pick
+  ([per-task models](#per-task-models)), picks the runner: **Auto** (a T3 Code thread when T3 is detected and its
+  live poll is ok, else headless), **T3 only** (fails when T3 isn't connected), **Headless only** or **In a
+  terminal**. Once Auto has asked T3 it never falls back to headless: the
   thread may have started even when the reply was lost. Before choosing, a status that isn't ready is refreshed
   (`t3.test()`: discover and poll again), because the cached one is empty just after a restart.
+- **In a terminal** (`startTerminal`) opens the CLI's interactive session through `sessionLaunch.start`, the hand-off
+  menu's New session ([agent sessions](agent-sessions.md#starting-a-session)), on the model `resolveOperationModel`
+  picks: on the PR's branch for a run with one (`pr_branch`), else in a new worktree from origin's copy of the base.
+  It bypasses permissions only when the automation's T3 access is full access. The prompt gets a workspace note
+  (`terminalWorkspaceNote`: the board links the session for presets, else the self-link line, then the safety rules).
+  The run records the session id and ends once the terminal is open; a terminal that won't open fails the run with
+  the command to run by hand. Whether the agent is still at work comes from that session's link
+  (`terminalRunWorking`, with `t3RunWorking` behind `runAgentWorking` in `runThreads.ts`), which Start planned's
+  concurrency, Fix PRs and the PR row's fixing state use; Fix PRs and Review PRs never nudge a terminal run. A run
+  that needs to be headless (read-only, extra tools), a run with no task, and a board without a terminal launcher
+  (a runner) run headless instead.
 - **A T3 that can't be reached is waited for.** A T3 launch or nudge that fails because T3 isn't answering
   (`isT3Unavailable`: not running yet, shell, socket or branch listing unreachable), and T3 only finding T3 not
   detected, is retried every 15 seconds for up to ten minutes in all (`T3_HOLD_MS`, `T3_RETRY_MS`; the clock starts at the
@@ -2096,7 +2111,7 @@ Every agent automation spreads the shared runner options into its config (`autop
 
 | Option           | Default | Meaning                                                                          |
 | ---------------- | ------- | -------------------------------------------------------------------------------- |
-| `runner`         | auto    | auto, t3 or headless                                                             |
+| `runner`         | auto    | auto, t3, headless or terminal                                                   |
 | `budgetUsd`      | 5       | Headless: `--max-budget-usd`                                                     |
 | `timeoutMinutes` | 60      | Headless: the agent, and everything it started, is killed after this long        |
 | `modelChoice`    | inherit | The model runs start on: inherit, a tier, a custom model or a typed model ([Models](#models)) |
@@ -2921,9 +2936,24 @@ A task can pick its own model for the operations Autopilot runs on it (`TaskOper
 (`prFix`) and **Custom automations** on it (`customTask`). Its PR reviewers are `prReviewers` ([several
 reviewers](#several-reviewers)) and its reviewers' model `reviewModel`, so neither is here. `task.operationModels`
 (`tasks.operation_models_json`, migration `068_task_operation_models`, `TaskOperationModels`) holds only the
-operations set; one left out, or inherit, follows the automation, then the board. It sits above the automation's
-Model field, so a task can run on a model its automation doesn't. The runner reads it for the run's operation
-(`runContext` in `autopilot/runner.ts`), for headless runs and T3 launches alike.
+operations set; one left out follows the automation, then the board. Each is a `TaskOperationChoice`, which names
+where the run happens as well as its model:
+
+- `{ model, runs? }`: a `ModelChoice`, and for a provider's model whether it runs `headless` or in a `terminal`. With
+  no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
+  field (`taskChoiceModel`, read by `runContext` in `autopilot/runner.ts`), so a task can run on a model its
+  automation doesn't.
+- `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
+  `startT3` passes the selection as `AutoLaunchChoice.modelSelection`, which wins over the tier's suggestion; a T3
+  provider that isn't ready falls back to T3's default and the launch says so (`unavailable`). The run records
+  provider `t3-code` and the label, with source `task`.
+
+**Where it runs** comes from `effectiveRunner(runner, task, op)` (`autopilot/runnerOptions.ts`): the pick's runner
+(`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
+so a run held to read-only or given tools stays headless on the automation's model. A board running a held task's
+work, and a machine running it, apply it too; a terminal pick there runs headless with a note. Fix PRs' live-thread
+nudge and Review PRs' hand-off read the task's `prFix` pick, so a task that picked headless or a terminal is never
+nudged into its T3 thread; a nudge keeps that thread's own model.
 
 - An update (`UpdateTaskInput.operationModels`, `TaskOperationModelsInput`) changes only the operations it names: a
   model sets one, null or inherit clears it, and null for the whole field clears them all (`applyTaskOperationModels`).
@@ -2931,8 +2961,18 @@ Model field, so a task can run on a model its automation doesn't. The runner rea
 - It travels with the task: a held task's copy carries it as an optional `CopiedTaskFields` entry (an entry from
   before it leaves the task's as it is), and backups dump the column like any other.
 - Agents set it with `update_task(operationModels: {taskRun?, prFix?, customTask?})`, each a tier, a custom model's
-  id or `provider:model`, only when the user asks; `get_task` shows an "Autopilot models:" line ([mcp.md](mcp.md)).
+  id or `provider:model`, only when the user asks; that sets `{model}` and replaces a terminal or T3 pick. `get_task`
+  shows an "Autopilot models:" line ([mcp.md](mcp.md)).
 - Only providers that can run the operation are offered, as on every picker (ADR 0022); all three need only `edit`.
+- **In the UI** the task panel's Autopilot section has a row each (`TaskOperationPicker.tsx`, logic in
+  `task/taskOperationPicker.logic.ts`), the shared `ModelChoicePicker` for the operation. Inherit names the model and
+  runner the automation comes down to at the task's scope (its epic, else its project; custom automations each have
+  their own, so it names the model only). A provider's model adds a **Runs** group (Headless | In a terminal) under
+  its effort (`extraGroups`), and the trigger reads "Opus 5.5 High · Terminal". When T3 Code is an added provider, a
+  **T3 Code** tab is a drill-in (`ModelPicker`'s `drillIn`): the popup swaps to T3's own picker (its providers,
+  favourites and options, `t3PickerModel`) with a back button, fetching T3's catalog only once it opens; it is disabled
+  with the reason when there is no token or T3 isn't running. A picker on a T3 pick opens on that frame. A pick shows
+  at once and the next builds on it, before the board's echo comes back.
 
 **Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
 returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with its
