@@ -65,6 +65,14 @@ with the board's projects), and the board writes the ids in lane order (`formatP
 same URL. A saved view keeps whatever order it was saved in, and `sameFilters` compares the ids as a set, so a view
 still matches the board when the order differs.
 
+The sidebar's menu also reorders the projects: its project rows drag like the sidebar's Projects list
+([board-layout.md](board-layout.md#the-sidebars-projects-list)) and save the whole board's order through the same
+optimistic write (`useApplyProjectOrder`). The menu always lists every project, so a drop is a plain move
+(`reorderFromMenuDrop`); **All projects** stays on top and is never a drop target, and dragging is off while a search
+narrows the list. Only a pointer drags: the arrow keys and Space stay the combobox's, and the click that ends a drag
+is ignored so it doesn't tick the row. The drag listener runs in the capture phase, because the item prevents the
+default on pointerdown (to keep focus in the search box) and dnd-kit ignores a prevented pointerdown. The Stats window's picker doesn't pass `onReorder`, so it can't reorder.
+
 The scope survives a restart. The URL stays the source of truth while the app runs; whatever scope the board's URL shows
 is also kept in this browser (`useProjectScope`, localStorage key `project-scope`, written by `useRememberProjectScope`
 in `AppFrame`). It follows the URL rather than each place that sets the scope, so the project menu, the palette, a saved
