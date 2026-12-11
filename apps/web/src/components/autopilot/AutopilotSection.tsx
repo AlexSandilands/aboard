@@ -1,5 +1,6 @@
 import { canRetryRun, type AttentionReason, type AutopilotRun, type TaskDetail } from "@repo/contracts";
-import { RotateCwIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { useId, useState } from "react";
 import { AttentionIcon } from "~/components/board/attention";
 import { isWebUrl } from "~/components/task/links.logic";
 import { AutopilotFlags } from "~/components/task/AutopilotFlags";
@@ -7,9 +8,11 @@ import { TaskSection } from "~/components/task/TaskSection";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
+import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useDismissAutopilotRun, useRetryAutopilotRun } from "~/state/mutations";
 import { useAutopilotOverview, useAutopilotRuns } from "~/state/queries";
+import { useTaskPanelPrefs } from "~/state/ui";
 import { FlagRetryButton } from "./FlagRetryButton";
 import { pausedForRun } from "./health.logic";
 import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
@@ -22,6 +25,7 @@ import {
   runStatusLabel,
   runStatusVariant,
   summaryRun,
+  visibleRuns,
 } from "./autopilot.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
 
@@ -60,18 +64,74 @@ export function AutopilotSection({ task }: { task: TaskDetail }) {
       {runs.length === 0 ? (
         <p className="px-1.5 text-xs text-muted-foreground">Autopilot hasn&apos;t run on this task.</p>
       ) : (
-        <ul className="flex flex-col gap-1 px-1.5">
-          {runs.map((run) => (
-            <RunRow
-              key={run.id}
-              run={run}
-              title={automationTitle(automations, run.automation)}
-              retryable={canRetryRun(run, runs) && !pausedForRun(overview?.autoPaused, run)}
-            />
-          ))}
-        </ul>
+        // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
+        <RunList
+          key={task.id}
+          runs={runs}
+          attention={task.attention}
+          title={(run) => automationTitle(automations, run.automation)}
+          retryable={(run) => canRetryRun(run, runs) && !pausedForRun(overview?.autoPaused, run)}
+        />
       )}
     </TaskSection>
+  );
+}
+
+/**
+ * The runs under a "Runs · N" toggle that folds them away (for every task), and capped at the latest few until Show
+ * older. Runs that need you, in flight or behind the flag, show either way.
+ */
+function RunList({
+  runs,
+  attention,
+  title,
+  retryable,
+}: {
+  runs: AutopilotRun[];
+  attention: TaskDetail["attention"];
+  title: (run: AutopilotRun) => string;
+  retryable: (run: AutopilotRun) => boolean;
+}) {
+  const folded = useTaskPanelPrefs((s) => s.runsFolded);
+  const setFolded = useTaskPanelPrefs((s) => s.setRunsFolded);
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const { shown, hiddenCount, olderCount } = visibleRuns(runs, attention, { folded, expanded });
+  const toggleLabel = expanded ? "Show fewer" : `Show ${hiddenCount} older`;
+  return (
+    <div className="flex flex-col px-1.5">
+      <button
+        type="button"
+        aria-expanded={!folded}
+        aria-controls={listId}
+        title={folded ? "Show the runs" : "Fold the runs away; runs that need you still show"}
+        onClick={() => setFolded(!folded)}
+        className="flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRightIcon aria-hidden className={cn("size-3 shrink-0 transition-transform", !folded && "rotate-90")} />
+        Runs
+        <span className="tabular-nums text-muted-foreground/70">· {runs.length}</span>
+        {folded && hiddenCount > 0 ? (
+          <span className="normal-case tracking-normal text-muted-foreground/70">({hiddenCount} hidden)</span>
+        ) : null}
+      </button>
+      <ul id={listId} className="flex flex-col gap-1">
+        {shown.map((run) => (
+          <RunRow key={run.id} run={run} title={title(run)} retryable={retryable(run)} />
+        ))}
+      </ul>
+      {!folded && olderCount > 0 ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="w-fit text-muted-foreground"
+          aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {toggleLabel}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 

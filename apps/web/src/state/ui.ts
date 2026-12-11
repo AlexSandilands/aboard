@@ -246,6 +246,9 @@ interface TaskPanelPrefsState {
   setSectionHidden: (id: SectionId, hidden: boolean) => void;
   showAllSections: () => void;
   resetSections: () => void;
+  /** The Autopilot section's run list folded to the runs that need you, on every task. */
+  runsFolded: boolean;
+  setRunsFolded: (folded: boolean) => void;
 }
 
 export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
@@ -270,13 +273,16 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
           updateSections((l) => ({ hidden: hidden ? [...l.hidden, id] : l.hidden.filter((h) => h !== id) })),
         showAllSections: () => updateSections(() => ({ hidden: [] })),
         resetSections: () => set({ sections: {} }),
+        runsFolded: false,
+        setRunsFolded: (runsFolded) => set({ runsFolded }),
       };
     },
     {
       name: storageKey("task-panel"),
       version: 2,
       migrate: migrateTaskPanelPrefs,
-      partialize: ({ pinnedActions, sections }) => ({ pinnedActions, sections }),
+      // A store saved before runsFolded existed merges over the default, so it reads as unfolded.
+      partialize: ({ pinnedActions, sections, runsFolded }) => ({ pinnedActions, sections, runsFolded }),
     },
   ),
 );

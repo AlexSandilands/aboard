@@ -907,6 +907,14 @@ const showcase: Scenario = (s, opts) => {
     threadUrl: "t3code://threads/sandbox-env/showcase-1",
     costUsd: 0.42,
   });
+  // Earlier rounds, so the task panel's run list is long enough to cap and fold.
+  for (const round of [1, 2, 3, 4]) {
+    autopilotRun(rounding, "fix_pr_findings", `fix:${rounding}:${round}`, "fix the open findings on the pull request", {
+      summary: `Fixed the findings from review round ${round}`,
+      runner: "headless",
+      costUsd: 0.12 + round / 100,
+    });
+  }
   autopilotRun(rounding, "review_prs", `review:${rounding}:1`, "review the pull request", {
     status: "failed",
     error: "The review agent exited with code 1 before submitting findings",

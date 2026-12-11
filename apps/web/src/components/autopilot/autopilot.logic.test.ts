@@ -30,6 +30,7 @@ import {
   taskActiveRun,
   withConfigValue,
   runReviewer,
+  visibleRuns,
 } from "./autopilot.logic";
 
 const run = (
@@ -484,5 +485,74 @@ describe("runReviewer", () => {
     });
     expect(runReviewer({ automation: "fix_prs", output: null, model })).toBeNull();
     expect(runReviewer({ automation: "review_prs", output: null, model: null })).toBeNull();
+  });
+});
+
+describe("visibleRuns", () => {
+  type Row = Pick<AutopilotRun, "id" | "status" | "needsAttention" | "dismissedAt" | "dryRun">;
+  const row = (id: string, patch: Partial<Row> = {}): Row => ({
+    id,
+    status: "succeeded",
+    needsAttention: false,
+    dismissedAt: null,
+    dryRun: false,
+    ...patch,
+  });
+  const ids = (rows: readonly Row[]) => rows.map((r) => r.id);
+  const open = { folded: false, expanded: false };
+  const flagged = [{ kind: "autopilot" }];
+
+  it("shows every run when there are no more than the cap", () => {
+    const runs = [row("a"), row("b"), row("c")];
+    expect(visibleRuns(runs, [], open)).toEqual({ shown: runs, hiddenCount: 0, olderCount: 0 });
+  });
+
+  it("caps the list at the latest runs, newest first", () => {
+    const runs = ["a", "b", "c", "d", "e"].map((id) => row(id));
+    const result = visibleRuns(runs, [], open);
+    expect(ids(result.shown)).toEqual(["a", "b", "c"]);
+    expect(result.hiddenCount).toBe(2);
+    expect(result.olderCount).toBe(2);
+  });
+
+  it("shows them all when expanded, and still counts what the cap would hide", () => {
+    const runs = ["a", "b", "c", "d"].map((id) => row(id));
+    const result = visibleRuns(runs, [], { folded: false, expanded: true });
+    expect(ids(result.shown)).toEqual(["a", "b", "c", "d"]);
+    expect(result.hiddenCount).toBe(0);
+    expect(result.olderCount).toBe(1);
+  });
+
+  it("keeps only active and flagged runs when folded, even when expanded", () => {
+    const runs = [
+      row("done"),
+      row("running", { status: "running" }),
+      row("flagged", { status: "failed", needsAttention: true }),
+      row("queued", { status: "queued" }),
+      row("old"),
+    ];
+    const result = visibleRuns(runs, flagged, { folded: true, expanded: true });
+    expect(ids(result.shown)).toEqual(["running", "flagged", "queued"]);
+    expect(result.hiddenCount).toBe(2);
+  });
+
+  it("shows nothing folded when no run needs you", () => {
+    expect(visibleRuns([row("a"), row("b")], [], { folded: true, expanded: false })).toMatchObject({
+      shown: [],
+      hiddenCount: 2,
+    });
+  });
+
+  it("keeps a flagged run older than the cap, in its place", () => {
+    const runs = [row("a"), row("b"), row("c"), row("d"), row("flagged", { status: "failed", needsAttention: true })];
+    const result = visibleRuns(runs, flagged, open);
+    expect(ids(result.shown)).toEqual(["a", "b", "c", "flagged"]);
+    expect(result.hiddenCount).toBe(1);
+    expect(result.olderCount).toBe(1);
+  });
+
+  it("doesn't pin a flagged run once the task's flag has cleared", () => {
+    const runs = [row("a"), row("b"), row("c"), row("flagged", { status: "failed", needsAttention: true })];
+    expect(ids(visibleRuns(runs, [], open).shown)).toEqual(["a", "b", "c"]);
   });
 });

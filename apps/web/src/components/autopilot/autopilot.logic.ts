@@ -1,4 +1,5 @@
 import {
+  AUTOPILOT_ACTIVE_STATUSES,
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
   automationTitleOf,
@@ -385,6 +386,28 @@ export function summaryRun<T extends Pick<AutopilotRun, "needsAttention" | "dism
 ): { run: T | undefined; flagged: boolean } {
   const flag = dismissableRun(runs, attention);
   return flag ? { run: flag, flagged: true } : { run: runs[0], flagged: false };
+}
+
+/** How many runs the task panel's run list shows before "Show N older". */
+const RUN_LIST_CAP = 3;
+
+/**
+ * The runs the task panel's run list shows, newest first. Folded, only the runs that need you show: queued and
+ * running ones, and the one behind the Needs attention flag (`dismissableRun`). Open, the latest `cap` show, plus
+ * those same runs when they are older; `expanded` shows them all. `hiddenCount` is how many are left out, and
+ * `olderCount` how many the cap alone leaves out, so the list knows whether "Show fewer" would change anything.
+ */
+export function visibleRuns<T extends Pick<AutopilotRun, "status" | "needsAttention" | "dismissedAt" | "dryRun">>(
+  runs: readonly T[],
+  attention: ReadonlyArray<{ kind: string }>,
+  { folded, expanded, cap = RUN_LIST_CAP }: { folded: boolean; expanded: boolean; cap?: number },
+): { shown: T[]; hiddenCount: number; olderCount: number } {
+  const flag = dismissableRun(runs, attention);
+  const needsYou = (run: T) => run === flag || AUTOPILOT_ACTIVE_STATUSES.includes(run.status);
+  const capped = runs.filter((run, index) => index < cap || needsYou(run));
+  const olderCount = runs.length - capped.length;
+  const shown = folded ? runs.filter(needsYou) : expanded ? [...runs] : capped;
+  return { shown, hiddenCount: runs.length - shown.length, olderCount };
 }
 
 /** The Autopilot section's collapsed summary. */
