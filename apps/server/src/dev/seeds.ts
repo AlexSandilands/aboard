@@ -1970,18 +1970,20 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
     },
   });
   try {
-    // Every scenario's tasks link tickets, which need a system to belong to.
-    ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
     // One transaction for the whole board: each service write joins it rather than committing on its own, which on a
     // Windows runner cost a sync to disk per write (the `huge` board makes over a thousand).
-    transaction(ctx.db, () => SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }));
+    transaction(ctx.db, () => {
+      // Every scenario's tasks link tickets, which need a system to belong to.
+      ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
+      SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts });
+      if (scenario === "stats") {
+        seedUsage(ctx.services, ctx.db, opts);
+        spreadOverWeeks(ctx.db);
+        ageLinks(ctx.db);
+      }
+    });
     // Usage is priced from a seeded LiteLLM list, so the sandbox never needs to fetch one.
     seedModelPrices(dirname(dbPath));
-    if (scenario === "stats") {
-      seedUsage(ctx.services, ctx.db, opts);
-      spreadOverWeeks(ctx.db);
-      ageLinks(ctx.db);
-    }
   } finally {
     ctx.db.close();
   }

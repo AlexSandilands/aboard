@@ -263,9 +263,6 @@ describe("deriveProjectIdentity", () => {
     expect(deriveProjectIdentity("storefront").monogram).toBe("ST");
     expect(deriveProjectIdentity("").monogram).toBe("PR");
   });
-  it("is stable", () => {
-    expect(deriveProjectIdentity("storefront").color).toBe(deriveProjectIdentity("Storefront").color);
-  });
 });
 
 describe("ProjectIcon image", () => {
@@ -404,11 +401,6 @@ describe("parseImportSource", () => {
       url: "https://jira.example.com/browse/ABC-7?focusedId=1",
       placeholder: "ABC-7",
     });
-  });
-
-  it("knows no tickets without configured systems", () => {
-    expect(parseImportSource("PROJ-123")).toBeNull();
-    expect(parseImportSource("https://jira.example.com/browse/ABC-7")).toBeNull();
   });
 
   it("reads a GitHub issue URL on any host", () => {

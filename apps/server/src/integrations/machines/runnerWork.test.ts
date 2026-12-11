@@ -3,14 +3,7 @@ import type { AutopilotRun, MachineT3Status, ProvidersStatus, TaskLink } from "@
 import { describe, expect, it } from "vitest";
 import type { RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import {
-  agentMcpBlocker,
-  asRunnerRequest,
-  createMachineRunner,
-  createT3Blocker,
-  isOwnThread,
-  t3StateBlocker,
-} from "./runnerWork.ts";
+import { agentMcpBlocker, createMachineRunner, createT3Blocker, isOwnThread, t3StateBlocker } from "./runnerWork.ts";
 
 // The runner every run on a machine goes through (docs/features/remote-machines.md#work-on-the-machine): a run set to
 // T3 Code starts a thread in the machine's own T3 Code when it can, else runs headless and says why; a nudge reaches
@@ -197,25 +190,6 @@ describe("a run on a machine", () => {
     const { sent, start } = setup();
     await expect(start({ kind: "nudge" })).rejects.toThrow("nothing names a branch");
     expect(sent).toEqual([]);
-  });
-});
-
-describe("asRunnerRequest", () => {
-  it("starts from origin, and headless unless told to keep the runner", () => {
-    const request: RunnerRequest = {
-      run: runOf("t", "p"),
-      prompt: "Fix it",
-      operation: "prFix",
-      kind: "nudge",
-      options: { runner: "t3" },
-      workspace: { baseRef: "main" },
-    };
-    expect(asRunnerRequest(request)).toMatchObject({
-      kind: "start",
-      options: { runner: "headless" },
-      workspace: { baseRef: "main", fromOrigin: true },
-    });
-    expect(asRunnerRequest(request, true)).toMatchObject({ options: { runner: "t3" } });
   });
 });
 

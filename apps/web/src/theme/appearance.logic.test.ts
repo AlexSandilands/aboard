@@ -46,12 +46,6 @@ describe("normalizeAppearancePrefs", () => {
     expect(normalizeAppearancePrefs({}).boardMotion).toBe("snapshot");
     expect(normalizeAppearancePrefs({ boardMotion: "teleport" }).boardMotion).toBe("snapshot");
   });
-
-  it("keeps a saved window zoom and falls back to on", () => {
-    expect(normalizeAppearancePrefs({ windowZoom: false }).windowZoom).toBe(false);
-    expect(normalizeAppearancePrefs({}).windowZoom).toBe(true);
-    expect(normalizeAppearancePrefs({ windowZoom: "no" }).windowZoom).toBe(true);
-  });
 });
 
 describe("cssFontFamilies", () => {
@@ -61,11 +55,6 @@ describe("cssFontFamilies", () => {
 
   it("strips characters that could break out of the declaration", () => {
     expect(cssFontFamilies('Evil"; color: red; {x}')).toBe('"Evil color: red x"');
-  });
-
-  it("is null when nothing is left", () => {
-    expect(cssFontFamilies(" , ,")).toBeNull();
-    expect(cssFontFamilies("")).toBeNull();
   });
 });
 

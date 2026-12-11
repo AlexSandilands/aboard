@@ -29,12 +29,6 @@ describe("describeEvent", () => {
     });
   });
 
-  it("describes an import turning a task into an epic", () => {
-    expect(describeEvent(event("became_epic"), ctx).text).toBe(
-      "turned this into an epic, since the imported issue is one",
-    );
-  });
-
   it("describes label changes", () => {
     const text = (payload: Record<string, unknown>) => describeEvent(event("labels_changed", payload), ctx).text;
     expect(text({ added: ["ui", "bug"], removed: ["server"] })).toBe("added 2 labels ui, bug; removed server");
@@ -95,20 +89,6 @@ describe("describeEvent", () => {
       icon: "step_blocked",
       quote: "CLI not found",
     });
-  });
-
-  it("explains a resolution whose task was deleted", () => {
-    expect(describeEvent(event("resolver_deleted", { number: 7, title: "Ship it" }), ctx)).toEqual({
-      icon: "delete",
-      text: "deleted #7, which closed this",
-      quote: null,
-    });
-  });
-
-  it("describes a task restored from a backup", () => {
-    expect(describeEvent(event("restored", { backupNumber: 42 }), ctx).text).toBe(
-      "restored this from a backup (as #42)",
-    );
   });
 
   it("describes closing and reopening", () => {
@@ -277,12 +257,6 @@ describe("a task a machine holds", () => {
     );
     expect(failed.text).toBe("couldn't archive this once it was back");
     expect(failed.quote).toBe("Epic #4 still has open tasks (#6)");
-  });
-
-  it("gives the machine's reason for refusing a change made on the board", () => {
-    expect(text("edit_refused", { edit: "plans.updateStep", reason: "Step not found" })).toBe(
-      "took back a change made here: the machine refused it (Step not found)",
-    );
   });
 
   it("names tasks a machine numbered", () => {

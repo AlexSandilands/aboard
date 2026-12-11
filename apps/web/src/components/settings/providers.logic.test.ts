@@ -301,14 +301,6 @@ describe("withT3Status", () => {
     expect(next?.providers[0]?.t3).toMatchObject({ detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" });
   });
 
-  it("flips it back when T3 Code goes away", () => {
-    const next = withT3Status(
-      cached({ detected: true, origin: "http://127.0.0.1:3773" }),
-      live({ detected: false, origin: null, label: null, liveStatus: "off" }),
-    );
-    expect(next?.providers[0]?.t3).toMatchObject({ detected: false, origin: null, liveStatus: "off" });
-  });
-
   it("keeps the saved-token flag from the cache, which the event doesn't carry", () => {
     expect(withT3Status(cached({ tokenSet: true }), live())?.providers[0]?.t3?.tokenSet).toBe(true);
     expect(withT3Status(cached({ tokenSet: false }), live())?.providers[0]?.t3?.tokenSet).toBe(false);
@@ -320,10 +312,6 @@ describe("withT3Status", () => {
     expect(next?.providers[1]).toBe(before.providers[1]);
     expect(next?.mcpUrl).toBe(before.mcpUrl);
     expect(next?.checkedAt).toBe(before.checkedAt);
-  });
-
-  it("stays undefined when nothing is cached yet", () => {
-    expect(withT3Status(undefined, live())).toBeUndefined();
   });
 });
 

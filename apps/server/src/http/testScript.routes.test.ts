@@ -126,11 +126,16 @@ describe("POST /api/autopilot/custom/test-script", () => {
     });
   });
 
-  it("cuts long output for display and says so", async () => {
-    const s = setup(async () => ran({ stdout: "x".repeat(60_000) }));
+  it("cuts long stdout and keeps the end of a long stderr, saying so", async () => {
+    const stderr = `start${"e".repeat(60_000)}end`;
+    const s = setup(async () => ran({ stdout: "x".repeat(60_000), stderr }));
     const result = (await (await s.post(s.body())).json()) as TestScriptResult;
     expect(result.stdout).toHaveLength(50_000);
+    expect(result.stderr).toHaveLength(50_000);
+    expect(result.stderr.endsWith("end")).toBe(true);
     expect(result.truncated).toBe(true);
+    // An action has no items to show.
+    expect(result.items).toBeNull();
   });
 
   it("runs from the board's page only, and runs nothing otherwise", async () => {
@@ -140,10 +145,11 @@ describe("POST /api/autopilot/custom/test-script", () => {
     expect(s.runs).toHaveLength(0);
   });
 
-  it("refuses an empty script, an unknown project and a project with no folder, running nothing", async () => {
+  it("refuses an empty script, an unknown project or task and a project with no folder, running nothing", async () => {
     const s = setup();
     expect((await s.post(s.body({ script: { language: "sh", body: "  ", timeoutSeconds: 5 } }))).status).toBe(400);
     expect((await s.post(s.body({ projectId: "nope" }))).status).toBe(404);
+    expect((await s.post(s.body({ taskId: "nope" }))).status).toBe(404);
     const bare = s.h.services.projects.create({ title: "Bare" });
     expect((await s.post(s.body({ projectId: bare.id }))).status).toBe(400);
     expect(s.runs).toHaveLength(0);
@@ -166,14 +172,6 @@ describe("POST /api/autopilot/custom/test-script", () => {
     expect((await again).status).toBe(200);
   });
 
-  it("gives an action and a check their inputs, as a real run would", async () => {
-    const s = setup();
-    await s.post(s.body({ inputs: { depth: "2" } }));
-    await s.post(s.body({ role: "check", inputs: { depth: "2" } }));
-    expect(s.runs[0]!.context).toMatchObject({ inputs: { depth: "2" } });
-    expect(s.runs[1]!.context).toMatchObject({ inputs: { depth: "2" } });
-  });
-
   it("lists a check's items without a prompt when none was written, and says when it printed none", async () => {
     const printed = setup(async () => ran({ stdout: JSON.stringify({ key: "a" }) }));
     const withItems = (await (await printed.post(printed.body({ role: "check" }))).json()) as TestScriptResult;
@@ -188,22 +186,6 @@ describe("POST /api/autopilot/custom/test-script", () => {
     const result = (await (await s.post(s.body({ role: "check", prompt: "x" }))).json()) as TestScriptResult;
     expect(result.items).toEqual({ problem: "It printed more than the board reads" });
     expect(result.truncated).toBe(true);
-  });
-
-  it("keeps the end of a long stderr, and shows no items for an action", async () => {
-    const stderr = `start${"e".repeat(60_000)}end`;
-    const s = setup(async () => ran({ stderr }));
-    const result = (await (await s.post(s.body())).json()) as TestScriptResult;
-    expect(result.stderr).toHaveLength(50_000);
-    expect(result.stderr.endsWith("end")).toBe(true);
-    expect(result.truncated).toBe(true);
-    expect(result.items).toBeNull();
-  });
-
-  it("is a 404 for an unknown task, running nothing", async () => {
-    const s = setup();
-    expect((await s.post(s.body({ taskId: "nope" }))).status).toBe(404);
-    expect(s.runs).toHaveLength(0);
   });
 
   it("answers with the error when the runner throws, and is free for the next test", async () => {

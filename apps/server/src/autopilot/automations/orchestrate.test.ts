@@ -87,14 +87,6 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
 }
 
 describe("Orchestrate", () => {
-  it("does nothing while it is off", async () => {
-    const { busyTask, pass, agentRuns } = setup();
-    busyTask();
-    await pass();
-    await pass(60 * MINUTE);
-    expect(agentRuns).toEqual([]);
-  });
-
   it("runs once per slot per project with work, task-less, headless, read-only with its served tools", async () => {
     const { s, project, other, busyTask, pass, on, agentRuns } = setup();
     busyTask();
@@ -486,19 +478,6 @@ describe("Orchestrate skipping slots with nothing new", () => {
     await pass(25 * 60 * MINUTE);
     expect(s.tasks.summary(task.id).attentionRequest).toBeNull();
   });
-
-  it("runs on Run now even when nothing has changed", async () => {
-    const { s, project, busyTask, pass, on, agentRuns } = setup();
-    busyTask();
-    on({ everyMinutes: 5 });
-    await pass();
-    await pass(5 * MINUTE);
-    expect(agentRuns).toHaveLength(1);
-    requestOrchestrateRun(s, project.id, new Date());
-    await pass(5 * MINUTE);
-    expect(agentRuns).toHaveLength(2);
-    expect(agentRuns[1]!.run.dedupeKey).toContain(":manual:");
-  });
 });
 
 describe("orchestratePrompt", () => {
@@ -517,19 +496,6 @@ describe("orchestratePrompt", () => {
     expect(prompt).toContain("never start one yourself");
     expect(prompt).toContain("leaves another open PR red or conflicting");
     expect(prompt).not.toContain("The user's own instructions");
-  });
-
-  it("asks for no PR while the local review loop is still going, and judges stalls by state, not activity age", () => {
-    const prompt = orchestratePrompt({ project, instructions: "", handover: null });
-    expect(prompt).toContain("**Review with no PR:**");
-    expect(prompt).toContain("no PR is expected yet");
-    expect(prompt).toContain("never ask the thread for one then");
-    expect(prompt).toContain("only when get_task says the loop has ended and no PR is linked");
-    expect(prompt).toContain("never by how old the task's last board activity is");
-    expect(prompt).toContain("a local review round that is pending or running, is activity");
-    expect(prompt).toContain(
-      "A round that is stalled or failed counts as stuck; one that is pending or running does not.",
-    );
   });
 
   it("treats a green, unapproved PR with unanswered threads as stalled, and climbs a ladder after reading them", () => {

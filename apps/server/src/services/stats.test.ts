@@ -469,11 +469,12 @@ describe("stats.weekly", () => {
     expect((await stats(4, beta.id)).breakdowns.sessions_by_harness!.items).toEqual([]);
   });
 
-  it("averages and takes the median of the time spent in each status, in the week the stay ended", async () => {
+  it("averages and takes the median of the time spent in each status, in the week the stay ended, the median not the mean", async () => {
     const { s, alpha, clock, task, finish, values } = setup();
     clock(at(12, 9));
     const a = task(alpha.id, "A");
     const b = task(alpha.id, "B");
+    const c = task(alpha.id, "C");
     clock(at(12, 10));
     s.tasks.move(a.id, { status: "in_progress" }, "agent");
     clock(at(12, 11));
@@ -482,36 +483,27 @@ describe("stats.weekly", () => {
     s.tasks.move(a.id, { status: "review" }, "agent");
     clock(at(12, 14));
     finish(a.id);
+    clock(at(12, 18));
+    s.tasks.move(c.id, { status: "in_progress" }, "agent");
 
-    // A waited one hour in Planned and B two; the stays ended in this week.
+    // A waited one hour in Planned, B two and C nine; the stays ended in this week.
     expect(await values("time_in_status.planned.average")).toEqual({
       unit: "ms",
-      values: [null, null, null, 1.5 * HOUR],
-      total: 1.5 * HOUR,
+      values: [null, null, null, 4 * HOUR],
+      total: 4 * HOUR,
       previousTotal: null,
     });
-    expect((await values("time_in_status.planned.median")).total).toBe(1.5 * HOUR);
+    expect((await values("time_in_status.planned.median")).total).toBe(2 * HOUR);
     expect((await values("time_in_status.in_progress.median")).total).toBe(3 * HOUR);
     expect((await values("time_in_status.review.average")).total).toBe(HOUR);
-    // B is still in progress and nothing has left Backlog: neither has a finished stay.
+    // B and C are still in progress and nothing has left Backlog: none has a finished stay.
     expect((await values("time_in_status.backlog.average")).total).toBeNull();
   });
 
-  it("uses the median, not the mean, for the median series", async () => {
+  it("counts the open tasks in each status as of every week's end and now, against where the previous period ended", async () => {
     const { s, alpha, clock, task, values } = setup();
-    clock(at(12, 9));
-    const ids = [task(alpha.id, "A"), task(alpha.id, "B"), task(alpha.id, "C")].map((t) => t.id);
-    // Stays of 1h, 2h and 9h in Planned.
-    for (const [i, hours] of [1, 2, 9].entries()) {
-      clock(at(12, 9 + hours));
-      s.tasks.move(ids[i]!, { status: "in_progress" }, "agent");
-    }
-    expect((await values("time_in_status.planned.median")).total).toBe(2 * HOUR);
-    expect((await values("time_in_status.planned.average")).total).toBe(4 * HOUR);
-  });
-
-  it("counts the open tasks in each status as of every week's end, and as of now for the current week", async () => {
-    const { s, alpha, clock, task, values } = setup();
+    clock(at(1, 9, 8)); // 2026-09-01, before the 4 weeks shown and inside the 4 before them
+    task(alpha.id, "Old");
     clock(at(5, 9));
     task(alpha.id, "A");
     const b = task(alpha.id, "B");
@@ -527,23 +519,15 @@ describe("stats.weekly", () => {
     task(alpha.id, "C");
     clock(at(14, 12));
 
-    // As of Sep 28, Oct 5 (nothing yet), Oct 12 (the archived one still open) and now (Wed Oct 14).
+    // As of Sep 28, Oct 5 (only the old one), Oct 12 (the archived one still open) and now (Wed Oct 14).
     expect(await values("open_tasks.planned")).toEqual({
       unit: "count",
-      values: [0, 0, 2, 2],
-      total: 2,
-      previousTotal: 0,
+      values: [1, 1, 3, 3],
+      total: 3,
+      previousTotal: 1,
     });
     expect(await values("open_tasks.in_progress")).toMatchObject({ values: [0, 0, 1, 1], total: 1 });
     expect((await values("open_tasks.review")).values).toEqual([0, 0, 0, 0]);
-  });
-
-  it("compares the open tasks with where the previous period ended", async () => {
-    const { clock, task, alpha, values } = setup();
-    clock(at(1, 9, 8)); // 2026-09-01, before the 4 weeks shown and inside the 4 before them
-    task(alpha.id, "Old");
-    clock(at(14, 12));
-    expect(await values("open_tasks.planned")).toMatchObject({ total: 1, previousTotal: 1 });
   });
 
   it("takes how long merged PRs were open, and Autopilot's rounds and attempts on them", async () => {
@@ -681,22 +665,8 @@ describe("stats.weekly", () => {
     expect((await values("open_tasks.planned")).total).toBe(1);
   });
 
-  it("limits everything to one project when asked, and rejects an unknown one", async () => {
+  it("limits everything to the projects asked for, in that order, and rejects an unknown one", async () => {
     const { s, alpha, beta, clock, task, finish, stats, values } = setup();
-    clock(at(12, 9));
-    const a = task(alpha.id, "In alpha");
-    task(beta.id, "In beta");
-    finish(a.id);
-
-    expect((await values("tasks_created")).total).toBe(2);
-    expect((await values("tasks_created", 4, alpha.id)).total).toBe(1);
-    expect((await values("tasks_completed", 4, beta.id)).total).toBe(0);
-    expect((await stats(4, alpha.id)).projects).toEqual([{ id: alpha.id, title: "Alpha" }]);
-    await expect(s.stats.weekly(4, ["nope"])).rejects.toThrow(/not found/i);
-  });
-
-  it("covers a subset of the projects, in the order asked for, and a 404 for any unknown one", async () => {
-    const { s, alpha, beta, clock, task, finish } = setup();
     const gamma = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
     clock(at(12, 9));
     const a = task(alpha.id, "In alpha");
@@ -705,6 +675,10 @@ describe("stats.weekly", () => {
     finish(a.id);
     finish(b.id);
 
+    expect((await values("tasks_created")).total).toBe(3);
+    expect((await values("tasks_created", 4, alpha.id)).total).toBe(1);
+    expect((await values("tasks_completed", 4, gamma.id)).total).toBe(0);
+    expect((await stats(4, alpha.id)).projects).toEqual([{ id: alpha.id, title: "Alpha" }]);
     const both = await s.stats.weekly(4, [beta.id, alpha.id]);
     expect(both.projects).toEqual([
       { id: beta.id, title: "Beta" },
@@ -713,7 +687,7 @@ describe("stats.weekly", () => {
     expect(both.series.tasks_created!.total).toBe(2);
     expect(both.series.tasks_completed!.total).toBe(2);
     expect(both.series["open_tasks.backlog"]!.total).toBe(0);
-    expect((await s.stats.weekly(4)).series.tasks_created!.total).toBe(3);
+    await expect(s.stats.weekly(4, ["nope"])).rejects.toThrow(/not found/i);
     await expect(s.stats.weekly(4, [alpha.id, "nope"])).rejects.toThrow(/not found/i);
   });
 });
@@ -1361,12 +1335,6 @@ describe("machines", () => {
     logins: null,
     lastSeenAt: null,
     createdAt: at(1).toISOString(),
-  });
-
-  it("has no rows when no machine is set up", async () => {
-    const { alpha, task, finish, stats } = setup();
-    finish(task(alpha.id, "Work").id);
-    expect((await stats()).machines).toEqual([]);
   });
 
   it("counts a task under the machine holding it when it finished, one handed back before under this board, and scopes by project", async () => {

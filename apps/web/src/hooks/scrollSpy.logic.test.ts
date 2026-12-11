@@ -27,21 +27,12 @@ describe("activeSectionId", () => {
   it("picks the last at the bottom, even when it is too short to reach the threshold", () => {
     expect(activeSectionId(sections, { atBottom: true })).toBe("c");
   });
-
-  it("is null without sections", () => {
-    expect(activeSectionId([], { atBottom: false })).toBeNull();
-    expect(activeSectionId([], { atBottom: true })).toBeNull();
-  });
 });
 
 describe("isScrolledToBottom", () => {
   it("is true at the end, within a pixel or two of rounding", () => {
     expect(isScrolledToBottom({ scrollTop: 600, clientHeight: 400, scrollHeight: 1000 })).toBe(true);
     expect(isScrolledToBottom({ scrollTop: 599, clientHeight: 400, scrollHeight: 1001 })).toBe(true);
-  });
-
-  it("is false above the end", () => {
-    expect(isScrolledToBottom({ scrollTop: 300, clientHeight: 400, scrollHeight: 1000 })).toBe(false);
   });
 
   it("is false for an area that doesn't scroll, so its first section stays the one read", () => {

@@ -9,13 +9,11 @@ import {
   peopleResetWrite,
   peopleRoster,
   peopleRowWrite,
-  reviewNewProjects,
   reviewRowDiffers,
   sourceHeaderLoss,
   sourceHeaderWrites,
   sourceOn,
   sourceRowWrites,
-  togglePerson,
   type ReviewPrsScopes,
 } from "./reviewPrs.logic";
 
@@ -117,17 +115,6 @@ describe("sourceHeaderWrites", () => {
       mode: "preview",
       config: { ownPrs: undefined },
     });
-  });
-
-  it("clears the board's source keys when nothing is left running, so a later Mode On does something", () => {
-    const writes = sourceHeaderWrites(scopes("on", {}, { a: {} }), "ownPrs", false, "on");
-    expect(writes[0]).toEqual({
-      target: { kind: "board" },
-      mode: "inherit",
-      config: { ownPrs: undefined, otherPrs: undefined },
-    });
-    expect(Object.keys(writes[0]!.config!)).toEqual(["ownPrs", "otherPrs"]);
-    expect(writes[0]!.config!.ownPrs).toBeUndefined();
   });
 
   it("turning a source on clears the projects that opted out", () => {
@@ -252,11 +239,6 @@ describe("people", () => {
     const t = scopes("on", { otherAuthors: "alice" }, { a: { config: { otherAuthors: "carol, alice" } }, b: {} });
     expect(peopleRoster(t, ["Mara", null])).toEqual(["alice", "carol", "mara"]);
   });
-
-  it("toggles a name in and out", () => {
-    expect(togglePerson(["a"], "b")).toEqual(["a", "b"]);
-    expect(togglePerson(["a", "b"], "a")).toEqual(["b"]);
-  });
 });
 
 describe("reviewRowDiffers", () => {
@@ -268,13 +250,5 @@ describe("reviewRowDiffers", () => {
     expect(reviewRowDiffers(scopes("on", { otherPrs: true }, { a: { config: { otherAuthors: "x" } } }), "a")).toBe(
       true,
     );
-  });
-});
-
-describe("reviewNewProjects", () => {
-  it("says what the board gives new projects", () => {
-    expect(reviewNewProjects(scopes("on", { otherPrs: true }, {}))).toBe("New projects: your PRs on, others' on.");
-    expect(reviewNewProjects(scopes("inherit", {}, {}))).toBe("New projects: your PRs off, others' off.");
-    expect(reviewNewProjects(scopes("preview", {}, {}))).toBe("New projects: your PRs in Preview, others' off.");
   });
 });

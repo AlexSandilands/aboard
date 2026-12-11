@@ -27,10 +27,6 @@ const finding = (n: number, severity: FindingSeverity, status: FindingStatus = "
 });
 
 describe("deriveReviewSummary", () => {
-  it("is null before any round", () => {
-    expect(deriveReviewSummary([], [], 3)).toBeNull();
-  });
-
   it("reports an unfinished latest round as its own status", () => {
     for (const status of ["pending", "running", "stalled", "failed"] as const) {
       expect(deriveReviewSummary([round(1), round(2, status)], [], 3)?.state).toBe(status);

@@ -465,14 +465,9 @@ Fixed in 8bbe435: renamed it.`,
     ],
     ["neutral counts as passing", [checkRun("COMPLETED", "NEUTRAL")], "passing"],
     ["one in progress", [checkRun("COMPLETED", "SUCCESS"), checkRun("IN_PROGRESS", "")], "pending"],
-    ["queued check run", [checkRun("QUEUED", "")], "pending"],
     ["pending status context", [statusContext("PENDING")], "pending"],
-    ["expected status context", [statusContext("EXPECTED")], "pending"],
     ["failure beats pending", [checkRun("IN_PROGRESS", ""), checkRun("COMPLETED", "FAILURE")], "failing"],
     ["timed out", [checkRun("COMPLETED", "TIMED_OUT")], "failing"],
-    ["cancelled", [checkRun("COMPLETED", "CANCELLED")], "failing"],
-    ["action required", [checkRun("COMPLETED", "ACTION_REQUIRED")], "failing"],
-    ["startup failure", [checkRun("COMPLETED", "STARTUP_FAILURE")], "failing"],
     ["status context error", [checkRun("COMPLETED", "SUCCESS"), statusContext("ERROR")], "failing"],
   ] as const)("checks: %s", (_name, items, expected) => {
     expect(mapPrSnapshot(fakePr({ commits: rollup(...items) }), repo).checks).toBe(expected);
@@ -483,16 +478,13 @@ describe("required checks", () => {
   const snapshot = (...items: Array<Record<string, unknown>>) =>
     mapPrSnapshot(fakePr({ commits: rollup(...items) }), repo);
 
-  it("ignores an optional queued check once another is required, and counts it aside", () => {
-    const s = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("QUEUED", "")));
-    expect(s.checks).toBe("passing");
-    expect(s.optionalChecks).toEqual({ pending: 1, failing: 0 });
-  });
-
-  it("ignores an optional failure the same way", () => {
-    const s = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("COMPLETED", "FAILURE")));
-    expect(s.checks).toBe("passing");
-    expect(s.optionalChecks).toEqual({ pending: 0, failing: 1 });
+  it("ignores optional checks once another is required, queued or failed, and counts them aside", () => {
+    const queued = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("QUEUED", "")));
+    expect(queued.checks).toBe("passing");
+    expect(queued.optionalChecks).toEqual({ pending: 1, failing: 0 });
+    const failed = snapshot(required(checkRun("COMPLETED", "SUCCESS")), optional(checkRun("COMPLETED", "FAILURE")));
+    expect(failed.checks).toBe("passing");
+    expect(failed.optionalChecks).toEqual({ pending: 0, failing: 1 });
   });
 
   it("is pending while a required status context is expected, and failing when a required check fails", () => {

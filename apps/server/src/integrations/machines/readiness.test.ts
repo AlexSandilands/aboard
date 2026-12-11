@@ -331,8 +331,9 @@ describe.runIf(process.platform !== "win32")("the runner's check that runs too l
     try {
       // A startup file that never finishes, as a hung one would.
       writeFileSync(join(dir, ".profile"), "sleep 30\n");
+      // Short limits: what is under test is that the check is given up on at its limit, not how long that is.
       const found = createReadinessDetector(
-        { enabledProviders: () => ["codex"] },
+        { enabledProviders: () => ["codex"], timeouts: { checkMs: 1_000, sudoMs: 1_000 } },
         { platform: "linux", shell: sh, env: { HOME: dir, USER: "riv", PATH: "/usr/bin:/bin" } },
       );
       const started = Date.now();

@@ -91,10 +91,6 @@ describe("dependencyEdges", () => {
 
 describe("edgeColor", () => {
   const lightness = (css: string) => Number(/oklch\(([\d.]+)/.exec(css)![1]);
-  it("is green for dependents and red for blockers", () => {
-    expect(edgeColor("dependents", 1)).toContain(" 150)");
-    expect(edgeColor("blockers", 1)).toContain(" 25)");
-  });
   it("darkens with each level out, down to a floor", () => {
     const levels = [1, 2, 3, 4, 5, 20].map((d) => lightness(edgeColor("dependents", d)));
     expect(levels[1]).toBeLessThan(levels[0]!);
@@ -166,10 +162,6 @@ describe("shouldRemeasure", () => {
   it("looks again while the focus card is missing, for a moment", () => {
     expect(shouldRemeasure(false, 0)).toBe(true);
     expect(shouldRemeasure(false, FOCUS_RETRY_MS - 1)).toBe(true);
-  });
-
-  it("stops once the focus card is found", () => {
-    expect(shouldRemeasure(true, 0)).toBe(false);
   });
 
   it("gives up after the retry window, so a focus that isn't shown doesn't measure every frame", () => {

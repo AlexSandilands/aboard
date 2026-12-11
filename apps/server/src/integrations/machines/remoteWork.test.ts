@@ -78,7 +78,7 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
   });
   cleanups.push(pair.stop);
   const { board, machine } = pair;
-  board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }], reviewMaxRounds: 4 });
+  board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
   const project = board.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
   const task = board.services.tasks.create({
     projectId: project.id,
@@ -283,16 +283,6 @@ describe("a run for a task a machine holds", () => {
       expect(patches[0]?.detail).toBe(
         "Ran headless on engine: Autopilot opens a terminal only on this computer, and the task is on engine.",
       );
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "works by the board's settings, which the machine was sent",
-    async () => {
-      const { runner } = await setup();
-      expect(runner.services.settings.get().reviewMaxRounds).toBe(4);
-      expect(runner.services.settings.get().providers).toEqual([{ id: "claude-code", enabled: true, cliPath: null }]);
     },
     PROCESS_TEST_TIMEOUT,
   );

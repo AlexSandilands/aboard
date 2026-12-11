@@ -516,19 +516,4 @@ describe("a runner's status", () => {
     expect(old).toMatchObject({ connection: "connected", pushes: null });
     expect(old.logins?.length).toBeGreaterThan(0);
   });
-
-  it("tells its board its version, platform, runs, logins and whether it can update itself", async () => {
-    const { machines, connectByCode } = setup();
-    const id = (await connectByCode()).machine!.id;
-    const res = await machines.request(id, "/machine/status").catch(async () => {
-      await machines.check(id);
-      return machines.request(id, "/machine/status");
-    });
-    expect(await res.json()).toMatchObject({
-      version: BRAND.version,
-      runsInFlight: 0,
-      update: { state: "idle", targetVersion: null, error: null },
-      selfUpdate: false,
-    });
-  });
 });

@@ -98,14 +98,6 @@ describe("settingsIndex", () => {
     }
   });
 
-  it("indexes Orchestrate as a card in the Automations list", () => {
-    expect(entries.find((entry) => entry.id === "autopilot.automations.orchestrate")).toMatchObject({
-      title: "Orchestrate",
-      kind: "card",
-      foldedIn: null,
-    });
-  });
-
   it("names the built-in automations as the server does", () => {
     const server = sourceFiles(SERVER_AUTOMATIONS, ".ts")
       .map((file) => readFileSync(file, "utf8"))

@@ -154,16 +154,11 @@ describe("reviews", () => {
     });
   });
 
-  it("refuses a second submission to the same round", () => {
+  it("refuses a second submission to a named round, and opens the next round for one that names none", () => {
     const { s, task } = setup();
     s.reviews.submit(task.id, { findings: [] }, "reviewer");
     expect(s.tasks.summary(task.id).review?.state).toBe("clean");
     expectCode(() => s.reviews.submit(task.id, { round: 1, findings: [] }, "reviewer"), "CONFLICT");
-  });
-
-  it("opens a round itself when a reviewer submits without one", () => {
-    const { s, task } = setup();
-    s.reviews.submit(task.id, { findings: [] }, "reviewer");
     const second = s.reviews.submit(task.id, { findings: [{ severity: "minor", title: "x" }] }, "reviewer");
     expect(second.round).toBe(2);
   });

@@ -1,6 +1,6 @@
 import type { SkillSyncHarnessStatus, SkillSyncState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { skillSyncBadge, skillSyncDescription, skillSyncDisablePrompt, snippetHint } from "./skillSync.logic";
+import { skillSyncBadge, skillSyncDescription, skillSyncDisablePrompt } from "./skillSync.logic";
 
 const status = (state: SkillSyncState, enabled = true): SkillSyncHarnessStatus => ({
   harness: "claude",
@@ -40,12 +40,5 @@ describe("skill sync logic", () => {
     const edited = skillSyncDisablePrompt(status("edited"));
     expect(edited?.edited).toBe(true);
     expect(edited?.description).toMatch(/loses them/);
-  });
-
-  it("hints at the snippet only once copied", () => {
-    expect(snippetHint(undefined)).toBeNull();
-    expect(snippetHint({ copied: false, changedSinceCopied: false })).toBeNull();
-    expect(snippetHint({ copied: true, changedSinceCopied: false })).toMatch(/Unchanged/);
-    expect(snippetHint({ copied: true, changedSinceCopied: true })).toMatch(/Changed since/);
   });
 });

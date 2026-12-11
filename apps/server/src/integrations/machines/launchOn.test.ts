@@ -97,17 +97,6 @@ describe("a session on a Backlog task set to run on a machine", () => {
     expect(after?.kind === "agent_session" && after.snapshot).toEqual({ status: "unknown", inApp: false });
   });
 
-  it("takes the task back when the session can't start once it is there, and says so", async () => {
-    const { board, backlog } = await setup("tmux=no\nchecked\n");
-    const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
-    expect(res.status).toBe(400);
-    const { error } = (await res.json()) as { error: { message: string } };
-    expect(error.message).toContain(`#${backlog.number} was taken back from engine.`);
-    expect(board.services.holds.get(backlog.id)).toBeNull();
-    const kinds = board.services.tasks.detail(backlog.id).events.map((e) => e.type);
-    expect(kinds).toEqual(expect.arrayContaining(["handed_over", "released"]));
-  });
-
   it("isn't handed over to a machine whose T3 Code can't start the thread", async () => {
     const { board, backlog } = await setup();
     const start: StartT3ThreadInput = {
@@ -166,12 +155,16 @@ describe("handing a Backlog task over at launch", () => {
     expect(board.services.holds.get(dependent.id)).toMatchObject({ machineId: machine.id });
   });
 
-  it("leaves what it blocks here when the session doesn't start and the task comes back", async () => {
+  it("takes the task back, and leaves what it blocks here, when the session can't start once it is there", async () => {
     const { board, backlog, dependent } = await withDependent("tmux=no\nchecked\n");
     const res = await board.request(`/api/tasks/${backlog.id}/sessions`, { method: "POST", json: planSession });
     expect(res.status).toBe(400);
+    const { error } = (await res.json()) as { error: { message: string } };
+    expect(error.message).toContain(`#${backlog.number} was taken back from engine.`);
     expect(board.services.holds.get(backlog.id)).toBeNull();
     expect(board.services.holds.get(dependent.id)).toBeNull();
+    const kinds = board.services.tasks.detail(backlog.id).events.map((e) => e.type);
+    expect(kinds).toEqual(expect.arrayContaining(["handed_over", "released"]));
   });
 
   it("refuses a second launch while one is handing the task over", async () => {

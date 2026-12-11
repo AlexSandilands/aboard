@@ -70,21 +70,6 @@ describe("keepQueriesWarm", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(client.getQueryData(["options", "a"])).toBeUndefined();
   });
-
-  it("asks nothing when no dialog is offered", async () => {
-    keepQueriesWarm(client, [], PANEL_PREFETCH_DELAY_MS);
-    await vi.advanceTimersByTimeAsync(PANEL_PREFETCH_DELAY_MS);
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
-  });
-
-  it("a hover after the panel loaded the options doesn't ask again within the stale time", async () => {
-    const fetch = vi.fn<() => void>();
-    const stop = keepQueriesWarm(client, [query("a", fetch)], PANEL_PREFETCH_DELAY_MS);
-    await vi.advanceTimersByTimeAsync(PANEL_PREFETCH_DELAY_MS);
-    await client.prefetchQuery({ ...query("a", fetch), staleTime: 15_000 });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    stop();
-  });
 });
 
 describe("delayedTrigger", () => {

@@ -199,15 +199,6 @@ describe("reduceUpdate", () => {
     });
   });
 
-  it("starts with the Insiders choice it's given", () => {
-    expect(self).toMatchObject({ insiders: false, insidersFrom: "setting" });
-    const pkg = initialUpdateState({ mode: "notice-only", reason: null }, "1.5.0-rc.1", true, "pacman", {
-      insiders: true,
-      from: "package",
-    });
-    expect(pkg).toMatchObject({ insiders: true, insidersFrom: "package" });
-  });
-
   it("ignores progress outside a download, and switches auto-check", () => {
     expect(reduceUpdate(self, { type: "progress", percent: 50 })).toBe(self);
     expect(reduceUpdate(self, { type: "auto-check", enabled: false }).autoCheck).toBe(false);

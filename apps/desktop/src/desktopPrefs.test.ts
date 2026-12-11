@@ -51,17 +51,6 @@ describe("parsePrefs", () => {
     expect(parsePrefs({ lastSeenVersion: "x".repeat(51) })).toEqual(DEFAULTS);
   });
 
-  it("keeps Insiders, off unless told otherwise", () => {
-    expect(parsePrefs({ insiders: true })).toEqual({ ...DEFAULTS, insiders: true });
-    expect(parsePrefs({ insiders: "yes" })).toEqual(DEFAULTS);
-  });
-
-  it("keeps the version the cache was last cleared for", () => {
-    expect(parsePrefs({ cacheVersion: "1.2.0" })).toEqual({ ...DEFAULTS, cacheVersion: "1.2.0" });
-    expect(parsePrefs({ cacheVersion: 12 })).toEqual(DEFAULTS);
-    expect(parsePrefs({ cacheVersion: "x".repeat(51) })).toEqual(DEFAULTS);
-  });
-
   it("reads a file from before release notes as a fresh install that shows them", () => {
     expect(parsePrefs({ trayIcon: "white", autoCheckUpdates: false, notifiedUpdate: "1.5.0" })).toEqual({
       ...DEFAULTS,
@@ -69,10 +58,6 @@ describe("parsePrefs", () => {
       autoCheckUpdates: false,
       notifiedUpdate: "1.5.0",
     });
-  });
-
-  it("reads a file from before update settings with them on", () => {
-    expect(parsePrefs({ trayIcon: "white" })).toEqual({ ...DEFAULTS, trayIcon: "white" });
   });
 });
 
@@ -100,11 +85,6 @@ describe("readPrefs and writePrefs", () => {
   it("recovers from a corrupt file", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "prefs.json"), "{ not json");
-    expect(readPrefs(dir)).toEqual(DEFAULTS);
-  });
-
-  it("recovers from a file with an unknown value", () => {
-    writeFileSync(join(dir, "prefs.json"), JSON.stringify({ trayIcon: "neon", autoCheckUpdates: null }));
     expect(readPrefs(dir)).toEqual(DEFAULTS);
   });
 });

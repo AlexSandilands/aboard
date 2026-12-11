@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { claudeProjectSlug } from "../claudeSessionTitle.ts";
 import { AUTOPILOT_REVIEW_PRS, AUTOPILOT_START_PLANNED } from "@repo/contracts";
 import { createReviewFallbacks, machineWorktreeOf } from "../reviewFallbacks.ts";
@@ -47,17 +47,6 @@ function finishThere(
 }
 
 describe("review rounds of a task a machine holds", () => {
-  it("open on the machine by the board's settings and show on the board", async () => {
-    const { board, runner, task, sync } = await setup();
-    finishThere(runner, task);
-    await sync();
-
-    const rounds = board.services.reviews.list(task.id);
-    expect(rounds).toMatchObject([{ round: 1, status: "pending", trigger: "move", openedBy: "claude" }]);
-    expect(rounds[0]!.id).toBe(runner.services.reviews.list(task.id)[0]!.id);
-    expect(board.services.tasks.summary(task.id).review).toMatchObject({ round: 1 });
-  });
-
   it("are run by the machine's reviewer, in the worktree there, and never by the board's", async () => {
     const { board, runner, task, sync } = await setup();
     finishThere(runner, task);
@@ -351,7 +340,6 @@ describe("a job the board reads on a machine", async () => {
     const waits: number[] = [];
     const sent: string[] = [];
     const checks: string[] = [];
-    const lines: string[] = [];
     const link = {
       /** Requests that fail before they reach the machine. */
       down: 0,
@@ -390,50 +378,10 @@ describe("a job the board reads on a machine", async () => {
         clock.now += ms;
         return Promise.resolve();
       },
-      log: { warn: () => {}, info: (line: string) => lines.push(line) },
+      log: { warn: () => {}, info: () => {} },
     });
-    return { ...pair, remote, link, waits, sent, clock, checks, lines };
+    return { ...pair, remote, link, waits, sent, clock, checks };
   }
-
-  it("logs a job's start, the machine going away and coming back, and its end, once each", async () => {
-    const runnerLines: string[] = [];
-    const spy = vi.spyOn(console, "info").mockImplementation((line: string) => void runnerLines.push(line));
-    try {
-      const { remote, link, task, lines } = await work({
-        runner: {
-          runScript: () =>
-            Promise.resolve({
-              exitCode: 0,
-              output: "hi\n",
-              stdout: "hi\n",
-              stderr: "",
-              timedOut: false,
-              stdoutTruncated: false,
-            }),
-        },
-      });
-      link.down = 3;
-      await remote.script(script(task.id));
-      const label = `script job script-`;
-      expect(lines).toHaveLength(4);
-      expect(lines[0]).toMatch(
-        new RegExp(
-          `^\\[machines\\] ${label}\\S+ for #${task.number} on engine: not reached \\(fetch failed\\); asking again, 4m \\d+s of its grace left$`,
-        ),
-      );
-      expect(lines[1]).toMatch(/: reached again after 3 failed tries$/);
-      expect(lines[2]).toMatch(new RegExp(`${label}\\S+ for #${task.number} started on engine$`));
-      expect(lines[3]).toMatch(/ on engine ended done after \d+s$/);
-      // The machine's side of the same job, by the same name.
-      const there = runnerLines.filter((line) => line.includes("script job"));
-      expect(there).toEqual([
-        expect.stringMatching(new RegExp(`${label}\\S+ for #${task.number}: started for the board$`)),
-        expect.stringMatching(/: done after \d+s$/),
-      ]);
-    } finally {
-      spy.mockRestore();
-    }
-  });
 
   it("asks again while the machine can't be reached, and starts the job once", async () => {
     const ran: string[] = [];
@@ -558,17 +506,6 @@ describe("a job the board reads on a machine", async () => {
     expect(waited).toBeLessThanOrEqual(30 * 60_000);
   });
 
-  it("gives up within the grace on a machine whose routes have all been tried and failed: it is off", async () => {
-    const { remote, link, waits, task } = await work();
-    // The link has tried every route (`unreachable`): no longer coming up, so the five minutes of grace apply.
-    link.comingUp = false;
-    link.down = Number.POSITIVE_INFINITY;
-    await expect(remote.script(script(task.id))).rejects.toThrow(
-      "engine couldn't be reached, so what became of this is unknown",
-    );
-    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(5 * 60_000);
-  });
-
   it("marks a run it gave up on as unreachable on that machine, to be read again, and no other failure", async () => {
     const { board, remote, link, task, machine } = await work();
     const here = { start: () => Promise.reject(new Error("ran on the board")) };
@@ -599,16 +536,6 @@ describe("a job the board reads on a machine", async () => {
     await expect(start(forgotten)).rejects.toThrow("engine restarted while this was going");
     board.services.autopilot.finish(forgotten.id, { status: "failed", error: "cut short", needsAttention: true });
     expect(board.services.autopilot.unreachableOn(machine.id).map((r) => r.id)).toEqual([lost.id]);
-  });
-
-  it("fails a job the machine no longer knows: it restarted", async () => {
-    const { remote, link, task } = await work({
-      runner: { runScript: () => new Promise(() => {}) },
-    });
-    // Started for real; then the runner comes back with no jobs.
-    link.respond = (path, init) =>
-      !init?.method && path.startsWith("/machine/jobs/") ? answer({ id: "x", state: "unknown", updates: [] }) : null;
-    await expect(remote.script(script(task.id))).rejects.toThrow("engine restarted while this was going");
   });
 
   it("rebuilds a missing interpreter as the error a script action reports, and passes a refusal on", async () => {

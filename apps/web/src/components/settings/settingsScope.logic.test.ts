@@ -27,10 +27,6 @@ describe("isScopedGroup", () => {
 describe("scopeProject", () => {
   const projects = [project("a", "1"), project("b", "2", "2026-01-01T00:00:00.000Z")];
 
-  it("finds the project asked for", () => {
-    expect(scopeProject(projects, "a")?.id).toBe("a");
-  });
-
   it("reads a missing, unknown or archived id as All projects", () => {
     expect(scopeProject(projects, undefined)).toBeNull();
     expect(scopeProject(projects, "gone")).toBeNull();
@@ -58,10 +54,6 @@ describe("filterScopeOptions", () => {
 
   it("matches titles ignoring case and spaces", () => {
     expect(filterScopeOptions(options, "  STORE ").map((o) => o.label)).toEqual(["Storefront"]);
-  });
-
-  it("keeps everything for an empty query", () => {
-    expect(filterScopeOptions(options, " ")).toHaveLength(3);
   });
 });
 

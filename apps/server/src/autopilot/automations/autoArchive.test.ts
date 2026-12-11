@@ -200,12 +200,19 @@ describe("auto-archive Done", () => {
       expect(tasks.map((t) => archived(t.id))).toEqual([true, true]);
     });
 
-    it("follows the epic's own setting: its own days, or off while the project is on", async () => {
+    it("follows the epic's own switch and days, on or off independently of its project", async () => {
       const h = setup();
       const { pass, archived, turnOn } = h;
-      const fast = epicOf(h, ["a"]);
-      const off = epicOf(h, ["b"]);
-      const slow = epicOf(h, ["c"]);
+      const alone = epicOf(h, ["a", "b"]);
+      const fast = epicOf(h, ["c"]);
+      const off = epicOf(h, ["d"]);
+      const slow = epicOf(h, ["e"]);
+      // The project is off, so only the epic switched on by itself goes, with its tasks.
+      scope(h, alone.epic.id, { mode: "on", config: { days: 3 } });
+      await pass(5);
+      expect([alone.epic.id, ...alone.tasks.map((t) => t.id)].map(archived)).toEqual([true, true, true]);
+      expect([fast, off, slow].map((e) => archived(e.epic.id))).toEqual([false, false, false]);
+
       turnOn();
       scope(h, fast.epic.id, { mode: "on", config: { days: 3 } });
       scope(h, off.epic.id, { mode: "off" });
@@ -213,45 +220,6 @@ describe("auto-archive Done", () => {
       await pass(20);
       expect([fast, off, slow].map((e) => archived(e.epic.id))).toEqual([true, false, false]);
     });
-
-    it("archives an epic that is on by itself while its project is off", async () => {
-      const h = setup();
-      const { pass, archived } = h;
-      const { epic, tasks } = epicOf(h);
-      scope(h, epic.id, { mode: "on", config: { days: 3 } });
-      await pass(5);
-      expect([epic.id, ...tasks.map((t) => t.id)].map(archived)).toEqual([true, true, true]);
-    });
-
-    it("only previews in dry-run", async () => {
-      const h = setup();
-      const { s, project, pass, archived, turnOn } = h;
-      const { epic, tasks } = epicOf(h);
-      s.autopilot.updateEngine({ dryRun: true });
-      turnOn();
-      await pass(15);
-      expect([epic.id, ...tasks.map((t) => t.id)].map(archived)).toEqual([false, false, false]);
-      expect(s.autopilot.runsForProject(project.id)).toMatchObject([
-        {
-          status: "skipped",
-          dryRun: true,
-          summary: `Would archive #${epic.number} with its 2 tasks after 14 days in Done`,
-        },
-      ]);
-    });
-  });
-
-  it("uses each project's own number of days", async () => {
-    const { s, done, pass, archived, turnOn } = setup();
-    const task = done();
-    turnOn({ days: 30 });
-    const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
-    const b = s.tasks.create({ projectId: other.id, title: "b", plan });
-    s.tasks.move(b.id, { status: "done" }, "agent");
-    s.autopilot.setScope("project", other.id, AUTOPILOT_AUTO_ARCHIVE, { mode: "on", config: { days: 3 } });
-    await pass(5);
-    expect(archived(task.id)).toBe(false);
-    expect(archived(b.id)).toBe(true);
   });
 
   it("waits for an open PR but not a merged or closed one", async () => {

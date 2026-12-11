@@ -71,8 +71,21 @@ commitlint checks every commit in the PR, not only its title.
 
 ### CI that the rules rely on
 
-- `.github/workflows/ci.yml` runs `pnpm check` and the desktop build on Ubuntu and Windows: the two `check (…)`
-  checks.
+- `.github/workflows/ci.yml` runs the same checks as `pnpm check`, plus the desktop build, split into jobs that run
+  in parallel:
+  - `static checks`: format, lint, typecheck, knip, doc links and `github:check`, once, on Ubuntu (none of them
+    depends on the OS).
+  - `test (<os>, packages)`: the contracts, desktop, web and scripts tests, then `pnpm desktop:build`.
+  - `test (<os>, server 1/4)` to `server 4/4`: the server suite, which is most of the time, in vitest shards
+    (`--shard`).
+  - `check (ubuntu-latest)` and `check (windows-latest)`: the required checks. Each is a small job on Ubuntu that
+    waits for the static checks and its OS's test jobs (`if: always()`) and passes only when all of them passed.
+    Splitting or resharding the work behind them doesn't rename a required check, so the ruleset doesn't change.
+
+  Both OSes share one test matrix and one list of steps through YAML anchors (`&test-steps`, `*test-steps`; GitHub
+  doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
+  Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. Steps run in bash on
+  both OSes.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is
   what lands on `main`. It's a workflow of its own so that editing a PR's title re-runs it (the `edited` event)
   without re-running CI.
@@ -156,7 +169,7 @@ back on. The same goes for deleting a release tag.
 | `.github/rulesets/main.json`         | The `main` ruleset                                                            |
 | `.github/rulesets/release-tags.json` | The release tags ruleset                                                      |
 | `scripts/github-setup.ts`            | Applies the rulesets and repo options; `--check` checks required check names |
-| `.github/workflows/ci.yml`           | The `check (…)` jobs                                                          |
+| `.github/workflows/ci.yml`           | Static checks, test shards, and the `check (…)` jobs that gate on them        |
 | `.github/workflows/commitlint.yml`   | The `commitlint` job: commits and PR title                                    |
 | `.github/dependabot.yml`             | Dependabot version updates                                                    |
 | `commitlint.config.js`               | Commit rules, and skipping Dependabot's commits                               |

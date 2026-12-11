@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { DISK_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { EXPORTED_SETTINGS, loadSettings } from "../settings.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { dumpFileJson, readDump, readDumpDir, writeDumpDir } from "./files.ts";
@@ -292,7 +293,7 @@ describe("dump", () => {
   });
 });
 
-describe("restore", () => {
+describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("round-trips a board through a folder into a new database", () => {
     const { s, db, a } = seed();
     const dir = tempDir();
@@ -706,7 +707,7 @@ describe("backup routes", () => {
   });
 });
 
-describe("restoreTask", () => {
+describe("restoreTask", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("round-trips the trash with a whole-board restore", () => {
     const { s, b } = seed();
     s.tasks.delete([b.id], {}, "user");
@@ -886,7 +887,7 @@ describe("diff", () => {
   });
 });
 
-describe("restoreBoardLive", () => {
+describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
   /** The seeded board in a database file, as the server has it open. */
   function fileBoard() {
     const { s, a, idea } = seed();

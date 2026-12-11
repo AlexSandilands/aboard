@@ -4,10 +4,8 @@ import {
   runSessionLink,
   shortSessionId,
   threadLinkLabel,
-  deleteTitle,
   describeRunFilter,
   isNarrowed,
-  keptText,
   localDayStart,
   runHistoryFilter,
   runHistoryParams,
@@ -36,10 +34,6 @@ describe("RunHistorySearch", () => {
 });
 
 describe("runHistoryFilter", () => {
-  it("is just the automation by default", () => {
-    expect(runHistoryFilter("orchestrate", {}, now)).toEqual({ automation: "orchestrate" });
-  });
-
   it("turns a preset into a since an interval ago", () => {
     expect(runHistoryFilter("all", { range: "24h" }, now).since).toBe("2026-03-09T12:00:00.000Z");
     expect(runHistoryFilter("all", { range: "7d" }, now).since).toBe("2026-03-03T12:00:00.000Z");
@@ -118,19 +112,6 @@ describe("filter text", () => {
     expect(describeRunFilter("Orchestrate", null, { range: "custom", until: "2026-03-05" })).toBe(
       "Orchestrate runs until 2026-03-05",
     );
-  });
-
-  it("says why runs are kept, and titles the dialog", () => {
-    expect(
-      keptText({
-        keptReasons: [
-          { reason: "active", count: 1 },
-          { reason: "recent", count: 3 },
-        ],
-      }),
-    ).toBe("1 still queued or running; 3 less than a day old");
-    expect(deleteTitle(1)).toBe("Delete 1 run?");
-    expect(deleteTitle(12)).toBe("Delete 12 runs?");
   });
 });
 

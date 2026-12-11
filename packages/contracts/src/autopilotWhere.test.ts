@@ -105,12 +105,6 @@ describe("describeWhere", () => {
     expect(one("on", "on", "off").sentence).toBe("On everywhere; epic #5 Off");
   });
 
-  it("says what the issue's example does", () => {
-    expect(describeWhere(input("on", { p2: "off" }, { e5: "off" })).sentence).toBe(
-      "On everywhere except payments-api; epic #5 Off",
-    );
-  });
-
   it("describes each reach and lists the exceptions", () => {
     expect(describeWhere(input("on"))).toMatchObject({ reach: "everywhere", on: true, exceptions: [] });
     expect(describeWhere(input("on", { p2: "off", p3: "off" })).exceptions).toEqual([

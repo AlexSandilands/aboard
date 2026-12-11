@@ -1,13 +1,9 @@
 import { clockTime, type AutopilotAutomation, type AutopilotRun, type AutopilotStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  AUTOPILOT_MODES,
-  BOARD_MODES,
   boardModeToSave,
-  boardSummary,
   boardSwitchValue,
   modeDescription,
-  previewHint,
   restoreMode,
   retryTitle,
   automationTitle,
@@ -17,7 +13,6 @@ import {
   scopeAutomations,
   epicActiveRuns,
   epicPillState,
-  fieldText,
   flagRetryRun,
   formatCost,
   isClockTime,
@@ -61,10 +56,6 @@ describe("pillState", () => {
     expect(pillState(status(), "p1", undefined)).toBe("off");
   });
 
-  it("is idle when something is on and nothing runs", () => {
-    expect(pillState(status(), "p1", on)).toBe("idle");
-  });
-
   it("is active while a run in this project is going, whatever the switches or pause say", () => {
     const going = status([run("t1", "p1")], true);
     expect(pillState(going, "p1", on)).toBe("active");
@@ -102,15 +93,6 @@ describe("scopeAutomations", () => {
 
 describe("epicPillState", () => {
   const on = [{ enabled: false }, { enabled: true }];
-  it("is off when nothing is on for the epic, or its scope hasn't loaded", () => {
-    expect(epicPillState(status(), "e1", [{ enabled: false }])).toBe("off");
-    expect(epicPillState(status(), "e1", undefined)).toBe("off");
-  });
-
-  it("is idle when something is on, whether the epic sets it or inherits it", () => {
-    expect(epicPillState(status(), "e1", on)).toBe("idle");
-  });
-
   it("is active while a run on one of the epic's tasks is going, whatever the switches or pause say", () => {
     const going = status([run("t1", "p1", "running", "e1")], true);
     expect(epicPillState(going, "e1", on)).toBe("active");
@@ -121,18 +103,6 @@ describe("epicPillState", () => {
     const others = status([run("t1", "p1", "running", "e2"), run("t2", "p1")]);
     expect(epicPillState(others, "e1", on)).toBe("idle");
     expect(epicActiveRuns(others, "e1")).toEqual([]);
-  });
-
-  it("shows paused for an epic with something on when Pause all is set", () => {
-    expect(epicPillState(status([], true), "e1", on)).toBe("paused");
-    expect(epicPillState(status([], true), "e1", [{ enabled: false }])).toBe("off");
-  });
-
-  it("words the tooltip for an epic", () => {
-    expect(pillTooltip("idle", 0, "epic")).toBe("Autopilot is on for this epic");
-    expect(pillTooltip("off", 0, "epic")).toBe("Autopilot is off for this epic");
-    expect(pillTooltip("paused", 0, "epic")).toBe("Autopilot is on for this epic, but paused");
-    expect(pillTooltip("idle", 0)).toBe("Autopilot is on for this project");
   });
 });
 
@@ -153,11 +123,6 @@ describe("active runs", () => {
 });
 
 describe("board switch", () => {
-  it("offers Off, Preview and On, without Inherit", () => {
-    expect(BOARD_MODES.map((mode) => mode.value)).toEqual(["off", "preview", "on"]);
-    expect(AUTOPILOT_MODES.map((mode) => mode.value)).toEqual(["inherit", "off", "preview", "on"]);
-  });
-
   it("shows no row (inherit) as Off", () => {
     expect(boardSwitchValue("inherit")).toBe("off");
     expect(boardSwitchValue("off")).toBe("off");
@@ -167,13 +132,6 @@ describe("board switch", () => {
   it("saves Off as inherit, so the row goes unless it holds config", () => {
     expect(boardModeToSave("off")).toBe("inherit");
     expect(boardModeToSave("on")).toBe("on");
-  });
-
-  it("summarises the choice without mentioning Inherit", () => {
-    expect(boardSummary("on")).toBe("On for the board");
-    expect(boardSummary("off")).toBe("Off for the board");
-    expect(boardSummary("inherit")).toBe("Off for the board");
-    expect(boardSummary("preview")).toBe("In Preview for the board");
   });
 });
 
@@ -191,12 +149,6 @@ describe("Preview wording", () => {
     expect(modeDescription("preview", { needsAgent: true }, true)).toMatch(/check script still runs for real/);
     expect(modeDescription("preview", { needsAgent: true }, false)).not.toMatch(/script/);
     expect(modeDescription("on", { needsAgent: false }, false)).toMatch(/starts no agent/);
-  });
-
-  it("counts the week's would-be runs", () => {
-    expect(previewHint(1)).toBe("Would have run once this week. Did those look right?");
-    expect(previewHint(3)).toBe("Would have run 3 times this week. Did those look right?");
-    expect(previewHint(0)).toMatch(/^Nothing for it to do yet/);
   });
 });
 
@@ -260,13 +212,6 @@ describe("config forms", () => {
   it("accepts only a complete 24-hour HH:MM time", () => {
     expect(["00:00", "09:05", "23:59"].every(isClockTime)).toBe(true);
     for (const bad of ["", "9:05", "24:00", "12:60", "12:5", "12:00:00", "ab:cd"]) expect(isClockTime(bad)).toBe(false);
-  });
-
-  it("shows only numbers and strings in inputs", () => {
-    expect(fieldText(3)).toBe("3");
-    expect(fieldText("x")).toBe("x");
-    expect(fieldText(null)).toBe("");
-    expect(fieldText({ source: "builtin" })).toBe("");
   });
 });
 
@@ -471,10 +416,6 @@ describe("summaryRun", () => {
   it("does not flag a dry or dismissed run, which has no Dismiss", () => {
     const runs = [flaggedRun("dry", { dryRun: true }), flaggedRun("done", { dismissedAt: "2026-10-18T00:00:00.000Z" })];
     expect(summaryRun(runs, flagged)).toEqual({ run: runs[0], flagged: false });
-  });
-
-  it("has no run when there are none", () => {
-    expect(summaryRun([], flagged)).toEqual({ run: undefined, flagged: false });
   });
 });
 

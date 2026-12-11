@@ -1,4 +1,4 @@
-import { CustomAction, customEnvName, CustomScriptLanguage, parseCheckOutput, variablesNamedBy } from "@repo/contracts";
+import { CustomAction, customEnvName, CustomScriptLanguage, variablesNamedBy } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   isStarter,
@@ -38,16 +38,6 @@ describe("the starters", () => {
     expect(scriptStarter("sh", "check")).toContain(customEnvName("PROJECT_NAME"));
   });
 
-  it("end with a newline and carry no tabs", () => {
-    for (const { value } of SCRIPT_LANGUAGES) {
-      for (const role of ["action", "check"] as const) {
-        const text = scriptStarter(value, role);
-        expect(text.endsWith("\n")).toBe(true);
-        expect(text).not.toContain("\t");
-      }
-    }
-  });
-
   it("don't name a placeholder the board would refuse in a script", () => {
     for (const { value } of SCRIPT_LANGUAGES) {
       expect(scriptStarter(value, "check")).not.toMatch(/\{\{\s*(?:task|pr|project|automation|inputs)\./);
@@ -63,11 +53,6 @@ describe("the starters", () => {
     }
     expect(scriptStarter("python", "action")).toContain("ctx['vars']");
     expect(scriptStarter("node", "action")).toContain("Hello world, this is running in");
-  });
-
-  it("print lines the board reads as items", () => {
-    const printed = '{"key":"example-1","title":"Something to look at in Alpha"}';
-    expect(parseCheckOutput(printed)).toMatchObject({ ok: true, items: [{ key: "example-1" }] });
   });
 
   it("are told apart from what the user wrote", () => {

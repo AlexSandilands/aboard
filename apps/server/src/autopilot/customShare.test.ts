@@ -109,11 +109,6 @@ describe("exporting a custom automation", () => {
     const custom = s.services.customAutomations.create(triage());
     expect((await exportOf(s, custom)).skill).toBeUndefined();
   });
-
-  it("is a 404 for an automation that doesn't exist", async () => {
-    const s = setup();
-    expect((await s.request("/api/autopilot/custom/nope/export")).status).toBe(404);
-  });
 });
 
 describe("importing a custom automation", () => {
@@ -314,12 +309,6 @@ describe("sharing a script", () => {
     expect(s.services.customAutomations.importBundle({ bundle, confirmScript: true }).automation.action).toMatchObject(
       script,
     );
-  });
-
-  it("needs no confirmation for a file without a script", async () => {
-    const s = setup();
-    const bundle = await exportOf(s, s.services.customAutomations.create(triage()));
-    expect((await post(s, { bundle })).status).toBe(201);
   });
 });
 

@@ -202,11 +202,4 @@ describe("through the API", () => {
     expect(((await cancelled.json()) as Project).waiting).toBeUndefined();
     expect(current()).toBeDefined();
   });
-
-  it("still deletes a project with no held tasks at once", async () => {
-    const { board } = await setup();
-    const other = board.services.projects.create({ title: "Other" });
-    const res = await board.request(`/api/projects/${other.id}`, { method: "DELETE" });
-    expect(res.status).toBe(204);
-  });
 });

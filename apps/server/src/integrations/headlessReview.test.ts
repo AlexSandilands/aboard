@@ -27,17 +27,13 @@ describe("headless review", () => {
     expect(JSON.parse(args[args.indexOf("--json-schema") + 1]!)).toMatchObject({ required: ["summary", "findings"] });
   });
 
-  it("runs the chosen model, or the CLI's default when there is none", () => {
-    const args = headlessArgs(1.5, "sonnet");
-    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
-    expect(headlessArgs(1.5, null)).not.toContain("--model");
-    expect(headlessArgs(1.5)).not.toContain("--model");
-  });
-
-  it("passes the chosen effort, and none otherwise", () => {
+  it("passes the chosen model and effort, and neither otherwise", () => {
     const args = headlessArgs(1.5, "sonnet", "high");
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
     expect(headlessArgs(1.5, "sonnet")).not.toContain("--effort");
+    expect(headlessArgs(1.5, null)).not.toContain("--model");
+    expect(headlessArgs(1.5)).not.toContain("--model");
     expect(headlessArgs(1.5, null, null)).not.toContain("--effort");
   });
 

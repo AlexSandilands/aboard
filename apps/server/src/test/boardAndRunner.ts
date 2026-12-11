@@ -132,6 +132,9 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   const stop = () => {
     board.integrations.machines.stop();
     board.integrations.machineSync.stop();
+    // The fake fetch can't abort the runner's side of a held read of the log, which would wait out its 8 seconds while
+    // the next test files run in this worker (as a tracked job: loopMonitor.test.ts).
+    runner.integrations.runnerHost.bridge.wake();
   };
   return { board, runner, machine, net, clock, cloned, sync, link, stop, setUpFor };
 }

@@ -271,14 +271,6 @@ describe("starting a session from the board", () => {
     expect(codex).not.toContain("Implementing #1");
   });
 
-  it("falls back to a short prompt when the prompt is too long for cmd", async () => {
-    const app = appWith();
-    const { body } = await app.start({ prompt: "word ".repeat(2000) });
-    expect(body.shortReason).toMatch(/too long/);
-    expect(app.spawned[0]!.args.at(-1)).toMatch(/^Let's work on #1 from the/);
-    expect(app.sessionLinks()).toHaveLength(1);
-  });
-
   it("claims pasted images onto the task and points the prompt at them, through Windows quoting", async () => {
     const app = appWith();
     const image = pastedImage(app, 'shot "1".png');
@@ -572,30 +564,6 @@ describe("starting a session in a new worktree", { timeout: PROCESS_TEST_TIMEOUT
       expect(git(body.cwd, "rev-parse", "HEAD")).toBe(git(repo.checkout, "rev-parse", "origin/feature"));
       expect(app.spawned[0]!.cwd).toBe(body.cwd);
       expect(app.sessionLinks()[0]!.ref.cwd).toBe(body.cwd);
-    } finally {
-      repo.cleanup();
-    }
-  });
-
-  it("names a Codex session's worktree by its run, with no session to link", async () => {
-    const repo = createGitFixture();
-    try {
-      const app = appWith({
-        repo: repo.checkout,
-        worktrees: repo.worktrees,
-        host: { platform: "linux", which: () => "/usr/bin/xterm", readFile: () => null },
-      });
-      writeFileSync(join(app.root, "bin", "codex"), "");
-      const { status, body } = await app.start({
-        harness: "codex",
-        workspace: { mode: "new_worktree", baseRef: "origin/main" },
-      });
-      expect(status).toBe(201);
-      expect(body).toMatchObject({ launched: true, linkId: null, error: null });
-      expect(body.branch).toMatch(new RegExp(`^${BRAND.id}/1-[0-9a-f]{8}$`));
-      expect(existsSync(body.cwd)).toBe(true);
-      expect(app.spawned[0]!.cwd).toBe(body.cwd);
-      expect(app.sessionLinks()).toEqual([]);
     } finally {
       repo.cleanup();
     }

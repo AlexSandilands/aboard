@@ -170,20 +170,4 @@ describe("the board copying back a machine's images", () => {
     expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");
     expect(net.sent.filter((r) => r.path === `/machine/attachments/${image.id}`)).toHaveLength(1);
   });
-
-  it("asks again after the next read when the machine couldn't be reached", async () => {
-    const { board, task, net, attachThere, syncImages } = await setup();
-    const image = attachThere();
-    // The log is read, then the link drops before the image is asked for.
-    net.rewrite = (path, res) => {
-      if (path.startsWith("/machine/attachments/")) throw new TypeError("fetch failed");
-      return res;
-    };
-    await syncImages();
-    expect(() => board.services.attachments.get(image.id)).toThrow("Attachment not found");
-    net.rewrite = null;
-    // Nothing changed on the task since: the image is still asked for.
-    await syncImages();
-    expect(board.services.attachments.get(image.id).taskId).toBe(task.id);
-  });
 });

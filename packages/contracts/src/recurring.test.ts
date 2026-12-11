@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CreateRecurringRuleInput,
   RecurringSchedule,
-  describeSchedule,
   latestDue,
   localStamp,
   nextDue,
@@ -168,22 +167,6 @@ describe("validation", () => {
     expect(CreateRecurringRuleInput.safeParse({ name: "Audit", schedule: mondays }).success).toBe(false);
     expect(CreateRecurringRuleInput.safeParse({ name: "Audit", templateId: "t", schedule: mondays }).success).toBe(
       true,
-    );
-  });
-});
-
-describe("describeSchedule", () => {
-  it("reads naturally", () => {
-    expect(describeSchedule(mondays)).toBe("Mondays at 09:00");
-    expect(describeSchedule({ kind: "weekly", days: [1, 3, 5], time: "08:15" })).toBe(
-      "Mondays, Wednesdays and Fridays at 08:15",
-    );
-    expect(describeSchedule({ kind: "weekly", days: [0, 1, 2, 3, 4, 5, 6], time: "08:15" })).toBe("Every day at 08:15");
-    expect(describeSchedule({ kind: "every", everyDays: 14, startDate: "2026-10-01", time: "06:00" })).toBe(
-      "Every 14 days at 06:00",
-    );
-    expect(describeSchedule({ kind: "every", everyDays: 1, startDate: "2026-10-01", time: "06:00" })).toBe(
-      "Every day at 06:00",
     );
   });
 });

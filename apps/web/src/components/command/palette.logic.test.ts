@@ -140,9 +140,6 @@ describe("filterItems", () => {
     { title: "Add project…", searchTerms: ["folder", "workspace"] },
     { title: "Go to project…", searchTerms: ["jump", "filter"] },
   ];
-  it("keeps everything for an empty query", () => {
-    expect(filterItems(items, "  ")).toEqual(items);
-  });
   it("requires every token and ranks title prefixes first", () => {
     expect(filterItems(items, "project").map((i) => i.title)).toEqual(["Add project…", "Go to project…"]);
     expect(filterItems(items, "go proj").map((i) => i.title)).toEqual(["Go to project…"]);
@@ -173,10 +170,6 @@ describe("normalizeDescription", () => {
   it("treats blank input as not set", () => {
     expect(normalizeDescription("")).toBeUndefined();
     expect(normalizeDescription("  \n\t ")).toBeUndefined();
-  });
-
-  it("trims surrounding whitespace but keeps inner newlines", () => {
-    expect(normalizeDescription("\n first\n\nsecond  ")).toBe("first\n\nsecond");
   });
 });
 

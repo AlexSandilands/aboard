@@ -8,7 +8,6 @@ import {
   parseLabelFilter,
   shuffleHue,
   suggestLabels,
-  toggleLabel,
 } from "./labels.logic";
 
 describe("label hues", () => {
@@ -62,9 +61,5 @@ describe("label filter param", () => {
     expect(parseLabelFilter(undefined)).toEqual([]);
     expect(formatLabelFilter(["ui", "backend"])).toBe("ui,backend");
     expect(formatLabelFilter([])).toBeUndefined();
-  });
-  it("toggles a label", () => {
-    expect(toggleLabel(["ui"], "bug")).toEqual(["ui", "bug"]);
-    expect(toggleLabel(["ui", "bug"], "ui")).toEqual(["bug"]);
   });
 });

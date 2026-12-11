@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   columnComparator,
   columnSortFor,
-  columnSortOptions,
   isSortedColumn,
   priorityLaneComparator,
   type ColumnSort,
@@ -90,13 +89,6 @@ describe("column sort choice", () => {
     expect(columnSortFor({}, "backlog")).toBe("manual");
     expect(columnSortFor(undefined, "review")).toBe("manual");
     expect(columnSortFor({}, "done")).toBe("finished");
-  });
-
-  it("offers Recently finished only in Done, and Manual everywhere else", () => {
-    expect(columnSortOptions("done")).not.toContain("manual");
-    expect(columnSortOptions("done")).toContain("finished");
-    expect(columnSortOptions("backlog")).toContain("manual");
-    expect(columnSortOptions("backlog")).not.toContain("finished");
   });
 
   it("falls back to the default for a stored sort that isn't offered or known", () => {

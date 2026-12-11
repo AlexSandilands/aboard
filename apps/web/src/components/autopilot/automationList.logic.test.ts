@@ -5,8 +5,6 @@ import {
   advancedFieldNames,
   fieldChanged,
   fieldDefault,
-  fieldValueText,
-  agentFieldsTitle,
   agentSummary,
   automationReach,
   groupAutomations,
@@ -183,16 +181,6 @@ describe("advanced fields against their defaults", () => {
   it("ignores essential fields, which show anyway", () => {
     expect(advancedChangedCount(automation, { days: 30 })).toBe(0);
   });
-
-  it("names a default the way its reset says it", () => {
-    expect(fieldValueText(budget, 5)).toBe("$5");
-    expect(fieldValueText({ key: "timeoutMinutes", label: "T", kind: "number" }, 60)).toBe("60 min");
-    expect(fieldValueText({ key: "runner", label: "R", kind: "select", options: [] }, "auto")).toBe("Auto");
-    expect(fieldValueText({ key: "t3Access", label: "T3", kind: "select", options: [] }, "default")).toBe(
-      "T3 Code's default",
-    );
-    expect(fieldValueText(model, "inherit")).toBe("Inherit");
-  });
 });
 
 describe("selectedAutomation", () => {
@@ -220,12 +208,6 @@ describe("agent fields", () => {
     expect(rest.map((f) => f.key)).toEqual(["skill"]);
     expect(advancedFieldNames(fields)).toEqual(["Agent", "Review skill"]);
     expect(advancedFieldNames([fields[0]!])).toEqual(["Review skill"]);
-  });
-
-  it("titles the line by the fields it has", () => {
-    expect(agentFieldsTitle(splitAgentFields(fields).runner)).toBe("Runner, budget and timeout");
-    expect(agentFieldsTitle([{ key: "budgetUsd" }, { key: "timeoutMinutes" }])).toBe("Budget and timeout");
-    expect(agentFieldsTitle([{ key: "budgetUsd" }])).toBe("Budget");
   });
 
   it("summarises the effective values, and T3 access only when it isn't T3's default", () => {

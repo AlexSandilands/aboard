@@ -140,10 +140,6 @@ export const boardSwitchValue = (mode: AutopilotMode): AutopilotMode => (mode ==
  */
 export const boardModeToSave = (mode: AutopilotMode): AutopilotMode => (mode === "off" ? "inherit" : mode);
 
-/** What the board switch's row says about the choice. */
-export const boardSummary = (mode: AutopilotMode): string =>
-  mode === "on" ? "On for the board" : mode === "preview" ? "In Preview for the board" : "Off for the board";
-
 // ── Config forms ─────────────────────────────────────────────────────────
 
 /**

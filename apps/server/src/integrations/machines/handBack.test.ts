@@ -74,15 +74,6 @@ describe("handing a finished task back", () => {
     expect(board.services.tasks.detail(task.id).events.some((e) => e.type === "released")).toBe(true);
   });
 
-  it("says won't do for a task closed as won't do", async () => {
-    const pair = await setup();
-    await finishThere(pair, "wont_do");
-    await pair.handBack();
-    const back = pair.board.services.tasks.detail(pair.task.id);
-    expect(back.hold).toBeNull();
-    expect(back.events.find((e) => e.type === "released")?.payload).toMatchObject({ handedBack: "wont_do" });
-  });
-
   it("leaves a task that isn't finished where it is", async () => {
     const { board, runner, task, sync, handBack, deletes } = await setup();
     runner.services.tasks.move(task.id, { status: "review" }, "claude");

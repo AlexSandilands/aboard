@@ -6,6 +6,7 @@ import { CLONE_PROJECT_OPERATION, machineProjectT3Path } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
+import { PROCESS_WAIT } from "../../test/timeouts.ts";
 import { fakeSocket, success } from "../../test/fakeT3Socket.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
@@ -140,15 +141,6 @@ describe("a project's folder on a machine", () => {
     expect(runner.services.projects.list().filter((p) => p.title === "App")).toHaveLength(1);
   });
 
-  it("reports a chosen folder that is gone as missing", async () => {
-    const { board, machine, project, projects } = await setup();
-    const gone = repo(join(home, "Projects", "gone"), "https://github.com/acme/app.git");
-    await projects.set(machine.id, project.id, "~/Projects/gone");
-    rmSync(gone, { recursive: true, force: true });
-    await board.integrations.machines.refresh(machine.id);
-    expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "missing", path: "~/Projects/gone" });
-  });
-
   it("clones into the folder the user names over the URL they chose, then sets it up", async () => {
     const { board, machine, project, projects } = await setup();
     const view = await projects.view(machine.id);
@@ -166,7 +158,7 @@ describe("a project's folder on a machine", () => {
           path: "~/fresh/app",
           clone: null,
         }),
-      { timeout: 15_000, interval: 100 },
+      PROCESS_WAIT,
     );
     expect(board.events.some((e) => e.type === "machines.changed")).toBe(true);
   });
@@ -176,11 +168,14 @@ describe("a project's folder on a machine", () => {
     // The status read after the clone fails (it never throws): the report from before stays.
     const refresh = vi.spyOn(board.integrations.machines, "refresh").mockResolvedValue();
     projects.clone(machine.id, project.id, { path: "~/finishing/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]).toMatchObject({
-        state: "not-set-up",
-        clone: { state: "running", progress: "Finishing…" },
-      }),
+    // The same real clone as above (CI 552 gave up on it at its default second).
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]).toMatchObject({
+          state: "not-set-up",
+          clone: { state: "running", progress: "Finishing…" },
+        }),
+      PROCESS_WAIT,
     );
     // Not a clone still going: another can be started, and dismissing it just forgets it.
     projects.dismissClone(machine.id, project.id);

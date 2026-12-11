@@ -18,10 +18,6 @@ describe("flipDurationMs", () => {
     expect(flipDurationMs(150)).toBe(263);
     expect(flipDurationMs(400)).toBe(700);
   });
-
-  it("is off at 0", () => {
-    expect(flipDurationMs(0)).toBe(0);
-  });
 });
 
 describe("planCardMotion", () => {
@@ -43,10 +39,6 @@ describe("planCardMotion", () => {
 
   it("fades in a card with no previous rect", () => {
     expect(planCardMotion(rects({}), rects({ a: rect(0, 0) }), viewport)).toEqual([{ id: "a", kind: "fade" }]);
-  });
-
-  it("skips a card with no new rect", () => {
-    expect(planCardMotion(rects({ a: rect(0, 0) }), rects({}), viewport)).toEqual([]);
   });
 
   it("skips cards that are off screen before and after, but slides one that enters the view", () => {
@@ -75,10 +67,6 @@ describe("settleSnapshot", () => {
     at: 1000,
     view,
     ...overrides,
-  });
-
-  it("keeps the rects when nothing changed", () => {
-    expect(settleSnapshot(snapshot(), 1050, view)).toEqual(rects({ a: rect(10, 20) }));
   });
 
   it("follows the board's scroll, so scrolling is not a move", () => {

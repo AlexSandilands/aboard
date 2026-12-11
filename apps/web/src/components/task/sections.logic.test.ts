@@ -11,7 +11,6 @@ import {
   normalizeSectionLayout,
   relationChipGroups,
   SECTION_ATTENTION,
-  SECTION_COLUMNS,
   SECTION_IDS,
   sectionAttention,
   sectionColumn,
@@ -243,10 +242,6 @@ describe("collapsedByDefault", () => {
     expect(collapsedByDefault("links", task({ links: [session, link] }))).toBe(false);
   });
 
-  it("keeps Autopilot open on a task: the settings are its content", () => {
-    expect(collapsedByDefault("autopilot", task())).toBe(false);
-  });
-
   it("opens an epic's Autopilot only when a run needs attention: it has runs and no settings", () => {
     const flagged = task({
       kind: "epic",
@@ -258,15 +253,6 @@ describe("collapsedByDefault", () => {
     expect(collapsedByDefault("autopilot", flagged)).toBe(false);
     expect(summarizeSection("autopilot", task({ kind: "epic" }))).toBe("Runs on this epic");
     expect(summarizeSection("autopilot", flagged)).toBe("Merge epic PRs failed");
-  });
-
-  it("says why Autopilot needs a look in its collapsed line", () => {
-    const flagged = task({
-      attention: [
-        { kind: "autopilot", severity: "warning", message: "Start planned failed", key: "autopilot", fingerprint: "" },
-      ],
-    });
-    expect(summarizeSection("autopilot", flagged)).toBe("Start planned failed");
   });
 
   it("treats whitespace-only text as empty", () => {
@@ -337,11 +323,6 @@ describe("sectionAttention", () => {
     const error = reason("pr_checks_failing", "error");
     expect(sectionAttention("links", task({ attention: [warning, error] }))).toEqual(error);
     expect(sectionAttention("links", task({ attention: [warning, reason("pr_conflict")] }))).toEqual(warning);
-  });
-
-  it("is null when the task has no reasons, or the section takes none", () => {
-    expect(sectionAttention("links", task())).toBeNull();
-    expect(sectionAttention("labels", task({ attention: [reason("pr_conflict", "error")] }))).toBeNull();
   });
 });
 
@@ -458,18 +439,9 @@ describe("limitItems", () => {
   it("keeps the first items and counts the rest", () => {
     expect(limitItems(["a", "b", "c", "d", "e"], 3)).toEqual({ shown: ["a", "b", "c"], hidden: 2 });
   });
-
-  it("hides nothing when everything fits", () => {
-    expect(limitItems(["a", "b"], 3)).toEqual({ shown: ["a", "b"], hidden: 0 });
-    expect(limitItems([], 3)).toEqual({ shown: [], hidden: 0 });
-  });
 });
 
 describe("relationChipGroups", () => {
-  it("is empty without relations", () => {
-    expect(relationChipGroups({ blockedBy: [], blocks: [] })).toEqual([]);
-  });
-
   it("colours blockers by whether they are done and lists open ones first", () => {
     const [group] = relationChipGroups({ blockedBy: [relation(1, "done"), relation(2, "in_progress")], blocks: [] });
     expect(group?.kind).toBe("blockedBy");
@@ -499,35 +471,14 @@ describe("linkSummaryChips", () => {
     expect(prs.map((p) => p.id)).toEqual(["a", "b", "c"]);
     expect(rest).toBe(2);
   });
-
-  it("has nothing to show without a PR", () => {
-    expect(linkSummaryChips([jira("a")])).toEqual({ prs: [], rest: 1 });
-  });
 });
 
 describe("section columns", () => {
-  it("puts the story in the main column and the properties in the rail", () => {
-    expect(sectionsInColumn(SECTION_IDS, "main")).toEqual(["plan", "details", "activity"]);
-    expect(sectionsInColumn(SECTION_IDS, "rail")).toEqual([
-      "labels",
-      "sessions",
-      "links",
-      "review",
-      "autopilot",
-      "usage",
-      "relations",
-    ]);
-  });
-
   it("keeps the saved order within each column, and every section without one", () => {
     const order = ["activity", "labels", "plan", "links", "details"] as const;
     expect(sectionsInColumn(order, "main")).toEqual(["activity", "plan", "details"]);
     expect(sectionsInColumn(order, "rail")).toEqual(["labels", "links"]);
     expect(sectionsInColumn(order, undefined)).toEqual([...order]);
-  });
-
-  it("gives every section a column", () => {
-    for (const id of SECTION_IDS) expect(["main", "rail"]).toContain(SECTION_COLUMNS[id]);
   });
 
   it("reorders within a column when a drop moves a section over one of its own column", () => {

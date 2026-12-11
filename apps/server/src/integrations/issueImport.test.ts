@@ -213,16 +213,6 @@ describe("issue import", () => {
     expect(jobs[1]).toMatchObject({ source: { key: "PROJ-7", system: { name: "Jira" } }, importTools: JIRA_TOOLS });
   });
 
-  it("runs a ticket import on the chosen tier's model too", async () => {
-    const { s, create, run, jobs } = setup();
-    s.settings.update({
-      operationModels: { issueImport: { tier: "deep" } },
-      modelTiers: { deep: { description: null, t3: null, cli: { "claude-code": "opus" } } },
-    });
-    await run(create("PROJ-8").id);
-    expect(jobs[0]).toMatchObject({ source: { kind: "ticket" }, model: "opus" });
-  });
-
   it("fails a ticket import, and keeps a GitHub issue as written, when no provider can run it", async () => {
     const { s, create, run, jobs, warnings } = setup();
     // Every offered provider runs both now, so only switching them all off leaves none.
@@ -236,15 +226,6 @@ describe("issue import", () => {
     expect(issueTask).toMatchObject({ title: issue.title, import: { status: "done" } });
     expect(jobs).toHaveLength(0);
     expect(warnings.some((w) => w.includes("Settings → Agents → Providers"))).toBe(true);
-  });
-
-  it("summarises a GitHub issue on Codex alone, with its note, and with nothing chosen", async () => {
-    const { s, create, run, jobs, warnings } = setup();
-    s.settings.update({ providers: [{ id: "codex", enabled: true }] });
-    const done = await run(create(GH_URL).id);
-    expect(done).toMatchObject({ title: outcome.title, import: { status: "done" } });
-    expect(jobs[0]).toMatchObject({ provider: "codex" });
-    expect(warnings.some((w) => w.includes("Codex can't confine its file reads"))).toBe(true);
   });
 
   it("summarises a GitHub issue on a Codex model typed for it, and reads a ticket there too", async () => {

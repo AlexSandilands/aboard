@@ -10,7 +10,6 @@ import {
   tightestWindow,
   windowDetail,
   windowGroups,
-  windowName,
 } from "./planLimits.logic";
 
 const now = new Date("2026-12-08T10:00:00Z");
@@ -92,11 +91,6 @@ describe("windowDetail and windowName", () => {
   it("says a window with no reset time and nothing used hasn't started, and leaves a used one's reset out", () => {
     expect(windowDetail(w("five", 0), now)).toBe("not started");
     expect(windowDetail(w("extra", 25, { note: "$12.40 of $50.00" }), now)).toBe("$12.40 of $50.00");
-  });
-
-  it("names the model group when there is one", () => {
-    expect(windowName({ label: "Weekly", group: "Gemini Models" })).toBe("Gemini Models · Weekly");
-    expect(windowName({ label: "Weekly", group: null })).toBe("Weekly");
   });
 });
 

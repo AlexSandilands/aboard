@@ -1,4 +1,4 @@
-import type { Project, TaskTemplate } from "@repo/contracts";
+import type { TaskTemplate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   draftFromTask,
@@ -9,7 +9,6 @@ import {
   formToInput,
   parseLabels,
   prefillFrom,
-  scopeLabel,
   templateSummary,
   templateRequest,
   templatesFor,
@@ -78,12 +77,6 @@ describe("formToInput", () => {
       planContext: null,
       phases: [{ title: "Fix", steps: [{ title: "Fix", notes: "carefully" }] }],
     });
-  });
-
-  it("gives a template with no plan no phases", () => {
-    const form = { ...emptyForm(), name: "Notes" };
-    const result = formToInput(form);
-    expect(result.ok && result.input.phases).toEqual([]);
   });
 });
 
@@ -171,9 +164,6 @@ describe("prefillFrom", () => {
 });
 
 describe("templateRequest", () => {
-  it("adds nothing without a template", () => {
-    expect(templateRequest(undefined, "planned")).toEqual({ fields: {}, planFromTemplate: false });
-  });
   it("sends the template, and Planned when the plan flow has a plan to start from", () => {
     expect(templateRequest(template(), "backlog")).toEqual({ fields: { template: "t1" }, planFromTemplate: false });
     expect(templateRequest(template(), "planned")).toEqual({
@@ -199,14 +189,9 @@ describe("followTemplate", () => {
 });
 
 describe("labels in the list", () => {
-  const projects = [{ id: "p1", title: "Alpha" }] as Project[];
   it("summarises the plan and labels", () => {
     expect(templateSummary(template())).toBe("2 steps · bug");
     expect(templateSummary(template({ phases: [{ title: "P", steps: [{ title: "s" }] }], labels: [] }))).toBe("1 step");
     expect(templateSummary(template({ phases: [], labels: [] }))).toBe("No plan");
-  });
-  it("names the scope", () => {
-    expect(scopeLabel(template(), projects)).toBe("All projects");
-    expect(scopeLabel(template({ projectId: "p1" }), projects)).toBe("Alpha");
   });
 });

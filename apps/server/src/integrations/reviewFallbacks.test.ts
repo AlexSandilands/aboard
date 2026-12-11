@@ -154,14 +154,11 @@ describe("review fallbacks", () => {
     return sent.filter((m) => m.commandId.endsWith("-done"));
   };
 
-  it("tells the thread to open the PR when the board's review comes back clean", async () => {
+  it("tells the thread to open the PR after a clean board review, unless it has one", async () => {
     const done = await cleanBoardReview(false);
     expect(done).toHaveLength(1);
     expect(done[0]!.text).toContain("came back clean");
     expect(done[0]!.text).toContain("open the pull request now");
-  });
-
-  it("doesn't, when the task already has a PR", async () => {
     expect(await cleanBoardReview(true)).toEqual([]);
   });
 
@@ -294,29 +291,28 @@ describe("review fallbacks", () => {
     expect(round()?.status).toBe("pending");
   });
 
-  it("lets the board reviewer read the task's screenshots and points it at them", async () => {
-    const { s, task, fallbacks, advance, jobs } = setup({ headless: true });
-    s.attachments.upload({
-      taskId: task.id,
-      filename: "menu.png",
-      mime: "image/png",
-      bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
-    });
-    const [image] = s.attachments.forTask(task.id);
-    s.tasks.move(task.id, { status: "review" }, "user");
-    advance(PAST_GRACE);
-    await fallbacks.tick();
-    expect(jobs[0]!.addDirs).toEqual([dirname(image!.path)]);
-    expect(jobs[0]!.prompt).toContain(image!.path);
-    expect(jobs[0]!.prompt).toContain("Open each one (with the Read tool");
-  });
-
-  it("adds no folders for a task without images", async () => {
-    const { s, task, fallbacks, advance, jobs } = setup({ headless: true });
-    s.tasks.move(task.id, { status: "review" }, "user");
-    advance(PAST_GRACE);
-    await fallbacks.tick();
-    expect(jobs[0]!.addDirs).toBeUndefined();
+  it("gives the board reviewer the task's screenshot folders, and none without images", async () => {
+    const reviewed = async (withImage: boolean) => {
+      const { s, task, fallbacks, advance, jobs } = setup({ headless: true });
+      if (withImage) {
+        s.attachments.upload({
+          taskId: task.id,
+          filename: "menu.png",
+          mime: "image/png",
+          bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
+        });
+      }
+      const [image] = s.attachments.forTask(task.id);
+      s.tasks.move(task.id, { status: "review" }, "user");
+      advance(PAST_GRACE);
+      await fallbacks.tick();
+      return { job: jobs[0]!, image };
+    };
+    const { job, image } = await reviewed(true);
+    expect(job.addDirs).toEqual([dirname(image!.path)]);
+    expect(job.prompt).toContain(image!.path);
+    expect(job.prompt).toContain("Open each one (with the Read tool");
+    expect((await reviewed(false)).job.addDirs).toBeUndefined();
   });
 
   it("records why a headless review failed", async () => {

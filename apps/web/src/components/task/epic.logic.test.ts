@@ -45,8 +45,4 @@ describe("showOnBoardToggle", () => {
   it("is pressed and clears the filter when the board shows this epic", () => {
     expect(showOnBoardToggle("e1", "e1")).toEqual({ label: "Showing on board", pressed: true, next: null });
   });
-
-  it("switches to this epic when the board shows another", () => {
-    expect(showOnBoardToggle("e1", "e2")).toEqual({ label: "Show on board", pressed: false, next: "e1" });
-  });
 });

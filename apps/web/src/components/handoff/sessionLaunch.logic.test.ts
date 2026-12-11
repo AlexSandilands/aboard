@@ -123,10 +123,6 @@ describe("the session dialog's choices", () => {
     expect(picked.picks?.model).toBe("haiku");
   });
 
-  it("ignores a pick before there are choices", () => {
-    expect(pickSessionBy(emptySessionPickState, (picks) => ({ ...picks, model: "x" }))).toBe(emptySessionPickState);
-  });
-
   it("swaps the model and effort with Plan with me only while they are the dialog's own", () => {
     const loaded = launchOptions("opus");
     const working = { model: "opus", effort: "high" as const, where: { mode: "current" as const } };

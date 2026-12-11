@@ -10,7 +10,6 @@ import {
   SshTarget,
   UpdateMachineRequest,
   compareReleaseVersions,
-  machineRouteLabel,
   suggestMachinePrefix,
 } from "./machines.ts";
 import { runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
@@ -38,11 +37,6 @@ describe("ssh targets", () => {
     const accepted = (target: string) => SshTarget.safeParse(target).success;
     expect(["engine", "alex@engine.local", "alex@[fd7a::1]", "10.0.0.2"].filter((t) => !accepted(t))).toEqual([]);
     expect(["-oProxyCommand=sh", "engine; rm -rf ~", "a b", "$(id)", ""].filter(accepted)).toEqual([]);
-  });
-
-  it("label a route as it is reached", () => {
-    expect(machineRouteLabel({ kind: "ssh", target: "engine", port: 2222, remotePort: 4318 })).toBe("ssh engine:2222");
-    expect(machineRouteLabel({ kind: "direct", url: "http://100.1.2.3:4318" })).toBe("http://100.1.2.3:4318");
   });
 
   it("fill in a connect request's defaults", () => {

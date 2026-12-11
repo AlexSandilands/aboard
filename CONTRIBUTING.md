@@ -73,7 +73,7 @@ pnpm check       # format, lint, typecheck, unused code (knip), doc links, tests
 pnpm format      # apply formatting
 ```
 
-The git hooks (lefthook) format, lint and check the commit message on commit. CI runs `pnpm check` on
+The git hooks (lefthook) format, lint and check the commit message on commit. CI runs the checks in `pnpm check` on
 Ubuntu and Windows for every PR. Commits and PR titles follow Conventional Commits:
 `feat(web): add favicon options`.
 

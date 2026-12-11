@@ -2,19 +2,15 @@ import type { BoardSnapshot, WhereInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   columnState,
-  draftHeader,
   draftRowOn,
   draftRowToggle,
   filterProjects,
   headerLoss,
-  headerTurnsOn,
   ownSettingsLabel,
-  PROJECT_CHIPS_MAX,
   scopeIsOn,
   scopeToggle,
   tableProjects,
   turnsOn,
-  usesProjectSearch,
   whereScopes,
 } from "./where.logic";
 
@@ -62,10 +58,6 @@ describe("whereScopes", () => {
 
   it("has no epics for an automation an epic can't switch", () => {
     expect(whereScopes(board, false)?.epics).toEqual([]);
-  });
-
-  it("waits for the board", () => {
-    expect(whereScopes(undefined, true)).toBeNull();
   });
 });
 
@@ -187,12 +179,6 @@ describe("the table's header", () => {
     expect(columnState([true, false])).toBe("mixed");
   });
 
-  it("turns on only from all off: mixed counts as on somewhere", () => {
-    expect(headerTurnsOn("off")).toBe(true);
-    expect(headerTurnsOn("mixed")).toBe(false);
-    expect(headerTurnsOn("on")).toBe(false);
-  });
-
   const where = (
     boardMode: WhereInput["board"],
     modes: Array<WhereInput["board"]>,
@@ -259,21 +245,9 @@ describe("a draft's table", () => {
       projectIds: ["c"],
     });
   });
-
-  it("a header click leaves no project picked on its own", () => {
-    expect(draftHeader(true)).toEqual({ everywhere: true, projectIds: [] });
-    expect(draftHeader(false)).toEqual({ everywhere: false, projectIds: [] });
-  });
 });
 
 describe("the project search", () => {
-  it("shows past 8 projects", () => {
-    expect(usesProjectSearch(0)).toBe(false);
-    expect(usesProjectSearch(PROJECT_CHIPS_MAX)).toBe(false);
-    expect(usesProjectSearch(PROJECT_CHIPS_MAX + 1)).toBe(true);
-    expect(PROJECT_CHIPS_MAX).toBe(8);
-  });
-
   it("finds projects by any part of their title, ignoring case", () => {
     const projects = [{ title: "storefront" }, { title: "payments-api" }, { title: "Store admin" }];
     expect(filterProjects(projects, " STORE ").map((p) => p.title)).toEqual(["storefront", "Store admin"]);

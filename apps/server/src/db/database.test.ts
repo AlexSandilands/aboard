@@ -1,10 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { openDatabase } from "./database.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { migrationNames, openDatabase, schemaVersion } from "./database.ts";
 
 describe("migrations", () => {
   let dir: string | null = null;
@@ -820,4 +822,49 @@ describe("migrations", () => {
       }
     });
   });
+});
+
+describe("in-memory databases", () => {
+  it("each start fully migrated and empty, from their own copy of the migrated schema", () => {
+    const first = openDatabase(":memory:");
+    first.exec("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '', '')");
+    const second = openDatabase(":memory:");
+    expect(schemaVersion(second)).toBe(migrationNames().at(-1));
+    expect(second.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 0 });
+    expect(second.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    first.close();
+    second.close();
+  });
+
+  it("stop at migrateTo rather than starting from the migrated copy", () => {
+    const db = openDatabase(":memory:", { migrateTo: "003_task_number_counter.sql" });
+    expect(schemaVersion(db)).toBe("003_task_number_counter.sql");
+    db.close();
+  });
+});
+
+describe("commits", () => {
+  it(
+    "are synced to disk on a real board, which the suite's setup file turns off",
+    () => {
+      // The suite runs with fastCommits.ts, so only a process without it shows what a real board gets.
+      const dir = mkdtempSync(join(tmpdir(), "board-db-"));
+      try {
+        const script = `const { openDatabase } = await import(process.argv[1]);
+          const db = openDatabase(process.argv[2]);
+          process.stdout.write(JSON.stringify(db.prepare("PRAGMA synchronous").get()));
+          db.close();`;
+        const out = execFileSync(
+          process.execPath,
+          ["--input-type=module", "-e", script, new URL("./database.ts", import.meta.url).href, join(dir, "board.db")],
+          { encoding: "utf8" },
+        );
+        // 2 is FULL.
+        expect(JSON.parse(out)).toEqual({ synchronous: 2 });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
 });

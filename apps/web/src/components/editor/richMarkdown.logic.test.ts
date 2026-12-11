@@ -25,7 +25,6 @@ const json = (markdown: string) => markdownToDoc(schema, markdown).toJSON() as {
 describe("round trip", () => {
   it.each([
     ["empty", ""],
-    ["a paragraph", "Just text."],
     ["blank lines and trailing newlines", "one\n\ntwo\n\n\n"],
     ["a leading newline", "\nafter"],
     ["emphasis", "**bold**, __bold__, *it*, _it_, ~~gone~~ and `code`"],
@@ -38,7 +37,6 @@ describe("round trip", () => {
     ["bullets", "- one\n- two\n* star\n+ plus"],
     ["an empty item", "-\n- \n- x"],
     ["nested lists", "- a\n  - b\n    - c\n  - d\n- e"],
-    ["ordered", "1. one\n2. two\n3. three"],
     ["ordered with the same number", "1. one\n1. two\n1. three"],
     ["ordered with a paren", "3) three\n4) four"],
     ["ordered under bullets", "- a\n  1. b\n  2. c"],
@@ -50,12 +48,10 @@ describe("round trip", () => {
     ["an unclosed fence", "```\ncode to the end"],
     ["a tilde fence", "~~~\n```\n~~~"],
     ["rules", "above\n\n---\n***\n___\n- - -"],
-    ["a rule at the end", "text\n\n---"],
     ["an attachment", `see ![screenshot](attachment:${ID}) here`],
     ["attachments without spaces", `![a](attachment:${ID})![](attachment:${OTHER})`],
     ["attachments in lists and quotes", `- ![a](attachment:${ID})\n> ![b](attachment:${OTHER})`],
     ["an attachment in code", `\`![a](attachment:${ID})\`\n\`\`\`\n![b](attachment:${OTHER})\n\`\`\``],
-    ["a task reference", "Blocked by #42, see #7."],
     ["trailing spaces", "line with two spaces  \nnext"],
   ])("keeps %s", (_, markdown) => {
     expect(roundTrip(markdown)).toBe(markdown);

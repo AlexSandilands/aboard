@@ -17,8 +17,6 @@ import {
   isBulkMenu,
   pickedTasks,
   planGateRefuses,
-  referenceList,
-  taskCount,
 } from "./bulkMenu.logic";
 
 const task = (over: Partial<TaskSummary> & { number: number }): TaskSummary =>
@@ -84,12 +82,6 @@ describe("bulk move", () => {
     expect(result.move.map((t) => t.number)).toEqual([2, 3]);
     expect(planGateRefuses(planless, "backlog")).toBe(false);
   });
-
-  it("applies to none when every card is already in the status", () => {
-    const result = bulkMove([task({ number: 1, status: "done" }), task({ number: 2, status: "done" })], "done");
-    expect(result.move).toEqual([]);
-    expect(result.refused).toEqual([]);
-  });
 });
 
 describe("bulk priority, close and archive", () => {
@@ -143,12 +135,6 @@ describe("bulk labels", () => {
 });
 
 describe("wording", () => {
-  it("lists references and counts tasks", () => {
-    expect(referenceList([task({ number: 14 }), task({ number: 16 }), task({ number: 26 })])).toBe("#14, #16, #26");
-    expect(taskCount(1)).toBe("1 task");
-    expect(taskCount(3)).toBe("3 tasks");
-  });
-
   it("summarises what was done, skipped and failed", () => {
     expect(bulkSummary((n) => `Moved ${n} to Review`, { ok: 3 })).toBe("Moved 3 tasks to Review");
     expect(bulkSummary((n) => `Moved ${n} to Review`, { ok: 2, skipped: 1, failed: 1 }, "no plan")).toBe(

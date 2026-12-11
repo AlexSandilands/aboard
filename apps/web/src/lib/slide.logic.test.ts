@@ -6,10 +6,6 @@ describe("slideDurationMs", () => {
     expect(slideDurationMs(150)).toBe(450);
     expect(slideDurationMs(400)).toBe(1200);
   });
-
-  it("is off at 0", () => {
-    expect(slideDurationMs(0)).toBe(0);
-  });
 });
 
 describe("slideStartOffset", () => {

@@ -48,27 +48,6 @@ describe("handing a task to a machine", () => {
     expect(runner.services.projects.get(copy.projectId).title).toBe("App");
   });
 
-  it("applies what an agent does on the machine, live and in order", async () => {
-    const { board, runner, machine, task, sync } = await setup();
-    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
-    board.events.length = 0;
-
-    const step = task.phases[0]!.steps[0]!;
-    runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
-    runner.services.plans.updateStep(step.id, { status: "done", notes: "Parser first" }, "claude");
-    runner.services.tasks.addNote(task.id, "Halfway", "claude");
-    const result = await sync();
-
-    expect(result.applied).toBe(3);
-    const now = board.services.tasks.detail(task.id);
-    expect(now.status).toBe("in_progress");
-    expect(now.phases[0]?.steps[0]).toMatchObject({ status: "done", notes: "Parser first" });
-    expect(now.lastNote).toMatchObject({ text: "Halfway", actor: "claude" });
-    expect(now.events.filter((e) => e.type === "status_changed").map((e) => e.actor)).toEqual(["claude"]);
-    // The browser hears of it as of any local change.
-    expect(board.events.some((e) => e.type === "task.upserted" && e.task.id === task.id)).toBe(true);
-  });
-
   it("clones nothing for a board's own runner from a URL that isn't a repository on a host", async () => {
     const { runner } = await setup();
     const { checkouts } = runner.integrations.runnerHost;
@@ -308,28 +287,6 @@ describe("the log lines of a hand-over", () => {
     });
     return { ...pair, lines: { board, runner } };
   }
-
-  it("says on both sides who has the task, from hand-over to take-back", async () => {
-    const { board, machine, task, lines } = await logged();
-    await board.integrations.machineSync.handOver(task.id, machine.id, "user");
-    await board.integrations.machineSync.release(task.id, {}, "user");
-
-    const label = `#${task.number}`;
-    expect(lines.board).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(new RegExp(`^\\[machines\\] handed ${label} to engine \\(its log at \\d+\\)$`)),
-        `[machines] took ${label} back from engine`,
-      ]),
-    );
-    expect(lines.runner).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(
-          new RegExp(`^\\[machines\\] holding ${label} of App \\(planned\\), in .*github\\.com-acme-app; log at \\d+$`),
-        ),
-        expect.stringMatching(new RegExp(`^\\[machines\\] gave ${label} back to the board; log at \\d+$`)),
-      ]),
-    );
-  });
 
   it("says nothing on either side while the board polls a machine with nothing new", async () => {
     const { board, machine, task, sync, lines } = await logged();

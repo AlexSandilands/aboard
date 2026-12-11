@@ -28,13 +28,9 @@ afterEach(() => {
 });
 
 describe("useProjectScope", () => {
-  it("starts on every project", async () => {
-    const { useProjectScope } = await loadStore(undefined);
-    expect(useProjectScope.getState().projectIds).toEqual([]);
-  });
-
-  it("writes the scope to storage and clears it for All projects", async () => {
+  it("starts on every project, writes the scope to storage and clears it for All projects", async () => {
     const { useProjectScope, saved } = await loadStore(undefined);
+    expect(useProjectScope.getState().projectIds).toEqual([]);
     useProjectScope.getState().setProjectIds(["a", "b"]);
     expect(saved()?.state).toEqual({ projectIds: ["a", "b"] });
     useProjectScope.getState().setProjectIds([]);

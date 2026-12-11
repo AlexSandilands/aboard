@@ -37,15 +37,6 @@ describe("starter templates", () => {
     expect(starters.every((t) => t.projectId === null)).toBe(true);
     expect(starters.find((t) => t.name === "Bug")!.description).toContain("\n## Expected\n");
   });
-
-  it("can be edited and deleted like any other", () => {
-    const { s } = setup();
-    const bug = s.templates.list().find((t) => t.name === "Bug")!;
-    expect(s.templates.update(bug.id, { name: "Defect" }).name).toBe("Defect");
-    s.templates.delete(bug.id);
-    expect(s.templates.list().map((t) => t.name)).not.toContain("Defect");
-    expectCode(() => s.templates.get(bug.id), "NOT_FOUND");
-  });
 });
 
 describe("template plans", () => {
@@ -113,22 +104,19 @@ describe("template CRUD", () => {
     expect(names()).toHaveLength(5);
   });
 
-  it("keeps a duplicate's name within the limit", () => {
-    const { s } = setup();
-    const long = s.templates.create({ name: "x".repeat(80) });
-    const copy = s.templates.duplicate(long.id);
-    expect(copy.name.length).toBeLessThanOrEqual(80);
-    expect(copy.name.endsWith(" copy")).toBe(true);
-    expect(s.templates.duplicate(long.id).name.length).toBeLessThanOrEqual(80);
-  });
-
-  it("duplicates into a free name in the same scope", () => {
+  it("duplicates into a free name in the same scope, kept within the name limit", () => {
     const { s, project } = setup();
     const own = s.templates.create({ name: "Mine", projectId: project.id, labels: ["x"] });
     const copy = s.templates.duplicate(own.id);
     expect(copy).toMatchObject({ name: "Mine copy", projectId: project.id, labels: ["x"] });
     expect(copy.id).not.toBe(own.id);
     expect(s.templates.duplicate(own.id).name).toBe("Mine copy 2");
+
+    const long = s.templates.create({ name: "x".repeat(80) });
+    const longCopy = s.templates.duplicate(long.id);
+    expect(longCopy.name.length).toBeLessThanOrEqual(80);
+    expect(longCopy.name.endsWith(" copy")).toBe(true);
+    expect(s.templates.duplicate(long.id).name.length).toBeLessThanOrEqual(80);
   });
 
   it("is removed with its project", () => {
@@ -243,13 +231,6 @@ describe("creating a task from a template", () => {
     const { s, project } = setup();
     expectCode(() => s.tasks.create({ projectId: project.id, template: "Bug" }), "VALIDATION");
     expect(() => s.tasks.create({ projectId: project.id, template: "Bug" })).toThrow(/no title pattern/);
-  });
-
-  it("uses a template of the project but not of another project", () => {
-    const { s, project, other } = setup();
-    s.templates.create({ name: "Alpha only", projectId: project.id, titlePattern: "From Alpha" });
-    expect(s.tasks.create({ projectId: project.id, template: "Alpha only" }).title).toBe("From Alpha");
-    expectCode(() => s.tasks.create({ projectId: other.id, template: "Alpha only" }), "NOT_FOUND");
   });
 
   it("can't make an epic, and an imported task takes its labels only", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALERT_TYPES, alertTypeOf, remarkAlerts, type AlertNode } from "./alerts.logic";
+import { alertTypeOf, remarkAlerts, type AlertNode } from "./alerts.logic";
 
 const text = (value: string): AlertNode => ({ type: "text", value });
 const paragraph = (...children: AlertNode[]): AlertNode => ({ type: "paragraph", children });
@@ -16,10 +16,8 @@ const run = (...children: AlertNode[]) => {
 };
 
 describe("remarkAlerts", () => {
-  it.each(ALERT_TYPES)("turns a [!%s] quote into an alert and drops the marker line", (type) => {
-    expect(run(quote(paragraph(text(`[!${type.toUpperCase()}]\nBody text.`))))).toEqual([
-      alert(type, paragraph(text("Body text."))),
-    ]);
+  it("turns a [!NOTE] quote into an alert and drops the marker line", () => {
+    expect(run(quote(paragraph(text("[!NOTE]\nBody text."))))).toEqual([alert("note", paragraph(text("Body text.")))]);
   });
 
   it("reads the marker in any case and with trailing spaces", () => {

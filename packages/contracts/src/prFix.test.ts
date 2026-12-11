@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  fixGaveUpPrefix,
-  notStartedSummary,
-  prAutomationsApply,
-  prProblems,
-  prRowSlot,
-  type PrAutopilotState,
-  type PrSnapshot,
-} from "./index.ts";
+import { prAutomationsApply, prProblems, prRowSlot, type PrAutopilotState, type PrSnapshot } from "./index.ts";
 
 const snapshot = (overrides: Partial<PrSnapshot> = {}): PrSnapshot => ({
   state: "open",
@@ -119,12 +111,6 @@ describe("prRowSlot", () => {
   });
 });
 
-describe("fixGaveUpPrefix", () => {
-  it("names the PR", () => {
-    expect(fixGaveUpPrefix(7)).toBe("Autopilot gave up on PR #7:");
-  });
-});
-
 describe("prAutomationsApply", () => {
   it("acts only on tasks that have started", () => {
     expect(prAutomationsApply("backlog")).toBe(false);
@@ -132,10 +118,5 @@ describe("prAutomationsApply", () => {
     expect(prAutomationsApply("in_progress")).toBe(true);
     expect(prAutomationsApply("review")).toBe(true);
     expect(prAutomationsApply("done")).toBe(false);
-  });
-
-  it("names the status in the skip summary", () => {
-    expect(notStartedSummary(8, "backlog")).toBe("#8 isn't started (Backlog)");
-    expect(notStartedSummary(8, "done")).toBe("#8 is Done");
   });
 });

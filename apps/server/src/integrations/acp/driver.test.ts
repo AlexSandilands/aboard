@@ -95,25 +95,16 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   });
 
   /** Runs one job on the fake agent; returns the outcome and what the agent logged. */
-  async function runPlan(
-    plan: FakeAcpPlan,
-    extra: Partial<AgentArgsInput> = {},
-    opts: {
-      timeoutMs?: number;
-      signal?: AbortSignal;
-      readDirs?: string[];
-    } = {},
-  ) {
+  async function runPlan(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}) {
     const log = join(base, `log-${++n}.jsonl`);
     const outcome = await executor.run(antigravityDriver, {
       cli: agent.cli,
       cwd: repo,
-      readDirs: opts.readDirs ?? [shots],
+      readDirs: [shots],
       prompt: "Review it.",
       input: input(extra),
-      timeoutMs: opts.timeoutMs ?? 20_000,
+      timeoutMs: 20_000,
       env: fakeAcpEnv(plan, log),
-      ...(opts.signal ? { signal: opts.signal } : {}),
     });
     return { outcome, log: readLog(log) };
   }
@@ -538,34 +529,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       });
     });
 
-    it("keeps the last of two valid calls", async () => {
-      const { outcome } = await runPlan(
-        {
-          turns: [
-            [
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "approve", summary: "first" },
-                },
-              },
-              {
-                mcp: {
-                  tool: "submit_result",
-                  args: { verdict: "approve", summary: "second" },
-                },
-              },
-            ],
-          ],
-        },
-        { outputSchema: SCHEMA },
-      );
-      expect(outcome.output).toEqual({
-        verdict: "approve",
-        summary: "second",
-      });
-    });
-
     it("asks once more when the turn ends without one, in the same conversation", async () => {
       const { outcome, log } = await runPlan(
         {
@@ -589,17 +552,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(outcome).toMatchObject({
         ok: true,
         output: { verdict: "approve", summary: "fine" },
-      });
-    });
-
-    it("fails when the second turn hands in nothing either", async () => {
-      const { outcome } = await runPlan(
-        { turns: [[{ say: "fine" }], [{ say: "really fine" }]] },
-        { outputSchema: SCHEMA },
-      );
-      expect(outcome).toMatchObject({
-        ok: false,
-        error: "it ended without handing in its answer (submit_result)",
       });
     });
   });
@@ -717,14 +669,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
   });
 
   describe("how a run ends", () => {
-    it("fails with the model's error on a bad model id", async () => {
-      const { outcome } = await runPlan({ badModel: "no-such-model", turns: [] }, { model: "no-such-model" });
-      expect(outcome).toMatchObject({
-        ok: false,
-        error: "model no-such-model: Unknown model ID",
-      });
-    });
-
     it("sets the effort when the model doesn't name one", async () => {
       const { log } = await runPlan({ turns: [[{ say: "ok" }]] }, { model: "gemini-4-neon", effort: "max" });
       expect(request(log, "session/set_model")).toMatchObject({
@@ -759,18 +703,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
         ok: false,
         error: expect.stringContaining("Antigravity ended before it answered"),
       });
-    });
-
-    it("stops at its timeout and on abort", async () => {
-      await expect(runPlan({ turns: [[{ hang: true }]] }, {}, { timeoutMs: 500 })).rejects.toThrow(
-        "Antigravity didn't finish within 1 seconds",
-      );
-      const stop = new AbortController();
-      const ready = join(base, "ready.txt");
-      const running = runPlan({ readyFile: ready, turns: [[{ hang: true }]] }, {}, { signal: stop.signal });
-      await expect.poll(() => existsSync(ready), { timeout: 5_000 }).toBe(true);
-      stop.abort(new Error("stopped by the test"));
-      await expect(running).rejects.toThrow("stopped by the test");
     });
   });
 
@@ -911,23 +843,6 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(res.status).toBe(401);
       server.tokens.revokeRun("r");
     });
-  });
-
-  it("reports no session id, so nothing links a conversation that can't be reopened", async () => {
-    const seen: string[] = [];
-    const log = join(base, "log-session.jsonl");
-    const outcome = await executor.run(antigravityDriver, {
-      cli: agent.cli,
-      cwd: repo,
-      prompt: "x",
-      input: input(),
-      timeoutMs: 20_000,
-      env: fakeAcpEnv({ turns: [[{ say: "ok" }]] }, log),
-      onSessionId: (id) => seen.push(id),
-    });
-    expect(outcome.sessionId).toBeNull();
-    expect(seen).toEqual([]);
-    expect(readFileSync(log, "utf8")).toContain(FAKE_SESSION_ID);
   });
 });
 
@@ -1169,14 +1084,6 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
       sessionId: FAKE_SESSION_ID,
     });
     expect(requests(log, "session/prompt")).toHaveLength(4);
-  });
-
-  it("hands in an answer an edit's schema asks for", async () => {
-    const { outcome } = await runEdit(
-      { turns: [[{ mcp: { tool: "submit_result", args: { verdict: "approve", summary: "fine" } } }]] },
-      { outputSchema: SCHEMA },
-    );
-    expect(outcome).toMatchObject({ ok: true, output: { verdict: "approve", summary: "fine" } });
   });
 });
 

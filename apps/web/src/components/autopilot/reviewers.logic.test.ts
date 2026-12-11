@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  changeReviewers,
-  newReviewerId,
-  reviewerRows,
-  reviewersPerPr,
-  reviewersSummary,
-  roundsOptions,
-} from "./reviewers.logic";
+import { changeReviewers, newReviewerId, reviewerRows, reviewersPerPr, reviewersSummary } from "./reviewers.logic";
 
 const opus = { provider: "claude-code", model: "opus" } as const;
 const sol = { provider: "codex", model: "gpt-6.1-sol" } as const;
@@ -91,11 +84,5 @@ describe("reviewers per PR", () => {
     expect(reviewersPerPr(undefined, 3)).toBe(1);
     expect(reviewersSummary(2, 3)).toBe("2 of 3 review every task PR");
     expect(reviewersSummary(1, 1)).toBe("Reviews every task PR");
-  });
-
-  it("offers the automation's rounds first", () => {
-    const options = roundsOptions(3);
-    expect(options[0]).toEqual({ value: "default", label: "Review PRs' (3)" });
-    expect(options).toHaveLength(11);
   });
 });

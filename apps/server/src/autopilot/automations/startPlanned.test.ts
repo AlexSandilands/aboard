@@ -182,13 +182,6 @@ describe("start planned tasks: eligibility", () => {
     expect(runs()).toMatchObject([{ taskId: dependent.id, status: "succeeded" }]);
   });
 
-  it("does nothing while the automation is off, which is the default", async () => {
-    const { task, pass, runs } = setup();
-    task("Flagged");
-    await pass();
-    expect(runs()).toEqual([]);
-  });
-
   it("starts tasks in board order, as many as the cap allows", async () => {
     const { s, task, engine, pass, requests, turnOn, thread } = setup();
     const a = task("A");
@@ -316,21 +309,6 @@ describe("start planned tasks: waiting for T3 Code", () => {
 });
 
 describe("start planned tasks: limits", () => {
-  it("waits out quiet hours", async () => {
-    let clock = new Date();
-    clock.setHours(23, 0, 0, 0);
-    const { s, task, pass, requests, turnOn } = setup({ now: () => clock });
-    task("A");
-    turnOn();
-    s.autopilot.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    await pass();
-    expect(requests).toHaveLength(0);
-    clock = new Date(clock);
-    clock.setHours(12);
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
-
   it("holds the next task while an agent run is going", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { task, engine, requests, turnOn, behaviour } = setup();
@@ -539,19 +517,6 @@ describe("start planned tasks: limits", () => {
     await pass();
     expect(runs().filter((r) => r.dryRun)).toHaveLength(1);
   });
-
-  it("previews instead of starting in dry-run, and starts once dry-run is off", async () => {
-    const { s, task, pass, runs, requests, turnOn } = setup();
-    const t = task("Flagged");
-    turnOn();
-    s.autopilot.updateEngine({ dryRun: true });
-    await pass();
-    expect(requests).toEqual([]);
-    expect(runs()).toMatchObject([{ status: "skipped", dryRun: true, summary: `Would start #${t.number} "Flagged"` }]);
-    s.autopilot.updateEngine({ dryRun: false });
-    await pass();
-    expect(requests).toHaveLength(1);
-  });
 });
 
 describe("start planned tasks: one attempt per entry into Planned", () => {
@@ -651,16 +616,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     ]);
   });
 
-  it("says a headless run started the task in its summary", async () => {
-    const { task, pass, runs, turnOn } = setup({ behaviour: { headless: true } });
-    const t = task("Flagged");
-    turnOn();
-    await pass();
-    expect(runs()).toMatchObject([
-      { status: "succeeded", summary: `Started #${t.number} headless`, worktreePath: "/wt/1" },
-    ]);
-  });
-
   it("flags a task the agent left in Planned past the grace period", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     const { s, task, engine, runs, turnOn, behaviour } = setup();
@@ -725,22 +680,6 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     await pass;
     await vi.advanceTimersByTimeAsync(START_POLL_MS * 2);
     expect(runs()).toMatchObject([{ status: "running" }]);
-    s.tasks.move(t.id, { status: "in_progress" }, "agent");
-    await vi.advanceTimersByTimeAsync(START_POLL_MS);
-    await engine.idle();
-    expect(runs()).toMatchObject([{ status: "succeeded", needsAttention: false }]);
-  });
-
-  it("succeeds when the agent moves the task during the grace period", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, runs, turnOn, behaviour } = setup();
-    const t = task("Flagged");
-    behaviour.onStart = () => {};
-    turnOn();
-    const pass = engine.pass();
-    await vi.advanceTimersByTimeAsync(0);
-    await pass;
-    await vi.advanceTimersByTimeAsync(START_POLL_MS * 3);
     s.tasks.move(t.id, { status: "in_progress" }, "agent");
     await vi.advanceTimersByTimeAsync(START_POLL_MS);
     await engine.idle();

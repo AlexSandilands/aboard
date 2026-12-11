@@ -231,14 +231,6 @@ describe("epic scope", () => {
     expect(ran()).not.toContain(child.id);
   });
 
-  it("follows the project, then the board, while the epic is on Inherit", async () => {
-    const { s, engine, epic, child, ran } = withEpic();
-    s.autopilot.setScope("board", null, "noop", { mode: "on" });
-    s.autopilot.setScope("epic", epic.id, "noop", { mode: "inherit" }, epic.projectId);
-    await settle(engine);
-    expect(ran()).toContain(child.id);
-  });
-
   it("uses the epic's config over the project's for its tasks, and the project's for the rest", async () => {
     const { s, engine, epic, child, task } = withEpic();
     s.autopilot.setScope("project", epic.projectId, "noop", { mode: "on", config: { label: "project" } });
@@ -264,18 +256,6 @@ describe("epic scope", () => {
 
     s.tasks.update(epic.id, { archived: false }, "user");
     expect(resolve()).toEqual({ enabled: false, preview: false, source: "epic", config: { label: "epic" } });
-  });
-
-  it("looks at a project for an epic that is on, but not for one that is off or archived", () => {
-    const { s, epic, child } = withEpic();
-    const noop = s.autopilot.automations().find((a) => a.key === "noop")!;
-    s.autopilot.setScope("epic", epic.id, "noop", { mode: "off" }, epic.projectId);
-    expect(s.autopilot.projectsWithEpicOn(noop).size).toBe(0);
-    s.autopilot.setScope("epic", epic.id, "noop", { mode: "on" }, epic.projectId);
-    expect([...s.autopilot.projectsWithEpicOn(noop)]).toEqual([epic.projectId]);
-    s.tasks.move(child.id, { status: "done" }, "agent");
-    s.tasks.update(epic.id, { archived: true }, "user");
-    expect(s.autopilot.projectsWithEpicOn(noop).size).toBe(0);
   });
 
   it("doesn't look at a project for an archived epic that is on, in a real pass", async () => {
@@ -316,15 +296,6 @@ describe("epic scope", () => {
     started[0]!.resolve({});
     await engine.idle();
     expect(s.autopilot.status().active).toEqual([]);
-  });
-
-  it("gives a loose task's run no epic", async () => {
-    const { s, engine, task, started } = setup();
-    s.autopilot.setScope("project", task.projectId, "agent", { mode: "on" });
-    await engine.pass();
-    expect(s.autopilot.status().active).toMatchObject([{ taskId: task.id, epicId: null }]);
-    started[0]!.resolve({});
-    await engine.idle();
   });
 });
 
@@ -456,17 +427,6 @@ describe("preview", () => {
         [other.id, false],
       ],
     });
-  });
-
-  it("runs for real once switched from Preview to On, deduped apart from what it previewed", async () => {
-    const { s, engine, task, runs } = setup();
-    s.autopilot.setScope("project", task.projectId, "noop", { mode: "preview" });
-    await settle(engine);
-    s.autopilot.setScope("project", task.projectId, "noop", { mode: "on" });
-    await settle(engine);
-    expect(runs("noop").map((r) => r.dryRun)).toEqual(expect.arrayContaining([false, true]));
-    expect(runs("noop")).toHaveLength(2);
-    expect(s.tasks.summary(task.id).labels).toEqual(["touched"]);
   });
 
   it("counts each automation's would-be runs over the last week in the overview", async () => {

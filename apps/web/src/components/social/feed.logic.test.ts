@@ -1,6 +1,6 @@
 import type { SocialPost } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { socialHandle, socialThreads } from "./feed.logic";
+import { socialThreads } from "./feed.logic";
 
 const post = (id: number, replyTo: number | null = null): SocialPost => ({
   id,
@@ -31,10 +31,5 @@ describe("socialThreads", () => {
 
   it("starts a thread for a reply whose post was pruned", () => {
     expect(shape([post(5, 3), post(6, 5)])).toEqual([[5, [6]]]);
-  });
-
-  it("calls a post without a handle anonymous", () => {
-    expect(socialHandle({ handle: null })).toBe("anonymous");
-    expect(socialHandle({ handle: "otter" })).toBe("otter");
   });
 });

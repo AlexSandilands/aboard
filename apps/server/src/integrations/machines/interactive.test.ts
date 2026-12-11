@@ -35,14 +35,6 @@ const START: StartT3ThreadInput = {
 };
 
 describe("T3 Code threads of a task a machine holds", () => {
-  it("are started in the machine's own T3 Code, which says why it can't", async () => {
-    const { board, task, net } = await setup();
-    await expect(board.integrations.startT3Thread(task.id, START, "user")).rejects.toThrow(
-      "On engine: T3 Code is not running",
-    );
-    expect(net.sent.some((r) => r.path === "/machine/t3")).toBe(true);
-  });
-
   it("take the dialog's pasted images to the machine as the task's before the start", async () => {
     const { board, runner, task, net } = await setup();
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

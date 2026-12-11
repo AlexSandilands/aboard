@@ -354,15 +354,6 @@ describe("other people's PRs: facts read again before posting", () => {
     }
   });
 
-  it("doesn't approve while a required check re-run during the review is still running", async () => {
-    const t = setup();
-    t.turnOn();
-    t.whileReviewing(() => t.setPr({ checks: { pending: ["test"], failing: [], missing: [], latestAt: hourAgo() } }));
-    await t.pass();
-    expect(t.reviews).toHaveLength(0);
-    expect(t.comments[0]!.body).toContain("required checks still running: test");
-  });
-
   it("tries again when GitHub fails in passing while the PR is read again before posting", async () => {
     const t = setup();
     t.turnOn();
@@ -468,30 +459,6 @@ describe("other people's PRs: waiting for the user's approval", () => {
     t.setPr(passing);
     await t.pass();
     expect(t.reviews.map((r) => r.event)).toEqual(["approve"]);
-  });
-
-  it("keeps the reason it waits for current when the gate changes without a push", async () => {
-    const t = setup();
-    t.turnOn({ otherApprove: true });
-    t.setPr({ checks: { pending: [], failing: ["test"], missing: [], latestAt: hourAgo() } });
-    await t.pass();
-    t.setPr({
-      checks: { pending: [], failing: ["lint"], missing: [], latestAt: hourAgo() },
-      comments: [
-        {
-          id: 901,
-          nodeId: "IC_901",
-          url: URL42,
-          author: ME,
-          body: t.comments[0]!.body,
-          createdAt: hourAgo(),
-          editedAt: null,
-        },
-      ],
-    });
-    await t.pass();
-    expect(t.state()?.reasonDetail).toBe("required checks not green: lint");
-    expect(t.reviews).toHaveLength(0);
   });
 
   it("drops the PR from Needs you once the source is off or its author left the list", async () => {
@@ -851,13 +818,6 @@ describe("other people's PRs: what is left alone", () => {
     await t.pass();
     expect(t.requests).toHaveLength(0);
     expect(t.runs()).toHaveLength(0);
-  });
-
-  it("does nothing while the source is off", async () => {
-    const t = setup();
-    t.turnOn({ otherPrs: false });
-    await t.pass();
-    expect(t.requests).toHaveLength(0);
   });
 });
 

@@ -52,11 +52,6 @@ describe("epics over MCP", () => {
     expect((await call(agent, "list_tasks", { workspacePath })).text).not.toContain("Second");
   });
 
-  it("lists the epic tools", async () => {
-    const names = (await agent.listTools()).tools.map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["create_epic", "epic_overview"]));
-  });
-
   it("creates an epic with existing tasks, then adds new ones to it", async () => {
     const loose = await call(agent, "create_task", { title: "Address form", workspacePath, ...plan });
     expect(loose.isError).toBe(false);

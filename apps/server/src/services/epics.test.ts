@@ -61,16 +61,6 @@ describe("archiving a finished epic", () => {
 });
 
 describe("epics", () => {
-  it("creates an empty epic in Backlog with an empty roll-up", () => {
-    const { epic } = setup();
-    expect(epic).toMatchObject({ kind: "epic", status: "backlog", parent: null, children: [] });
-    expect(epic.rollup).toEqual({
-      total: 0,
-      done: 0,
-      byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 0 },
-    });
-  });
-
   it("puts a child in an epic at creation and derives the epic's status from it", () => {
     const { s, epic, child } = setup();
     const a = child("A");
@@ -607,7 +597,7 @@ describe("integration epics", () => {
     return { ...ctx, branch, a, b, pr };
   }
 
-  it("stays in Review when its tasks are done, until its branch merges", () => {
+  it("stays in Review until a PR from its branch merges, ignoring an open one and a merged one from another branch", () => {
     const { s, epic, branch, pr } = finished();
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "review", integrationMerge: { merged: false } });
     s.links.setSnapshot(pr.id, snapshot("draft", branch));
@@ -615,6 +605,8 @@ describe("integration epics", () => {
       status: "review",
       integrationMerge: { merged: false, pr: { number: 9 } },
     });
+    s.links.setSnapshot(pr.id, snapshot("merged", "feature/other"));
+    expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 
   it("is Done once its PR from the branch merges, and logs which", () => {
@@ -626,12 +618,6 @@ describe("integration epics", () => {
     });
     const change = s.tasks.detail(epic.id).events.find((e) => e.type === "status_changed" && e.payload.to === "done");
     expect(change?.payload).toMatchObject({ fromChildren: true, mergedPr: "acme/app#9" });
-  });
-
-  it("ignores a merged PR that isn't from the branch", () => {
-    const { s, epic, pr } = finished();
-    s.links.setSnapshot(pr.id, snapshot("merged", "feature/other"));
-    expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 
   it("goes back to Review when its merged PR is unlinked, and Done again when a task finishes after the merge", () => {
@@ -675,13 +661,17 @@ describe("integration epics", () => {
     expectCode(() => s.tasks.move(plain.id, { status: "done" }, "user"), "VALIDATION", /follows its child/);
   });
 
-  it("finishes on its tasks alone when it delivers to main, or no delivery was chosen", () => {
+  it("finishes on its tasks alone without integration delivery, and waits for a merge once it switches to integration", () => {
     const { s, project } = setup();
     const epic = s.tasks.create({ projectId: project.id, title: "Main", kind: "epic" });
     const task = s.tasks.create({ projectId: project.id, title: "T", epicId: epic.id, plan: plan("a") });
-    s.tasks.setDelivery(epic.id, "main", null, "user");
+    // No delivery chosen, then main: done on its tasks alone either way.
     s.tasks.move(task.id, { status: "done" }, "agent");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
+    s.tasks.setDelivery(epic.id, "main", null, "user");
+    expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
+    s.tasks.setDelivery(epic.id, "integration", "epic/5-main", "user");
+    expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 
   it("forgets a merge marked by hand once a task is open again, so later work waits for a merge too", () => {
@@ -707,15 +697,5 @@ describe("integration epics", () => {
     expect(s.tasks.summary(epic.id).status).toBe("done");
     s.tasks.setDelivery(epic.id, "integration", "epic/99-elsewhere", "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "review", integrationMerge: { merged: false } });
-  });
-
-  it("makes an epic that already had everything done wait once it switches to integration", () => {
-    const { s, project } = setup();
-    const epic = s.tasks.create({ projectId: project.id, title: "Late", kind: "epic" });
-    const task = s.tasks.create({ projectId: project.id, title: "T", epicId: epic.id, plan: plan("a") });
-    s.tasks.move(task.id, { status: "done" }, "agent");
-    expect(s.tasks.summary(epic.id).status).toBe("done");
-    s.tasks.setDelivery(epic.id, "integration", "epic/5-late", "user");
-    expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 });

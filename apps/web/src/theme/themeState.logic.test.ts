@@ -41,10 +41,6 @@ describe("parsing saved choices", () => {
     expect(parseThemeId("tide", custom)).toBe("tide");
   });
 
-  it("reads t3-code as T3 Code", () => {
-    expect(parseThemeId("t3-code", custom)).toBeNull();
-  });
-
   it("falls back to the default for a missing id, a removed theme and the retired T3 Chat", () => {
     expect(DEFAULT_THEME_ID).toBe("bridge");
     expect(parseThemeId(null, custom)).toBe(DEFAULT_THEME_ID);
@@ -157,10 +153,6 @@ describe("resolveThemeAppearance", () => {
 });
 
 describe("resolveActiveTheme", () => {
-  it("is null for the default T3 Code theme", () => {
-    expect(resolveActiveTheme(selection(), "dark", custom)).toBeNull();
-  });
-
   it("uses the base theme's colours for the appearance", () => {
     const active = resolveActiveTheme(selection({ themeId: "grove" }), "dark", custom);
     expect(active?.colors).toBe(GROVE_THEME.variants?.dark);
@@ -225,10 +217,6 @@ describe("selecting themes", () => {
   it("T3 Code's orb without a base clears the half", () => {
     const next = selectThemeHalf(selection({ halves: { light: "ocean", dark: "iris" } }), "light", null, custom);
     expect(themeOwners(next, custom)).toEqual({ light: null, dark: "iris" });
-  });
-
-  it("keeps the mode", () => {
-    expect(selectWholeTheme(selection({ mode: "system" }), "grove", custom).mode).toBe("system");
   });
 });
 

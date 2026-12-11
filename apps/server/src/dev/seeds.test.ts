@@ -68,7 +68,7 @@ describe("seed scenarios", () => {
     60_000,
   );
 
-  it("basic fills every column, with more than five Done and an archived card", () => {
+  it("basic fills every column with epics and a dependency chain", () => {
     const { tasks, details } = seeded("basic");
     expect(new Set(tasks.map((t) => t.status))).toEqual(
       new Set(["backlog", "planned", "in_progress", "review", "done"]),
@@ -83,6 +83,11 @@ describe("seed scenarios", () => {
     const finished = details.filter((t) => t.kind === "epic" && t.status === "done");
     expect(finished.length).toBeGreaterThan(1);
     expect(finished.every((t) => t.children.length > 0)).toBe(true);
+    const blocked = tasks.filter((t) => t.blocked);
+    expect(blocked.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(blocked.map((t) => t.projectId)).size).toBeGreaterThan(1);
+    expect(tasks.some((t) => t.blockedBy.some((b) => b.status === "done"))).toBe(true);
+    expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
   });
 
   it("dense has a full project, one with an epic across every column, fifteen spread or in backlog, and one card", () => {
@@ -108,15 +113,6 @@ describe("seed scenarios", () => {
       expect(cards.filter((t) => t.status === status)).toHaveLength(120);
     }
     expect(tasks.filter((t) => t.kind === "epic")).toHaveLength(6);
-  });
-
-  it("basic has a dependency chain across projects, with a finished blocker", () => {
-    const { tasks } = seeded("basic");
-    const blocked = tasks.filter((t) => t.blocked);
-    expect(blocked.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(blocked.map((t) => t.projectId)).size).toBeGreaterThan(1);
-    expect(tasks.some((t) => t.blockedBy.some((b) => b.status === "done"))).toBe(true);
-    expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
   });
 
   it("review covers every round status and finding severity", () => {
@@ -176,8 +172,9 @@ describe("seed scenarios", () => {
     // Seeding plus the stats read (which spawns git for commits) took 17 s on a busy Windows runner, over the default.
   }, 60_000);
 
-  it("threads stores PR and T3 thread snapshots", () => {
-    const links = seeded("threads").details.flatMap((t) => t.links);
+  it("threads seeds PR, T3 thread and session snapshots, flags and merge controls", () => {
+    const { details } = seeded("threads");
+    const links = details.flatMap((t) => t.links);
     const snapshotStates = links.flatMap((l) =>
       l.kind === "pr" && l.snapshot
         ? [l.snapshot.state]
@@ -187,27 +184,18 @@ describe("seed scenarios", () => {
     );
     expect(snapshotStates).toEqual(expect.arrayContaining(["open", "draft", "merged", "closed", "working", "input"]));
     expect(links.some((l) => l.kind === "pr" && !l.snapshot)).toBe(true);
-  });
-
-  it("threads has a task flagged from three sections at once, and a failed import", () => {
-    const { details } = seeded("threads");
+    // A task flagged from three sections at once, and a failed import.
     const task = details.find((t) => t.title === "Several flags at once");
     expect(task?.attention.map((a) => a.kind)).toEqual(["blocked_step", "session_failed", "pr_checks_failing"]);
     expect(details.filter((t) => t.attention.some((a) => a.kind === "import_failed"))).toHaveLength(1);
-  });
-
-  it("threads has an agent session in each status, and one beside a T3 thread", () => {
-    const { details } = seeded("threads");
+    // An agent session in each status, and one beside a T3 thread.
     const sessions = details.flatMap((t) => t.links.filter((l) => l.kind === "agent_session"));
     expect(sessions.map((l) => (l.kind === "agent_session" ? (l.snapshot?.status ?? null) : null))).toEqual(
       expect.arrayContaining(["busy", "idle", "not_running", "running", "finished", "failed", null]),
     );
     const withThread = details.find((t) => t.title === "Session inside a T3 thread");
     expect(withThread?.links.map((l) => l.kind).sort()).toEqual(["agent_session", "t3_thread"]);
-  });
-
-  it("threads has tasks with many sessions, with and without a T3 thread", () => {
-    const { details } = seeded("threads");
+    // Tasks with many sessions, with and without a T3 thread.
     const kinds = (title: string) =>
       details.find((t) => t.title === title)?.links.filter((l) => l.kind === "agent_session").length;
     expect(kinds("Many sessions, no T3 thread")).toBe(5);
@@ -216,10 +204,7 @@ describe("seed scenarios", () => {
       .find((t) => t.title === "Many sessions beside a T3 thread")
       ?.links.find((l) => l.kind === "t3_thread");
     expect(thread?.kind === "t3_thread" && thread.snapshot?.title).toBe("Build the cart");
-  });
-
-  it("threads offers every merge control on Review PRs", () => {
-    const { details } = seeded("threads");
+    // Every merge control on Review PRs.
     const actions = details.flatMap((t) =>
       t.links.flatMap((l) => (l.kind === "pr" ? [prMergeAction(t.status, l.snapshot)] : [])),
     );
@@ -228,8 +213,9 @@ describe("seed scenarios", () => {
     expect(hosts).toContain("github.example.com");
   });
 
-  it("showcase mixes labels, PRs, threads, review and a blocked step across projects", () => {
-    const { tasks, details } = seeded("showcase");
+  it("showcase seeds the demo board", () => {
+    const { tasks, details, suggestions, runs } = seeded("showcase");
+    // Labels, PRs, threads, review and a blocked step across projects.
     expect(new Set(tasks.map((t) => t.projectId)).size).toBeGreaterThanOrEqual(4);
     expect(new Set(tasks.map((t) => t.status))).toEqual(
       new Set(["backlog", "planned", "in_progress", "review", "done"]),
@@ -239,10 +225,7 @@ describe("seed scenarios", () => {
     const kinds = details.flatMap((t) => t.links.map((l) => l.kind));
     expect(kinds).toEqual(expect.arrayContaining(["pr", "t3_thread", "ticket"]));
     expect(details.some((t) => t.reviews.some((r) => r.findings.some((f) => f.severity === "blocking")))).toBe(true);
-  });
-
-  it("showcase has the demo's epic: a blocker in progress freeing three Autopilot-flagged planned tasks", () => {
-    const { tasks } = seeded("showcase");
+    // The demo's epic: a blocker in progress freeing three Autopilot-flagged planned tasks.
     const epic = tasks.find((t) => t.kind === "epic" && t.title === "One-page checkout")!;
     const children = tasks.filter((t) => t.parent?.id === epic.id);
     expect(new Set(children.map((t) => t.status))).toEqual(
@@ -259,20 +242,14 @@ describe("seed scenarios", () => {
     }
     const next = children.find((t) => t.status === "backlog")!;
     expect(next.blockedBy).toHaveLength(2);
-  });
-
-  it("showcase has suggested changes waiting for the user, and one already rejected", () => {
-    const { suggestions } = seeded("showcase");
+    // Suggested changes waiting for the user, and one already rejected.
     expect(suggestions.open).toBe(2);
     expect(suggestions.items.map((i) => [i.target.kind, i.status, i.current])).toEqual([
       ["automation", "open", "same"],
       ["builtin", "open", "same"],
       ["builtin", "rejected", null],
     ]);
-  });
-
-  it("showcase has Autopilot history: a finished run, a failed one that needs attention, and a dry run", () => {
-    const { runs } = seeded("showcase");
+    // Autopilot history: a finished run, a failed one that needs attention, and a dry run.
     expect(runs.some((r) => r.status === "succeeded" && r.threadUrl && r.costUsd)).toBe(true);
     expect(runs.some((r) => r.status === "failed" && r.needsAttention && r.error)).toBe(true);
     expect(runs.some((r) => r.dryRun && r.status === "skipped")).toBe(true);

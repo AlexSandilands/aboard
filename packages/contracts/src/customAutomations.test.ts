@@ -20,7 +20,6 @@ import {
   customShellEnv,
   CustomTrigger,
   customValues,
-  describeCustomTrigger,
   describeScriptRun,
   describeShellRun,
   latestHourlySlot,
@@ -294,23 +293,6 @@ describe("an agent action's allowed tools", () => {
 });
 
 describe("triggers", () => {
-  it("describes each kind in a line", () => {
-    expect(describeCustomTrigger(CustomTrigger.parse({ kind: "status_change", from: "done", to: "in_progress" }))).toBe(
-      "When a task moves from Done into In Progress",
-    );
-    expect(describeCustomTrigger(CustomTrigger.parse({ kind: "pr_event", event: "checks_failing" }))).toBe(
-      "When a pull request's checks fail",
-    );
-    expect(
-      describeCustomTrigger(
-        CustomTrigger.parse({ kind: "schedule", schedule: { kind: "weekly", days: [1, 3], time: "09:00" } }),
-      ),
-    ).toBe("Mon, Wed at 09:00");
-    expect(describeCustomTrigger(CustomTrigger.parse({ kind: "stale", hours: 1 }))).toBe(
-      "When a task has been in In Progress for 1 hour",
-    );
-  });
-
   it("counts hourly slots from local midnight", () => {
     expect(latestHourlySlot(6, new Date(2026, 9, 17, 13, 45))).toEqual(new Date(2026, 9, 17, 12));
     expect(latestHourlySlot(24, new Date(2026, 9, 17, 23, 59))).toEqual(new Date(2026, 9, 17, 0));
@@ -346,12 +328,6 @@ describe("triggers", () => {
         }
       }
     }
-  });
-
-  it("describes a minutes schedule", () => {
-    expect(
-      describeCustomTrigger(CustomTrigger.parse({ kind: "schedule", schedule: { kind: "minutes", everyMinutes: 15 } })),
-    ).toBe("Every 15 minutes");
   });
 });
 

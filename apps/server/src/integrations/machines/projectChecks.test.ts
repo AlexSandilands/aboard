@@ -6,6 +6,7 @@ import type { ProjectCheckFields, SetProjectChecklistInput } from "@repo/contrac
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
+import { PROCESS_WAIT } from "../../test/timeouts.ts";
 import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "./operations.ts";
 
 // A project's checks on a machine, end to end (docs/features/remote-machines.md#a-projects-checklist, ADR 0021): the
@@ -264,10 +265,12 @@ describe("a project set up on a machine for the first time", () => {
     });
     const project = board.services.projects.create({ title: "App", workspaceRoot: folder });
     await board.integrations.machineProjects.set(machine.id, project.id, "~/Projects/app");
-    await vi.waitFor(() =>
-      expect(board.services.projects.get(project.id).checklist?.checks).toMatchObject([
-        { program: "pnpm", accepted: false },
-      ]),
+    await vi.waitFor(
+      () =>
+        expect(board.services.projects.get(project.id).checklist?.checks).toMatchObject([
+          { program: "pnpm", accepted: false },
+        ]),
+      PROCESS_WAIT,
     );
     expect(jobs).toEqual([folder]);
 

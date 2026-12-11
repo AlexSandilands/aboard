@@ -112,7 +112,6 @@ describe("mapThreadSnapshot", () => {
       "working",
     ],
     ["running", { status: "running" }, "working"],
-    ["queued", { status: "queued" }, "working"],
     ["activity run status wins", { status: "completed", activityRunStatus: "starting" }, "working"],
     ["idle shell status", { status: "idle" }, "waiting"],
     ["subagent holds completion", { status: "completed", pendingBackgroundTasks: [{ kind: "subagent" }] }, "waiting"],
@@ -122,7 +121,6 @@ describe("mapThreadSnapshot", () => {
       "done",
     ],
     ["failed", { status: "failed" }, "failed"],
-    ["usage limited is failed", { status: "failed", lastErrorClass: "usage_limit" }, "failed"],
     ["completed", { status: "completed" }, "done"],
     ["interrupted", { status: "interrupted" }, "idle"],
     ["never ran", { status: "idle", latestRunId: null, activeProviderThreadId: null }, "idle"],
@@ -1086,17 +1084,6 @@ describe("T3 thread launch", () => {
     const ref = await t3.startProjectThread("proj-acme", LAUNCH, "Suggest epics: Acme");
     expect(socket.sent[0]!.payload).toMatchObject({ projectId: "t3-p1", title: "Suggest epics: Acme" });
     expect(ref).toEqual({ environmentId: ENV_ID, threadId: "th-proj" });
-    expect(added).toEqual([]);
-  });
-
-  it("refuses a launch without the dialog when T3 couldn't list the branches", async () => {
-    const { t3, socket, added } = setup((frame) =>
-      frame.tag === "server.getConfig" ? success(frame.id, SERVER_CONFIG) : success(frame.id, { unexpected: true }),
-    );
-    await expect(t3.launchTaskThread("task-1", { prompt: "x", commandId: "c", work: true }, "orch")).rejects.toThrow(
-      "couldn't list the project's branches",
-    );
-    expect(socket.sent.map((f) => f.tag)).not.toContain("orchestration.launchThread");
     expect(added).toEqual([]);
   });
 

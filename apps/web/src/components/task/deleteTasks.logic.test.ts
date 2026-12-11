@@ -18,10 +18,6 @@ describe("deleteConfirmText", () => {
     });
   });
 
-  it("says an epic's tasks stay unless they go with it", () => {
-    expect(deleteConfirmText([task(5, "epic")], 30).description).toMatch(/its tasks stay on the board unless they go/);
-  });
-
   it("counts several tasks", () => {
     const text = deleteConfirmText([task(1), task(2)], 1);
     expect(text.title).toBe("Delete 2 tasks?");

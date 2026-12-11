@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { BOARD_RESTARTED_ERROR, type AutopilotRun } from "./autopilot.ts";
 import {
   automationHints,
-  autoPauseReason,
   engineHints,
   failureStreak,
   fixAutomationPrompt,
@@ -84,11 +83,6 @@ describe("failureStreak", () => {
       run({ status: "failed", error: "c" }),
     ];
     expect(failureStreak(runs)).toEqual({ count: 3, last: "a" });
-  });
-
-  it("says why in the reason", () => {
-    expect(autoPauseReason(3, "exit 1")).toBe("Failed 3 times in a row. The last: exit 1");
-    expect(autoPauseReason(3, null)).toBe("Failed 3 times in a row.");
   });
 });
 

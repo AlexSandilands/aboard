@@ -67,8 +67,6 @@ describe("processes started under a runner service", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-    // On Windows the detached terminal can still have the folder as its cwd for a moment after its
-    // script wrote the file, and removing it then fails with EPERM.
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
@@ -126,7 +124,9 @@ describe("processes started under a runner service", () => {
     async () => {
       const out = join(dir, "env.json");
       const script = `require("fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.env))`;
-      await spawnTerminal({ file: process.execPath, args: ["-e", script], cwd: dir });
+      // Not started in `dir`: on Windows the detached terminal keeps its cwd busy for a while after it wrote the
+      // file, and removing `dir` then fails with EPERM (CI 591).
+      await spawnTerminal({ file: process.execPath, args: ["-e", script], cwd: tmpdir() });
       await vi.waitFor(() => expect(existsSync(out) && readFileSync(out, "utf8").endsWith("}")).toBe(true), {
         timeout: 30_000,
       });

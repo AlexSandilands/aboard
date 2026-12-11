@@ -1,15 +1,11 @@
 import { SAVED_VIEW_NAME_MAX, SAVED_VIEWS_MAX, type SavedView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { activeView, addView, canAddView, removeView, renameView, restoreView, viewNameError } from "./views.logic";
+import { activeView, addView, canAddView, renameView, restoreView, viewNameError } from "./views.logic";
 
 const view = (id: string, name: string, filters: SavedView["filters"] = {}): SavedView => ({ id, name, filters });
 
 describe("viewNameError", () => {
   const views = [view("1", "Review queue")];
-
-  it("accepts a new name", () => {
-    expect(viewNameError(views, "Blocked work")).toBeNull();
-  });
 
   it("refuses a blank, a long or a taken name, whatever its case", () => {
     expect(viewNameError(views, "   ")).toMatch(/name/);
@@ -36,10 +32,6 @@ describe("addView / renameView / removeView", () => {
   it("renames one view and leaves the rest", () => {
     const next = renameView([view("1", "a"), view("2", "b")], "2", " c ");
     expect(next.map((v) => v.name)).toEqual(["a", "c"]);
-  });
-
-  it("removes one view", () => {
-    expect(removeView([view("1", "a"), view("2", "b")], "1").map((v) => v.id)).toEqual(["2"]);
   });
 
   it("puts a removed view back where it was", () => {

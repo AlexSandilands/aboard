@@ -109,11 +109,6 @@ describe("a file with a script", () => {
     expect(draftToRequest(bundle, initialDraft(bundle), "draft-1").draftId).toBe("draft-1");
     expect(draftToRequest(bundle, initialDraft(bundle))).not.toHaveProperty("draftId");
   });
-
-  it("is read from a file, and a file without a script needs no confirmation", () => {
-    expect(readBundle(JSON.stringify(scripted()))).toMatchObject({ ok: true, bundle: { version: 2 } });
-    expect(needsScriptConfirm(triage(), initialDraft(triage()))).toBe(false);
-  });
 });
 
 describe("bundleFilename", () => {

@@ -68,7 +68,7 @@ describe("prTier", () => {
 });
 
 describe("prIsDue", () => {
-  it("is due once the tier's interval has passed since the last read, a little early", () => {
+  it("is due once the tier's interval has passed, a little early, and always when never read", () => {
     const hot = link({ snapshot: snapshot({ checks: "pending" }) });
     expect(prIsDue({ ...hot, syncedAt: ago(POLL_TICK_MS / 2) }, NOW, false)).toBe(false);
     expect(prIsDue({ ...hot, syncedAt: ago(POLL_TICK_MS - 1_000) }, NOW, false)).toBe(true);
@@ -77,9 +77,6 @@ describe("prIsDue", () => {
     const merged = link({ snapshot: snapshot({ state: "merged" }) });
     expect(prIsDue({ ...merged, syncedAt: ago(WARM_INTERVAL_MS * 2) }, NOW, false)).toBe(false);
     expect(prIsDue({ ...merged, syncedAt: ago(COLD_INTERVAL_MS) }, NOW, false)).toBe(true);
-  });
-
-  it("is always due when never read", () => {
     expect(prIsDue(link({ syncedAt: null }), NOW, false)).toBe(true);
     expect(prIsDue(link({ syncedAt: null, snapshot: snapshot({ state: "merged" }) }), NOW, false)).toBe(true);
   });

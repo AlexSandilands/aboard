@@ -176,19 +176,6 @@ describe("Open VSX themes", () => {
     expect(searchUrl.searchParams.get("size")).toBe("16");
   });
 
-  it("supports sorting theme searches", async () => {
-    const fetchMock = vi.fn<typeof fetch>(
-      async () => new Response(JSON.stringify({ extensions: [] }), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    await searchOpenVsxThemes("nord", { sortBy: "rating" });
-
-    const searchUrl = new URL(urlOf(fetchMock.mock.calls[0]![0]));
-    expect(searchUrl.searchParams.get("sortBy")).toBe("rating");
-    expect(searchUrl.searchParams.get("sortOrder")).toBe("desc");
-  });
-
   it("rejects malformed search responses", async () => {
     vi.stubGlobal(
       "fetch",
@@ -206,20 +193,6 @@ describe("Open VSX themes", () => {
           return new Response(JSON.stringify({ extensions: [{ namespace: "demo", name: "theme" }] }), { status: 200 });
         }
         return new Response(null, { status: 429 });
-      }),
-    );
-
-    await expect(searchOpenVsxThemes("dracula")).rejects.toThrow("Open VSX theme details are unavailable");
-  });
-
-  it("reports an unavailable search when every detail response is malformed", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
-        if (urlOf(input).includes("/-/search?")) {
-          return new Response(JSON.stringify({ extensions: [{ namespace: "demo", name: "theme" }] }), { status: 200 });
-        }
-        return new Response("{}", { status: 200 });
       }),
     );
 

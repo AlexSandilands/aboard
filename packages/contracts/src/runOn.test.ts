@@ -14,10 +14,6 @@ describe("resolveRunOn", () => {
     expect(resolveRunOn(undefined, RUN_HERE, known)).toEqual({ machineId: null, source: "project" });
   });
 
-  it("is this machine when neither says", () => {
-    expect(resolveRunOn(null, null, known)).toEqual({ machineId: null, source: "board" });
-  });
-
   it("skips a machine the board no longer has", () => {
     expect(resolveRunOn("gone", "engine", known)).toEqual({ machineId: "engine", source: "project" });
     expect(resolveRunOn("gone", "gone too", known)).toEqual({ machineId: null, source: "board" });

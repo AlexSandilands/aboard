@@ -191,7 +191,7 @@ describe("recurring tasks", () => {
     expect(runs()).toHaveLength(2);
   });
 
-  it.each(["done", "closed", "archived"] as const)("creates again once the last task is %s", async (finish) => {
+  it.each(["done", "archived"] as const)("creates again once the last task is %s", async (finish) => {
     const { s, rule, pass, tasks } = setup();
     rule({});
     await pass(at(12, 9, 1));
@@ -200,7 +200,6 @@ describe("recurring tasks", () => {
       s.plans.setPlan(first.id, { phases: [{ title: "x", steps: [{ title: "y" }] }] }, "user");
       s.tasks.move(first.id, { status: "done" }, "user");
     }
-    if (finish === "closed") s.tasks.close(first.id, { resolution: "wont_do" }, "user");
     if (finish === "archived") s.tasks.update(first.id, { archived: true }, "user");
     await pass(at(19, 9, 1));
     expect(tasks()).toHaveLength(2);

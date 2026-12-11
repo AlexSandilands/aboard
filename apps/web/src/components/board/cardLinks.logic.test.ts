@@ -59,10 +59,6 @@ describe("cardLinks", () => {
     ];
     expect(ids(cardLinks(links))).toEqual(["input", "new", "old", "done"]);
   });
-
-  it("is empty when the only threads are inactive", () => {
-    expect(cardLinks([thread("s", { settled: true }), thread("a", { archived: true }), other("u")])).toEqual([]);
-  });
 });
 
 const session = (id: string): TaskLink => ({

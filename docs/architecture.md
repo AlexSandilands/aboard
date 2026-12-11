@@ -148,7 +148,11 @@ once and queued for the machine ([remote machines](features/remote-machines.md#h
 ## Data model
 
 SQLite through `node:sqlite` ([ADR 0002](decisions/0002-node-sqlite.md)), with WAL, foreign keys on and
-a 5-second busy timeout. Migrations are `apps/server/src/db/migrations/NNN_name.sql`, applied in name
+a 5-second busy timeout. Commits sync to disk (`synchronous = FULL`), so a commit survives a power cut, which a
+machine's change log relies on; only the test suite turns that off (`src/test/fastCommits.ts`). In a process, the
+first `openDatabase(":memory:")` runs the migrations and keeps a serialized copy, and later ones start from that copy
+(Node 24.16+; older Node migrates each one). So a value a migration generates, such as a `randomblob` id, is the same
+in every in-memory board of a test worker. Migrations are `apps/server/src/db/migrations/NNN_name.sql`, applied in name
 order at startup, each in its own transaction, and recorded in `migrations`. One that needs code (such as
 parsing URLs) is a function in `db/codeMigrations.ts` under the next number instead, and runs in the same order. Never edit a shipped one;
 add the next number. A migration that rebuilds a table (SQLite's create, copy, drop, rename) starts with
@@ -257,12 +261,18 @@ yield: read with `fs/promises` and give the loop a turn between slices, as the u
   developer's own logins, and one leak once spent the account's GitHub rate limit across a few agents' `pnpm check`.
   A fake CLI written to a temp folder is allowed, and so are git, tar and the shells; `allowRealProcess()` opts one
   test out.
+- The server, web and contracts suites run with `isolate: false`: the test files in a worker share one module graph,
+  which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
+  between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
+  the first file only), and a test stops what it started (monitors, timers, fake clocks, held requests) in its own
+  `afterEach`. A test that only fails after another file in the same worker is usually one of these.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not
   to running code. So `pnpm test` runs one package at a time (`--workspace-concurrency=1`), and
-  `apps/server/vitest.config.ts` gives tests 15s instead of 5s and, on Windows, uses half the cores as workers.
+  `apps/server/vitest.config.ts` gives tests 15s instead of 5s and, on Windows, leaves one core free of workers.
   A test that runs real processes (git, a shell) sets `PROCESS_TEST_TIMEOUT` from `src/test/timeouts.ts`; it only
-  matters when something hangs, so don't tune it down. Build expensive fixtures once per file, not per test:
+  matters when something hangs, so don't tune it down. A `vi.waitFor` on git or a process passes `PROCESS_WAIT`
+  rather than the default 1s, which a real clone on Windows CI outlasts. Build expensive fixtures once per file, not per test:
   `createGitFixture` makes the repositories once and copies them. No retries: a flaky test is a bug to fix, or a
   test that is environmental gets a commented skip.
