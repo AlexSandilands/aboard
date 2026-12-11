@@ -28,14 +28,15 @@ import { RunReviewerLabel } from "./RunReviewerLabel";
 /**
  * The task's one Autopilot section: what Autopilot may do with it (AutopilotFlags), the flag it put on the task, and
  * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. An epic has no
- * flags of its own, so its panel shows the section only once Autopilot has run on it.
+ * flags of its own, and neither does a task for a person, so their panels show the section only once Autopilot has
+ * run on them.
  */
 export function AutopilotSection({ task }: { task: TaskDetail }) {
   const runs = useAutopilotRuns({ taskId: task.id }).data ?? [];
   const overview = useAutopilotOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";
-  if (epic && runs.length === 0) return null;
+  if ((epic || task.manual) && runs.length === 0) return null;
   // Newest first. The run Dismiss belongs to is what the card and the collapsed header point at, so it is shown first.
   const { run: shown, flagged: shownFlagged } = summaryRun(runs, task.attention);
   const flag = dismissableRun(runs, task.attention);
@@ -55,7 +56,7 @@ export function AutopilotSection({ task }: { task: TaskDetail }) {
         ) : undefined
       }
     >
-      {epic ? null : <AutopilotFlags task={task} />}
+      {epic || task.manual ? null : <AutopilotFlags task={task} />}
       {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
       {runs.length === 0 ? (
         <p className="px-1.5 text-xs text-muted-foreground">Autopilot hasn&apos;t run on this task.</p>

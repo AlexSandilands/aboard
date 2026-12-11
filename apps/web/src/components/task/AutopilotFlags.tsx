@@ -4,7 +4,6 @@ import { useId, type ReactNode } from "react";
 import { TriangleAlertIcon } from "lucide-react";
 import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
-import { Switch } from "~/components/ui/switch";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoard, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
@@ -33,9 +32,10 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
 
 /**
  * What Autopilot may do with this task, and the task's other automation settings, as the first part of its Autopilot
- * section: the chips (start it / merge it), its PR reviewers, its own model for each of Autopilot's runs on it, whether
- * it jumps the queue and whether it is for a person. Auto-review and the reviewer model are in Local review. Only tasks have these, so an epic's panel leaves them out. A task for a person shows only
- * Priority and For a person: Autopilot, review and merge don't apply to it.
+ * section: the chips (start it / merge it), its PR reviewers and its own model for each of Autopilot's runs on it.
+ * Auto-review and the reviewer model are in Local review; Priority and For a person are in Details. Only tasks have
+ * these, so an epic's panel leaves them out, and so does a task for a person: Autopilot, review and merge don't apply
+ * to it.
  */
 export function AutopilotFlags({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
@@ -44,67 +44,46 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
   const change = (next: AutomationChange, onError?: () => void) =>
     updateTask({ id: task.id, ...automationUpdate(next, globalReview) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
+  if (task.manual) return null;
   return (
     <div className="flex flex-col gap-1 px-1.5 pb-1">
-      {!task.manual && (
-        <>
-          <Row label="Autopilot may" hint="What Autopilot and agents may do with this task without a person">
-            <div role="group" aria-label="Autopilot may" className="flex flex-wrap gap-1.5">
-              {MAY_FLAGS.map(({ flag, label, hint }) => (
-                <button
-                  key={flag}
-                  type="button"
-                  aria-pressed={may[flag]}
-                  title={hint}
-                  className={cn(
-                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    may[flag]
-                      ? "border-info/40 bg-info/12 text-info-foreground"
-                      : "border-border/60 text-muted-foreground hover:bg-accent/40 hover:text-foreground",
-                  )}
-                  onClick={() => change({ setting: "may", flag, on: !may[flag] })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </Row>
-          <Row
-            label="PR reviewers"
-            hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
-          >
-            <PrReviewersControl task={task} onChange={(prReviewers) => updateTask({ id: task.id, prReviewers })} />
-          </Row>
-          {OPERATION_ROWS.map(({ op, label, hint }) => (
-            <Row key={op} label={label} hint={hint}>
-              <TaskOperationPicker
-                task={task}
-                op={op}
-                label={label}
-                onChange={(choice, onError) => change({ setting: "operationModel", op, choice }, onError)}
-              />
-            </Row>
+      <Row label="Autopilot may" hint="What Autopilot and agents may do with this task without a person">
+        <div role="group" aria-label="Autopilot may" className="flex flex-wrap gap-1.5">
+          {MAY_FLAGS.map(({ flag, label, hint }) => (
+            <button
+              key={flag}
+              type="button"
+              aria-pressed={may[flag]}
+              title={hint}
+              className={cn(
+                "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                may[flag]
+                  ? "border-info/40 bg-info/12 text-info-foreground"
+                  : "border-border/60 text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+              )}
+              onClick={() => change({ setting: "may", flag, on: !may[flag] })}
+            >
+              {label}
+            </button>
           ))}
-        </>
-      )}
-      <Row label="Priority" hint="Show the task in the priority lane above every project; Autopilot starts it first">
-        <Switch
-          size="sm"
-          checked={task.priority}
-          aria-label="Priority"
-          // The actions menu doesn't offer priority on an archived task either.
-          disabled={task.archivedAt !== null}
-          onCheckedChange={(on) => change({ setting: "priority", on })}
-        />
+        </div>
       </Row>
-      <Row label="For a person" hint="A to-do for a person: it needs no plan, and agents and Autopilot leave it alone">
-        <Switch
-          size="sm"
-          checked={task.manual}
-          aria-label="For a person"
-          onCheckedChange={(on) => change({ setting: "manual", on })}
-        />
+      <Row
+        label="PR reviewers"
+        hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
+      >
+        <PrReviewersControl task={task} onChange={(prReviewers) => updateTask({ id: task.id, prReviewers })} />
       </Row>
+      {OPERATION_ROWS.map(({ op, label, hint }) => (
+        <Row key={op} label={label} hint={hint}>
+          <TaskOperationPicker
+            task={task}
+            op={op}
+            label={label}
+            onChange={(choice, onError) => change({ setting: "operationModel", op, choice }, onError)}
+          />
+        </Row>
+      ))}
     </div>
   );
 }

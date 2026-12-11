@@ -255,9 +255,9 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
     case "relations":
       return task.blockedBy.length === 0 && task.blocks.length === 0;
     // The settings are the section's content, so it stays open: they're what you came to change.
-    // An epic has no settings of its own here, only the runs on it: open it when one needs a look.
+    // An epic or a task for a person has no settings of its own here, only the runs on it: open it when one needs a look.
     case "autopilot":
-      return task.kind === "epic" ? !task.attention.some((a) => a.kind === "autopilot") : false;
+      return task.kind === "epic" || task.manual ? !task.attention.some((a) => a.kind === "autopilot") : false;
     case "review":
       return task.reviews.length === 0;
     case "details":
@@ -347,12 +347,12 @@ export function relationChipGroups(task: Pick<SectionTask, "blockedBy" | "blocks
  * automated", then how many of its runs the task picks its own model for. Auto-review is Local review's to say.
  */
 function autopilotSummary(
-  task: Pick<SectionTask, "kind" | "autopilot" | "autoMerge" | "operationModels" | "priority" | "manual">,
+  task: Pick<SectionTask, "kind" | "autopilot" | "autoMerge" | "operationModels" | "manual">,
 ): string {
   // An epic has no flags: its section is only the runs.
   if (task.kind === "epic") return "Runs on this epic";
-  // A manual task has no Autopilot, review or merge settings that apply to it.
-  if (task.manual) return task.priority ? "For a person · Priority" : "For a person";
+  // A manual task has no Autopilot, review or merge settings that apply to it: the section is only the runs.
+  if (task.manual) return "Runs on this task";
   const may = [task.autopilot === true ? "start" : null, task.autoMerge === true ? "merge" : null].filter(
     (part) => part !== null,
   );
@@ -360,7 +360,6 @@ function autopilotSummary(
   const parts = [
     may.length ? `May ${may.join(", ")}` : "Not automated",
     models ? `${plural(models, "model")} set` : null,
-    task.priority ? "Priority" : null,
   ];
   return parts.filter((part) => part !== null).join(" · ");
 }

@@ -52,7 +52,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
 - **Cards** name their project in a small chip. Order is by project (the board's order), then position.
   The cells count in the column headers like any lane's.
 - **Setting it.** The star on a card (shown on hover, filled while set), **Mark as priority** in the panel's More menu,
-  the Priority switch in the panel's Autopilot section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
+  the Priority switch in the panel's Details section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
 - **Dragging** (`computeDrop`, `canDropIn` in `dnd.logic.ts`). A card in the lane moves between its columns, which
   changes its status. It takes no place in the column: positions only mean something inside one project's lane, and
   the server refuses a neighbour from another project. Dropped on its own project's lane (or its epic's band) it is
@@ -288,8 +288,10 @@ may** with two chips, **start it** (`autopilot`: whether Start planned tasks may
 (`autoMerge`: whether its PR may merge into the default branch without the user: by `merge_task_pr`, or by
 Autopilot's Merge ready PRs with Into main on); **PR reviewers** (`PrReviewersControl`, [several
 reviewers](autopilot.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
-place for each run Autopilot starts on it (`TaskOperationPicker`, [per-task models](autopilot.md#per-task-models));
-a **Priority** switch; and **For a person** (the old Manual task switch). A chip is on or off: the data keeps Default
+place for each run Autopilot starts on it (`TaskOperationPicker`, [per-task models](autopilot.md#per-task-models)).
+**Priority** and **For a person** (the old Manual task switch) are properties of the task rather than of what Autopilot
+may do, so they are switches in Details (`TaskSwitches`, after Due date; epics get neither, Priority is disabled on an
+archived task). A chip is on or off: the data keeps Default
 / On / Off, but off saves Default (null), which acts as Off (`automationUpdate`, `mayState`); an explicit Off already
 stored reads as off. Each change saves through `useUpdateTask` at once. The actions menu's "Mark as priority" and the
 card's star stay as shortcuts to the same field. Each control's hint is a tooltip and also its group's description,
@@ -302,15 +304,14 @@ picker (the task's [reviewer model](local-review.md#the-reviewer-model): Inherit
 board's comes down to, a tier, a custom model or a provider's model, with a warning mark when the board reviewer can't
 run on it), both from `AutopilotFlags`' `Row`, for any task that isn't closed or for a person, before its first round
 too. Collapsed, Local review reads "Not reviewed yet · Auto-review on" (then "· Reviewer deep" when the task sets one),
-and Autopilot "May start, merge · 2 models set · Priority" (`summarizeSection`).
+and Autopilot "May start, merge · 2 models set" (`summarizeSection`).
 
-In Autopilot, a task for a person shows only Priority and For a person. An epic has no
-flags (no plan to start, no PR, no priority), so its panel shows the section only once Autopilot has run on it, with the
-runs alone.
+An epic has no flags (no plan to start, no PR, no priority), and neither does a task for a person, so their panels
+show the section only once Autopilot has run on them, with the runs alone (collapsed unless a run needs a look).
 
 Under the settings come the run notice and the task's Autopilot runs (status, automation and age with **Retry** on the
 same line; what it did; runner, the thread and session as links, cost; and the error), or "Autopilot hasn't run on this task". The collapsed header reads what it may do
-("May start, review · Priority", "Not automated", "For a person"; "Runs on this epic" for an epic), from the same chips
+("May start, review", "Not automated"; "Runs on this epic" for an epic, "Runs on this task" for a task for a person), from the same chips
 (`mayState`, so a task that follows the board's Auto-review counts review when the board has it on), or the attention
 message when a run needs a look.
 

@@ -31,9 +31,7 @@ export function mayState(
 export type AutomationChange =
   | { setting: "may"; flag: MayFlag; on: boolean }
   | { setting: "reviewModel"; model: ModelChoice | null }
-  | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null }
-  | { setting: "priority"; on: boolean }
-  | { setting: "manual"; on: boolean };
+  | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null };
 
 function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean) {
   switch (flag) {
@@ -59,9 +57,7 @@ export function automationUpdate(
   | { autoMerge: boolean | null }
   | { autoReview: boolean | null }
   | { reviewModel: ModelChoice | null }
-  | { operationModels: TaskOperationModelsInput }
-  | { priority: boolean }
-  | { manual: boolean } {
+  | { operationModels: TaskOperationModelsInput } {
   switch (change.setting) {
     case "may":
       return mayUpdate(change.flag, change.on, globalReview);
@@ -70,9 +66,5 @@ export function automationUpdate(
     case "operationModel":
       // Only this operation's pick: the others are left as they are.
       return { operationModels: { [change.op]: change.choice } };
-    case "priority":
-      return { priority: change.on };
-    case "manual":
-      return { manual: change.on };
   }
 }

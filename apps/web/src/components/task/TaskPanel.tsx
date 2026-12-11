@@ -57,7 +57,7 @@ import { useCancelWaiting } from "~/state/mutations";
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
 const EMPTY_PROJECTS: ReadonlyArray<Project> = [];
-/** An epic has no plan and isn't reviewed itself (its children are). Its Autopilot section shows runs only: no flags or priority. */
+/** An epic has no plan and isn't reviewed itself (its children are). Its Autopilot section shows runs only, and only once there are some (as for a task for a person). */
 const EPIC_HIDDEN_SECTIONS: ReadonlyArray<SectionId> = ["plan", "review"];
 
 /**
