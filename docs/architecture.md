@@ -261,12 +261,18 @@ yield: read with `fs/promises` and give the loop a turn between slices, as the u
   developer's own logins, and one leak once spent the account's GitHub rate limit across a few agents' `pnpm check`.
   A fake CLI written to a temp folder is allowed, and so are git, tar and the shells; `allowRealProcess()` opts one
   test out.
+- The server, web and contracts suites run with `isolate: false`: the test files in a worker share one module graph,
+  which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
+  between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
+  the first file only), and a test stops what it started (monitors, timers, fake clocks, held requests) in its own
+  `afterEach`. A test that only fails after another file in the same worker is usually one of these.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not
   to running code. So `pnpm test` runs one package at a time (`--workspace-concurrency=1`), and
   `apps/server/vitest.config.ts` gives tests 15s instead of 5s and, on Windows, leaves one core free of workers.
   A test that runs real processes (git, a shell) sets `PROCESS_TEST_TIMEOUT` from `src/test/timeouts.ts`; it only
-  matters when something hangs, so don't tune it down. Build expensive fixtures once per file, not per test:
+  matters when something hangs, so don't tune it down. A `vi.waitFor` on git or a process passes `PROCESS_WAIT`
+  rather than the default 1s, which a real clone on Windows CI outlasts. Build expensive fixtures once per file, not per test:
   `createGitFixture` makes the repositories once and copies them. No retries: a flaky test is a bug to fix, or a
   test that is environmental gets a commented skip.
