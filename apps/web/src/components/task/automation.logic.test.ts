@@ -53,7 +53,5 @@ describe("automationUpdate", () => {
       reviewModel: { tier: "deep" },
     });
     expect(automationUpdate({ setting: "reviewModel", model: null }, false)).toEqual({ reviewModel: null });
-    expect(automationUpdate({ setting: "priority", on: true }, false)).toEqual({ priority: true });
-    expect(automationUpdate({ setting: "manual", on: true }, false)).toEqual({ manual: true });
   });
 });

@@ -367,7 +367,7 @@ describe("summarizeSection", () => {
   it("autopilot says what it may do with the task", () => {
     expect(summarizeSection("autopilot", task())).toBe("Not automated");
     expect(summarizeSection("autopilot", task({ autopilot: true, autoMerge: false, priority: true }))).toBe(
-      "May start · Priority",
+      "May start",
     );
     expect(summarizeSection("autopilot", task({ autopilot: true, autoReview: true, autoMerge: true }))).toBe(
       "May start, merge",
@@ -386,8 +386,9 @@ describe("summarizeSection", () => {
         }),
       ),
     ).toBe("May start · 2 models set");
-    expect(summarizeSection("autopilot", task({ manual: true, autoReview: true }))).toBe("For a person");
-    expect(summarizeSection("autopilot", task({ manual: true, priority: true }))).toBe("For a person · Priority");
+    expect(summarizeSection("autopilot", task({ manual: true, autoReview: true }))).toBe("Runs on this task");
+    // A task for a person has no settings here either, so it opens only when a run needs a look.
+    expect(collapsedByDefault("autopilot", task({ manual: true }))).toBe(true);
   });
 
   it("review", () => {

@@ -14,10 +14,12 @@ import { Markdown } from "~/components/markdown/Markdown";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { useUpdateTask } from "~/state/mutations";
 import { useSettings } from "~/state/queries";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "./dueDate.logic";
+import { Row } from "./AutopilotFlags";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { TaskSection } from "./TaskSection";
 import { useReadsLarge } from "./taskLayout";
@@ -30,6 +32,7 @@ export function DetailsSection({ task }: { task: TaskDetail }) {
       <div className="flex flex-col gap-3">
         <SuggestedModelField task={task} />
         {task.kind === "epic" ? null : <DueDateField task={task} />}
+        {task.kind === "epic" ? null : <TaskSwitches task={task} />}
         <MarkdownField
           taskId={task.id}
           title="Description"
@@ -104,6 +107,33 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
           {suggestion ? " over the tier" : ""}. An automation set to a model of its own still uses that.
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Priority and For a person: properties of the task itself, not of what Autopilot may do with it. */
+function TaskSwitches({ task }: { task: TaskDetail }) {
+  const { mutate: updateTask } = useUpdateTask();
+  return (
+    <div className="flex flex-col gap-1 px-1.5 pb-1">
+      <Row label="Priority" hint="Show the task in the priority lane above every project; Autopilot starts it first">
+        <Switch
+          size="sm"
+          checked={task.priority}
+          aria-label="Priority"
+          // The actions menu doesn't offer priority on an archived task either.
+          disabled={task.archivedAt !== null}
+          onCheckedChange={(priority) => updateTask({ id: task.id, priority })}
+        />
+      </Row>
+      <Row label="For a person" hint="A to-do for a person: it needs no plan, and agents and Autopilot leave it alone">
+        <Switch
+          size="sm"
+          checked={task.manual}
+          aria-label="For a person"
+          onCheckedChange={(manual) => updateTask({ id: task.id, manual })}
+        />
+      </Row>
     </div>
   );
 }
