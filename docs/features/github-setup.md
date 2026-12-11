@@ -76,7 +76,7 @@ commitlint checks every commit in the PR, not only its title.
   - `static checks`: format, lint, typecheck, knip, doc links and `github:check`, once, on Ubuntu (none of them
     depends on the OS).
   - `test (<os>, packages)`: the contracts, desktop, web and scripts tests, then `pnpm desktop:build`.
-  - `test (<os>, server 1/3)` to `server 3/3`: the server suite, which is most of the time, in vitest shards
+  - `test (<os>, server 1/4)` to `server 4/4`: the server suite, which is most of the time, in vitest shards
     (`--shard`).
   - `check (ubuntu-latest)` and `check (windows-latest)`: the required checks. Each is a small job on Ubuntu that
     waits for the static checks and its OS's test jobs (`if: always()`) and passes only when all of them passed.

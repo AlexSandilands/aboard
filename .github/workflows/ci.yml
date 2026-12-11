@@ -44,8 +44,10 @@ jobs:
     strategy: &test-strategy
       fail-fast: false
       matrix:
-        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app.
-        suite: [packages, server 1/3, server 2/3, server 3/3]
+        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app. With
+        # three, the two heaviest files on Windows (pushGuard and the git backup tests) shared a shard that ran ~220s
+        # against ~130s for the others.
+        suite: [packages, server 1/4, server 2/4, server 3/4, server 4/4]
     steps: &test-steps
       - name: Keep Defender off the checkout and temp folders
         if: runner.os == 'Windows'
