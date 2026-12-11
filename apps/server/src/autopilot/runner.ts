@@ -93,13 +93,18 @@ type RunTask = Pick<TaskSummary, "labels" | "suggestedModel" | "operationModels"
  * What a run resolves its model against: the task's own choice for the operation (`operationModels`), the automation's
  * choices, config first, and the task's own model.
  */
+/** What decides whether a run can only be headless (`needsHeadless`). */
+type HeadlessNeeds = Pick<RunnerRequest, "access" | "tools" | "outputSchema" | "runTools">;
+
 const runContext = (
-  request: Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider"> & HeadlessNeeds,
   options: RunnerOptions,
   task: RunTask | null,
 ) => ({
   task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
-  taskOverride: taskChoiceModel(taskOperationChoice(task, request.operation)),
+  // A run that must be headless keeps the automation's model too: the task's pick was made for its ordinary runs, and
+  // its provider may not be able to do what this one needs.
+  taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
   automation: [options.modelChoice, request.modelChoice],
   ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
 });
@@ -110,7 +115,7 @@ const runContext = (
  * never quietly runs on something else.
  */
 export function headlessRun(
-  request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape" | "mcpProvider">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape" | "mcpProvider"> & HeadlessNeeds,
   options: RunnerOptions,
   task: RunTask | null,
   settings: OperationSettings,
@@ -139,7 +144,7 @@ export function headlessRun(
  * Whether a run can only be headless, whatever its automation's runner: a T3 thread can't be held to read-only, given
  * tools (its own or the board's run tools) or asked for structured output.
  */
-export const needsHeadless = (request: RunnerRequest): boolean =>
+export const needsHeadless = (request: HeadlessNeeds): boolean =>
   (request.access ?? "edit") !== "edit" ||
   (request.tools?.length ?? 0) > 0 ||
   Boolean(request.outputSchema) ||
@@ -984,7 +989,11 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
       }
       // The task's own pick for this kind of run says where it goes when it names a place: T3 Code for a T3 Code
       // model, a CLI pick's Runs. Otherwise the automation's runner applies.
-      const options = { ...configured, runner: effectiveRunner(configured.runner, task, request.operation) };
+      const options = {
+        ...configured,
+        // A machine's runnerWork has already counted the pick, and may have sent the run headless on purpose.
+        runner: request.runnerDecided ? configured.runner : effectiveRunner(configured.runner, task, request.operation),
+      };
       if (options.runner === "headless") return startHeadless(request, task, options, update);
       if (options.runner === "terminal") {
         // No terminal here (a machine's runner, which the board sends its runs headless anyway).

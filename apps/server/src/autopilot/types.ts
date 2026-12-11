@@ -291,6 +291,11 @@ export interface RunnerRequest {
   mcpProvider?: AgentHarness | undefined;
   /** The automation's config; the runner reads its RunnerOptions fields (runner choice, budget, timeout, access). */
   options: AutomationConfig;
+  /**
+   * Set where the run was routed to this runner (a machine's runnerWork): `options.runner` already counts the task's
+   * own pick for the operation, so the runner doesn't apply it again (effectiveRunner).
+   */
+  runnerDecided?: boolean;
   /** `start` (default) begins a new session; `nudge` posts the prompt into the task's live T3 thread. */
   kind?: "start" | "nudge";
   /**

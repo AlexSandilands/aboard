@@ -2953,8 +2953,10 @@ where the run happens as well as its model:
 
 **Where it runs** comes from `effectiveRunner(runner, task, op)` (`autopilot/runnerOptions.ts`): the pick's runner
 (`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
-so a run held to read-only or given tools stays headless on the automation's model. A board running a held task's
-work, and a machine running it, apply it too; a terminal pick there runs headless with a note. Fix PRs' live-thread
+so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
+pick out for it). A board running a held task's work, and a machine running it, apply it too; a terminal pick there
+runs headless with a note. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
 

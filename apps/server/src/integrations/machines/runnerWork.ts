@@ -67,13 +67,15 @@ export function machineSettingsOf(settings: AppSettings): Record<string, unknown
 
 /**
  * A run as a runner starts it, whoever asked: from origin's copy of its base, since only what was pushed is here, and
- * headless unless `keepRunner` (this machine's T3 Code can take it: `createMachineRunner`).
+ * headless unless `keepRunner` (this machine's T3 Code can take it: `createMachineRunner`). Its runner is decided: the
+ * local runner doesn't apply the task's pick on top.
  */
 export function asRunnerRequest(request: RunnerRequest, keepRunner = false): RunnerRequest {
   return {
     ...request,
     kind: "start",
     options: keepRunner ? request.options : { ...request.options, runner: "headless" },
+    runnerDecided: true,
     workspace: { ...request.workspace, fromOrigin: true },
   };
 }
@@ -205,7 +207,8 @@ export function createMachineRunner(deps: {
       const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
       const keep = wantsT3 && !blocker;
       if (wantsT3 && blocker) notes.push(`Ran headless on ${name}: ${blocker}.`);
-      const sent = asRunnerRequest(request, keep);
+      // The runner as decided here, the task's pick included: a T3 Code pick over a headless automation stays T3.
+      const sent = asRunnerRequest(keep ? { ...request, options: { ...request.options, runner } } : request, keep);
       if (notes.length === 0) return deps.local.start(sent, update);
       const note = notes.join("\n");
       update({ detail: note });

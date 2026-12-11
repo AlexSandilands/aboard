@@ -1284,6 +1284,29 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(other.sessions).toEqual([]);
     });
 
+    it("runs on the automation's model what only a headless run can do, even with a CLI pick", async () => {
+      const { h, task, jobs, start, patches } = setup();
+      pick(h, task.id, { taskRun: { model: { provider: "codex", model: "gpt-5.5" }, runs: "headless" } });
+      await start({ options: { runner: "headless" }, access: "read-only" });
+      expect(jobs).toHaveLength(1);
+      expect(patches).toContainEqual(
+        expect.objectContaining({ model: expect.objectContaining({ provider: "claude-code" }) }),
+      );
+      expect(patches).not.toContainEqual(
+        expect.objectContaining({ model: expect.objectContaining({ provider: "codex" }) }),
+      );
+    });
+
+    it("keeps a runner that was decided where the run was routed, over a T3 Code pick", async () => {
+      // A machine's runnerWork sent it headless because its T3 Code can't take it.
+      const { h, task, launches, jobs, start } = setup({ t3: T3_UP });
+      pick(h, task.id, { taskRun: { t3: NEON } });
+      const out = await start({ options: { runner: "headless" }, runnerDecided: true });
+      expect(launches).toEqual([]);
+      expect(jobs).toHaveLength(1);
+      expect(out.runner).toBe("headless");
+    });
+
     it("runs headless what only a headless run can do, on the automation's model, even with a T3 Code pick", async () => {
       const { h, task, launches, jobs, start } = setup({ t3: T3_UP });
       pick(h, task.id, { taskRun: { t3: NEON } });
