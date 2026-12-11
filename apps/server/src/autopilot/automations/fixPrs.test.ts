@@ -643,6 +643,18 @@ describe("fix PRs: nudge or new session", () => {
     expect(requests[0]!.kind).toBeUndefined();
   });
 
+  it("doesn't nudge when the task's own Fix PR pick runs headless or in a terminal", async () => {
+    for (const runs of ["headless", "terminal"] as const) {
+      const { requests, setPr, pass, turnOn, withThread, s, task } = setup();
+      turnOn();
+      s.tasks.update(task.id, { operationModels: { prFix: { model: { tier: "deep" }, runs } } }, "user");
+      withThread("working");
+      setPr({ checks: "failing" });
+      await pass();
+      expect(requests[0]!.kind).toBeUndefined();
+    }
+  });
+
   it("starts a session when the thread has settled", async () => {
     const { requests, setPr, pass, turnOn, withThread } = setup();
     turnOn();
@@ -2025,6 +2037,10 @@ describe("fix PRs: runs that end in no action", () => {
       expect(attemptEndedAt(withT3("2026-10-02T10:30:00Z") as never, run)).toBe("2026-10-02T10:30:00Z");
       // No activity seen since the hand-off: the board can't tell when the agent stopped.
       expect(attemptEndedAt(withT3("2026-10-02T09:00:00Z") as never, run)).toBeNull();
+    });
+
+    it("is unknown for a terminal session, whose files don't say when it stopped", () => {
+      expect(attemptEndedAt({ links: [] }, { ...run, runner: "terminal", threadUrl: null })).toBeNull();
     });
 
     it("is unknown without the thread or its last activity", () => {

@@ -63,6 +63,10 @@ export const T3ModelSelection = z.object({
 });
 export type T3ModelSelection = z.infer<typeof T3ModelSelection>;
 
+/** A T3 Code model as a setting keeps it: the label is captured when picked, so it reads without asking T3. */
+export const T3ModelBinding = z.object({ selection: T3ModelSelection, label: z.string() });
+export type T3ModelBinding = z.infer<typeof T3ModelBinding>;
+
 /**
  * The model the task runs on (resolveOperationChoice("launch"): an automation's choice, the board's setting, a custom
  * model one of its labels picks, else its suggested tier) as it applies to this launch. `modelSelection` is that model's T3 model when it can be used now; otherwise `unavailable`

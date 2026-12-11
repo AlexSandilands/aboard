@@ -334,6 +334,11 @@ export interface AutoLaunchChoice {
    * and it has no T3 model (a model typed for a CLI provider, or the light fallback).
    */
   defaultModel?: boolean | undefined;
+  /**
+   * A T3 Code model picked on the task for this kind of run (TaskOperationChoice `t3`), over everything else. When its
+   * provider isn't ready the launch runs on T3's default and says why (`unavailable`).
+   */
+  modelSelection?: T3ModelSelection | undefined;
   /** The ref to branch the new worktree from. Defaults to the default branch, else the current one. */
   baseRef?: string | undefined;
   /**
@@ -352,7 +357,14 @@ export interface AutoLaunchChoice {
 
 export type AutoLaunchSettings = Pick<StartT3ThreadInput, "modelSelection" | "runtimeMode" | "workspace">;
 
-export type AutoLaunch = { ok: true; launch: AutoLaunchSettings } | { ok: false; reason: string };
+export type AutoLaunch =
+  | {
+      ok: true;
+      launch: AutoLaunchSettings;
+      /** Why the picked `modelSelection` couldn't be used, so T3's default ran; absent when it was, or none was. */
+      unavailable?: string;
+    }
+  | { ok: false; reason: string };
 
 /**
  * The launch an orchestrator gets for an epic's task without the dialog: the model and access the dialog would
@@ -361,8 +373,13 @@ export type AutoLaunch = { ok: true; launch: AutoLaunchSettings } | { ok: false;
  * workspace itself (`choice.workspace`).
  */
 export function autoLaunchSettings(options: T3LaunchOptions, choice: AutoLaunchChoice): AutoLaunch {
-  const suggested = choice.work && !choice.defaultModel ? options.suggestion?.modelSelection : null;
-  const modelSelection = suggested ?? options.defaults.modelSelection;
+  const picked = choice.modelSelection;
+  const pickedReady = picked && options.providers.find((p) => p.instanceId === picked.instanceId)?.ready;
+  const unavailable =
+    picked && !pickedReady ? { unavailable: `T3 Code's ${picked.instanceId} provider isn't ready.` } : {};
+  // A pick that can't run falls back to T3's default, not to the task's tier: the user chose against that.
+  const suggested = choice.work && !choice.defaultModel && !picked ? options.suggestion?.modelSelection : null;
+  const modelSelection = (pickedReady ? picked : null) ?? suggested ?? options.defaults.modelSelection;
   const provider = options.providers.find((p) => p.instanceId === modelSelection?.instanceId);
   if (!modelSelection || !provider?.ready) return { ok: false, reason: "T3 Code has no model ready to start a thread" };
   // Unattended, so never more access than T3's default: the most permissive supported mode up to it.
@@ -380,7 +397,9 @@ export function autoLaunchSettings(options: T3LaunchOptions, choice: AutoLaunchC
       reason: `The model's provider offers no access mode within T3's default (${options.defaults.runtimeMode})`,
     };
   }
-  if (choice.workspace) return { ok: true, launch: { modelSelection, runtimeMode, workspace: choice.workspace } };
+  if (choice.workspace) {
+    return { ok: true, launch: { modelSelection, runtimeMode, workspace: choice.workspace }, ...unavailable };
+  }
   if (!options.isRepo) {
     if (choice.baseRef) {
       return {
@@ -388,7 +407,7 @@ export function autoLaunchSettings(options: T3LaunchOptions, choice: AutoLaunchC
         reason: `${options.workspaceRoot} isn't a git repository, so a thread can't branch from ${choice.baseRef}`,
       };
     }
-    return { ok: true, launch: { modelSelection, runtimeMode, workspace: { mode: "current" } } };
+    return { ok: true, launch: { modelSelection, runtimeMode, workspace: { mode: "current" } }, ...unavailable };
   }
   // A ref beyond the first 100 T3 lists is still passed on; T3 checks it.
   const ref = choice.baseRef ? options.refs.find((r) => r.name === choice.baseRef) : defaultBaseRef(options.refs);
@@ -401,5 +420,6 @@ export function autoLaunchSettings(options: T3LaunchOptions, choice: AutoLaunchC
   return {
     ok: true,
     launch: { modelSelection, runtimeMode, workspace: { mode: "new_worktree", baseRef, startFromOrigin } },
+    ...unavailable,
   };
 }

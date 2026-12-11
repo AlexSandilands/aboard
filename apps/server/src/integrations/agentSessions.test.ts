@@ -782,7 +782,7 @@ describe("the background poll", () => {
   ) {
     const links: TaskLink[] = [];
     const stored = new Map<string, AgentSessionSnapshot>();
-    const runs = new Map<string, Pick<AutopilotRun, "status" | "finishedAt" | "updatedAt">>();
+    const runs = new Map<string, Pick<AutopilotRun, "status" | "finishedAt" | "updatedAt"> & { runner?: string }>();
     const warnings: string[] = [];
     let listError: Error | null = null;
     const integration = createAgentSessionsIntegration({
@@ -918,6 +918,17 @@ describe("the background poll", () => {
         expect(stored.get(link.id)).toEqual({ status: "busy", inApp: false });
         stored.clear();
       }
+    });
+
+    it("reads a terminal run's session from its files: the run ended once the terminal opened", async () => {
+      const home = tempHome();
+      home.claudeFile(100, { sessionId: A, status: "busy", entrypoint: "cli" });
+      const { integration, add, stored, runs } = pollWith(home);
+      const link = add(claude(A));
+      runs.set(A, { ...run("succeeded", "2026-10-17T10:05:00.000Z"), runner: "terminal" });
+      await integration.pollLive();
+      // The terminal was closed: not "finished", which would say the run's agent did its work.
+      expect(stored.get(link.id)?.status).toBe("not_running");
     });
 
     it("is finished or failed, with when, once its run ended", async () => {

@@ -28,6 +28,7 @@ import {
 import { BRAND } from "./brand.ts";
 import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers.ts";
 import { userMcpServers } from "./toolRules.ts";
+import { T3ModelBinding } from "./t3Launch.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
 // the model and the provider (docs/features/autopilot.md#models, ADR 0012). No provider or model is a default anywhere:
@@ -391,15 +392,33 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
 export const TaskOperationId = z.enum(["taskRun", "prFix", "customTask"]);
 export type TaskOperationId = z.infer<typeof TaskOperationId>;
 
-/** A task's own model per operation; one left out (or inherit) follows the automation, then the board. */
-export const TaskOperationModels = z.partialRecord(TaskOperationId, ModelChoiceSchema);
+/**
+ * How a task's own pick runs one of its operations, overriding where Autopilot would run it: `headless` in the
+ * background, `terminal` as an interactive session in a terminal window, the way the hand-off menu starts one.
+ */
+export const TaskRunMode = z.enum(["headless", "terminal"]);
+export type TaskRunMode = z.infer<typeof TaskRunMode>;
+
+/**
+ * A task's own pick for one operation: a model (a tier, a custom model or a provider's model) and, optionally, how it
+ * runs; or a T3 Code model, which runs it as a T3 thread on that model. A model without `runs` keeps the automation's
+ * runner.
+ */
+export const TaskOperationChoice = z.union([
+  z.object({ t3: T3ModelBinding }),
+  z.object({ model: ModelChoiceSchema, runs: TaskRunMode.optional() }),
+]);
+export type TaskOperationChoice = z.infer<typeof TaskOperationChoice>;
+
+/** A task's own pick per operation; one left out follows the automation, then the board. */
+export const TaskOperationModels = z.partialRecord(TaskOperationId, TaskOperationChoice);
 export type TaskOperationModels = z.infer<typeof TaskOperationModels>;
 
 /**
- * A change to a task's operation models: each operation named is set, or cleared by null or inherit; the rest stay.
- * Null for the whole field clears them all.
+ * A change to a task's operation picks: each operation named is set, or cleared by null; the rest stay. Null for the
+ * whole field clears them all.
  */
-export const TaskOperationModelsInput = z.partialRecord(TaskOperationId, ModelChoiceSchema.nullable());
+export const TaskOperationModelsInput = z.partialRecord(TaskOperationId, TaskOperationChoice.nullable());
 export type TaskOperationModelsInput = z.infer<typeof TaskOperationModelsInput>;
 
 /** Each task operation as the task panel and get_task name it. */
@@ -412,14 +431,39 @@ export const TASK_OPERATION_LABELS: Record<TaskOperationId, string> = {
 /** Whether an operation is one a task can pick its own model for. */
 export const isTaskOperation = (op: OperationId): op is TaskOperationId => OPERATIONS[op].taskOverride === true;
 
-/** A task's stored operation models, each read on its own; inherit and anything that doesn't parse are dropped. */
+/** The model a task's pick runs on, or null for a T3 Code pick (whose model is T3's). */
+export const taskChoiceModel = (choice: TaskOperationChoice | null | undefined): ModelChoice | null =>
+  choice && "model" in choice ? choice.model : null;
+
+/**
+ * Where a task's pick sends the run: T3 Code for a T3 Code model, else the `runs` it names. Null keeps the automation's
+ * runner (a tier, custom model or typed model with no `runs`).
+ */
+export const taskChoiceRunner = (choice: TaskOperationChoice | null | undefined): "t3" | TaskRunMode | null =>
+  !choice ? null : "t3" in choice ? "t3" : (choice.runs ?? null);
+
+/** The task's pick for a run's operation, when the operation is one a task can pick for. */
+export const taskOperationChoice = (
+  task: { operationModels?: TaskOperationModels | null | undefined } | null | undefined,
+  op: OperationId,
+): TaskOperationChoice | null => (task && isTaskOperation(op) ? (task.operationModels?.[op] ?? null) : null);
+
+/** A task's pick with nothing in it dropped: an inherit model that names no way to run is no pick at all. */
+function cleanTaskChoice(choice: TaskOperationChoice): TaskOperationChoice | null {
+  if ("t3" in choice) return choice;
+  if (choice.model === INHERIT && !choice.runs) return null;
+  return choice.runs ? { model: choice.model, runs: choice.runs } : { model: choice.model };
+}
+
+/** A task's stored operation picks, each read on its own; empty picks and anything that doesn't parse are dropped. */
 export function readTaskOperationModels(stored: unknown): TaskOperationModels {
   if (!stored || typeof stored !== "object") return {};
   const out: TaskOperationModels = {};
   for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
     const id = TaskOperationId.safeParse(key);
-    const choice = ModelChoiceSchema.safeParse(value);
-    if (id.success && choice.success && choice.data !== INHERIT) out[id.data] = choice.data;
+    const choice = TaskOperationChoice.safeParse(value);
+    const clean = choice.success ? cleanTaskChoice(choice.data) : null;
+    if (id.success && clean) out[id.data] = clean;
   }
   return out;
 }
@@ -433,9 +477,21 @@ export function applyTaskOperationModels(
   return readTaskOperationModels({ ...current, ...change });
 }
 
-/** Whether two tasks' operation models pick the same model for every operation. */
+/** Whether two picks for one operation are the same: the same T3 model and options, or the same model run the same way. */
+export function sameTaskOperationChoice(a: TaskOperationChoice | null, b: TaskOperationChoice | null): boolean {
+  if (!a || !b) return a === b;
+  if ("t3" in a || "t3" in b) {
+    if (!("t3" in a) || !("t3" in b)) return false;
+    const [x, y] = [a.t3.selection, b.t3.selection];
+    const options = (s: typeof x) => JSON.stringify([...s.options].sort((p, q) => p.id.localeCompare(q.id)));
+    return x.instanceId === y.instanceId && x.model === y.model && options(x) === options(y);
+  }
+  return sameModelChoice(a.model, b.model) && (a.runs ?? null) === (b.runs ?? null);
+}
+
+/** Whether two tasks' operation picks are the same for every operation. */
 export const sameTaskOperationModels = (a: TaskOperationModels, b: TaskOperationModels): boolean =>
-  TaskOperationId.options.every((op) => sameModelChoice(a[op] ?? null, b[op] ?? null));
+  TaskOperationId.options.every((op) => sameTaskOperationChoice(a[op] ?? null, b[op] ?? null));
 
 /** What a ticket import asks beyond the issue import's needs: the user's own MCP servers, held to its tools. */
 export const IMPORT_TICKET_NEEDS: readonly OperationNeed[] = ["userMcp"];

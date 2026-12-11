@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   taskLabel,
+  RunnerChoice,
   isNeedsPersonTitle,
   type StepStatus,
   AUTOPILOT_FIX_PRS,
@@ -64,7 +65,7 @@ import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { Services } from "../../services/types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
+import { effectiveRunner, RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
 import { classifyHeadMove, fetchForHeadMove, type HeadMove } from "../headMove.ts";
 import { headSeenSince, isPrLink } from "../mergeGate.ts";
 import { taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
@@ -872,8 +873,10 @@ function fixPrsTakes(
   if (!fix) return null;
   const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
   if (!resolved.enabled || resolved.preview || resolved.config?.onAutopilotReview === false) return null;
-  // Fix PRs nudges the task's thread itself when it can reach it, unless it is set to run headless.
-  const thread = resolved.config?.runner === "headless" ? null : implementingThread(task);
+  // Fix PRs nudges the task's thread itself when it can reach it, unless it is set to run headless or in a terminal.
+  const configured = RunnerChoice.safeParse(resolved.config?.runner).data ?? "auto";
+  const runner = effectiveRunner(configured, task, "prFix");
+  const thread = runner === "headless" || runner === "terminal" ? null : implementingThread(task);
   return thread?.snapshot && !thread.snapshot.settled && threadSeen(thread, at) ? "thread" : "own";
 }
 
@@ -927,7 +930,7 @@ function fixPrsAttemptOn(runs: readonly AutopilotRun[], linkId: string, key: str
     if (!triggers.split("+").includes(key)) continue;
     const via = run.output?.via;
     if (via === "nudge") return "thread";
-    if (via === "t3" || via === "headless") return "own";
+    if (via === "t3" || via === "headless" || via === "terminal") return "own";
   }
   return undefined;
 }

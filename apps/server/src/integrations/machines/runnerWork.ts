@@ -19,7 +19,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { needsHeadless } from "../../autopilot/runner.ts";
-import { readRunnerOptions } from "../../autopilot/runnerOptions.ts";
+import { effectiveRunner, readRunnerOptions } from "../../autopilot/runnerOptions.ts";
 import type { Runner, RunnerRequest, RunPatch } from "../../autopilot/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -182,8 +182,11 @@ export function createMachineRunner(deps: {
       const s = deps.services();
       const name = s.settings.get().machineName;
       const task = request.run.taskId ? s.tasks.summary(request.run.taskId) : null;
-      const { runner } = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
-      const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
+      const configured = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults).runner;
+      // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
+      const runner = effectiveRunner(configured, task, request.operation);
+      // A terminal run is the board's to open: here it runs headless, as the board sends it.
+      const wantsT3 = task !== null && runner !== "headless" && runner !== "terminal" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
         const thread = task ? implementingThread(task) : null;

@@ -389,14 +389,16 @@ describe("local review loop over MCP", () => {
     const id = () => h.services.tasks.resolveId(taskRef);
     await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: "deep", prFix: "codex:gpt-5.5" } });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({
-      taskRun: { tier: "deep" },
-      prFix: { provider: "codex", model: "gpt-5.5" },
+      taskRun: { model: { tier: "deep" } },
+      prFix: { model: { provider: "codex", model: "gpt-5.5" } },
     });
     expect((await call(agent, "get_task", { task: taskRef })).text).toContain(
       "Autopilot models: Start task on deep, Fix PR on codex:gpt-5.5 (set on this task)",
     );
     await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: null } });
-    expect(h.services.tasks.summary(id()).operationModels).toEqual({ prFix: { provider: "codex", model: "gpt-5.5" } });
+    expect(h.services.tasks.summary(id()).operationModels).toEqual({
+      prFix: { model: { provider: "codex", model: "gpt-5.5" } },
+    });
     await call(agent, "update_task", { task: taskRef, operationModels: null });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({});
     expect((await call(agent, "get_task", { task: taskRef })).text).not.toContain("Autopilot models");

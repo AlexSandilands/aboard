@@ -200,10 +200,14 @@ export const operationModelsField = z
   .describe(
     "The model Autopilot runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
       "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
-      "field clears them all. Set it only when the user has asked for it; never on your own.",
+      "field clears them all. Setting one replaces a T3 Code or terminal pick made in the task panel with this model on " +
+      "Autopilot's own runner. Set it only when the user has asked for it; never on your own.",
   );
 
-/** The change a tool's `operationModels` argument makes, each model read as `reviewModelValue` reads it. */
+/**
+ * The change a tool's `operationModels` argument makes, each model read as `reviewModelValue` reads it. A model set
+ * this way keeps the automation's runner: a terminal or T3 Code pick is made in the task panel.
+ */
 export const operationModelsValue = (
   value: Partial<Record<TaskOperationId, string | null>> | null,
   settings: Pick<AppSettings, "modelProfiles" | "providers">,
@@ -212,7 +216,9 @@ export const operationModelsValue = (
   const out: TaskOperationModelsInput = {};
   for (const op of TaskOperationId.options) {
     const choice = value[op];
-    if (choice !== undefined) out[op] = reviewModelValue(choice, settings);
+    if (choice === undefined) continue;
+    const model = reviewModelValue(choice, settings);
+    out[op] = model === null ? null : { model };
   }
   return out;
 };

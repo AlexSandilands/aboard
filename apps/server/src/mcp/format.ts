@@ -3,6 +3,7 @@ import {
   INHERIT,
   type ModelChoice,
   TASK_OPERATION_LABELS,
+  type TaskOperationChoice,
   type TaskOperationId,
   readsSessionStatus,
   storedTaskNumber,
@@ -1020,9 +1021,13 @@ export function renderTaskDetail(
         : task.prReviewers.models.map(modelChoiceText).join(", ");
     lines.push(`PR reviewers: ${which} (set on this task; each posts its own review)`);
   }
-  const operationModels = Object.entries(task.operationModels ?? {}) as Array<[TaskOperationId, ModelChoice]>;
+  const operationModels = Object.entries(task.operationModels ?? {}) as Array<[TaskOperationId, TaskOperationChoice]>;
   if (operationModels.length) {
-    const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${modelChoiceText(choice)}`);
+    const how = (choice: TaskOperationChoice) =>
+      "t3" in choice
+        ? `${choice.t3.label} in T3 Code`
+        : `${modelChoiceText(choice.model)}${choice.runs ? ` (${choice.runs === "terminal" ? "in a terminal" : "headless"})` : ""}`;
+    const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Autopilot models: ${which.join(", ")} (set on this task)`);
   }
   if (task.autoMerge !== null) {

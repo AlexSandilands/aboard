@@ -273,6 +273,21 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
+    "runs a terminal run headless on the machine, saying why",
+    async () => {
+      const { patches, start } = await setup();
+      const out = await start({
+        options: { runner: "terminal", modelChoice: { provider: "claude-code", model: "haiku" } },
+      });
+      expect(out.runner).toBe("headless");
+      expect(patches[0]?.detail).toBe(
+        "Ran headless on engine: Autopilot opens a terminal only on this computer, and the task is on engine.",
+      );
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
     "works by the board's settings, which the machine was sent",
     async () => {
       const { runner } = await setup();

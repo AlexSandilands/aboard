@@ -24,7 +24,9 @@ import {
   applyTaskOperationModels,
   isTaskOperation,
   readTaskOperationModels,
+  sameTaskOperationChoice,
   sameTaskOperationModels,
+  taskChoiceModel,
   TaskOperationId,
 } from "./operations.ts";
 import { BRAND } from "./brand.ts";
@@ -672,39 +674,70 @@ describe("a task's operation models", () => {
     expect(OperationId.options.filter(isTaskOperation).toSorted()).toEqual(TaskOperationId.options.toSorted());
   });
 
-  it("read each stored entry on its own, dropping inherit and what doesn't parse", () => {
+  const neon = {
+    t3: {
+      selection: { instanceId: "opencode", model: "neon", options: [{ id: "reasoning", value: "high" }] },
+      label: "Neon",
+    },
+  };
+
+  it("read each stored entry on its own, dropping empty picks and what doesn't parse", () => {
     expect(
       readTaskOperationModels({
-        taskRun: { tier: "deep" },
-        prFix: "inherit",
-        customTask: { tier: "huge" },
-        prReview: { tier: "light" },
+        taskRun: { model: { tier: "deep" }, runs: "terminal" },
+        prFix: { model: "inherit" },
+        customTask: { model: { tier: "huge" } },
+        prReview: { model: { tier: "light" } },
       }),
-    ).toEqual({ taskRun: { tier: "deep" } });
+    ).toEqual({ taskRun: { model: { tier: "deep" }, runs: "terminal" } });
+    expect(readTaskOperationModels({ taskRun: neon, prFix: { model: "inherit", runs: "headless" } })).toEqual({
+      taskRun: neon,
+      prFix: { model: "inherit", runs: "headless" },
+    });
+    expect(readTaskOperationModels({ taskRun: { tier: "deep" } })).toEqual({});
     expect(readTaskOperationModels(null)).toEqual({});
     expect(readTaskOperationModels("[]")).toEqual({});
   });
 
-  it("change only the operations named; null or inherit clears one, null clears them all", () => {
-    const current = { taskRun: { tier: "deep" as const }, prFix: { tier: "light" as const } };
-    expect(applyTaskOperationModels(current, { prFix: null, customTask: { tier: "standard" } })).toEqual({
-      taskRun: { tier: "deep" },
-      customTask: { tier: "standard" },
+  it("change only the operations named; null or an empty pick clears one, null clears them all", () => {
+    const current = { taskRun: { model: { tier: "deep" as const } }, prFix: { model: { tier: "light" as const } } };
+    expect(applyTaskOperationModels(current, { prFix: null, customTask: neon })).toEqual({
+      taskRun: { model: { tier: "deep" } },
+      customTask: neon,
     });
-    expect(applyTaskOperationModels(current, { taskRun: "inherit" })).toEqual({ prFix: { tier: "light" } });
+    expect(applyTaskOperationModels(current, { taskRun: { model: "inherit" } })).toEqual({
+      prFix: { model: { tier: "light" } },
+    });
     expect(applyTaskOperationModels(current, null)).toEqual({});
   });
 
-  it("compare by model, not by key order", () => {
+  it("the model a pick runs on: none for a T3 Code pick", () => {
+    expect(taskChoiceModel({ model: { tier: "deep" }, runs: "terminal" })).toEqual({ tier: "deep" });
+    expect(taskChoiceModel(neon)).toBeNull();
+    expect(taskChoiceModel(undefined)).toBeNull();
+  });
+
+  it("compare by model, how it runs and T3 options, not by key or option order", () => {
     expect(
       sameTaskOperationModels(
-        { taskRun: { tier: "deep" }, prFix: { tier: "light" } },
-        {
-          prFix: { tier: "light" },
-          taskRun: { tier: "deep" },
-        },
+        { taskRun: { model: { tier: "deep" } }, prFix: { model: { tier: "light" } } },
+        { prFix: { model: { tier: "light" } }, taskRun: { model: { tier: "deep" } } },
       ),
     ).toBe(true);
-    expect(sameTaskOperationModels({ taskRun: { tier: "deep" } }, {})).toBe(false);
+    expect(sameTaskOperationModels({ taskRun: { model: { tier: "deep" } } }, {})).toBe(false);
+    expect(sameTaskOperationChoice({ model: { tier: "deep" }, runs: "terminal" }, { model: { tier: "deep" } })).toBe(
+      false,
+    );
+    const options = [
+      { id: "reasoning", value: "high" },
+      { id: "fastMode", value: true },
+    ];
+    const a = { t3: { selection: { instanceId: "opencode", model: "neon", options }, label: "Neon" } };
+    const b = {
+      t3: { selection: { instanceId: "opencode", model: "neon", options: options.toReversed() }, label: "Neon · High" },
+    };
+    expect(sameTaskOperationChoice(a, b)).toBe(true);
+    expect(sameTaskOperationChoice(a, neon)).toBe(false);
+    expect(sameTaskOperationChoice(a, { model: { tier: "deep" } })).toBe(false);
   });
 });

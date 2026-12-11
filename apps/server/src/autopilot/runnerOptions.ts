@@ -6,9 +6,13 @@ import {
   ModelChoice,
   RUNNER_CHOICES,
   T3_RUNTIME_MODES,
+  taskChoiceRunner,
+  taskOperationChoice,
   type AutopilotField,
   type OperationId,
   type OperationNeed,
+  type RunnerChoice,
+  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { Automation, AutomationConfig } from "./types.ts";
@@ -125,3 +129,13 @@ export function readRunnerOptions(
   }
   return out;
 }
+
+/**
+ * Where a run on `task` goes: the place the task's own pick for the operation names (a T3 Code model goes to T3 Code,
+ * a CLI pick to its Runs), else the automation's `runner`.
+ */
+export const effectiveRunner = (
+  runner: RunnerChoice,
+  task: Pick<TaskSummary, "operationModels"> | null,
+  operation: OperationId,
+): RunnerChoice => taskChoiceRunner(taskOperationChoice(task, operation)) ?? runner;

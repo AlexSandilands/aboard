@@ -244,10 +244,17 @@ describe("tasks", () => {
     const { s, project } = setup();
     const task = s.tasks.create({ projectId: project.id, title: "T" });
     expect(s.tasks.summary(task.id).operationModels).toEqual({});
-    s.tasks.update(task.id, { operationModels: { taskRun: { tier: "deep" }, prFix: { tier: "light" } } }, "user");
-    const codex = { provider: "codex" as const, model: "gpt-5.5" };
+    s.tasks.update(
+      task.id,
+      { operationModels: { taskRun: { model: { tier: "deep" } }, prFix: { model: { tier: "light" } } } },
+      "user",
+    );
+    const codex = { model: { provider: "codex" as const, model: "gpt-5.5" }, runs: "terminal" as const };
     s.tasks.update(task.id, { operationModels: { prFix: null, customTask: codex } }, "user");
-    expect(s.tasks.summary(task.id).operationModels).toEqual({ taskRun: { tier: "deep" }, customTask: codex });
+    expect(s.tasks.summary(task.id).operationModels).toEqual({
+      taskRun: { model: { tier: "deep" } },
+      customTask: codex,
+    });
     // The same models again change nothing.
     const again = s.tasks.update(task.id, { operationModels: { customTask: codex } }, "user");
     expect(again.events.filter((e) => e.type === "updated").map((e) => e.payload)).toEqual([
@@ -257,7 +264,10 @@ describe("tasks", () => {
     s.tasks.update(task.id, { operationModels: null }, "user");
     expect(s.tasks.summary(task.id).operationModels).toEqual({});
     const epic = s.tasks.create({ projectId: project.id, title: "E", kind: "epic" });
-    expectCode(() => s.tasks.update(epic.id, { operationModels: { taskRun: { tier: "deep" } } }, "user"), "VALIDATION");
+    expectCode(
+      () => s.tasks.update(epic.id, { operationModels: { taskRun: { model: { tier: "deep" } } } }, "user"),
+      "VALIDATION",
+    );
     s.tasks.update(epic.id, { operationModels: null }, "user");
   });
 });
