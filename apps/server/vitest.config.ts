@@ -2,8 +2,8 @@ import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 // Windows starts processes slowly and the server suite starts many (git, shells), so with a worker per core the tests
-// starve each other and time out. Half the cores keeps it steady: on GitHub's 4-vCPU runner a third worker slowed the
-// git-heavy files by a third to double, for a slower run overall.
+// starve each other and time out. One core is left for those processes: on GitHub's 4-vCPU runner that is three
+// workers, which finished the slowest shard sooner than two did.
 const limitWorkers = process.platform === "win32";
 
 export default defineConfig({
@@ -19,6 +19,6 @@ export default defineConfig({
     // Tests that run real processes set their own limit (src/test/timeouts.ts).
     testTimeout: 15_000,
     hookTimeout: 30_000,
-    ...(limitWorkers ? { maxWorkers: Math.max(1, Math.floor(availableParallelism() / 2)) } : {}),
+    ...(limitWorkers ? { maxWorkers: Math.max(1, availableParallelism() - 1) } : {}),
   },
 });
