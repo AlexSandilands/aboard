@@ -29,7 +29,7 @@ import {
   taskLabel,
 } from "@repo/contracts";
 import type { z } from "zod";
-import { readRunnerOptions } from "../../autopilot/runnerOptions.ts";
+import { effectiveRunner, readRunnerOptions } from "../../autopilot/runnerOptions.ts";
 import type { Runner, RunnerRequest, RunnerResult, RunPatch } from "../../autopilot/types.ts";
 import { defaultBranchOf } from "../../autopilot/worktrees.ts";
 import { AppError } from "../../errors.ts";
@@ -809,15 +809,22 @@ export function createRemoteWork(deps: {
     update: (patch: RunPatch) => void,
   ) => {
     const s = services();
-    const options = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
+    const configured = readRunnerOptions(request.options, s.autopilot.engine().agentDefaults);
+    // The task's own pick for the run's operation (a T3 Code model, a CLI pick's Runs) over the automation's runner.
+    const options = { ...configured, runner: effectiveRunner(configured.runner, task, request.operation) };
     // A machine on this version starts a T3 Code thread in its own T3 Code when it can, and says why when it can't
     // (`createMachineRunner`); an older one runs every job headless.
     const t3There = deps.machines.can(machine.id, "t3Runs") !== false;
+    // A terminal opens only on this computer, where someone sees it: on a machine the run is headless.
+    const terminal = options.runner === "terminal";
+    const keepRunner = t3There && !terminal;
     const notes = [
       await unpushed(task.id, machine.name, [request.workspace?.branch, request.workspace?.baseRef]),
-      options.runner !== "headless" && !t3There
-        ? `Ran headless on ${machine.name}: its version runs Autopilot only headless; update it to use its T3 Code.`
-        : null,
+      terminal
+        ? `Ran headless on ${machine.name}: Autopilot opens a terminal only on this computer, and the task is on ${machine.name}.`
+        : options.runner !== "headless" && !t3There
+          ? `Ran headless on ${machine.name}: its version runs Autopilot only headless; update it to use its T3 Code.`
+          : null,
     ].filter(Boolean);
     const withNotes = (patch: RunPatch): RunPatch =>
       notes.length > 0 && patch.detail !== undefined
@@ -846,7 +853,7 @@ export function createRemoteWork(deps: {
           params: {
             request: {
               ...sent,
-              options: { ...request.options, ...options, ...(t3There ? {} : { runner: "headless" }) },
+              options: { ...request.options, ...options, ...(keepRunner ? {} : { runner: "headless" }) },
             },
           },
         },

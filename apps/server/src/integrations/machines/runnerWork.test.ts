@@ -115,6 +115,21 @@ describe("a run on a machine", () => {
     expect(result).toMatchObject({ runner: "headless", detail: `${note}\nModel: haiku` });
   });
 
+  it("follows a T3 Code pick on the task, and sends it headless with the note when T3 Code can't take it", async () => {
+    const neon = { t3: { selection: { instanceId: "antigravity", model: "neon", options: [] }, label: "Neon" } };
+    const up = setup();
+    up.s.tasks.update(up.task.id, { operationModels: { taskRun: neon } }, "test");
+    await up.start({ options: { runner: "headless" } });
+    expect(up.sent[0]).toMatchObject({ options: { runner: "t3" }, runnerDecided: true });
+
+    const blocked = setup("its T3 Code isn't connected");
+    blocked.s.tasks.update(blocked.task.id, { operationModels: { taskRun: neon } }, "test");
+    const { result } = await blocked.start();
+    // Decided here, so the local runner doesn't turn it back into a T3 run on the task's pick.
+    expect(blocked.sent[0]).toMatchObject({ options: { runner: "headless" }, runnerDecided: true });
+    expect(result.detail).toContain("Ran headless on engine: its T3 Code isn't connected.");
+  });
+
   it("doesn't ask T3 Code about a run that is headless anyway", async () => {
     const { sent, asked, start } = setup("its T3 Code isn't connected");
     const headless = await start({ options: { runner: "headless" } });

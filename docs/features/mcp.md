@@ -80,6 +80,12 @@ only when the user gives a date. `get_task` shows a "Due:" line and `list_tasks`
 ([autopilot.md](autopilot.md#several-reviewers)). Agents set it only when the user asks; `get_task` shows a "PR reviewers:"
 line when it is set.
 
+`update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Autopilot runs Start task, Fix PR
+and custom automations on for this task (each a tier, a custom model's id or `provider:model`; `null` for one follows
+the automation's and then the board's setting, `null` for the whole field clears them all; an unknown operation is
+refused). Operations left out stay as they are ([autopilot.md](autopilot.md#per-task-models)). Agents set it only when
+the user asks; `get_task` shows an "Autopilot models:" line when any is set.
+
 `update_task` takes `reviewModel`: a tier name (`light`, `standard`, `deep`) or a model id for the model that reviews the
 task, `null` to follow the project's and then the board's ([local-review.md](local-review.md#the-reviewer-model)).
 Agents set it only when the user asks. When one is in effect, the review loop text that `move_task` and `start_review`

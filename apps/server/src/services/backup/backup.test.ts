@@ -562,6 +562,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           auto_merge: _am,
           review_model_json: _rm,
           pr_reviewers_json: _prv,
+          operation_models_json: _om,
           template_id: _m,
           delivery: _d,
           integration_branch: _b,

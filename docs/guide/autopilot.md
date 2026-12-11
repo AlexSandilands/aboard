@@ -155,7 +155,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
 - A task can ask for its own, under **PR reviewers** in its panel's Autopilot section: **Follow Review PRs**, **A
   number of them** (more or fewer of the list, top first), or **Pick models** (exactly the models it names, on Review
-  PRs' rounds). An agent can set the same with `update_task`.
+  PRs' rounds). An agent can set the same with `update_task`. Each pick opens the model picker beside the menu.
 - Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
   or need your decision. Fix PRs then fixes everything they found in one go, and the PR can't merge until every
   reviewer still in the loop is happy. A reviewer whose run failed keeps it from merging until you retry that run.
@@ -271,6 +271,22 @@ its Advanced settings. The **runner**:
 - **Headless only**: a CLI in a git worktree of its own under the board's data folder, never your checkout, on
   a new `autopilot/…` branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and
   on Claude Code a budget. Its session is linked on the card, so **Open in terminal** picks it up where it stopped.
+- **In a terminal**: the CLI's interactive session, opened in your terminal the way the hand-off menu's **New
+  session** opens one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
+  T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
+  or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
+  **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Autopilot reads whether the agent is still at work
+  from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until you close its
+  terminal, and until then it takes one of Autopilot's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
+  agent with tools) still run headless, and so does a run on a task another machine holds.
+
+A task can pick its own model and place for each run Autopilot starts on it, in its panel's Autopilot section:
+**Start task**, **Fix PR** and **Automations** (your custom automations). Each is the same model picker. **Inherit**
+uses the automation's model and runner, and says what that comes down to. A provider's model adds **Runs: Headless |
+In a terminal** under its effort; a tier or custom model keeps the automation's runner. The **T3 Code** tab opens T3
+Code's own model picker in its place, with a back button: a pick there starts a T3 Code thread on that model. The
+task's pick wins over the automation's settings for that task only. A nudge into the task's live T3 Code thread keeps
+that thread's model.
 
 Each agent automation also has a **Model**: **Inherit** (the default), a tier, one of your **Custom models** from
 Settings → Agents → Models, or a provider's model with its effort, picked in the same model picker as everywhere else (a
@@ -562,7 +578,7 @@ In **Settings → Autopilot → Limits & safety**:
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
 - **Quiet hours**: a window (local time, it may cross midnight) in which no agent runs start. Automations that
   only change the board still run.
-- **Defaults for agent runs**: where agents run (Auto, T3 Code or headless), the **budget** and **timeout** of a
+- **Defaults for agent runs**: where agents run (Auto, T3 Code, headless or in a terminal), the **budget** and **timeout** of a
   headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
   these unless it overrides them. Models are set per kind of run in Settings → Agents → Operations.
 - Review PRs' rounds and Fix PRs' threshold and attempts are on those automations.

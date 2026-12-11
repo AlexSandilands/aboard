@@ -371,6 +371,20 @@ describe("autoLaunchSettings", () => {
     expect(unlisted).toMatchObject({ ok: true, launch: { workspace: worktree } });
   });
 
+  it("starts on the T3 Code model picked on the task, over the suggestion, and on T3's default when it can't", () => {
+    const picked = { instanceId: "claudeAgent", model: "opus", options: [{ id: "effort", value: "high" }] };
+    const result = autoLaunchSettings(options({ suggest: true }), { work: true, modelSelection: picked });
+    expect(result).toMatchObject({ ok: true, launch: { modelSelection: picked } });
+    expect(result).not.toHaveProperty("unavailable");
+    // A provider T3 doesn't have ready: T3's default, not the task's tier, and the launch says why.
+    const gone = autoLaunchSettings(options({ suggest: true }), {
+      work: true,
+      modelSelection: { instanceId: "nowhere", model: "x", options: [] },
+    });
+    expect(gone).toMatchObject({ ok: true, unavailable: "T3 Code's nowhere provider isn't ready." });
+    expect(gone.ok && gone.launch.modelSelection).not.toEqual(sonnet.selection);
+  });
+
   it("works on T3's default model when the run has no T3 model of its own", () => {
     const result = autoLaunchSettings(options({ suggest: true }), { work: true, defaultModel: true });
     expect(result.ok && result.launch.modelSelection).not.toEqual(sonnet.selection);

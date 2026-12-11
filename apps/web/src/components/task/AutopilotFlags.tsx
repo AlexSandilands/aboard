@@ -1,4 +1,4 @@
-import { overrideValue, type ModelChoice, type TaskDetail } from "@repo/contracts";
+import { overrideValue, type ModelChoice, type TaskDetail, type TaskOperationId } from "@repo/contracts";
 import { useId, type ReactNode } from "react";
 
 import { TriangleAlertIcon } from "lucide-react";
@@ -10,18 +10,39 @@ import { useBoard, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
+import { TaskOperationPicker } from "./TaskOperationPicker";
+
+/** The operations a task picks its own model for, one row each, in the order a task meets them. */
+const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: string }> = [
+  {
+    op: "taskRun",
+    label: "Start task",
+    hint: "The model Start planned tasks runs this task on, and where; Orchestrate's Task sessions use it too when they restart it. Inherit uses Autopilot's, then the task's suggested model",
+  },
+  {
+    op: "prFix",
+    label: "Fix PR",
+    hint: "The model Fix PRs fixes this task's pull request with when it starts its own session, and where. A nudge into the task's live thread keeps that thread's model",
+  },
+  {
+    op: "customTask",
+    label: "Automations",
+    hint: "The model your custom automations run this task on, and where, in place of each automation's own",
+  },
+];
 
 /**
  * What Autopilot may do with this task, and the task's other automation settings, as the first part of its Autopilot
- * section: the chips (start it / review it / merge it), the reviewer when it is reviewed, whether it jumps the queue and
- * whether it is for a person. Only tasks have these, so an epic's panel leaves them out. A task for a person shows only
+ * section: the chips (start it / merge it), its PR reviewers, its own model for each of Autopilot's runs on it, whether
+ * it jumps the queue and whether it is for a person. Auto-review and the reviewer model are in Local review. Only tasks have these, so an epic's panel leaves them out. A task for a person shows only
  * Priority and For a person: Autopilot, review and merge don't apply to it.
  */
 export function AutopilotFlags({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
   const settings = useSettings().data;
   const globalReview = settings?.autoReview ?? false;
-  const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
+  const change = (next: AutomationChange, onError?: () => void) =>
+    updateTask({ id: task.id, ...automationUpdate(next, globalReview) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
   return (
     <div className="flex flex-col gap-1 px-1.5 pb-1">
@@ -54,14 +75,16 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
           >
             <PrReviewersControl task={task} onChange={(prReviewers) => updateTask({ id: task.id, prReviewers })} />
           </Row>
-          {may.review ? (
-            <Row
-              label="Reviewer"
-              hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
-            >
-              <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
+          {OPERATION_ROWS.map(({ op, label, hint }) => (
+            <Row key={op} label={label} hint={hint}>
+              <TaskOperationPicker
+                task={task}
+                op={op}
+                label={label}
+                onChange={(choice, onError) => change({ setting: "operationModel", op, choice }, onError)}
+              />
             </Row>
-          ) : null}
+          ))}
         </>
       )}
       <Row label="Priority" hint="Show the task in the priority lane above every project; Autopilot starts it first">
@@ -86,7 +109,7 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
+export function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
   const hintId = useId();
   return (
     // The hint is also the mouse tooltip; describing the group makes it reach keyboard and screen-reader users.
@@ -107,10 +130,16 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
 }
 
 /**
- * The task's reviewer model, for the reviewer subagent and the board reviewer. Inherit follows the project's, then the
+ * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Local review section. Inherit follows the project's, then the
  * board's, and says what that comes down to for this task.
  */
-function ReviewModelPicker({ task, onChange }: { task: TaskDetail; onChange: (next: ModelChoice | null) => void }) {
+export function ReviewModelPicker({
+  task,
+  onChange,
+}: {
+  task: TaskDetail;
+  onChange: (next: ModelChoice | null) => void;
+}) {
   const settings = useSettings().data;
   const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
   if (!settings) return null;
@@ -125,7 +154,7 @@ function ReviewModelPicker({ task, onChange }: { task: TaskDetail; onChange: (ne
         inherit={{ label: "Inherit", detail: inheritDetail("reviewer", { ...ctx, taskOverride: null }, settings) }}
         ariaLabel="Reviewer model for this task"
         size="xs"
-        className="min-w-28"
+        className="-ms-1.75 min-w-28"
         onChange={(next) => onChange(overrideValue(next))}
       />
       {board.ok ? null : (

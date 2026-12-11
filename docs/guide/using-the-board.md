@@ -152,7 +152,8 @@ or clear the tier from the dropdown there; picking one drops the planner's reaso
 
 ## Autopilot flag
 
-Each task has **Autopilot may** chips in the panel's Autopilot section: **start it**, **review it** and **merge it**.
+Each task has **Autopilot may** chips in the panel's Autopilot section: **start it** and **merge it**. Whether a
+local review opens when it moves to Review is the **Auto-review** switch in its Local review section.
 Autopilot only starts tasks you turn **start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
 flag tasks but never change Autopilot's own settings.

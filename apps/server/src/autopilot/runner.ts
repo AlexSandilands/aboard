@@ -12,6 +12,8 @@ import {
   describeResolution,
   describeRunModel,
   harnessCliSetting,
+  taskChoiceModel,
+  taskOperationChoice,
   resolveOperationChoice,
   isRequestShapeId,
   requestShapeMismatch,
@@ -19,7 +21,12 @@ import {
   runModelRecord,
   runNeeds,
   userMcpServers,
+  selfLinkLine,
+  AGENT_HARNESSES,
+  type StartSessionInput,
+  type StartSessionResult,
   type RunShape,
+  type T3ModelBinding,
   type AgentHarness,
   type AppSettings,
   type OperationSettings,
@@ -62,7 +69,7 @@ import {
 } from "./pushGuard.ts";
 import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type PushCheckStart } from "./pushCheck.ts";
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
-import { readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
+import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
   RunAbandonedError,
   WorktreeHeadError,
@@ -74,18 +81,30 @@ import {
 import { createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Autopilot's agent actions (docs/features/autopilot.md#runners): a new T3 Code thread, a nudge into
-// the task's live thread, or `claude -p` in a worktree of its own.
+// the task's live thread, `claude -p` in a worktree of its own, or the CLI's interactive session in a terminal.
 
 /** The T3 command id of a run's launch or nudge: T3 de-duplicates by it, so a retry never starts a second thread. */
 export const runCommandId = (runId: string) => `autopilot-${runId}`;
 
-/** What a run resolves its model against: its task's own model and the automation's choices, config first. */
+/** The fields of a run's task its model is resolved against. */
+type RunTask = Pick<TaskSummary, "labels" | "suggestedModel" | "operationModels">;
+
+/**
+ * What a run resolves its model against: the task's own choice for the operation (`operationModels`), the automation's
+ * choices, config first, and the task's own model.
+ */
+/** What decides whether a run can only be headless (`needsHeadless`). */
+type HeadlessNeeds = Pick<RunnerRequest, "access" | "tools" | "outputSchema" | "runTools">;
+
 const runContext = (
-  request: Pick<RunnerRequest, "modelChoice" | "mcpProvider">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider"> & HeadlessNeeds,
   options: RunnerOptions,
-  task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
+  task: RunTask | null,
 ) => ({
   task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
+  // A run that must be headless keeps the automation's model too: the task's pick was made for its ordinary runs, and
+  // its provider may not be able to do what this one needs.
+  taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
   automation: [options.modelChoice, request.modelChoice],
   ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
 });
@@ -96,9 +115,9 @@ const runContext = (
  * never quietly runs on something else.
  */
 export function headlessRun(
-  request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape" | "mcpProvider">,
+  request: Pick<RunnerRequest, "operation" | "modelChoice" | "shape" | "mcpProvider"> & HeadlessNeeds,
   options: RunnerOptions,
-  task: Pick<TaskSummary, "labels" | "suggestedModel"> | null,
+  task: RunTask | null,
   settings: OperationSettings,
   needs: RunShape,
   driverFor: (harness: AgentHarness) => HeadlessDriver = headlessDriverFor,
@@ -125,7 +144,7 @@ export function headlessRun(
  * Whether a run can only be headless, whatever its automation's runner: a T3 thread can't be held to read-only, given
  * tools (its own or the board's run tools) or asked for structured output.
  */
-export const needsHeadless = (request: RunnerRequest): boolean =>
+export const needsHeadless = (request: HeadlessNeeds): boolean =>
   (request.access ?? "edit") !== "edit" ||
   (request.tools?.length ?? 0) > 0 ||
   Boolean(request.outputSchema) ||
@@ -177,6 +196,30 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
   return `${where} ${push}${prBaseNote(prBase)} ${SAFETY(worktree.defaultBranch)}`;
 }
 
+/**
+ * The same for a terminal session, which the hand-off launch puts in a worktree of its own. A CLI that picks its own
+ * session id links itself, under the run's name.
+ */
+export function terminalWorkspaceNote(
+  harness: AgentHarness,
+  label: string,
+  branch: string | null,
+  defaultBranch: string | null,
+  prBase?: string | null,
+): string {
+  const link = AGENT_HARNESSES[harness].presetSessionId
+    ? `${BRAND.name} linked this session to the task, so don't link it yourself.`
+    : selfLinkLine(harness, label);
+  const push = branch
+    ? `Your worktree starts from the pull request's branch \`${branch}\`; push your commits to it with \`git push origin HEAD:${branch}\`. `
+    : prBase
+      ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase)} `
+      : "";
+  // The automation's prompt was written for a session nobody watches. A terminal is one the user can see and answer
+  // in, and unless the automation's access is full it stops for the CLI's own approvals, so say both may happen.
+  return `You were started by ${BRAND.name} Autopilot in a terminal the user can see, so they may answer a question or an approval here, though they may be away. If you need a decision, ask, and if no answer comes, do what the instructions above say for when nobody is watching. ${link} ${push}${SAFETY(defaultBranch)}`;
+}
+
 /** The same for a T3 thread, which gets its worktree from T3. */
 export function t3WorkspaceNote(branch: string | null, defaultBranch: string | null, prBase?: string | null): string {
   const push = branch
@@ -217,6 +260,11 @@ export function createAutopilotRunner(deps: {
   userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
+  /**
+   * Opens a CLI's interactive session on a task in a terminal, as the hand-off menu does (integrations/sessionLaunch.ts);
+   * absent where there is no terminal (a machine), and a terminal run then runs headless.
+   */
+  startSession?: (taskId: string, input: StartSessionInput, actor: string) => Promise<StartSessionResult>;
   /** Test convenience when `executor` isn't passed: this server's MCP endpoint and API token (`ownMcp`). */
   boardMcp?: () => { url: string; token: string | null };
   /**
@@ -374,6 +422,77 @@ export function createAutopilotRunner(deps: {
     return defaultBranch;
   };
 
+  /**
+   * The model a T3 run starts on, what it records and what its detail says: the T3 Code model picked on the task, else
+   * the model the run's operation resolved to, as T3 runs it.
+   */
+  const t3Model = (
+    request: RunnerRequest,
+    task: TaskSummary,
+    options: RunnerOptions,
+    picked: T3ModelBinding | null,
+  ) => {
+    if (picked) {
+      const said = `Model: ${picked.label} in T3 Code, set on the task.`;
+      return {
+        launch: { modelSelection: picked.selection },
+        record: (ran: boolean) => ({
+          provider: "t3-code",
+          model: ran ? picked.selection.model : null,
+          effort: null,
+          source: "task",
+        }),
+        before: said,
+        unavailable: (why: string) => `${said} ${why} T3 Code's default ran.`,
+      };
+    }
+    const model = resolveOperationChoice(
+      request.operation,
+      runContext(request, options, task),
+      deps.services().settings.get(),
+    );
+    // With nothing chosen and no tier (the light fallback) the launch keeps T3's default, as a launch from the dialog
+    // does (resolveSuggestion), so there is no model to speak of.
+    const fallback = model.source === "fallback";
+    const described = fallback ? null : describeRunModel(model);
+    // T3 Code runs a tier's or custom model's T3 model; a model typed for a CLI provider has none.
+    const t3Selection = fallback ? null : (model.profile?.setting.t3?.selection.model ?? null);
+    // What the run says about its model, and why T3's default ran instead when the model's T3 model couldn't be used.
+    const t3Note = (unavailable: string | null) =>
+      [
+        model.note,
+        described && unavailable ? `Model: ${described}. ${unavailable} T3 Code's default ran.` : null,
+        described && !unavailable ? `Model: ${described}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    return {
+      // The model this run's operation resolved to, whatever picked it: the launch would otherwise resolve it again
+      // as a new session (the "launch" operation), and the board's model for those would win. A typed CLI model or
+      // the light fallback has no T3 model, so T3's default runs, as the run's detail says.
+      launch:
+        model.profile && !fallback
+          ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
+          : { defaultModel: true },
+      record: (ran: boolean) => ({
+        provider: "t3-code",
+        model: ran ? t3Selection : null,
+        effort: null,
+        source: model.source,
+      }),
+      before: t3Note(
+        fallback
+          ? null
+          : model.explicit
+            ? "It is a model for a CLI provider, which T3 Code doesn't run."
+            : model.profile && !model.profile.setting.t3
+              ? "It has no T3 Code model in Settings → Agents → Models."
+              : null,
+      ),
+      unavailable: described ? (why: string) => t3Note(why) : null,
+    };
+  };
+
   const startT3 = async (
     request: RunnerRequest,
     task: TaskSummary,
@@ -389,37 +508,9 @@ export function createAutopilotRunner(deps: {
       throw new Error(`${project.title} has neither a workspace folder nor a T3 project to start a thread in`);
     }
     const defaultBranch = await checkBranch(project.workspaceRoot, branch ?? prBase);
-    const model = resolveOperationChoice(
-      request.operation,
-      runContext(request, options, task),
-      deps.services().settings.get(),
-    );
-    // With nothing chosen and no tier (the light fallback) the launch keeps T3's default, as a launch from the dialog
-    // does (resolveSuggestion), so there is no model to speak of.
-    const fallback = model.source === "fallback";
-    const described = fallback ? null : describeRunModel(model);
-    // T3 Code runs a tier's or custom model's T3 model; a model typed for a CLI provider has none.
-    const t3Model = fallback ? null : (model.profile?.setting.t3?.selection.model ?? null);
-    const record = (ran: string | null) => ({ provider: "t3-code", model: ran, effort: null, source: model.source });
-    // What the run says about its model, and why T3's default ran instead when the model's T3 model couldn't be used.
-    const t3Note = (unavailable: string | null) =>
-      [
-        model.note,
-        described && unavailable ? `Model: ${described}. ${unavailable} T3 Code's default ran.` : null,
-        described && !unavailable ? `Model: ${described}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n");
-    const before = t3Note(
-      fallback
-        ? null
-        : model.explicit
-          ? "It is a model for a CLI provider, which T3 Code doesn't run."
-          : model.profile && !model.profile.setting.t3
-            ? "It has no T3 Code model in Settings → Agents → Models."
-            : null,
-    );
-    if (before) update({ detail: before });
+    const choice = taskOperationChoice(task, request.operation);
+    const model = t3Model(request, task, options, choice && "t3" in choice ? choice.t3 : null);
+    if (model.before) update({ detail: model.before });
     const launchThread = () =>
       deps.t3.launchTaskThread(
         task.id,
@@ -428,12 +519,7 @@ export function createAutopilotRunner(deps: {
           commandId: runCommandId(request.run.id),
           ...(request.label ? { title: autopilotSessionName(request.label, task) } : {}),
           work: true,
-          // The model this run's operation resolved to, whatever picked it: the launch would otherwise resolve it
-          // again as a new session (the "launch" operation), and the board's model for those would win. A typed CLI
-          // model or the light fallback has no T3 model, so T3's default runs, as the run's detail says.
-          ...(model.profile && !fallback
-            ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
-            : { defaultModel: true }),
+          ...model.launch,
           // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
           // (`fromOrigin`) every base is origin's, since only what was pushed is there.
           ...(branch
@@ -458,9 +544,10 @@ export function createAutopilotRunner(deps: {
     const launchAndSettle = async () => {
       const launch = await launchThread();
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
-      const ran = launch.suggestionUnavailable ? null : t3Model;
-      update({ runner: "t3", threadUrl: launch.link.url, model: record(ran) });
-      if (launch.suggestionUnavailable && described) update({ detail: t3Note(launch.suggestionUnavailable) });
+      update({ runner: "t3", threadUrl: launch.link.url, model: model.record(!launch.suggestionUnavailable) });
+      if (launch.suggestionUnavailable && model.unavailable) {
+        update({ detail: model.unavailable(launch.suggestionUnavailable) });
+      }
       if (launch.link.kind === "t3_thread") await settle(launch.link, request.run.id);
       return launch;
     };
@@ -471,6 +558,80 @@ export function createAutopilotRunner(deps: {
       request.stillWanted,
     );
     return { runner: "t3", threadUrl: launch.link.url, result: null };
+  };
+
+  /** A ref to start a worktree from: origin's copy when there is one and `fromOrigin`, else the local ref. */
+  const startRef = async (repo: string, ref: string, fromOrigin: boolean) =>
+    fromOrigin && (await runGit(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${ref}`], repo)).code === 0
+      ? `origin/${ref}`
+      : ref;
+
+  /**
+   * Opens the CLI's interactive session in a terminal, in a worktree of its own, on the provider and model the run's
+   * operation resolves to, as the hand-off menu's New session does. Like a T3 run it ends once the session has opened;
+   * runAgentWorking reads the session's status after. A terminal that wouldn't open fails the run with the command to
+   * run by hand.
+   */
+  const startTerminal = async (
+    request: RunnerRequest,
+    task: TaskSummary,
+    options: RunnerOptions,
+    update: (patch: RunPatch) => void,
+    startSession: NonNullable<typeof deps.startSession>,
+  ): Promise<RunnerResult> => {
+    const branch = request.workspace?.branch ?? null;
+    const prBase = branch ? null : (request.workspace?.prBase ?? null);
+    const project = deps.services().projects.get(task.projectId);
+    const repo = project.workspaceRoot;
+    if (!repo) throw new Error(`${project.title} has no workspace folder to open a terminal session in`);
+    const defaultBranch = await checkBranch(repo, branch ?? prBase);
+    const resolved = resolveOperationModel(
+      request.operation,
+      runContext(request, options, task),
+      deps.services().settings.get(),
+    );
+    if (!resolved.ok) throw new Error(resolved.reason);
+    const note = [resolved.note, describeResolution(resolved)].filter(Boolean).join("\n");
+    if (note) update({ detail: note });
+    // A pull request's branch, an epic's branch and a machine's base are origin's copies; the default branch is
+    // origin's when there is one, as a headless run's worktree starts.
+    const base = prBase ?? request.workspace?.baseRef ?? defaultBranch;
+    if (!branch && !base) throw new Error(`Can't tell ${repo}'s default branch, so there is no base to start from`);
+    const workspace: StartSessionInput["workspace"] = branch
+      ? { mode: "pr_branch", branch }
+      : {
+          mode: "new_worktree",
+          baseRef: await startRef(
+            repo,
+            base!,
+            Boolean(prBase) || Boolean(request.workspace?.fromOrigin) || !request.workspace?.baseRef,
+          ),
+        };
+    const label = request.label ? autopilotSessionName(request.label, task) : `Autopilot on ${taskLabel(task)}`;
+    const started = await startSession(
+      task.id,
+      {
+        harness: resolved.provider,
+        mode: branch ? "fix" : "work",
+        prompt: `${request.prompt}\n\n${terminalWorkspaceNote(resolved.provider, label, branch, defaultBranch, prBase)}`,
+        model: resolved.model,
+        effort: resolved.effort,
+        workspace,
+        // A terminal session asks before it acts unless the automation's access is full: the user is there to answer.
+        permissions: options.t3Access === "full-access" ? "bypass" : "default",
+        label,
+      },
+      AUTOPILOT_ACTOR,
+    );
+    const link = started.linkId ? taskOf(task.id).links.find((l) => l.id === started.linkId) : null;
+    const sessionId = link?.kind === "agent_session" ? link.ref.sessionId : null;
+    update({ runner: "terminal", model: runModelRecord(resolved), ...(sessionId ? { sessionId } : {}) });
+    if (!started.launched) {
+      throw new Error(
+        `${started.error ?? "The terminal didn't open"}. Run it by hand in ${started.cwd}: ${started.command}`,
+      );
+    }
+    return { runner: "terminal", ...(sessionId ? { sessionId } : {}), result: null };
   };
 
   /** Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it. */
@@ -739,6 +900,7 @@ export function createAutopilotRunner(deps: {
     const options = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
     if (request.kind === "nudge") throw new Error("A run with no task has no thread to nudge");
     if (options.runner === "t3") throw new Error("A run with no task can't run in T3 Code");
+    // A terminal session belongs to a task; one with no task runs headless.
     const settings = deps.services().settings.get();
     const defaultBranch = request.repo ? await defaultBranchOf(runGit, request.repo).catch(() => null) : null;
     // A scheduled agent passes `repo` (null when its project has no folder), so it always gets the note.
@@ -819,13 +981,25 @@ You are running unattended as ${BRAND.name} Autopilot, with no task and no workt
       if (!request.run.taskId) return startDetached(request, update);
       const task = taskOf(request.run.taskId);
       if (request.kind === "nudge") return nudge(request, task, update);
-      const options = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
+      const configured = readRunnerOptions(request.options, deps.services().autopilot.engine().agentDefaults);
       if (needsHeadless(request)) {
-        if (options.runner === "t3")
+        if (configured.runner === "t3")
           throw new Error("This action needs a headless run, but the automation runs only in T3 Code");
+        return startHeadless(request, task, configured, update);
+      }
+      // The task's own pick for this kind of run says where it goes when it names a place: T3 Code for a T3 Code
+      // model, a CLI pick's Runs. Otherwise the automation's runner applies.
+      const options = {
+        ...configured,
+        // A machine's runnerWork has already counted the pick, and may have sent the run headless on purpose.
+        runner: request.runnerDecided ? configured.runner : effectiveRunner(configured.runner, task, request.operation),
+      };
+      if (options.runner === "headless") return startHeadless(request, task, options, update);
+      if (options.runner === "terminal") {
+        // No terminal here (a machine's runner, which the board sends its runs headless anyway).
+        if (deps.startSession) return startTerminal(request, task, options, update, deps.startSession);
         return startHeadless(request, task, options, update);
       }
-      if (options.runner === "headless") return startHeadless(request, task, options, update);
       // One wait for the whole start: the readiness check and the launch share it.
       const hold: Hold = {};
       // The cached status can be a minute stale, and just after a restart it is empty: look at T3 again before

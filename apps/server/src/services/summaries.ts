@@ -239,6 +239,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       autoReview: record.autoReview,
       reviewModel: record.reviewModel,
       prReviewers: record.prReviewers,
+      operationModels: record.operationModels,
       autopilot: record.autopilot,
       autoMerge: record.autoMerge,
       priority: record.priority,

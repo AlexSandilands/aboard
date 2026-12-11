@@ -284,17 +284,27 @@ The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relation
 
 The Autopilot section (`AutopilotSection`) is where a task's Autopilot settings and runs are. Its first part is
 `AutopilotFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Autopilot
-may** with three chips, **start it** (`autopilot`: whether Start planned tasks may start it), **review it** (`autoReview`:
-whether moving to Review opens a local review round) and **merge it** (`autoMerge`: whether its PR may merge into the
-default branch without the user: by `merge_task_pr`, or by Autopilot's Merge ready PRs with Into main on); **Reviewer** (the task's [reviewer model](local-review.md#the-reviewer-model) in the shared model picker:
-Inherit, which names what the project's or board's comes down to, a tier, a custom model or a provider's model; shown
-only while review is effectively on); a **Priority** switch; and **For a person** (the old Manual task switch). A chip is
-on or off: the data keeps Default / On / Off, but off saves Default (null), which acts as Off for start and merge and
-follows the board's Auto-review for review, so review is saved as an explicit On or Off only when it differs from the
-board's setting (`automationUpdate`, `mayState`); an explicit Off already stored reads as off. Each change saves through
-`useUpdateTask` at once. The actions menu's "Mark as priority" and the card's star stay as shortcuts to the same field.
-Each control's hint is a tooltip and also its group's description, so screen readers read it. Local review's header only
-shows whether auto-review is on, as plain text. A task for a person shows only Priority and For a person. An epic has no
+may** with two chips, **start it** (`autopilot`: whether Start planned tasks may start it) and **merge it**
+(`autoMerge`: whether its PR may merge into the default branch without the user: by `merge_task_pr`, or by
+Autopilot's Merge ready PRs with Into main on); **PR reviewers** (`PrReviewersControl`, [several
+reviewers](autopilot.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
+place for each run Autopilot starts on it (`TaskOperationPicker`, [per-task models](autopilot.md#per-task-models));
+a **Priority** switch; and **For a person** (the old Manual task switch). A chip is on or off: the data keeps Default
+/ On / Off, but off saves Default (null), which acts as Off (`automationUpdate`, `mayState`); an explicit Off already
+stored reads as off. Each change saves through `useUpdateTask` at once. The actions menu's "Mark as priority" and the
+card's star stay as shortcuts to the same field. Each control's hint is a tooltip and also its group's description,
+so screen readers read it; the rows carry no helper or warning lines of their own.
+
+Auto-review and the reviewer model are Local review's (#55 moved them there, out of the chips and a Reviewer row):
+the section's body opens with an **Auto-review** switch (`autoReview`: whether moving to Review opens a local review
+round; it follows the board's setting until it differs, and only then saves an explicit On or Off) and a **Reviewer**
+picker (the task's [reviewer model](local-review.md#the-reviewer-model): Inherit, which names what the project's or
+board's comes down to, a tier, a custom model or a provider's model, with a warning mark when the board reviewer can't
+run on it), both from `AutopilotFlags`' `Row`, for any task that isn't closed or for a person, before its first round
+too. Collapsed, Local review reads "Not reviewed yet · Auto-review on" (then "· Reviewer deep" when the task sets one),
+and Autopilot "May start, merge · 2 models set · Priority" (`summarizeSection`).
+
+In Autopilot, a task for a person shows only Priority and For a person. An epic has no
 flags (no plan to start, no PR, no priority), so its panel shows the section only once Autopilot has run on it, with the
 runs alone.
 

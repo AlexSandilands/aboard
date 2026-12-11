@@ -180,7 +180,8 @@ polling until the server restarted.
   the time the run ended. Once it ended, a live process for the session (someone resumed it in a terminal)
   shows its own status instead, so Open in terminal still warns. The runner refreshes the link as it adds it,
   and the engine as the run ends, rather than waiting for the poll. Open in terminal and Fork work on a
-  finished or failed session as on a stopped one.
+  finished or failed session as on a stopped one. A run in a terminal (runner `terminal`) is not one of these: it
+  ends once the terminal opens, so its session's status is read from the CLI's files like any session started by hand.
 - **An Antigravity edit run** (`agy acp`, checked on agy 1.5.24, #327) needs the run's state most: agy's summary flips
   between `RUNNING` and `IDLE` all through a turn (idle for as long as a shell command runs), and `agy acp` makes no
   `presence/<id>.lock` at all, so the files would read Idle or not running while it works. Watched on a four-minute

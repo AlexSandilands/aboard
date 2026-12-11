@@ -150,6 +150,9 @@ describe("describeEvent", () => {
     expect(describeEvent(event("updated", { fields: ["autoReview", "reviewModel"] }), ctx).text).toBe(
       "edited the auto-review setting, reviewer model",
     );
+    expect(describeEvent(event("updated", { fields: ["operationModels", "prReviewers"] }), ctx).text).toBe(
+      "edited the Autopilot models, PR reviewers",
+    );
   });
 
   it("falls back to the event name for unknown types", () => {

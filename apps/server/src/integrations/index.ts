@@ -509,7 +509,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
       userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
-      ...(isRunner ? { machine: thisMachine } : {}),
+      // A runner has no terminal anyone sees: its board sends it terminal runs headless.
+      ...(isRunner
+        ? { machine: thisMachine }
+        : {
+            startSession: (taskId: string, input: StartSessionInput, actor: string) =>
+              sessionLaunch.start(taskId, input, actor),
+          }),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   /**

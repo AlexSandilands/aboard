@@ -21,6 +21,13 @@ import {
   runNeeds,
   reviewerModelLine,
   t3InstanceHarness,
+  applyTaskOperationModels,
+  isTaskOperation,
+  readTaskOperationModels,
+  sameTaskOperationChoice,
+  sameTaskOperationModels,
+  taskChoiceModel,
+  TaskOperationId,
 } from "./operations.ts";
 import { BRAND } from "./brand.ts";
 import type { ProviderSetting } from "./providers.ts";
@@ -191,9 +198,32 @@ describe("resolveOperationChoice: precedence", () => {
       want: { source: "project", explicit: "gpt-5.5" },
     },
     {
-      name: "reviewer overrides only for the reviewers",
-      op: "taskRun",
+      name: "a task's choice only for operations that take one",
+      op: "launch",
       ctx: { taskOverride: { tier: "light" }, task: task("deep") },
+      want: { source: "tier", id: "deep" },
+    },
+    {
+      name: "the task's own model for an operation over the automation's and the board's",
+      op: "taskRun",
+      ctx: {
+        taskOverride: { provider: "codex", model: "gpt-5.5" },
+        automation: [{ tier: "light" }],
+        task: task("deep"),
+      },
+      board: { taskRun: { tier: "standard" } },
+      want: { source: "task", explicit: "gpt-5.5" },
+    },
+    {
+      name: "a task's inherit for an operation follows the automation",
+      op: "prFix",
+      ctx: { taskOverride: "inherit", automation: [{ tier: "light" }], task: task("deep") },
+      want: { source: "automation", id: "light" },
+    },
+    {
+      name: "the project's reviewer model never reaches an operation that isn't a review",
+      op: "customTask",
+      ctx: { projectOverride: { tier: "light" }, task: task("deep") },
       want: { source: "tier", id: "deep" },
     },
     {
@@ -635,5 +665,79 @@ describe("runNeeds and the user's own MCP servers", () => {
     expect(runNeeds({ access: "edit", tools: ["WebFetch", "Skill(review)"] })).toEqual(["edit"]);
     expect(runNeeds({ access: "edit", tools: [`mcp__${BRAND.id}__get_task`] })).toEqual(["edit"]);
     expect(runNeeds({ access: "read-only", deniedTools: ["mcp__jira__delete*"] })).toEqual(["userMcp"]);
+  });
+});
+
+describe("a task's operation models", () => {
+  it("are the operations Autopilot runs on one task, and no other", () => {
+    expect(TaskOperationId.options.filter((op) => !isTaskOperation(op))).toEqual([]);
+    expect(OperationId.options.filter(isTaskOperation).toSorted()).toEqual(TaskOperationId.options.toSorted());
+  });
+
+  const neon = {
+    t3: {
+      selection: { instanceId: "opencode", model: "neon", options: [{ id: "reasoning", value: "high" }] },
+      label: "Neon",
+    },
+  };
+
+  it("read each stored entry on its own, dropping empty picks and what doesn't parse", () => {
+    expect(
+      readTaskOperationModels({
+        taskRun: { model: { tier: "deep" }, runs: "terminal" },
+        prFix: { model: "inherit" },
+        customTask: { model: { tier: "huge" } },
+        prReview: { model: { tier: "light" } },
+      }),
+    ).toEqual({ taskRun: { model: { tier: "deep" }, runs: "terminal" } });
+    expect(readTaskOperationModels({ taskRun: neon, prFix: { model: "inherit", runs: "headless" } })).toEqual({
+      taskRun: neon,
+      prFix: { model: "inherit", runs: "headless" },
+    });
+    expect(readTaskOperationModels({ taskRun: { tier: "deep" } })).toEqual({});
+    expect(readTaskOperationModels(null)).toEqual({});
+    expect(readTaskOperationModels("[]")).toEqual({});
+  });
+
+  it("change only the operations named; null or an empty pick clears one, null clears them all", () => {
+    const current = { taskRun: { model: { tier: "deep" as const } }, prFix: { model: { tier: "light" as const } } };
+    expect(applyTaskOperationModels(current, { prFix: null, customTask: neon })).toEqual({
+      taskRun: { model: { tier: "deep" } },
+      customTask: neon,
+    });
+    expect(applyTaskOperationModels(current, { taskRun: { model: "inherit" } })).toEqual({
+      prFix: { model: { tier: "light" } },
+    });
+    expect(applyTaskOperationModels(current, null)).toEqual({});
+  });
+
+  it("the model a pick runs on: none for a T3 Code pick", () => {
+    expect(taskChoiceModel({ model: { tier: "deep" }, runs: "terminal" })).toEqual({ tier: "deep" });
+    expect(taskChoiceModel(neon)).toBeNull();
+    expect(taskChoiceModel(undefined)).toBeNull();
+  });
+
+  it("compare by model, how it runs and T3 options, not by key or option order", () => {
+    expect(
+      sameTaskOperationModels(
+        { taskRun: { model: { tier: "deep" } }, prFix: { model: { tier: "light" } } },
+        { prFix: { model: { tier: "light" } }, taskRun: { model: { tier: "deep" } } },
+      ),
+    ).toBe(true);
+    expect(sameTaskOperationModels({ taskRun: { model: { tier: "deep" } } }, {})).toBe(false);
+    expect(sameTaskOperationChoice({ model: { tier: "deep" }, runs: "terminal" }, { model: { tier: "deep" } })).toBe(
+      false,
+    );
+    const options = [
+      { id: "reasoning", value: "high" },
+      { id: "fastMode", value: true },
+    ];
+    const a = { t3: { selection: { instanceId: "opencode", model: "neon", options }, label: "Neon" } };
+    const b = {
+      t3: { selection: { instanceId: "opencode", model: "neon", options: options.toReversed() }, label: "Neon · High" },
+    };
+    expect(sameTaskOperationChoice(a, b)).toBe(true);
+    expect(sameTaskOperationChoice(a, neon)).toBe(false);
+    expect(sameTaskOperationChoice(a, { model: { tier: "deep" } })).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  offersCount,
   changePrReviewerModels,
   prReviewersLabel,
   stepPrReviewersCount,
@@ -12,6 +13,14 @@ const running = [
   { id: "default", model: opus, rounds: 3 },
   { id: "codex", model: sol, rounds: 1 },
 ];
+
+describe("offersCount", () => {
+  it("offers a number only when Review PRs lists more than one, or one is saved", () => {
+    expect(offersCount(1, "follow")).toBe(false);
+    expect(offersCount(2, "follow")).toBe(true);
+    expect(offersCount(1, "count")).toBe(true);
+  });
+});
 
 describe("switchPrReviewersMode", () => {
   it("starts from who reviews now, so switching alone changes nothing", () => {

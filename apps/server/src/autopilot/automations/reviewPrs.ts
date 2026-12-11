@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   taskLabel,
+  RunnerChoice,
   isNeedsPersonTitle,
   type StepStatus,
   AUTOPILOT_FIX_PRS,
@@ -872,8 +873,10 @@ function fixPrsTakes(
   if (!fix) return null;
   const resolved = services.autopilot.resolve(fix, task.projectId, task.parent?.id ?? null);
   if (!resolved.enabled || resolved.preview || resolved.config?.onAutopilotReview === false) return null;
-  // Fix PRs nudges the task's thread itself when it can reach it, unless it is set to run headless.
-  const thread = resolved.config?.runner === "headless" ? null : implementingThread(task);
+  // Fix PRs nudges the task's thread itself when it can reach it, unless it is set to run headless or in a terminal.
+  // The task's own Fix PR pick doesn't count: it applies to a session of Fix PRs' own (see liveThread in fixPrs.ts).
+  const runner = RunnerChoice.safeParse(resolved.config?.runner).data ?? "auto";
+  const thread = runner === "headless" || runner === "terminal" ? null : implementingThread(task);
   return thread?.snapshot && !thread.snapshot.settled && threadSeen(thread, at) ? "thread" : "own";
 }
 
@@ -927,7 +930,7 @@ function fixPrsAttemptOn(runs: readonly AutopilotRun[], linkId: string, key: str
     if (!triggers.split("+").includes(key)) continue;
     const via = run.output?.via;
     if (via === "nudge") return "thread";
-    if (via === "t3" || via === "headless") return "own";
+    if (via === "t3" || via === "headless" || via === "terminal") return "own";
   }
   return undefined;
 }
