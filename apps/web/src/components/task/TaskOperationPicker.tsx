@@ -81,6 +81,9 @@ export function TaskOperationPicker({
   // after the first (an effort, then Runs) builds on it rather than on the saved one. Compared by value, so an echo of
   // some other change to the task keeps it; a failed save drops it.
   const [pending, setPending] = useState<{ over: typeof saved; next: TaskOperationChoice | null } | null>(null);
+  // Once the saved pick moves (the echo, or a change from elsewhere), the pending one is done with: dropped, so a later
+  // return to the old value can't bring it back.
+  if (pending && !sameTaskOperationChoice(pending.over, saved)) setPending(null);
   const choice = pending && sameTaskOperationChoice(pending.over, saved) ? pending.next : saved;
   const pick = (next: TaskOperationChoice | null) => {
     const made = { over: saved, next };
