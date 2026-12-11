@@ -346,7 +346,10 @@ describe("Autopilot runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         permissions: "default",
       });
       expect(input.label).toContain("Start planned");
-      expect(input.prompt).toMatch(/^Do the task\n\nYou were started by .* Autopilot in a terminal\./);
+      expect(input.prompt).toMatch(/^Do the task\n\nYou were started by .* Autopilot in a terminal the user can see/);
+      // The automation's unattended wording meets a session that asks for approvals: the note says both can happen.
+      expect(input.prompt).toContain("they may answer a question or an approval here, though they may be away");
+      expect(input.prompt).toContain("do what the instructions above say for when nobody is watching");
       expect(input.prompt).toContain("linked this session to the task, so don't link it yourself");
       expect(input.prompt).toContain("never push to `main`");
       expect(out).toEqual({ runner: "terminal", sessionId: SESSION, result: null });

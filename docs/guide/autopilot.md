@@ -272,8 +272,10 @@ its Advanced settings. The **runner**:
   a new `autopilot/…` branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and
   on Claude Code a budget. Its session is linked on the card, so **Open in terminal** picks it up where it stopped.
 - **In a terminal**: the CLI's interactive session, opened in your terminal the way the hand-off menu's **New
-  session** opens one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Its session
-  is linked on the card, and the run ends once the terminal is open; Autopilot reads whether the agent is still at work
+  session** opens one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
+  T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
+  or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
+  **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Autopilot reads whether the agent is still at work
   from the session. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
   agent with tools) still run headless, and so does a run on a task another machine holds.
 

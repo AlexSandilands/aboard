@@ -643,15 +643,17 @@ describe("fix PRs: nudge or new session", () => {
     expect(requests[0]!.kind).toBeUndefined();
   });
 
-  it("doesn't nudge when the task's own Fix PR pick runs headless or in a terminal", async () => {
+  it("still nudges the live thread when the task's own Fix PR pick runs headless or in a terminal", async () => {
+    // The pick says how a session of Fix PRs' own runs; a nudge keeps the live thread and its model.
     for (const runs of ["headless", "terminal"] as const) {
       const { requests, setPr, pass, turnOn, withThread, s, task } = setup();
       turnOn();
-      s.tasks.update(task.id, { operationModels: { prFix: { model: { tier: "deep" }, runs } } }, "user");
+      const model = { provider: "codex" as const, model: "gpt-5.5" };
+      s.tasks.update(task.id, { operationModels: { prFix: { model, runs } } }, "user");
       withThread("working");
       setPr({ checks: "failing" });
       await pass();
-      expect(requests[0]!.kind).toBeUndefined();
+      expect(requests[0]!.kind).toBe("nudge");
     }
   });
 

@@ -17,7 +17,7 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
   {
     op: "taskRun",
     label: "Start task",
-    hint: "The model Start planned tasks runs this task on, and where. Inherit uses Autopilot's, then the task's suggested model",
+    hint: "The model Start planned tasks runs this task on, and where; Orchestrate's Task sessions use it too when they restart it. Inherit uses Autopilot's, then the task's suggested model",
   },
   {
     op: "prFix",
@@ -41,7 +41,8 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
   const settings = useSettings().data;
   const globalReview = settings?.autoReview ?? false;
-  const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
+  const change = (next: AutomationChange, onError?: () => void) =>
+    updateTask({ id: task.id, ...automationUpdate(next, globalReview) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
   return (
     <div className="flex flex-col gap-1 px-1.5 pb-1">
@@ -80,7 +81,7 @@ export function AutopilotFlags({ task }: { task: TaskDetail }) {
                 task={task}
                 op={op}
                 label={label}
-                onChange={(choice) => change({ setting: "operationModel", op, choice })}
+                onChange={(choice, onError) => change({ setting: "operationModel", op, choice }, onError)}
               />
             </Row>
           ))}

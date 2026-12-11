@@ -3,6 +3,7 @@ import {
   AUTOPILOT_START_PLANNED,
   ModelChoice as ModelChoiceSchema,
   RunnerChoice,
+  sameTaskOperationChoice,
   type TaskDetail,
   type TaskOperationChoice,
   type TaskOperationId,
@@ -67,7 +68,8 @@ export function TaskOperationPicker({
   task: TaskDetail;
   op: TaskOperationId;
   label: string;
-  onChange: (next: TaskOperationChoice | null) => void;
+  /** Saves the pick; `onError` runs when the save fails. */
+  onChange: (next: TaskOperationChoice | null, onError: () => void) => void;
 }) {
   const settings = useOperationSettings(op);
   const t3Offered = useSettingsSelect((s) => s.providers.some((p) => p.id === "t3-code" && p.enabled)) ?? false;
@@ -76,12 +78,14 @@ export function TaskOperationPicker({
   const t3Ready = t3TokenSet && t3?.detected === true;
   const saved = task.operationModels?.[op] ?? null;
   // The board's echo of a change comes back over SSE. Until it does, the pick shows as made, and a second pick right
-  // after the first (an effort, then Runs) builds on it rather than on the saved one.
+  // after the first (an effort, then Runs) builds on it rather than on the saved one. Compared by value, so an echo of
+  // some other change to the task keeps it; a failed save drops it.
   const [pending, setPending] = useState<{ over: typeof saved; next: TaskOperationChoice | null } | null>(null);
-  const choice = pending && pending.over === saved ? pending.next : saved;
+  const choice = pending && sameTaskOperationChoice(pending.over, saved) ? pending.next : saved;
   const pick = (next: TaskOperationChoice | null) => {
-    setPending({ over: saved, next });
-    onChange(next);
+    const made = { over: saved, next };
+    setPending(made);
+    onChange(next, () => setPending((p) => (p === made ? null : p)));
   };
   const picked = choice && "t3" in choice ? choice.t3 : null;
   // T3's catalog is fetched once its frame opens (or opens on a T3 pick), not for every picker in the panel.

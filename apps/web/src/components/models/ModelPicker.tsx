@@ -4,6 +4,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -120,6 +121,8 @@ export function ModelPicker(props: ModelPickerProps) {
   const openSettings = useOpenSettings();
   const { drillIn } = props;
   const [drilled, setDrilled] = useState(false);
+  // A phone has no room beside a menu: there a row's picker opens below it, as any other does.
+  const narrow = useMediaQuery("max-sm");
   const docked = props.effortColumn !== undefined || props.renderEffortColumn !== undefined || drillIn !== undefined;
 
   /** Focuses the selected level, else the first; with "any", the column's first enabled row. */
@@ -287,7 +290,7 @@ export function ModelPicker(props: ModelPickerProps) {
         }}
         initialFocus={searchInputRef}
         // A row of a menu opens the picker beside the menu, not over it.
-        {...(props.variant === "row" ? { side: "right" as const, sideOffset: 6 } : {})}
+        {...(props.variant === "row" && !narrow ? { side: "right" as const, sideOffset: 6 } : {})}
         align="start"
         collisionAvoidance={docked ? { align: "shift", fallbackAxisSide: "none" } : undefined}
         className="before:hidden"

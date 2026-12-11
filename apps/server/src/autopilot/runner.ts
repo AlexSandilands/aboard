@@ -210,7 +210,9 @@ export function terminalWorkspaceNote(
     : prBase
       ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase)} `
       : "";
-  return `You were started by ${BRAND.name} Autopilot in a terminal. ${link} ${push}${SAFETY(defaultBranch)}`;
+  // The automation's prompt was written for a session nobody watches. A terminal is one the user can see and answer
+  // in, and unless the automation's access is full it stops for the CLI's own approvals, so say both may happen.
+  return `You were started by ${BRAND.name} Autopilot in a terminal the user can see, so they may answer a question or an approval here, though they may be away. If you need a decision, ask, and if no answer comes, do what the instructions above say for when nobody is watching. ${link} ${push}${SAFETY(defaultBranch)}`;
 }
 
 /** The same for a T3 thread, which gets its worktree from T3. */

@@ -51,7 +51,7 @@ import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { taskPrReviewsAtHead } from "../prReviewers.ts";
 import type { Services } from "../../services/types.ts";
-import { effectiveRunner, RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
+import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { threadSeen } from "../threads.ts";
 import {
   RunAbandonedError,
@@ -775,11 +775,10 @@ export function fixPrompt({
 /**
  * The task's T3 thread, when a nudge can reach it: not settled or archived, and seen by the live poll lately (else T3
  * Code may be gone, and the nudge would fail and use a round). Never for an automation set to run headless or in a
- * terminal.
+ * terminal. The task's own Fix PR pick doesn't count here: it says how a session of Fix PRs' own runs, and a nudge
+ * keeps the live thread's model.
  */
-const liveThread = (task: TaskSummary, configured: Config["runner"], at: number) => {
-  // The task's own Fix PR pick may name where it runs.
-  const runner = effectiveRunner(configured, task, "prFix");
+const liveThread = (task: TaskSummary, runner: Config["runner"], at: number) => {
   if (runner === "headless" || runner === "terminal") return null;
   const thread = implementingThread(task);
   return thread?.snapshot && !thread.snapshot.settled && threadSeen(thread, at) ? thread : null;

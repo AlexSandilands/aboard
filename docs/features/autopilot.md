@@ -2050,8 +2050,10 @@ with that error.
 - **In a terminal** (`startTerminal`) opens the CLI's interactive session through `sessionLaunch.start`, the hand-off
   menu's New session ([agent sessions](agent-sessions.md#starting-a-session)), on the model `resolveOperationModel`
   picks: on the PR's branch for a run with one (`pr_branch`), else in a new worktree from origin's copy of the base.
-  It bypasses permissions only when the automation's T3 access is full access. The prompt gets a workspace note
-  (`terminalWorkspaceNote`: the board links the session for presets, else the self-link line, then the safety rules).
+  It bypasses permissions only when the automation's T3 access is full access, so otherwise it stops for the CLI's
+  own approvals, and an unanswered one still runs out Start planned's grace period. The prompt gets a workspace note
+  (`terminalWorkspaceNote`): the user may answer there or be away, and with no answer the automation's unattended
+  instructions hold; then the board links the session for presets, else the self-link line; then the safety rules.
   The run records the session id and ends once the terminal is open; a terminal that won't open fails the run with
   the command to run by hand. Whether the agent is still at work comes from that session's link
   (`terminalRunWorking`, with `t3RunWorking` behind `runAgentWorking` in `runThreads.ts`), which Start planned's
@@ -2932,8 +2934,8 @@ A choice naming a custom model that was since deleted is passed over with a note
 #### Per-task models
 
 A task can pick its own model for the operations Autopilot runs on it (`TaskOperationId` in
-`packages/contracts/src/operations.ts`, `OperationInfo.taskOverride`): **Start task** (`taskRun`), **Fix PR**
-(`prFix`) and **Custom automations** on it (`customTask`). Its PR reviewers are `prReviewers` ([several
+`packages/contracts/src/operations.ts`, `OperationInfo.taskOverride`): **Start task** (`taskRun`: Start planned, and
+Orchestrate's Task sessions restarting it), **Fix PR** (`prFix`) and **Custom automations** on it (`customTask`). Its PR reviewers are `prReviewers` ([several
 reviewers](#several-reviewers)) and its reviewers' model `reviewModel`, so neither is here. `task.operationModels`
 (`tasks.operation_models_json`, migration `068_task_operation_models`, `TaskOperationModels`) holds only the
 operations set; one left out follows the automation, then the board. Each is a `TaskOperationChoice`, which names
@@ -2952,8 +2954,8 @@ where the run happens as well as its model:
 (`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
 so a run held to read-only or given tools stays headless on the automation's model. A board running a held task's
 work, and a machine running it, apply it too; a terminal pick there runs headless with a note. Fix PRs' live-thread
-nudge and Review PRs' hand-off read the task's `prFix` pick, so a task that picked headless or a terminal is never
-nudged into its T3 thread; a nudge keeps that thread's own model.
+nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
+how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
 
 - An update (`UpdateTaskInput.operationModels`, `TaskOperationModelsInput`) changes only the operations it names: a
   model sets one, null or inherit clears it, and null for the whole field clears them all (`applyTaskOperationModels`).
