@@ -105,8 +105,9 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
       instanceId: runner.ctx.instanceId,
       routes: [{ kind: "socket", deviceId: device.id }],
       activeRoute: 0,
-      platform: expect.any(String) as string,
     });
+    // Known from the first status, which the board reads once it is connected.
+    await until(() => expect(machinesOf(board)[0]?.platform).toEqual(expect.any(String)));
     const status = await statusOf(runner);
     expect(status).toMatchObject({ state: "connected", credential: device.id, error: null });
     expect(status.board?.instanceId).toBe(board.ctx.instanceId);

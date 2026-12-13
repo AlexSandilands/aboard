@@ -32,7 +32,7 @@ export function hostedRunnerDescription(status: HostedRunnerStatus): string {
   if (status.service) {
     return (
       "This machine's background service runs tasks for another board here, beside this board's own. Its tasks never " +
-      `appear on this board. To switch it, run ${SERVER_LAUNCHER_NAME} service runner off in a terminal.`
+      `appear on this board. To switch it off, run “${SERVER_LAUNCHER_NAME} service runner off” in a terminal.`
     );
   }
   return (

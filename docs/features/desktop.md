@@ -17,6 +17,7 @@ On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes
 | Our runner's health (`role` is `runner`, [Fleet](fleet.md)) | Fails like something else: a runner has no board to show |
 | Something else                      | Fails: the port is used by another app                            |
 | Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: start the app with `pnpm desktop`                  |
+| Nothing, with the machine's [background service](fleet.md#the-service) running the local server (Linux) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
 | Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
@@ -39,7 +40,8 @@ An unexpected exit after startup shows an error and quits the app.
 
 The same process runs the runner that lets another board run tasks on this machine, when Settings turns it on
 ([Fleet](fleet.md#a-board-that-is-also-a-runner)): it is part of the app, starts and stops with
-its server (Restart server restarts both), and updates when the app does. A board elsewhere never updates it.
+its server (Restart server restarts both), and updates when the app does. A board elsewhere never updates it. On a machine
+with a runner of its own, the app's server never starts a second ([Fleet](fleet.md#a-board-that-is-also-a-runner)).
 
 ### Window and tray
 
@@ -270,6 +272,8 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 
 - **Attach rather than run a second server.** Two servers on one SQLite file would fight, and agents
   should see one board whether it was started from a terminal or the app.
+- **The service's server before one of our own.** The user switched it on so that agents have a board while the app is
+  closed; a server of the app's would take its data dir each time the app opened.
 - **A `utilityProcess`, not the main process.** The server keeps its own event loop, apart from the
   window, and it's the same bundle that runs on plain Node. The shell still quits if the server dies, since
   the window is useless without it.
@@ -294,6 +298,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx` | The release notes dialog; `ReleaseNotesHost` opens it after an update |
 | `apps/desktop/src/icon.ts`            | Window, tray and menu icon images                                |
 | `apps/desktop/src/server.ts`          | `connectServer`: probe, attach, spawn, stop                      |
+| `apps/desktop/src/service.ts`         | Whether the machine's background service runs the local server, and starting it |
 | `apps/desktop/src/shell.logic.ts`     | Pure helpers (tested): health check, navigation, log tail, update mode and state |
 | `apps/desktop/src/titleBar.ts`        | Title bar overlay options and sync                               |
 | `apps/desktop/src/loginItem.ts`       | Start at login: Electron's login item, or an XDG autostart entry on Linux |

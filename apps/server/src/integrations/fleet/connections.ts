@@ -143,7 +143,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     const connection = connected.get(deviceId);
     if (connection && !deps.active(deviceId)) drop(deviceId, REVOKED);
     const left = connected.get(deviceId);
-    if (!left) throw new Error("The machine isn't connected. It connects by itself when it is on and online.");
+    if (!left) throw new Error("It connects by itself when it is on and online.");
     return left;
   };
 

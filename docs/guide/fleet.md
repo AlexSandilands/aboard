@@ -38,6 +38,39 @@ Use this for a machine this computer can't SSH to but can reach over [Tailscale]
    code works once, within 10 minutes.
 3. Enter the address and the code, then click **Connect**.
 
+## A machine that connects by itself
+
+Use this when the board can't reach the machine: the board is [in the cloud](hosting.md), or the machine is a laptop that
+comes and goes. The machine opens the connection, and opens it again by itself after a restart or a lost network.
+
+1. Make the machine a credential on the board. There is no page for it yet. On a board on your computer, run this there:
+
+   ```sh
+   curl -X POST http://127.0.0.1:4317/api/devices -H 'content-type: application/json' \
+     -d '{"kind":"runner","name":"Laptop"}'
+   ```
+
+   For a board in the cloud, do it [from the browser](hosting.md#connecting-a-machine). The answer has an `id` and a
+   `token`, which is shown only once.
+2. On the machine, install the runner with the command from **Add machine → With a pairing code**. You don't need the
+   code it prints.
+3. On the machine, run this and paste the token when it asks:
+
+   ```sh
+   aboard-server connect https://<the board's address>
+   ```
+
+The machine then shows up in the board's Fleet. `aboard-server connect status` says how the connection is, and
+`aboard-server connect stop` ends it.
+
+A board on your own computer listens only there, so machines elsewhere can't connect until you start it with
+`ABOARD_BIND=private`. Other computers can then connect as machines and do nothing else: the page and the API stay
+closed to them. The address is `http://<its Tailscale name or address>:4317`, or an `https` address you put in front of it. Plain
+`http` is refused on an ordinary home network, since the credential would travel in the open.
+
+To cut a machine off, remove it from the Fleet, or revoke its credential with
+`curl -X DELETE http://127.0.0.1:4317/api/devices/<id>`.
+
 ## What a machine's row shows
 
 Each machine is one line: a coloured dot, its name and prefix, how it is connected, and its version. Click it to
@@ -347,6 +380,23 @@ pair with its own.
 Agents on this computer use the same board address for both boards' tasks. The board passes on a call about the
 other board's task by itself. If both boards have a task with the same number, the call is refused and both tasks'
 ids are listed: the agent calls again with the one it means.
+
+## A board on a machine without the app
+
+The runner's background service can also run a board for that machine's own agents, so that they have one with no desktop
+app open. It is off until you switch it on there:
+
+```sh
+aboard-server service server on      # the board, at http://127.0.0.1:4317
+aboard-server service runner off     # stop running tasks for another board
+aboard-server service status
+```
+
+Both parts switch by themselves, and one that is switched off finishes its runs first (`--now` doesn't wait). The board
+keeps its data in `~/.aboard`, the same place as the desktop app. On Linux the app uses the service's board when it is
+on; the two never run side by side.
+
+If the service was installed by an older version, run `aboard-server service install` once more first.
 
 ## Removing a machine
 
