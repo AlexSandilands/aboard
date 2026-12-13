@@ -1,9 +1,11 @@
 import { ACTOR_HEADER, DEVICES_PATH, SESSION_PATH, SIGN_IN_PATH, type BoardEvent } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import { createMachineToolCaller } from "../mcp/server.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { signInBrowser } from "../test/signIn.ts";
+import type { SignInProvider } from "../integrations/signIn/types.ts";
+import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 
 const HOST = "board.example.com";
@@ -16,12 +18,27 @@ const PUBLIC_SIGN_IN: SignInConfig = {
   cookieSecret: "a cookie secret that only tests use",
 };
 
+beforeEach(() => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
 /** What Railway's proxy sets on a request it forwards. */
 const RAILWAY = { "x-real-ip": "203.0.113.7", "x-forwarded-proto": "https", "x-forwarded-host": HOST };
 
 /** A server as it runs at a Railway address, and requests as its proxy would send them. */
-function railway() {
-  const h = createTestHarness({ role: "cortex", bind: "public", proxy: "railway", signIn: PUBLIC_SIGN_IN });
+function railway(integrations: NonNullable<Parameters<typeof createTestHarness>[0]>["integrations"] = {}) {
+  const h = createTestHarness({
+    role: "cortex",
+    bind: "public",
+    proxy: "railway",
+    signIn: PUBLIC_SIGN_IN,
+    integrations,
+  });
   const ask = (path: string, headers: Record<string, string | undefined> = {}, peer: string | null = "100.64.0.2") => {
     const all = { host: HOST, ...RAILWAY, authorization: `Bearer ${h.credential}`, ...headers };
     const sent = Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined);
@@ -188,6 +205,57 @@ describe("a cloud server behind Railway's proxy", () => {
     expect((await ask("/api/board", {}, "203.0.113.9")).status).toBe(403);
     expect((await ask("/api/board", {}, null)).status).toBe(403);
     expect((await ask("/api/board", {}, "fd12:3456::1")).status).toBe(200);
+  });
+
+  it("signs the owner in at the public address", async () => {
+    const exchange = vi.fn<SignInProvider["exchange"]>(() =>
+      Promise.resolve({ email: "Owner@example.com", emailVerified: true }),
+    );
+    const authorizationUrl = vi.fn<SignInProvider["authorizationUrl"]>(
+      ({ state }) => `https://sign-in.example/?state=${state}`,
+    );
+    const { h } = railway({ signInProvider: { authorizationUrl, exchange } });
+    const browser = testBrowser(h, { origin: ORIGIN, headers: RAILWAY, peer: "100.64.0.2" });
+    const started = await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    const { state, redirectUrl, codeChallenge } = authorizationUrl.mock.calls[0]![0];
+    expect(redirectUrl).toBe(`${ORIGIN}/auth/callback`);
+    expect(started.headers.get("location")).toBe(`https://sign-in.example/?state=${state}`);
+
+    const back = await browser.request(`/auth/callback?state=${state}&code=good`);
+    expect(back.status).toBe(302);
+    expect(back.headers.get("location")).toBe(`${ORIGIN}/?task=42`);
+    const { code, codeVerifier } = exchange.mock.calls[0]![0];
+    expect(code).toBe("good");
+    expect(createHash("sha256").update(codeVerifier).digest("base64url")).toBe(codeChallenge);
+
+    expect((await browser.request("/api/board")).status).toBe(200);
+    const json = { kind: "client", name: "Laptop" };
+    expect((await browser.request(DEVICES_PATH, { method: "POST", json })).status).toBe(201);
+    expect((await browser.request(DEVICES_PATH, { method: "POST", json, origin: `http://${HOST}` })).status).toBe(403);
+  });
+
+  it("logs why it refuses the proxy, once a minute for each reason", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const warn = vi.mocked(console.warn);
+    const { ask } = railway();
+    const lines = () => warn.mock.calls.map(([line]) => String(line));
+    for (let i = 0; i < 3; i++) {
+      await ask("/api/board", {}, "203.0.113.9");
+      await ask("/api/board", { "x-real-ip": undefined });
+      await ask("/api/board", { "x-forwarded-proto": "http" });
+      await ask("/api/board", { host: "other.example.com" });
+    }
+    expect(lines()).toEqual([
+      "[guard] refused a request: it came from 203.0.113.9, not a private network",
+      "[guard] refused a request: x-real-ip is missing",
+      "[guard] refused a request: x-forwarded-proto isn't https",
+      `[guard] refused a request: it asked for another host than ${HOST}`,
+    ]);
+    vi.advanceTimersByTime(61_000);
+    await ask("/api/board", { "x-real-ip": undefined });
+    expect(lines()).toHaveLength(5);
+    // Never why to whoever asked.
+    expect(await (await ask("/api/board", { "x-real-ip": undefined })).text()).not.toContain("x-real-ip");
   });
 
   it("answers the host's health check, which comes straight to it", async () => {

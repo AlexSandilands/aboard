@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import type { SignInProvider } from "../integrations/signIn/types.ts";
+import { createApp } from "../app.ts";
+import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
 import { safeReturnTo } from "./routes/auth.ts";
 
 const cloud = (options: Parameters<typeof createTestHarness>[0] = {}) =>
@@ -91,6 +93,56 @@ describe("signing in to a cloud server", () => {
     for (let i = 0; i < 10; i++) expect(await attempt()).toBe(502);
     expect(await attempt()).toBe(429);
     expect(exchange).toHaveBeenCalledTimes(10);
+  });
+
+  it("counts tries made at once, and none that went well", async () => {
+    let answer: (() => void) | undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const exchange = vi.fn<SignInProvider["exchange"]>(async ({ code }) => {
+      if (code === "good") return { email: STAND_IN_OWNER, emailVerified: true };
+      await answered;
+      throw new Error("WorkOS answered 400 (invalid_grant)");
+    });
+    const h = cloud({
+      integrations: {
+        signInProvider: { authorizationUrl: ({ state }) => `https://sign-in.example/?state=${state}`, exchange },
+      },
+    });
+    const start = async (code: string) => {
+      const browser = testBrowser(h);
+      const started = await browser.request(SIGN_IN_PATH);
+      const state = new URL(started.headers.get("location")!).searchParams.get("state")!;
+      return () => browser.request(`/auth/callback?state=${state}&code=${code}`).then((res) => res.status);
+    };
+    for (let i = 0; i < 12; i++) expect(await (await start("good"))()).toBe(302);
+    exchange.mockClear();
+
+    const tries = await Promise.all(Array.from({ length: 30 }, () => start("guess")));
+    const statuses = Promise.all(tries.map((callback) => callback()));
+    await vi.waitFor(() => expect(exchange).toHaveBeenCalledTimes(10));
+    answer!();
+    const counted = (await statuses).toSorted((a, b) => a - b);
+    expect(counted).toEqual([...Array<number>(20).fill(429), ...Array<number>(10).fill(502)]);
+    expect(exchange).toHaveBeenCalledTimes(10);
+  });
+
+  it("signs out the last owner's browsers when another owner is named", async () => {
+    const signIn = (ownerEmail: string): SignInConfig => ({
+      provider: { kind: "stand-in" },
+      ownerEmail,
+      redirectUrl: null,
+      cookieSecret: "a cookie secret that only tests use",
+    });
+    const h = cloud({ signIn: signIn(STAND_IN_OWNER) });
+    const browser = await signInBrowser(h);
+    const restartedAs = (ownerEmail: string) => {
+      const app = createApp({ ...h, config: { ...h.config, signIn: signIn(ownerEmail) } });
+      const again = testBrowser({ app });
+      for (const [name, value] of browser.cookies) again.cookies.set(name, value);
+      return again.request("/api/board").then((res) => res.status);
+    };
+    expect(await restartedAs(STAND_IN_OWNER)).toBe(200);
+    expect(await restartedAs("someone.else@example.com")).toBe(401);
   });
 
   it("replaces a browser's credential when it signs in again, and keeps its name", async () => {

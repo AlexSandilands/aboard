@@ -82,7 +82,7 @@ export function registerAuthRoutes(
 
   /** The browser this request's cookie belongs to. */
   const browserOf = async (c: Context): Promise<Device | null> => {
-    const token = await readSessionCookie(c, signIn.cookieSecret);
+    const token = await readSessionCookie(c, signIn);
     const device = token ? devices.verify(token) : null;
     return device?.kind === "browser" ? device : null;
   };
@@ -117,11 +117,12 @@ export function registerAuthRoutes(
     if (failures.exceeded(address)) {
       return page(c, 429, "Too many tries", "Wait a minute, then sign in again.", signInAgain("Try again"));
     }
+    const succeeded = failures.failed(address);
     let account;
     try {
       account = await provider.exchange({ code, codeVerifier: pending.codeVerifier });
+      succeeded();
     } catch (error) {
-      failures.failed(address);
       console.warn(scrub(`[sign-in] couldn't confirm a sign-in: ${messageOf(error)}`));
       return page(
         c,
@@ -148,7 +149,7 @@ export function registerAuthRoutes(
       name: before?.name ?? browserName(c.req.header("user-agent")),
     });
     if (before) devices.revoke(before.id);
-    await setSessionCookie(c, signIn.cookieSecret, token, device.expiresAt!);
+    await setSessionCookie(c, signIn, token, device.expiresAt!);
     logInfo(console, "sign-in", `the owner signed in (${device.name})`);
     c.header("cache-control", "no-store");
     // The whole address: a path that starts with two slashes would name another host.

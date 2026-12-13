@@ -45,7 +45,8 @@ gets in holds the whole board. Agents use the board too, and an agent can be tal
 - The server's calls to its own app carry no credential. They pass as `asInternal` requests.
 - Whoever reads the owner's mail can become the owner, as the code sent by email is the way back in. That is the cost
   of a recovery that needs no one else.
-- Changing the cookie secret signs every browser out. It leaves clients and runners alone.
+- Changing the cookie secret or the owner's address signs every browser out. It leaves clients and runners alone, so
+  a new owner has to revoke the last one's.
 - Another host or a proxy of one's own needs an entry in `http/proxy.ts` that says what that proxy sets.
 
 ## Alternatives considered

@@ -1,6 +1,7 @@
 import { SESSION_PATH, SIGN_IN_CALLBACK_PATH, SIGN_IN_PATH, SIGN_OUT_PATH, type Device } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
+import { scrub } from "../logging.ts";
 import type { DevicesService } from "../services/devices.ts";
 import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
@@ -51,6 +52,24 @@ export const ownerOnly: MiddlewareHandler = async (c, next) =>
     ? next()
     : forbidden(c, "Only the owner can manage devices, signed in with a browser");
 
+/** How often the log repeats one reason for refusing: a stranger can cause any of them at will. */
+const REFUSAL_LOG_MS = 60 * 1000;
+
+/**
+ * Logs why a request was refused before its credential was looked at. Those are what a wrong setting or an unexpected
+ * proxy looks like, when nobody at all gets in and the answer can't say more to whoever asked.
+ */
+function refusalLog() {
+  const lastAt = new Map<string, number>();
+  return (check: string, why: string): void => {
+    const now = Date.now();
+    // By check, so the map stays small whatever the requests hold.
+    if (now - (lastAt.get(check) ?? -Infinity) < REFUSAL_LOG_MS) return;
+    lastAt.set(check, now);
+    console.warn(scrub(`[guard] refused a request: ${why}`));
+  };
+}
+
 export interface PublicGuardOptions {
   config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
   signIn: SignInConfig;
@@ -67,6 +86,7 @@ export interface PublicGuardOptions {
  * - A runner's credential opens the machine API only; devices are the owner's browser's alone (`ownerOnly`).
  */
 export function publicGuard({ config, signIn, devices }: PublicGuardOptions): MiddlewareHandler {
+  const logRefusal = refusalLog();
   return async (c, next) => {
     if (internal.has(c.req.raw)) return next();
     const path = c.req.path;
@@ -79,20 +99,32 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     const loopbackOnly = (config.bind ?? "loopback") === "loopback";
     // A host's proxy reaches the server over the host's private network. A peer from outside it is not the proxy.
     const known = peer === null ? loopbackOnly : addressKind(peer) === "loopback" || !loopbackOnly;
-    if (!known || (peer !== null && addressKind(peer) === "public")) return forbidden(c, "Forbidden peer");
+    if (!known || (peer !== null && addressKind(peer) === "public")) {
+      logRefusal(
+        "peer",
+        `it came from ${peer ?? "an unknown address"}, not ${loopbackOnly ? "this computer" : "a private network"}`,
+      );
+      return forbidden(c, "Forbidden peer");
+    }
 
     const origin = publicOrigin(signIn, config.port);
     const { host } = new URL(origin);
     const forwarding = readForwarding(c, config.proxy ?? null, host);
-    if (forwarding.refused !== null) return forbidden(c, forwarding.refused);
-    if (c.req.header("host")?.toLowerCase() !== host) return forbidden(c, "Forbidden host");
+    if (forwarding.refused !== null) {
+      logRefusal(`proxy: ${forwarding.refused}`, forwarding.refused);
+      return forbidden(c, "Forbidden proxy");
+    }
+    if (c.req.header("host")?.toLowerCase() !== host) {
+      logRefusal("host", `it asked for another host than ${host}`);
+      return forbidden(c, "Forbidden host");
+    }
     const from = c.req.header("origin");
     if (from !== undefined && from !== origin) return forbidden(c, "Forbidden origin");
 
     const address = forwarding.clientAddress ?? peer;
     const bearer = c.req.header("authorization");
     // Every browser sends Origin with a write. Without one it isn't a page of ours, whatever cookie came along.
-    if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn.cookieSecret))) {
+    if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
       return forbidden(c, "Forbidden origin");
     }
     if (OPEN_PATHS.has(path)) {
@@ -101,9 +133,7 @@ export function publicGuard({ config, signIn, devices }: PublicGuardOptions): Mi
     }
 
     const token =
-      bearer === undefined
-        ? await readSessionCookie(c, signIn.cookieSecret)
-        : (/^Bearer (.+)$/i.exec(bearer)?.[1] ?? null);
+      bearer === undefined ? await readSessionCookie(c, signIn) : (/^Bearer (.+)$/i.exec(bearer)?.[1] ?? null);
     const device = token ? devices.verify(token) : null;
     // Each kind only the way it is handed out: a browser's credential in a header was taken out of its cookie.
     const accepted = device && (device.kind === "browser") === (bearer === undefined) ? device : null;

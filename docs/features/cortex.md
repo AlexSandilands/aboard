@@ -38,7 +38,8 @@ passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cor
 
 Each sign-in asks for the passkey again (`max_age=0`), or WorkOS's own session would sign a browser back in after it was
 signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a copy of the
-cookie is worth nothing either. Ten failed sign-ins in a minute from one address refuse that address for the rest of it.
+cookie is worth nothing either. Ten failed sign-ins in a minute from one address refuse that address for the rest of it;
+one still waiting for WorkOS's answer counts as failed until it succeeds.
 
 #### Setting up sign-in
 
@@ -51,7 +52,7 @@ service's **Variables**.
 | `ABOARD_WORKOS_CLIENT_ID` | The WorkOS client ID (`client_…`) |
 | `ABOARD_WORKOS_REDIRECT_URL` | `https://<railway address>/auth/callback`. Its address is also the only one Cortex answers to |
 | `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
-| `ABOARD_OWNER_EMAIL` | The owner's email address, the one account let in |
+| `ABOARD_OWNER_EMAIL` | The owner's email address, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
 | `ABOARD_BIND` | `public` on Railway, to listen beyond the container |
 | `ABOARD_PROXY` | `railway` on Railway ([below](#behind-a-proxy)) |
 | `ABOARD_PORT` | The port Railway sends the public address to (its **target port**); 4319 unless set |
@@ -131,6 +132,10 @@ one address in `X-Real-IP`, `https` in `X-Forwarded-Proto` and, when it is there
 `X-Forwarded-Host`. `Forwarded`, which Railway doesn't set, is refused. `X-Forwarded-For` is never read, since a client
 can start the list. Another proxy needs its own rules in `http/proxy.ts`.
 
+A refusal for the peer, a header or the `Host` answers only `Forbidden …`; the server's log says why
+(`[guard] refused a request: x-real-ip is missing`), at most once a minute for each reason. Look there first when a new
+deployment answers 403 to everything.
+
 ### What needs a runner
 
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked
@@ -197,6 +202,10 @@ A project with no repository, such as General, works in both.
 Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
+
+`pnpm backup restore-task` refuses while a Cortex runs on the data dir, as it has no credential to call it with: stop
+Cortex first. To put a task back while it runs, send the dump with a `client` credential to
+`POST /api/backup/restore-task` (`{dump, number}`), which is what the command does on a board.
 
 On a board the address fills itself in: `integrations/repositoryAddresses.ts` runs `git remote get-url origin` in each
 project folder that has none, when the board starts and when a project is added, moved or cleared. It never replaces an

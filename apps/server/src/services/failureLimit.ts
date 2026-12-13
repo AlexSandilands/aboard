@@ -18,8 +18,19 @@ export function createFailureLimit(now: () => Date) {
       }
       return (failures.get(address ?? "")?.length ?? 0) >= MAX_FAILURES_PER_MINUTE;
     },
-    failed(address: string | null | undefined): void {
-      failures.set(address ?? "", [...(failures.get(address ?? "") ?? []), now().getTime()]);
+    /**
+     * Counts one failure. Where the outcome takes a while, count it before waiting and call what this returns if it
+     * went well: counted afterwards, any number of tries made at once would all get past the limit.
+     */
+    failed(address: string | null | undefined): () => void {
+      const from = address ?? "";
+      const at = now().getTime();
+      failures.set(from, [...(failures.get(from) ?? []), at]);
+      return () => {
+        const times = failures.get(from) ?? [];
+        const index = times.indexOf(at);
+        if (index >= 0) failures.set(from, times.toSpliced(index, 1));
+      };
     },
   };
 }
