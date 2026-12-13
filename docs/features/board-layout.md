@@ -519,14 +519,20 @@ the tooltips and screen-reader labels of the pill, the epic button and the card 
 | Task sessions                             | Starting a session on #341             | Starting 2 sessions      |
 | Fix PRs                                   | Fixing #336's PR                       | Fixing 2 PRs             |
 | Review PRs                                | Reviewing #339's PR                    | Reviewing 2 PRs          |
-| Start planned tasks, once it left Planned | Working on #341                        | Working on 2 tasks       |
+| A task being worked on headless           | Working on #341                        | Working on 2 tasks       |
 | Custom automations                        | Running Flaky test report              | Running 2 automations    |
 | Orchestrate                               | Looking over tasks                     |                          |
+| A PR only looked at                       | Checking #341's PR                     | Checking 2 PRs           |
 | Auto-archive Done                         | Archiving #300                         | Archiving 4 tasks        |
 | Any other                                 | Running and the automation's title     |                          |
 
 - The order is fixed and puts short work first, so a headless run that lasts hours doesn't hide a merge and the text
   doesn't jump with each new run.
+- A headless run lasts until its agent ends, so it reads "Working on" once the agent is at it: a Start planned tasks run
+  when its task has left Planned, a task session when its `runner` is known to be headless.
+- A run that only looks at a PR or records something about it (why it can't merge into main, giving up, settling
+  threads, handing reviews over) reads "Checking", whichever automation made it. The server marks it `checksOnly` by its
+  dedupe key (`CHECKS_ONLY_KEY_PREFIXES` in `services/sail.ts`).
 - Several reviewers on one task's PR are one PR. Runs with no task (other people's PRs) say "a PR" and are told apart by
   the PR their `summary` names. A task the snapshot doesn't have (just archived) is "a task".
 - The pill reads `Sail · Starting 3 tasks` with a `+2` badge for the runs on anything else, and no countdown. It

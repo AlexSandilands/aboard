@@ -36,6 +36,7 @@ const KIND_ORDER = [
   "work",
   "custom",
   "orchestrate",
+  "check",
   "archive",
   "other",
 ] as const;
@@ -49,12 +50,14 @@ export interface SailActivity {
 }
 
 function kindOf(run: SailActiveRun, task: ActivityTask | undefined): ActivityKind {
+  if (run.checksOnly) return "check";
   switch (run.automation) {
     case SAIL_START_PLANNED:
       // A headless run lasts until its agent ends, long after the task was started.
       return run.status === "running" && task && task.status !== "planned" ? "work" : "start";
     case SAIL_TASK_SESSIONS:
-      return "session";
+      // The runner is known once the session is up, and a headless one is the session's whole work.
+      return run.status === "running" && run.runner === "headless" ? "work" : "session";
     case SAIL_REVIEW_PRS:
       return "review";
     case SAIL_FIX_PRS:
@@ -111,6 +114,9 @@ function textOf(
       return `Reviewing ${pr}`;
     case "work":
       return `Working on ${tasks}`;
+    case "check":
+      // One with no task read a project's PRs.
+      return one && !task ? "Checking PRs" : `Checking ${pr}`;
     case "archive":
       return `Archiving ${tasks}`;
     case "orchestrate":

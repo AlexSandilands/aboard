@@ -1,4 +1,4 @@
-import { taskLabel, SAIL_MERGE_EPIC_PRS, type SailRun, type TaskSummary } from "@repo/contracts";
+import { MAIN_HOLD_KEY_PREFIX, taskLabel, SAIL_MERGE_EPIC_PRS, type SailRun, type TaskSummary } from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { AppError } from "../../errors.ts";
 import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
@@ -130,7 +130,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
       const head = verdict.link?.snapshot?.headOid ?? "none";
       const data: MainHoldData = { kind: "main_hold", reason: verdict.reason };
       out.push({
-        dedupeKey: `main-hold:${verdict.link?.id ?? task.id}:${head}:${hashOf(verdict.reason)}`,
+        dedupeKey: `${MAIN_HOLD_KEY_PREFIX}${verdict.link?.id ?? task.id}:${head}:${hashOf(verdict.reason)}`,
         summary: `say why ${taskLabel(task)} can't merge into main by itself`,
         taskId: task.id,
         data,

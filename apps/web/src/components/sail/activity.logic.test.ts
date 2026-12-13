@@ -62,6 +62,8 @@ const run = (automation: string, taskId: string | null = null, over: Partial<Sai
   summary: "",
   createdAt: "2026-01-01T00:00:00.000Z",
   startedAt: "2026-01-01T00:00:10.000Z",
+  runner: null,
+  checksOnly: false,
   epicId: null,
   ...over,
 });
@@ -109,6 +111,27 @@ describe("sailActivities", () => {
     expect(texts(run(SAIL_START_PLANNED, "t3", { status: "queued", startedAt: null }))).toEqual(["Starting #3"]);
   });
 
+  it("says Working on once a session's headless agent runs, and Starting until then", () => {
+    const headless = { runner: "headless" };
+    expect(texts(run(SAIL_TASK_SESSIONS, "t3", headless))).toEqual(["Working on #3"]);
+    expect(texts(run(SAIL_TASK_SESSIONS, "t3", { ...headless, status: "queued" }))).toEqual([
+      "Starting a session on #3",
+    ]);
+    expect(texts(run(SAIL_TASK_SESSIONS, "t3", headless), run(SAIL_REVIEW_PRS, "t4"))).toEqual([
+      "Reviewing #4's PR",
+      "Working on #3",
+    ]);
+  });
+
+  it("says Checking for a run that only looks at a PR or records something about it", () => {
+    const check = { checksOnly: true };
+    for (const automation of [SAIL_MERGE_EPIC_PRS, SAIL_FIX_PRS, SAIL_REVIEW_PRS]) {
+      expect(texts(run(automation, "t4", check))).toEqual(["Checking #4's PR"]);
+    }
+    expect(texts(run(SAIL_MERGE_EPIC_PRS, "t3", check), run(SAIL_FIX_PRS, "t4", check))).toEqual(["Checking 2 PRs"]);
+    expect(texts(run(SAIL_REVIEW_PRS, null, check))).toEqual(["Checking PRs"]);
+  });
+
   it("counts several reviewers on one task as one PR", () => {
     expect(texts(run(SAIL_REVIEW_PRS, "t4"), run(SAIL_REVIEW_PRS, "t4"))).toEqual(["Reviewing #4's PR"]);
   });
@@ -135,16 +158,20 @@ describe("sailActivities", () => {
       run(SAIL_REVIEW_PRS, "t4"),
       run(SAIL_FIX_PRS, "t4"),
       run(SAIL_START_PLANNED, "t1"),
+      run(SAIL_TASK_SESSIONS, "t2"),
+      run(SAIL_FIX_PRS, "t7", { checksOnly: true }),
       run(SAIL_MERGE_EPIC_PRS, "t4"),
     ];
     const order = [
       "Merging #4's PR",
       "Starting #1",
+      "Starting a session on #2",
       "Fixing #4's PR",
       "Reviewing #4's PR",
       "Working on #3",
       "Running Flaky test report",
       "Looking over tasks",
+      "Checking #E7's PR",
       "Archiving #4",
     ];
     expect(texts(...runs)).toEqual(order);

@@ -1,14 +1,18 @@
-import type {
-  SailEngineSettings,
-  SailModeRow,
-  Digest,
-  DigestList,
-  SailOverview,
-  SailRun,
-  SailScopeEntry,
-  SailStatus,
-  BoardSnapshot,
-  OrchestrateState,
+import {
+  FIX_GAVE_UP_KEY_PREFIX,
+  MAIN_HOLD_KEY_PREFIX,
+  SAIL_FIX_PRS,
+  SAIL_MERGE_EPIC_PRS,
+  type SailEngineSettings,
+  type SailModeRow,
+  type Digest,
+  type DigestList,
+  type SailOverview,
+  type SailRun,
+  type SailScopeEntry,
+  type SailStatus,
+  type BoardSnapshot,
+  type OrchestrateState,
 } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -123,6 +127,27 @@ describe("Sail REST routes", () => {
     const board = (await (await h.request("/api/board")).json()) as BoardSnapshot;
     expect(board.sail.active).toHaveLength(2);
     expect(board.sail.active).toEqual(expect.arrayContaining(active));
+  });
+
+  it("marks the active runs that only look at a PR, and says how an agent runs", () => {
+    const h = setup();
+    const task = h.services.tasks.create({ projectId: h.project.id, title: "T" });
+    const record = (automation: string, dedupeKey: string) =>
+      h.services.sail.record({
+        automation,
+        candidate: { dedupeKey, summary: "s", taskId: task.id, projectId: h.project.id },
+        dryRun: false,
+      })!;
+    const hold = record(SAIL_MERGE_EPIC_PRS, `${MAIN_HOLD_KEY_PREFIX}l:head:reason`);
+    const gaveUp = record(SAIL_FIX_PRS, `${FIX_GAVE_UP_KEY_PREFIX}l`);
+    const fix = record(SAIL_FIX_PRS, "fix:pr:l:head");
+    h.services.sail.start(fix.id);
+    h.services.sail.update(fix.id, { runner: "headless" });
+
+    const active = new Map(h.services.sail.status().active.map((run) => [run.id, run]));
+    expect(active.get(hold.id)).toMatchObject({ checksOnly: true, runner: null });
+    expect(active.get(gaveUp.id)).toMatchObject({ checksOnly: true });
+    expect(active.get(fix.id)).toMatchObject({ checksOnly: false, runner: "headless" });
   });
 
   it("serves Orchestrate's state in a project and takes Run now, refusing with the reason", async () => {

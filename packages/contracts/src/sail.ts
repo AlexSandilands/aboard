@@ -530,8 +530,14 @@ export const SailActiveRun = SailRun.pick({
   summary: true,
   createdAt: true,
   startedAt: true,
+  runner: true,
   machine: true,
 }).extend({
+  /**
+   * The run only looks at a PR or records what was decided about it (why it can't merge, giving up on it), so it must
+   * not read as merging, fixing or reviewing it; not stored, read from the dedupe key.
+   */
+  checksOnly: z.boolean(),
   /** The epic the run's task is in, so an epic's button can spin; not stored, read from the task. */
   epicId: z.string().nullable(),
 });

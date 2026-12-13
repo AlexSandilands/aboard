@@ -48,6 +48,8 @@ const run = (
   summary: "review PR #1",
   createdAt: "2026-01-01T00:00:00.000Z",
   startedAt: status === "queued" ? null : "2026-01-01T00:00:00.000Z",
+  runner: null,
+  checksOnly: false,
   epicId,
 });
 

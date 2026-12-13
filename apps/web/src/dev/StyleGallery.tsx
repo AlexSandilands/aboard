@@ -118,7 +118,6 @@ const BADGE_VARIANTS = [
 ] as const;
 const FRUITS = ["Apple", "Banana", "Cherry", "Dragonfruit", "Elderberry"];
 const PROJECT_NAMES = ["storefront", "t3code", "shop tools", "acme", "a2b"];
-// Sample timestamps for the duration/relative-time labels, fixed at module load.
 const SAIL_ROWS = [
   {
     row: {
@@ -133,6 +132,7 @@ const SAIL_ROWS = [
     elapsed: "queued",
   },
 ] as const;
+// Sample timestamps for the duration/relative-time labels, fixed at module load.
 const SAMPLE_STARTED_AT = new Date(Date.now() - 23 * 3600_000).toISOString();
 const SAMPLE_UPDATED_AT = new Date(Date.now() - 5 * 60_000).toISOString();
 const SAMPLE_ICONS: ReadonlyArray<{ title: string; icon: ProjectIcon }> = [
