@@ -312,6 +312,23 @@ describe("picking a machine in the task's panel (ADR 0023)", () => {
     expect(holdOf(s, s.planned.id)).toMatchObject({ machineId: s.machine.id });
   });
 
+  it("is refused, and saves nothing, while Autopilot is handing the task over", async () => {
+    const s = await setup();
+    const { machineSync } = s.board.integrations;
+    const going = machineSync.handOver(s.planned.id, s.machine.id, "autopilot");
+    for (const runOn of ["here", s.machine.id]) {
+      const refused = await pick(s, s.planned.id, runOn);
+      expect(refused.status).toBe(409);
+      // Not "This board still holds": the task is about to be on the machine.
+      expect(await errorOf(refused)).toBe(
+        `#${s.planned.number} is already being handed over; try again once it has been`,
+      );
+      expect(s.board.services.tasks.summary(s.planned.id).runOn).toBe(s.machine.id);
+    }
+    await going;
+    expect(holdOf(s, s.planned.id)).toMatchObject({ machineId: s.machine.id });
+  });
+
   it("never has the machine give up the copy of a task two hand-overs sent at once", async () => {
     const s = await setup();
     const { machineSync } = s.board.integrations;
@@ -353,6 +370,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
+        handingOver: () => false,
         handOver: async (_id, _machine, _actor, opts) => {
           calls.push(`handOver${opts?.alone ? " alone" : ""}`);
           return {} as never;
@@ -408,6 +426,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
+        handingOver: () => false,
         handOver: async () => {
           held = true;
           return {} as never;

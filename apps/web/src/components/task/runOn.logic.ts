@@ -268,9 +268,12 @@ export function runOnMenuLabel(task: RunOnTask): string {
   return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
 }
 
-/** The chip before the task starts: "Run on engine", or "Run on this machine". */
-export function runOnLabel(placement: Placement): string {
-  return placement.state === "will" ? `Run on ${placement.machine.name}` : "Run on this machine";
+/** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */
+export function runOnChipText(placement: Placement, handingTo: string | null): { full: string; short: string } {
+  if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
+  return placement.state === "will"
+    ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
+    : { full: "Run on this machine", short: "Here" };
 }
 
 /** The machine a pick hands the task to: the picked one, or the project's default's. Null when it stays here. */

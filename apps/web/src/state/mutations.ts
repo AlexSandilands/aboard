@@ -230,8 +230,10 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
       api<TaskDetail>(`/api/tasks/${enc(epicId)}/delivery`, { method: "PUT", body: { delivery } }),
     opts,
   );
-/** Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). */
-/** Saves where a task runs; with `handOver` (the task panel's pick) it also goes to that machine now (ADR 0023). */
+/**
+ * Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). With
+ * `handOver` (the task panel's pick) the task also goes to that machine now (ADR 0023).
+ */
 export const useSetRunOn = (taskId: string, { handOver, ...opts }: MutationOpts & { handOver: boolean }) => {
   const queryClient = useQueryClient();
   return useApiMutation(

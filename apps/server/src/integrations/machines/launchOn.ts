@@ -83,7 +83,7 @@ export interface LaunchHandOver {
 export function createLaunchHandOver(deps: {
   services: () => Services;
   machines: () => Pick<MachinesIntegration, "list" | "can" | "checkouts" | "request">;
-  sync: () => Pick<MachineSync, "handOver" | "handOverDependents" | "release" | "pullBack">;
+  sync: () => Pick<MachineSync, "handOver" | "handingOver" | "handOverDependents" | "release" | "pullBack">;
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
@@ -93,9 +93,9 @@ export function createLaunchHandOver(deps: {
   /** Tasks a launch or a pick is handing over: a second one meanwhile would race it for the same hold. */
   const launching = new Map<string, "launch" | "pick">();
 
-  /** Throws while a launch or a pick is handing the task over. */
+  /** Throws while a launch, a pick, Autopilot's start or the hand-over of a task blocking it takes the task to a machine. */
   const assertFree = (taskId: string): void => {
-    const going = launching.get(taskId);
+    const going = launching.get(taskId) ?? (deps.sync().handingOver(taskId) ? "pick" : undefined);
     if (!going) return;
     const label = taskLabel(deps.services().tasks.summary(taskId));
     throw new AppError(

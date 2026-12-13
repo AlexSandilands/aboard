@@ -37,7 +37,7 @@ import {
   placementOf,
   ranLabel,
   placementTitle,
-  runOnLabel,
+  runOnChipText,
   runOnGroups,
   runOnMenuLabel,
   runOnOptions,
@@ -235,6 +235,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   }
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
+  const chip = runOnChipText(placement, menu.handingTo);
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -250,13 +251,14 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
                 placement,
                 folder,
               )}
-              className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
+              className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
-          <span className="max-w-44 truncate">
-            {menu.handingTo ? `Handing over to ${menu.handingTo}…` : runOnLabel(placement)}
+          <span className="max-w-44 min-w-0 truncate">
+            <span className="max-sm:hidden">{chip.full}</span>
+            <span className="sm:hidden">{chip.short}</span>
           </span>
           <ChevronDownIcon aria-hidden className="opacity-60" />
         </MenuTrigger>
@@ -312,14 +314,14 @@ function HeldChip({
             aria-label={`Where it runs: ${heldLabel(placement)}`}
             title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
-              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
+              "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
               tone,
             )}
           />
         }
       >
         {placement.offline ? <WifiOffIcon /> : <LockIcon className="opacity-70" />}
-        {heldLabel(placement)}
+        <span className="min-w-0 truncate">{heldLabel(placement)}</span>
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="start" padding="compact" className="w-80 text-xs leading-relaxed">

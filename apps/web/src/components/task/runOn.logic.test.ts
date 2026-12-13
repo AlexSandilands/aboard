@@ -24,6 +24,7 @@ import {
   waitingOnHeldText,
   pendingCloneOutcome,
   ranLabel,
+  runOnChipText,
   runOnGroups,
   runOnMenuLabel,
   runOnOptions,
@@ -149,6 +150,14 @@ describe("the chip's words", () => {
     expect(heldLabel(held(0))).toBe("On engine");
     expect(heldLabel(held(2))).toBe("On engine · 2 waiting");
     expect(heldLabel(held(2, true))).toBe("engine · offline");
+  });
+
+  it("says where a task that hasn't started will run, or where it is going, with a short text for a phone", () => {
+    const will = placementOf(task({ runOn: "engine" }), project, machines);
+    expect(runOnChipText(will, null)).toEqual({ full: "Run on engine", short: "engine" });
+    expect(runOnChipText(will, "engine")).toEqual({ full: "Handing over to engine…", short: "To engine" });
+    const here = placementOf(task(), project, machines);
+    expect(runOnChipText(here, null)).toEqual({ full: "Run on this machine", short: "Here" });
   });
 
   it("counts an archive, delete or move waiting for the machine with the edits", () => {

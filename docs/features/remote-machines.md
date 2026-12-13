@@ -992,7 +992,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
   caught up with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as
   `autopilot`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
   finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. A Planned task
-  goes to a machine with Start planned or a pick in the panel (below), not at launch: a thread or session from the
+  goes to a machine with Start planned or a pick in the panel (above), not at launch: a thread or session from the
   hand-off window on one the board still holds runs on this machine, so the window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
   threads and sessions start there ([interactive work](#interactive-work)).
 - **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session

@@ -176,7 +176,7 @@ export function TaskPanelHeader({
           {fetching}
         </span>
       ) : null}
-      <div className="ms-auto flex items-center gap-1.5">
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
         {task.status === "done" && !archived && task.kind !== "epic" ? (
           <Button variant="outline" size="xs" onClick={() => updateTask({ id: task.id, archived: true })}>
             <ArchiveIcon />
