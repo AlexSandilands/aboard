@@ -1,6 +1,7 @@
-import type { StartSessionResult, StartT3ThreadInput } from "@repo/contracts";
+import { AUTOPILOT_START_PLANNED, type StartSessionResult, type StartT3ThreadInput } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { boardPlacement } from "../../autopilot/placement.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import type { LaunchSpec } from "../terminal.ts";
@@ -225,6 +226,136 @@ describe("a session on a Planned task set to run on a machine", () => {
   });
 });
 
+describe("picking a machine in the task's panel (ADR 0023)", () => {
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const pick = (s: Setup, taskId: string, runOn: string | null, handOver = true) =>
+    s.board.request(`/api/tasks/${taskId}/run-on`, {
+      method: "PUT",
+      json: { runOn, ...(handOver ? { handOver } : {}) },
+    });
+  const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+  const holdOf = (s: Setup, taskId: string) => s.board.services.holds.get(taskId);
+
+  it("only saves the choice without the flag, as the hand-off window's pick does", async () => {
+    const s = await setup();
+    s.board.services.tasks.setRunOn(s.backlog.id, null, "user");
+    expect((await pick(s, s.backlog.id, s.machine.id, false)).status).toBe(200);
+    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe(s.machine.id);
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+  });
+
+  it("hands a Planned task over too, and one already set to the machine", async () => {
+    const s = await setup();
+    expect((await pick(s, s.planned.id, s.machine.id)).status).toBe(200);
+    expect(holdOf(s, s.planned.id)).toMatchObject({ machineId: s.machine.id });
+    expect(s.board.services.tasks.summary(s.planned.id).status).toBe("planned");
+  });
+
+  it("hands nothing over for this machine", async () => {
+    const s = await setup();
+    expect((await pick(s, s.backlog.id, "here")).status).toBe(200);
+    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe("here");
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+  });
+
+  it("goes where the project's default says, when that is picked", async () => {
+    const s = await setup();
+    expect((await pick(s, s.backlog.id, null)).status).toBe(200);
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+    s.board.services.projects.update(s.backlog.projectId, { runOn: s.machine.id });
+    // The project's own change hands nothing over.
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+    expect((await pick(s, s.backlog.id, null)).status).toBe(200);
+    expect(holdOf(s, s.backlog.id)).toMatchObject({ machineId: s.machine.id });
+  });
+
+  it("keeps the choice when the machine can't be reached, says who holds the task, and hands over when picked again", async () => {
+    const s = await setup();
+    s.board.services.tasks.setRunOn(s.backlog.id, null, "user");
+    await s.link(false);
+    const refused = await pick(s, s.backlog.id, s.machine.id);
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe(
+      `This board still holds #${s.backlog.number}: engine can't be reached. Choose engine again to hand it over.`,
+    );
+    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe(s.machine.id);
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+
+    await s.link(true);
+    expect((await pick(s, s.backlog.id, s.machine.id)).status).toBe(200);
+    expect(holdOf(s, s.backlog.id)).toMatchObject({ machineId: s.machine.id });
+  });
+
+  it("says the same when the machine refuses the task", async () => {
+    const s = await setup();
+    s.net.rewrite = (path, res) =>
+      path === "/machine/tasks"
+        ? Response.json({ error: { code: "CONFLICT", message: "Not now." } }, { status: 409 })
+        : res;
+    const refused = await pick(s, s.backlog.id, s.machine.id);
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toMatch(/^This board still holds #\d+: .*Not now\. Choose engine again/);
+    expect(holdOf(s, s.backlog.id)).toBeNull();
+  });
+
+  it("is refused, and saves nothing, while a session is starting on the task or another pick hands it over", async () => {
+    const s = await setup();
+    const launch = s.board.request(`/api/tasks/${s.backlog.id}/sessions`, { method: "POST", json: planSession });
+    const during = await pick(s, s.backlog.id, "here");
+    expect(during.status).toBe(409);
+    expect(await errorOf(during)).toContain("A session is already starting");
+    expect((await launch).status).toBe(201);
+    expect(s.board.services.tasks.summary(s.backlog.id).runOn).toBe(s.machine.id);
+
+    const both = await Promise.all([pick(s, s.planned.id, s.machine.id), pick(s, s.planned.id, s.machine.id)]);
+    expect(both.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(await errorOf(both.find((r) => r.status === 409)!)).toContain("is already being handed over");
+    expect(holdOf(s, s.planned.id)).toMatchObject({ machineId: s.machine.id });
+  });
+
+  it("is refused, and saves nothing, while Autopilot is handing the task over", async () => {
+    const s = await setup();
+    const { machineSync } = s.board.integrations;
+    const going = machineSync.handOver(s.planned.id, s.machine.id, "autopilot");
+    for (const runOn of ["here", s.machine.id]) {
+      const refused = await pick(s, s.planned.id, runOn);
+      expect(refused.status).toBe(409);
+      // Not "This board still holds": the task is about to be on the machine.
+      expect(await errorOf(refused)).toBe(
+        `#${s.planned.number} is already being handed over; try again once it has been`,
+      );
+      expect(s.board.services.tasks.summary(s.planned.id).runOn).toBe(s.machine.id);
+    }
+    await going;
+    expect(holdOf(s, s.planned.id)).toMatchObject({ machineId: s.machine.id });
+  });
+
+  it("never has the machine give up the copy of a task two hand-overs sent at once", async () => {
+    const s = await setup();
+    const { machineSync } = s.board.integrations;
+    const first = machineSync.handOver(s.planned.id, s.machine.id, "user");
+    expect(machineSync.handingOver(s.planned.id)).toBe(true);
+    // Autopilot leaves the task alone meanwhile, though nothing holds it yet.
+    const automation = s.board.services.autopilot.automations().find((a) => a.key === AUTOPILOT_START_PLANNED)!;
+    const candidate = { dedupeKey: "x", summary: "start", taskId: s.planned.id };
+    const placement = boardPlacement(
+      () => s.board.services,
+      () => true,
+      (id) => machineSync.handingOver(id),
+    );
+    expect(holdOf(s, s.planned.id)).toBeNull();
+    expect(placement.owns(candidate, automation)).toBe(false);
+    expect(placement.owns({ ...candidate, taskId: s.backlog.id }, automation)).toBe(true);
+    await expect(machineSync.handOver(s.planned.id, s.machine.id, "autopilot")).rejects.toThrow(
+      "is already being handed over",
+    );
+    await first;
+    expect(machineSync.handingOver(s.planned.id)).toBe(false);
+    expect(s.net.sent.filter((r) => r.method === "DELETE")).toEqual([]);
+    expect(s.runner.services.workingCopies.role(s.planned.id)).toBe("held");
+  });
+});
+
 describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can start it", () => {
   function unit(launchFails: boolean) {
     const h = createTestHarness();
@@ -250,6 +381,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
+        handingOver: () => false,
         handOver: async (_id, _machine, _actor, opts) => {
           calls.push(`handOver${opts?.alone ? " alone" : ""}`);
           return {} as never;
@@ -305,6 +437,7 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         request: async () => new Response(null, { status: 404 }),
       }),
       sync: () => ({
+        handingOver: () => false,
         handOver: async () => {
           held = true;
           return {} as never;

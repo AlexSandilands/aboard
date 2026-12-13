@@ -78,6 +78,9 @@ describe("where a task runs, in get_task", () => {
     expect(text).toContain(
       "Machine: engine (its project's default; Autopilot hands the task to it when it starts the task",
     );
+    expect(text).toContain(
+      "Until then the board still holds it, so it can be changed on the board but not from engine",
+    );
     expect(text).toContain("Only the user changes where a task runs");
     expect(renderTaskDetail(detail, undefined)).not.toContain("Machine:");
   });

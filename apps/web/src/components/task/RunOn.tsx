@@ -31,11 +31,13 @@ import {
   moveOptions,
   heldLabel,
   intentText,
+  handOverTo,
+  heldSinceText,
   machineUsable,
   placementOf,
   ranLabel,
   placementTitle,
-  runOnLabel,
+  runOnChipText,
   runOnGroups,
   runOnMenuLabel,
   runOnOptions,
@@ -165,8 +167,14 @@ function useTaskRunOnMenu(
   project: Pick<Project, "workspaceRoot" | "runOn"> | undefined,
   machines: Machine[],
   choosable: boolean,
+  /** The panel's pick hands the task over at once; the hand-off window's is only saved, and its launch does (ADR 0023). */
+  handOver: boolean,
 ) {
-  const setRunOn = useSetRunOn(task.id);
+  const label = taskLabel(task);
+  const setRunOn = useSetRunOn(task.id, {
+    handOver,
+    ...(handOver ? { errorTitle: `${label} wasn't handed over` } : {}),
+  });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
   // refetches on each machines.changed, and the server reads every project's remote for it.
   const [warm, setWarm] = useState(false);
@@ -180,7 +188,7 @@ function useTaskRunOnMenu(
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
     projectId: task.projectId,
-    target: { kind: "task", taskId: task.id, label: taskLabel(task) },
+    target: { kind: "task", taskId: task.id, label, handOver },
     current,
     apply: (machineId) => setRunOn.mutate(machineId),
   });
@@ -196,6 +204,8 @@ function useTaskRunOnMenu(
     onPick,
     dialog: setUp.dialog,
     pending: setRunOn.isPending,
+    /** The machine a pick is handing the task to right now. */
+    handingTo: handOver && setRunOn.isPending ? handOverTo(setRunOn.variables ?? null, project, machines) : null,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
     onOpenChange: (open: boolean) => open && warmUp(),
   };
@@ -208,7 +218,7 @@ function useTaskRunOnMenu(
  */
 export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines, choosable);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable, true);
   const folder = useRunFolder(placement, task.projectId, project);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (placement.state === "ran" && !choosable) {
@@ -225,6 +235,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   }
   if (!choosable) return null;
   const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
+  const chip = runOnChipText(placement, menu.handingTo);
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -234,17 +245,21 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
             <button
               type="button"
               aria-label="Where it runs"
+              disabled={menu.pending}
               title={withFolder(
-                placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to start it there.",
+                placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to hand it over.",
                 placement,
                 folder,
               )}
-              className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
+              className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
-          {runOnLabel(placement)}
+          <span className="max-w-44 min-w-0 truncate">
+            <span className="max-sm:hidden">{chip.full}</span>
+            <span className="sm:hidden">{chip.short}</span>
+          </span>
           <ChevronDownIcon aria-hidden className="opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
@@ -299,14 +314,14 @@ function HeldChip({
             aria-label={`Where it runs: ${heldLabel(placement)}`}
             title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
-              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
+              "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
               tone,
             )}
           />
         }
       >
         {placement.offline ? <WifiOffIcon /> : <LockIcon className="opacity-70" />}
-        {heldLabel(placement)}
+        <span className="min-w-0 truncate">{heldLabel(placement)}</span>
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="start" padding="compact" className="w-80 text-xs leading-relaxed">
@@ -348,9 +363,7 @@ function HeldChip({
           </div>
         ) : (
           <div className="space-y-2">
-            <p className="text-muted-foreground">
-              Runs on {placement.machineName} since it started · stays there until it&apos;s pulled back
-            </p>
+            <p className="text-muted-foreground">{heldSinceText(task, placement)}</p>
             <div className="flex items-start gap-2 rounded-md bg-accent/50 px-2 py-1.5">
               <ServerIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
@@ -477,7 +490,7 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
  */
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
-  const menu = useTaskRunOnMenu(task, project, machines, choosable);
+  const menu = useTaskRunOnMenu(task, project, machines, choosable, false);
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",

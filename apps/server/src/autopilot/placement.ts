@@ -64,16 +64,19 @@ const customOf = (s: Services, key: string): CustomAutomation | null => {
  * A board's: everything, except the tasks held by a machine that runs Autopilot itself and the scheduled automations
  * pinned to a machine. `runsAutopilot` says whether a machine does: false for a runner from before it (the board then
  * sends that machine its runs, as it did), null while unknown, which counts as yes.
+ * A task on its way to a machine (`handingOver`) is left alone too: a start here meanwhile would hand it over twice.
  */
 export function boardPlacement(
   services: () => Services,
   runsAutopilot: (machineId: string) => boolean | null,
+  handingOver: (taskId: string) => boolean = () => false,
 ): Placement {
   return {
     runsHere: () => true,
     owns(candidate, automation) {
       const s = services();
       if (candidate.taskId) {
+        if (handingOver(candidate.taskId)) return false;
         const hold = s.holds.get(candidate.taskId);
         return !hold || runsAutopilot(hold.machineId) === false;
       }

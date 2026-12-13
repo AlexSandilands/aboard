@@ -91,6 +91,7 @@ function unit(opts: {
       },
     }),
     sync: () => ({
+      handingOver: () => false,
       handOver: async (_id, machineId, _actor, o) => {
         calls.push(`handOver ${machineId === engine.id ? "engine" : "devbox"}${o?.alone ? " alone" : ""}`);
         return {} as never;

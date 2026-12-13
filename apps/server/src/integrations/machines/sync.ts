@@ -118,6 +118,8 @@ export interface MachineSync {
    * `forRun`: the Start planned run doing this hand-over. `onHeld` runs in the same step that records the hold.
    */
   handOver(taskId: string, machineId: string, actor: string, opts?: HandOverOptions): Promise<TaskDetail>;
+  /** Whether the task is being handed to a machine right now, from the call until the board holds it or it failed. */
+  handingOver(taskId: string): boolean;
   /** What `handOver` sends along with a flagged task, for one handed over `alone`. Never throws. */
   handOverDependents(taskId: string, machineId: string, actor: string): Promise<void>;
   /**
@@ -472,6 +474,25 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     opts: HandOverOptions = {},
   ): Promise<TaskDetail> {
     const task = services().tasks.summary(taskId);
+    // Two at once would both reach the machine, and the one that loses would have it give up the copy the board holds.
+    if (handing.has(taskId)) {
+      throw new AppError("CONFLICT", `${taskLabel(task)} is already being handed over; try again once it has been`);
+    }
+    handing.add(taskId);
+    try {
+      return await handOverNow(task, machineId, actor, opts);
+    } finally {
+      handing.delete(taskId);
+    }
+  }
+
+  async function handOverNow(
+    task: TaskSummary,
+    machineId: string,
+    actor: string,
+    opts: HandOverOptions,
+  ): Promise<TaskDetail> {
+    const taskId = task.id;
     const project = services().projects.get(task.projectId);
     const machine = services().machines.get(machineId);
     const request = services().holds.prepare(
@@ -496,7 +517,6 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
         `${machine.name} runs a version that clones projects by itself; update it first, then choose ${project.title}'s folder there`,
       );
     }
-    handing.add(taskId);
     try {
       await deps.work?.syncSettings(machineId);
       // Its Autopilot runs the task by the board's switches from the moment it has it.
@@ -528,8 +548,6 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
     } catch (error) {
       logInfo(log, "machines", `couldn't hand ${taskLabel(task)} to ${machine.name}: ${messageOf(error)}`);
       throw error;
-    } finally {
-      handing.delete(taskId);
     }
   }
 
@@ -720,6 +738,8 @@ export function createMachineSync(deps: MachineSyncDeps): MachineSync {
   }
 
   return {
+    handingOver: (taskId) => handing.has(taskId),
+
     async handOver(taskId, machineId, actor, opts = {}) {
       const detail = await handOverOne(taskId, machineId, actor, opts);
       if (detail.autopilot === true && !opts.alone) await handOverDependents(taskId, machineId, actor);

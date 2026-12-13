@@ -11,6 +11,7 @@ import {
   taskLabel,
   type MoveCheck,
   type T3LaunchOptions,
+  type TaskDetail,
   type TaskSummary,
 } from "@repo/contracts";
 import { defaultBranchOf } from "../../autopilot/worktrees.ts";
@@ -30,7 +31,8 @@ import type { MachineSync } from "./sync.ts";
 // starts through the routes a held task's sessions take. A Planned task is started by Autopilot's Start planned
 // (startOn.ts). A started one stays where it started, unless a session that writes code is started on it on another
 // machine (#234): then the task moves there first, once the machine with its code has pushed everything and nothing
-// works on it there (`moveCheck`).
+// works on it there (`moveCheck`). Picking a machine in the task's panel hands it over without a launch (`choose`,
+// ADR 0023).
 
 /** What starts: a thread in the machine's T3 Code, or a CLI session over SSH in tmux there. */
 export type LaunchKind = "t3" | "session";
@@ -70,20 +72,39 @@ export interface LaunchHandOver {
     validate?: () => void | Promise<void>,
     moveTo?: string | null,
   ): Promise<T>;
+  /**
+   * The task panel's pick (ADR 0023): saves the task's Run on, then hands the task to the machine it resolves to, if
+   * any. A hand-over that fails keeps the choice, and the error says the board still holds the task; choosing the same
+   * machine again tries it again.
+   */
+  choose(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
 }
 
 export function createLaunchHandOver(deps: {
   services: () => Services;
   machines: () => Pick<MachinesIntegration, "list" | "can" | "checkouts" | "request">;
-  sync: () => Pick<MachineSync, "handOver" | "handOverDependents" | "release" | "pullBack">;
+  sync: () => Pick<MachineSync, "handOver" | "handingOver" | "handOverDependents" | "release" | "pullBack">;
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
   log?: Logger;
 }): LaunchHandOver {
   const log = deps.log ?? console;
-  /** Tasks a launch is handing over: a second launch meanwhile would race it for the same hold. */
-  const launching = new Set<string>();
+  /** Tasks a launch or a pick is handing over: a second one meanwhile would race it for the same hold. */
+  const launching = new Map<string, "launch" | "pick">();
+
+  /** Throws while a launch, a pick, Autopilot's start or the hand-over of a task blocking it takes the task to a machine. */
+  const assertFree = (taskId: string): void => {
+    const going = launching.get(taskId) ?? (deps.sync().handingOver(taskId) ? "pick" : undefined);
+    if (!going) return;
+    const label = taskLabel(deps.services().tasks.summary(taskId));
+    throw new AppError(
+      "CONFLICT",
+      going === "launch"
+        ? `A session is already starting on ${label}; try again once it has`
+        : `${label} is already being handed over; try again once it has been`,
+    );
+  };
 
   const move = (taskId: string, moveTo: string | null | undefined): { from: Where; to: Where } | null => {
     if (!moveTo) return null;
@@ -116,19 +137,16 @@ export function createLaunchHandOver(deps: {
     checkMachine(task, machine, kind);
   };
 
-  /** Throws when `machine` can't take the task for this kind of session. */
-  const checkMachine = (task: TaskSummary, machine: { id: string; name: string }, kind: LaunchKind): void => {
-    const s = deps.services();
-    const label = taskLabel(task);
+  const liveMachine = (id: string) =>
+    deps
+      .machines()
+      .list()
+      .machines.find((m) => m.id === id);
+
+  /** Throws when the project's folder on `machine` is known not to be there. */
+  const checkFolder = (task: TaskSummary, machine: { id: string; name: string }): void => {
     const machines = deps.machines();
-    const live = machines.list().machines.find((m) => m.id === machine.id);
-    if (live?.connection !== "connected") {
-      throw new AppError(
-        "CONFLICT",
-        `${machine.name} can't be reached, so ${label} can't be handed to it for this session. Choose This machine, or try again once it's connected.`,
-      );
-    }
-    const project = s.projects.get(task.projectId);
+    const project = deps.services().projects.get(task.projectId);
     // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
     const checkout = project.workspaceRoot
       ? machines.checkouts(machine.id)?.find((c) => c.projectId === project.id)
@@ -146,6 +164,20 @@ export function createLaunchHandOver(deps: {
         `${project.title}'s folder on ${machine.name} is gone: choose it again under ${projects}`,
       );
     }
+  };
+
+  /** Throws when `machine` can't take the task for this kind of session. */
+  const checkMachine = (task: TaskSummary, machine: { id: string; name: string }, kind: LaunchKind): void => {
+    const s = deps.services();
+    const machines = deps.machines();
+    const live = liveMachine(machine.id);
+    if (live?.connection !== "connected") {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose This machine, or try again once it's connected.`,
+      );
+    }
+    checkFolder(task, machine);
     if (kind === "t3") {
       if (machines.can(machine.id, "launchHandOver") === false) {
         throw new AppError(
@@ -241,10 +273,7 @@ export function createLaunchHandOver(deps: {
       });
     }
     if (moving.from) {
-      const live = deps
-        .machines()
-        .list()
-        .machines.find((m) => m.id === moving.from!.id);
+      const live = liveMachine(moving.from.id);
       if (live?.connection !== "connected") {
         return result({
           reason: "offline",
@@ -309,16 +338,13 @@ export function createLaunchHandOver(deps: {
     async around(taskId, kind, actor, launch, validate, moveTo) {
       // Checked before `target`: once the first launch has handed the task over it no longer has one, and a second
       // session started there meanwhile would be left behind if the first fails and the task is taken back.
-      if (launching.has(taskId)) {
-        const label = taskLabel(deps.services().tasks.summary(taskId));
-        throw new AppError("CONFLICT", `A session is already starting on ${label}; try again once it has`);
-      }
+      assertFree(taskId);
       const moving = move(taskId, moveTo);
       if (moving) return moveThenLaunch(taskId, moveTo!, moving, kind, actor, launch, validate);
       const machine = target(taskId);
       if (!machine) return launch();
       // Marked first: a check that waits must not let a second launch past the guard above.
-      launching.add(taskId);
+      launching.set(taskId, "launch");
       try {
         await validate?.();
         check(taskId, kind);
@@ -329,6 +355,34 @@ export function createLaunchHandOver(deps: {
         });
         await deps.sync().handOverDependents(taskId, machine.id, actor);
         return launched;
+      } finally {
+        launching.delete(taskId);
+      }
+    },
+
+    async choose(taskId, runOn, actor) {
+      // Before the choice is saved: a change to the task meanwhile would fail the hand-over going on.
+      assertFree(taskId);
+      const s = deps.services();
+      const saved = s.tasks.setRunOn(taskId, runOn, actor);
+      const where = taskRunsOn(s, taskId);
+      if (!where.machineId) return saved;
+      const machine = { id: where.machineId, name: where.machineName ?? s.machines.get(where.machineId).name };
+      launching.set(taskId, "pick");
+      try {
+        if (liveMachine(machine.id)?.connection !== "connected") {
+          throw new AppError("CONFLICT", `${machine.name} can't be reached`);
+        }
+        checkFolder(saved, machine);
+        return await deps.sync().handOver(taskId, machine.id, actor);
+      } catch (error) {
+        // Where the task is comes first: a toast clips a long reason.
+        const said =
+          `This board still holds ${taskLabel(saved)}: ${messageOf(error).replace(/[.\s]+$/, "")}. ` +
+          `Choose ${machine.name} again to hand it over.`;
+        throw error instanceof AppError
+          ? new AppError(error.code, said, error.details)
+          : new AppError("CONFLICT", said);
       } finally {
         launching.delete(taskId);
       }
@@ -349,7 +403,7 @@ export function createLaunchHandOver(deps: {
     launch: () => Promise<T>,
     validate?: () => void | Promise<void>,
   ): Promise<T> {
-    launching.add(taskId);
+    launching.set(taskId, "launch");
     try {
       const checked = await moveCheck(taskId, moveTo, kind);
       if (checked.refusal) {
@@ -399,4 +453,6 @@ export const noLaunchHandOver: LaunchHandOver = {
   moveCheck: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   t3Options: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   around: (_taskId, _kind, _actor, launch) => launch(),
+  choose: () =>
+    Promise.reject(new AppError("VALIDATION", "This machine works for a board; choose where a task runs there")),
 };

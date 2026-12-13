@@ -918,8 +918,8 @@ machine's id, `here`, or null to follow its project), then its project's `runOn`
 machine), then this machine. A machine the board no longer has counts as no choice. The server reads it in one place,
 `services/runOn.ts` `taskRunsOn`; the web app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 
-- **Setting it.** `PUT /api/tasks/:id/run-on {runOn}` (`tasks.setRunOn`, which logs `run_on`) and
-  `PATCH /api/projects/:id {runOn}`. Only the user sets it: no MCP tool does. An epic, a manual or archived task has
+- **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?}` (`tasks.setRunOn`, which logs `run_on`) and
+  `PATCH /api/projects/:id {runOn}`. With `handOver`, the task also goes to its machine now (below). Only the user sets it: no MCP tool does. An epic, a manual or archived task has
   none, and an unknown machine is refused.
 - **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
   ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
@@ -932,6 +932,16 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Locked once started.** A task that left Backlog and Planned, or that a machine holds, keeps its Run on (CONFLICT):
   one that started here stays here, and one held stays held until it is finished, pulled back, or moved for a session
   that writes code (below). A session that doesn't write code on another machine is #235, undecided (ADR 0020).
+- **Handing over on a pick** ([ADR 0023](../decisions/0023-picking-a-machine-hands-the-task-over.md)). The task panel's
+  chip sends `handOver: true`, so a pick there saves the choice and hands the task, Backlog or Planned, to the machine it
+  resolves to (the project's default counts, when that is picked) in one request: `launchOn.choose`. It checks that the
+  machine is connected and has the project's folder, not what a session there needs. A flagged task's dependents go
+  along, as at a start. A failure keeps the choice and says "This board still holds #N: <why>. Choose engine again to
+  hand it over."; `choose` hands over even when the choice is unchanged, so picking again is the retry. The hand-off
+  window's strip leaves the flag out and only saves, as does a change of a project's Runs on. A pick is refused, saving
+  nothing, while a launch or another pick is handing the task over. `machineSync.handOver` itself refuses a second
+  hand-over of a task on its way, and the board's Autopilot leaves such a task alone (`handingOver`, read by
+  `boardPlacement`): the one that lost would have the machine give up the copy the board holds.
 - **Moving a started task for a session that writes code** (#234, ADR 0020). In a hand-off window for a session that
   writes code (`sessionWritesCode`: work, a PR fix; a custom hand-off by `customHandoffWritesCode`) on a task
   `movesForCode` (started, or held), the strip's machine chip is a menu headed "This session runs on"
@@ -981,9 +991,9 @@ machine), then this machine. A machine the board no longer has counts as no choi
   off the same work. A held, flagged Planned task the machine hasn't started for 15 minutes of reads that each
   caught up with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as
   `autopilot`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
-  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. For a Planned task, Start
-  planned is the one way it goes to a machine: a thread or session from the hand-off window runs on this machine, so the
-  window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
+  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. A Planned task
+  goes to a machine with Start planned or a pick in the panel (above), not at launch: a thread or session from the
+  hand-off window on one the board still holds runs on this machine, so the window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
   threads and sessions start there ([interactive work](#interactive-work)).
 - **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session
   started from the hand-off window, or a custom hand-off, on a **Backlog** task no machine holds that resolves to a
@@ -1005,9 +1015,11 @@ machine), then this machine. A machine the board no longer has counts as no choi
   folder). The task stays held in Backlog or Planned; a planning session there plans it on the machine, and its
   Autopilot starts it.
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
-  devbox", a menu of the project's default and this machine, then the machines under **Ready** with the project's
+  devbox", dashed while this board still holds the task; a menu of the project's default and this machine, then the machines under **Ready** with the project's
   folder there, **Needs setting up** ("Not set up · Set up…") and **Can't be reached**) and, once held, is the hold
-  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. Its tooltip names the
+  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. While a pick hands the task over it reads
+  "Handing over to devbox…". Before the hold its tooltip says this board holds the task and that picking the machine
+  again hands it over; the popover says whether a held task has started there (`heldSinceText`). The tooltip also names the
   folder the task works in there: the project's checkout as the machine last reported it (`useMachineProjects`), or
   the project's folder for a task that runs here; nothing while it isn't known. The hand-off window has the
   same choice in the strip under the composer, and it saves onto the task. A card's number carries the machine's
@@ -1019,14 +1031,15 @@ machine), then this machine. A machine the board no longer has counts as no choi
   in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and `runOnOptions` /
   `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the machine card's Set up dialog
-  (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved only once the folder
+  (`components/task/RunOnSetUp.tsx`) with a line saying what happens next; the choice is saved (and, from the panel, the task handed over) only once the folder
   is set, and Cancel keeps the old one. A clone takes a while, so the choice waits in memory (`PendingRunOn`, in the
   app shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with
   a toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
   now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
 - **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one (for a Backlog task, that
-  a session the user starts on it from the board hands it there first), `Held by: devbox (…)` once it has (and that it
+  a session the user starts on it from the board hands it there first; that the board holds it until then, so devbox
+  can't change it, and that the user can hand it over from the panel), `Held by: devbox (…)` once it has (and that it
   comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back; only the
   user changes where a task runs.
 
@@ -2068,6 +2081,9 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
   ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). Sessions are classed by whether they write
   code (`sessionWritesCode`, `customHandoffWritesCode`); one that does moves a started task to where it runs, once
   its work is pushed (#234), and running one that doesn't elsewhere is #235.
+- **Picking a machine in the task's panel hands the task over at once**
+  ([ADR 0023](../decisions/0023-picking-a-machine-hands-the-task-over.md)); the hand-off window's pick waits for its
+  launch.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.

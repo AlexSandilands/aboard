@@ -125,7 +125,36 @@ describe("the tools on a machine", () => {
     });
     expect(moved.isError).toBe(true);
     expect(text(moved)).toContain(`#${other.number} isn't held by engine, so it can't be changed here`);
+    expect(text(moved)).toContain("they pick engine under Run on in the task's panel on the board");
     expect(board.services.tasks.summary(other.id).status).toBe("planned");
+  });
+
+  it("change a task again once the user, having pulled it back, picks the machine under Run on (#336)", async () => {
+    const { board, runner, agent, held, machine, withBoard, sync } = await setup();
+    const workspacePath = runner.services.projects.get(runner.services.tasks.summary(held.id).projectId).workspaceRoot!;
+    const made = await withBoard(
+      agent.callTool({ name: "add_to_backlog", arguments: { title: "Made on engine", workspacePath } }),
+    );
+    expect(made.isError).toBeFalsy();
+    await sync();
+    const task = board.services.tasks.summaries({ query: "Made on engine" })[0]!;
+    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    const rename = (title: string) =>
+      agent.callTool({ name: "update_task", arguments: { task: `#${task.number}`, title } });
+
+    const pulled = await board.request(`/api/tasks/${task.id}/pull-back`, { method: "POST", json: {} });
+    expect(pulled.status).toBe(200);
+    expect(text(await rename("Refused"))).toContain(`#${task.number} isn't held by engine`);
+
+    const picked = await board.request(`/api/tasks/${task.id}/run-on`, {
+      method: "PUT",
+      json: { runOn: machine.id, handOver: true },
+    });
+    expect(picked.status).toBe(200);
+    expect(await picked.json()).toMatchObject({ runOn: machine.id, hold: { machineName: "engine" } });
+    expect((await rename("Renamed on engine")).isError).toBeFalsy();
+    await sync();
+    expect(board.services.tasks.summary(task.id).title).toBe("Renamed on engine");
   });
 
   it("refuse what only the board does", async () => {

@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { RUN_HERE, codeMachineOf, handsOverAtLaunch, movesForCode, resolveRunOn, runOnLocked } from "./runOn.ts";
+import {
+  RUN_HERE,
+  SetRunOnInput,
+  codeMachineOf,
+  handsOverAtLaunch,
+  movesForCode,
+  resolveRunOn,
+  runOnLocked,
+} from "./runOn.ts";
 
 const known = (id: string) => id === "engine" || id === "mini";
+
+describe("SetRunOnInput", () => {
+  it("takes a choice alone, or one that hands the task over", () => {
+    expect(SetRunOnInput.parse({ runOn: null })).toEqual({ runOn: null });
+    expect(SetRunOnInput.parse({ runOn: "engine", handOver: true })).toEqual({ runOn: "engine", handOver: true });
+    expect(SetRunOnInput.safeParse({ runOn: "engine", handOver: "yes" }).success).toBe(false);
+    expect(SetRunOnInput.safeParse({ handOver: true }).success).toBe(false);
+  });
+});
 
 describe("resolveRunOn", () => {
   it("takes the task's own choice first", () => {

@@ -268,9 +268,33 @@ export function runOnMenuLabel(task: RunOnTask): string {
   return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
 }
 
-/** The chip before the task starts: "Run on engine", or "Run on this machine". */
-export function runOnLabel(placement: Placement): string {
-  return placement.state === "will" ? `Run on ${placement.machine.name}` : "Run on this machine";
+/** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */
+export function runOnChipText(placement: Placement, handingTo: string | null): { full: string; short: string } {
+  if (handingTo) return { full: `Handing over to ${handingTo}…`, short: `To ${handingTo}` };
+  return placement.state === "will"
+    ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
+    : { full: "Run on this machine", short: "Here" };
+}
+
+/** The machine a pick hands the task to: the picked one, or the project's default's. Null when it stays here. */
+export function handOverTo(
+  runOn: string | null,
+  project: Pick<Project, "runOn"> | undefined,
+  machines: ReadonlyArray<Pick<Machine, "id" | "name">>,
+): string | null {
+  const { machineId } = resolveRunOn(runOn, project?.runOn, (id) => machines.some((m) => m.id === id));
+  return machines.find((m) => m.id === machineId)?.name ?? null;
+}
+
+/** The held chip's popover: since when the machine has the task. One picked in the panel may not have started yet. */
+export function heldSinceText(
+  task: Pick<TaskSummary, "status">,
+  placement: Extract<Placement, { state: "held" }>,
+): string {
+  const name = placement.machineName;
+  return task.status === "backlog" || task.status === "planned"
+    ? `Handed to ${name}, not started yet · stays there until it's pulled back`
+    : `Runs on ${name} since it started · stays there until it's pulled back`;
 }
 
 /** The chip once a machine holds the task. */
@@ -382,10 +406,13 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
   switch (placement.state) {
     case "here":
       return null;
-    case "will":
-      return placement.atLaunch
-        ? `Runs on ${placement.machine.name}: a session started on it from here hands it over first, and Autopilot starts it there.`
-        : `Starts on ${placement.machine.name}: Autopilot hands it over when it starts the task.`;
+    case "will": {
+      const name = placement.machine.name;
+      const when = placement.atLaunch
+        ? `Runs on ${name}: a session started on it from here hands it over first, and Autopilot starts it there.`
+        : `Starts on ${name}: Autopilot hands it over when it starts the task.`;
+      return `${when} Until then this board holds it, and ${name} can't change it; pick ${name} again under Run on to hand it over now.`;
+    }
     case "ran":
       return `Ran on ${placement.machineName}. It's back on this board now.`;
     case "held": {
