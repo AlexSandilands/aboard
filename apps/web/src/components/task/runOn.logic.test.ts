@@ -16,6 +16,8 @@ import {
   machineNumberParts,
   placementOf,
   placementTitle,
+  handOverTo,
+  heldSinceText,
   intentBadge,
   intentText,
   waitingAfterUpdate,
@@ -221,6 +223,30 @@ describe("the chip's words", () => {
     expect(placementTitle(held(1))).toContain("1 change made here is waiting for it");
     expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
     expect(placementTitle({ state: "here" })).toBeNull();
+  });
+
+  it("says this board holds the task until it is handed over, and how to do that now", () => {
+    const will = (atLaunch: boolean) => placementTitle({ state: "will", machine: engine, atLaunch });
+    for (const title of [will(true), will(false)]) {
+      expect(title).toContain(
+        "Until then this board holds it, and engine can't change it; pick engine again under Run on to hand it over now.",
+      );
+    }
+    expect(will(false)).toContain("Starts on engine: Autopilot hands it over");
+  });
+
+  it("says whether a held task has started there", () => {
+    const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held(0));
+    expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back");
+    expect(at("planned")).toBe(at("backlog"));
+    expect(at("in_progress")).toBe("Runs on engine since it started · stays there until it's pulled back");
+  });
+
+  it("names the machine a pick hands the task to, through the project's default too", () => {
+    expect(handOverTo("engine", project, machines)).toBe("engine");
+    expect(handOverTo("here", { runOn: "engine" }, machines)).toBeNull();
+    expect(handOverTo(null, { runOn: "engine" }, machines)).toBe("engine");
+    expect(handOverTo(null, project, machines)).toBeNull();
   });
 
   it("names the folder the task works in where it runs, once it is known", () => {

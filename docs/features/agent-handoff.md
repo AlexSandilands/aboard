@@ -256,6 +256,7 @@ The thread is titled `#<number> <task title>`. Ctrl+Enter in the prompt sends it
 Codex / Copilot session dialog) reads left to right as one statement of where the work runs: machine › folder › branch.
 Once a machine is connected it starts with the task's machine (**This machine**, or the machine's name), the same
 choice as the task panel's chip, saved onto the task ([remote-machines.md](remote-machines.md#choosing-the-machine)).
+Unlike the panel's, a pick here hands nothing over until the launch ([ADR 0023](../decisions/0023-picking-a-machine-hands-the-task-over.md)).
 That chip is outlined because it is saved; the folder and branch pickers after it are plain because they are for this
 launch only. A task a machine holds shows that machine as a fixed chip, since its thread or session starts there
 ([remote-machines.md](remote-machines.md#interactive-work)). No machine chip for an epic, a PR fix's branch, or a project.

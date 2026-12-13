@@ -164,12 +164,17 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       c.json(await integrations.machineSync.pullBack(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
     ),
   );
-  // Where the task runs (remote-machines.md#choosing-the-machine): set until it starts, by the user only.
+  // Where the task runs (remote-machines.md#choosing-the-machine): set until it starts, by the user only. The panel's
+  // pick also hands the task over (`handOver`, ADR 0023).
   app.put(
     "/api/tasks/:id/run-on",
     handle(async (c) => {
-      const { runOn } = await parseBody(c, SetRunOnInput);
-      return c.json(services.tasks.setRunOn(taskId(c), runOn, actorOf(c)));
+      const { runOn, handOver } = await parseBody(c, SetRunOnInput);
+      return c.json(
+        handOver
+          ? await integrations.chooseRunOn(taskId(c), runOn, actorOf(c))
+          : services.tasks.setRunOn(taskId(c), runOn, actorOf(c)),
+      );
     }),
   );
   app.put(

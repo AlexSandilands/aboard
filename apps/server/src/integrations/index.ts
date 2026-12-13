@@ -597,7 +597,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // Each candidate is one server's: a runner's Autopilot acts on the tasks it holds (remote-machines.md).
     placement: isRunner
       ? runnerPlacement(deps.services, deps.config.instanceId, bridge)
-      : boardPlacement(deps.services, (machineId) => machines.can(machineId, "autopilot")),
+      : boardPlacement(
+          deps.services,
+          (machineId) => machines.can(machineId, "autopilot"),
+          (taskId) => machineSync.handingOver(taskId),
+        ),
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -1021,6 +1025,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), checkHere, moveTo);
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
+    chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
     startT3ProjectThread: (projectId, input, title) => t3.startProjectThread(projectId, input, title),
     async startT3PlanningThread(projectId, { taskIds, ...input }, actor) {
       const s = deps.services();

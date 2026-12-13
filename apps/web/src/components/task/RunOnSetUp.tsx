@@ -15,7 +15,9 @@ import { pendingCloneOutcome, withoutPlace, type RunOnOption, type RunOnPlace } 
 const enc = encodeURIComponent;
 
 /** What the choice is saved on: one task's Run on, or the project's Runs on. */
-export type RunOnTarget = { kind: "task"; taskId: string; label: string } | { kind: "project"; name: string };
+export type RunOnTarget =
+  /** `handOver`: picked in the task's panel, which also hands the task over once the folder is there (ADR 0023). */
+  { kind: "task"; taskId: string; label: string; handOver: boolean } | { kind: "project"; name: string };
 
 interface PendingChoice {
   /** When the clone was started: a view of the machine read after it says how the clone went. */
@@ -39,7 +41,10 @@ const usePending = create<{
 
 function save(choice: Pick<PendingChoice, "machineId" | "projectId" | "target">): Promise<unknown> {
   return choice.target.kind === "task"
-    ? api(`/api/tasks/${enc(choice.target.taskId)}/run-on`, { method: "PUT", body: { runOn: choice.machineId } })
+    ? api(`/api/tasks/${enc(choice.target.taskId)}/run-on`, {
+        method: "PUT",
+        body: { runOn: choice.machineId, ...(choice.target.handOver ? { handOver: true } : {}) },
+      })
     : api(`/api/projects/${enc(choice.projectId)}`, { method: "PATCH", body: { runOn: choice.machineId } });
 }
 
@@ -81,13 +86,18 @@ export function useRunOnSetUp({
   const chose = () => {
     if (projectId) forget({ projectId, target });
   };
-  const who = target.kind === "task" ? `${target.label} runs` : `${target.name}'s tasks run`;
+  const who =
+    target.kind === "project"
+      ? `${target.name}'s tasks run on`
+      : target.handOver
+        ? `${target.label} is handed to`
+        : `${target.label} runs on`;
   const dialog =
     machine && view && projectId ? (
       <SetUpCheckoutDialog
         machine={machine}
         view={view}
-        then={`Once it's set up, ${who} on ${machine.name}. Cancel keeps ${current}.`}
+        then={`Once it's set up, ${who} ${machine.name}. Cancel keeps ${current}.`}
         onSetUp={(how) => {
           if (how === "used") {
             chose();

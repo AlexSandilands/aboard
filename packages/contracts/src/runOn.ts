@@ -10,8 +10,11 @@ export const RUN_HERE = "here";
 export const RunOn = z.string().trim().min(1).max(200);
 export type RunOn = z.infer<typeof RunOn>;
 
-/** `PUT /api/tasks/:id/run-on`: null follows the project's default again. */
-export const SetRunOnInput = z.object({ runOn: RunOn.nullable() });
+/**
+ * `PUT /api/tasks/:id/run-on`: null follows the project's default again. `handOver` (the task panel's pick) also hands
+ * the task to the machine it now runs on, at once (ADR 0023); without it only the choice is saved.
+ */
+export const SetRunOnInput = z.object({ runOn: RunOn.nullable(), handOver: z.boolean().optional() });
 export type SetRunOnInput = z.infer<typeof SetRunOnInput>;
 
 export interface ResolvedRunOn {

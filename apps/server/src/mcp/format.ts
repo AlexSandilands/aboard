@@ -1009,7 +1009,11 @@ export function renderTaskDetail(
       task.status === "backlog"
         ? "a session the user starts on it from the board hands the task to it first, and Autopilot starts it there"
         : "Autopilot hands the task to it when it starts the task";
-    lines.push(`Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Only the user changes where a task runs)`);
+    lines.push(
+      `Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Until then the board still holds it, so it can be ` +
+        `changed on the board but not from ${opts.startsOn.machineName}; the user can hand it over now by picking ` +
+        `${opts.startsOn.machineName} under Run on in the task's panel. Only the user changes where a task runs)`,
+    );
   } else if (task.ranOn) {
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }

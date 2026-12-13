@@ -77,6 +77,8 @@ const enc = encodeURIComponent;
 /** Pass `{ silent: true }` when the caller handles errors itself (avoids a duplicate toast). */
 export interface MutationOpts {
   silent?: boolean;
+  /** The toast's title when it fails, in place of "Something went wrong". */
+  errorTitle?: string;
 }
 
 function useApiMutation<TVars, TResult>(
@@ -91,7 +93,7 @@ function useApiMutation<TVars, TResult>(
       if (opts?.silent) return;
       toastManager.add({
         type: "error",
-        title: "Something went wrong",
+        title: opts?.errorTitle ?? "Something went wrong",
         description: error instanceof Error ? error.message : String(error),
       });
     },
@@ -229,10 +231,15 @@ export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
     opts,
   );
 /** Sets where a task runs: a connected machine's id, `here`, or null to follow its project (contracts runOn.ts). */
-export const useSetRunOn = (taskId: string, opts?: MutationOpts) => {
+/** Saves where a task runs; with `handOver` (the task panel's pick) it also goes to that machine now (ADR 0023). */
+export const useSetRunOn = (taskId: string, { handOver, ...opts }: MutationOpts & { handOver: boolean }) => {
   const queryClient = useQueryClient();
   return useApiMutation(
-    (runOn: string | null) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, { method: "PUT", body: { runOn } }),
+    (runOn: string | null) =>
+      api<TaskDetail>(`/api/tasks/${enc(taskId)}/run-on`, {
+        method: "PUT",
+        body: { runOn, ...(handOver ? { handOver } : {}) },
+      }),
     opts,
     // A Backlog task's launch options are its machine's (ADR 0020): an open hand-off window loads them again.
     () => {

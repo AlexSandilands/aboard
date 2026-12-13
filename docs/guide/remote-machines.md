@@ -164,17 +164,27 @@ be changed once a task carries it.
 Once a machine is connected, a task that hasn't started can be set to run on it:
 
 - **In the task's panel**, the chip beside its status reads **Run on this machine**. Click it and pick a machine,
-  this machine, or **Project default**.
+  this machine, or **Project default**. Picking a machine hands the task to it there and then: the chip says **Handing
+  over to devbox…**, then **On devbox**.
 - **In the hand-off window** (Start in T3 Code, New Claude Code session), the same choice is the outlined first chip
-  in the strip under the message box, before the folder and branch. It saves onto the task; the folder and branch
-  are for that launch only.
+  in the strip under the message box, before the folder and branch. It saves onto the task, which goes to the machine when you launch; the folder and
+  branch are for that launch only.
 - **For a whole project**, Settings › Projects › General › **Runs on** sets where its tasks run unless a task picks
-  another machine.
+  another machine. Changing it hands nothing over.
+
+Who holds a task decides who can change it: until it is handed over, this board does, and an agent on the machine can
+read the task but not change it. If the chip still reads **Run on devbox** (you picked it in the hand-off window, it is
+the project's default, or the machine couldn't be reached), pick the machine in the panel, again if need be, to hand the task
+over now. If that fails, a message says why, and the choice is kept for another try. **Pull back** is the way back
+([below](#pulling-a-task-back)).
+
+A Planned task flagged for Autopilot may start on the machine as soon as it is there, and the tasks it blocks that are
+set to the same machine go along.
 
 The menu sorts the machines under **Ready** (the project's folder there is shown), **Needs setting up** and **Can't
 be reached**. Picking one under Needs setting up opens **Set up** for that machine first
 ([Projects](#projects)): once the folder is chosen, or the clone finishes, the
-task (or project) is set to run there. Cancel leaves the choice as it was. A machine on an older version, which can't
+task (or project) is set to run there, and a task you picked it for in its panel is handed over. Cancel leaves the choice as it was. A machine on an older version, which can't
 say, sits under Ready and can be picked as it is.
 
 The choice is shown only for a project with a folder, and only while the task is in Backlog or Planned. A task set to

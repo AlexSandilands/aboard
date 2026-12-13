@@ -186,6 +186,8 @@ export interface Integrations {
   t3LaunchOptions(taskId: string, handoffId?: string, moveTo?: string): Promise<T3LaunchOptions>;
   /** Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234). */
   moveCheck(taskId: string, to: string, kind: "t3" | "session"): Promise<MoveCheck>;
+  /** Saves where the task runs and hands it to that machine at once: the task panel's pick (ADR 0023). */
+  chooseRunOn(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
   /** The same for a thread about a whole project, such as Suggest epics. */
   t3ProjectLaunchOptions(projectId: string): Promise<T3LaunchOptions>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */

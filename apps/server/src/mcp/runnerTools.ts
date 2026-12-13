@@ -46,7 +46,9 @@ const BOARD_ONLY_TOOLS: ReadonlySet<string> = new Set([
 export const RUNNER_INSTRUCTIONS =
   "\n- This server runs on a machine working for the user's board. It holds only the tasks the board handed to it: " +
   "those you can change as usual, and every change reaches the board. Other tasks can be read while the board is " +
-  "reachable (the read is passed on to it) and can't be changed from here. A task you create here belongs to this " +
+  "reachable (the read is passed on to it) and can't be changed from here, even one set to run on this machine, " +
+  "until the board hands it over: when work starts on it, or when the user picks this machine under Run on in the " +
+  "task's panel. A task you create here belongs to this " +
   "machine until the board takes it back; made while the board can't be reached, it gets the machine's prefix in " +
   'its number ("#E7"), which it keeps. Epics, Autopilot, starting or messaging threads and merging are the ' +
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
@@ -143,7 +145,8 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext): void {
     if (target && !target.held) {
       return errorResult(
         `CONFLICT: ${target.label} isn't held by ${machine()}, so it can't be changed here; only the tasks handed ` +
-          "to this machine can. Change it on the board.",
+          `to this machine can. Change it on the board, or ask the user to hand it over: they pick ${machine()} under ` +
+          "Run on in the task's panel on the board (again, if it is set to it already).",
       );
     }
 
