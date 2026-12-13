@@ -40,18 +40,18 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   default, see [Settings](#settings)) then turns it into a concise title, a summary and labels. The issue text goes in
   the prompt, so it is a no-tools run on every provider: on Claude Code it has no tools and no MCP servers; on
   Antigravity it runs over ACP with every tool refused but the result tool it answers through
-  ([The ACP driver](autopilot.md#the-acp-driver)). Codex can't
+  ([The ACP driver](sail.md#the-acp-driver)). Codex can't
   be started with no tools, so the headless executor runs it read-only and isolated (`codex exec --sandbox read-only
   --ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
-  [No-tools runs](autopilot.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
+  [No-tools runs](sail.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
   from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
   and its no-tools run are relaxed: it runs like any other provider, and its
-  [note](autopilot.md#lockdown-notes) is on its Providers entry, in the picker (which also says where ticket imports
+  [note](sail.md#lockdown-notes) is on its Providers entry, in the picker (which also says where ticket imports
   run when that is another provider) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
 - **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider chosen for
   the user's own MCP servers: the system's own **Provider**, else the board-wide choice, else the only provider switched
-  on ([Your own MCP servers](autopilot.md#your-own-mcp-servers)). The board never installs a server anywhere: the user
+  on ([Your own MCP servers](sail.md#your-own-mcp-servers)). The board never installs a server anywhere: the user
   sets it up in that CLI. Before the run, the board reads that CLI's own list of servers (`listUserMcpServers`:
   `claude mcp list`, `codex mcp list --json`, agy's `mcp_config.json`), and an import whose tools name a server it
   doesn't list fails with "The MCP server "jira" isn't installed in Codex…" (a list it can't read refuses nothing). It
@@ -63,7 +63,7 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   `config.toml` (where the server and its login are) with every other server switched off and only the named tools
   enabled and approved; Antigravity runs over ACP, given the server's entry from the user's `mcp_config.json` and
   answered call by call from the run's policy, which lets through only the named tools
-  ([on each CLI](autopilot.md#the-users-own-mcp-servers-on-each-cli)). A built-in tool in the import tools
+  ([on each CLI](sail.md#the-users-own-mcp-servers-on-each-cli)). A built-in tool in the import tools
   (`WebFetch`) is Claude Code's; another provider reads the ticket without it, and the log says so. The prompt (`importPrompt`) is the same
   for every system: it names the system and the key, says to read only, and puts the system's `importInstructions`
   (how to read its tickets, what an epic is, how to find its children) in a fenced configuration block, written by the
@@ -106,7 +106,7 @@ An issue that is an epic becomes one on the board, and its children become its t
   epic is an issue with sub-issues. A failure the instructions don't say to ignore fails the import.
 - **Converting.** `ImportsService.complete` applies the result as usual, then `fillEpic` (same write) turns the
   task into an epic with `tasks.makeEpic`, which logs `became_epic` and re-derives its status from its tasks. It
-  refuses a task that has a plan, is in an epic, is archived or closed, or has an Autopilot flag or priority (none of
+  refuses a task that has a plan, is in an epic, is archived or closed, or has a Sail flag or priority (none of
   which an epic can have, and all of which the user may have set while the import ran): the import still completes,
   and a note on the task says it is an epic that wasn't imported as one. `tasks.create` still refuses an epic with a
   `sourceUrl`; only the import converts. A ticket epic with no children listed stays a task with a note too: an empty
@@ -209,7 +209,7 @@ after success so the task still says where it came from.
   the task under "Needs attention". The panel says why and has **Retry** (`POST /api/tasks/:id/import/retry`,
   which puts it back to pending with a fresh count; a finished import answers 409). The placeholder task stays
   usable.
-- **Done.** Nothing shows; the activity log has an `imported` entry by actor `import`.
+- **Done.** Nothing shows; the Logbook has an `imported` entry by actor `import`.
 
 ### The links
 
@@ -235,7 +235,7 @@ A ticket system's `importTools` and `importInstructions` are on the system ([tic
 not here. Before ticket systems a Jira tools setting (`issueImportJiraTools`) lived here; it became the `jira` system's
 import tools ([upgrading](ticket-systems.md#upgrading-from-the-jira-settings)).
 
-The import is the `issueImport` operation ([Autopilot's Models](autopilot.md#models)): `operationModels.issueImport`
+The import is the `issueImport` operation ([Sail's Models](sail.md#models)): `operationModels.issueImport`
 is a `ModelChoice`, the light tier when unset. A GitHub issue needs a provider that can return structured output and
 lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with its note. A ticket also
 needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,

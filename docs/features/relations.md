@@ -36,7 +36,7 @@ Both lists are built with the other summary fields in `services/summaries.ts`.
 `services/relations.ts` holds `addBlockersIn` and `removeBlockersIn`, called inside the write of
 `tasks.create` (`blockedBy`) and `tasks.update` (`addBlockedBy`, `removeBlockedBy`; removals run first so one
 call can swap a blocker). They take a uuid, `#42` or `42`. Each change logs on **both** tasks
-(`blocker_added` / `blocks_added`, `blocker_removed` / `blocks_removed`), so the activity of each shows it.
+(`blocker_added` / `blocks_added`, `blocker_removed` / `blocks_removed`), so the Logbook of each shows it.
 There are no relation routes of their own: REST is `PATCH /api/tasks/:id` and `POST /api/tasks`.
 A call is all or nothing: a cycle among several blockers rolls the whole update back.
 
@@ -67,7 +67,7 @@ lock, but it takes part in the lines: an open epic's band header (collapsed or n
 header carry the `data-task-card` marker the overlay measures, so hovering one draws its lines and a related
 card gets a line to it, not a stub.
 
-Starting blocked tasks automatically is the autopilot's job and reads `blocked`; nothing here starts a task.
+Starting blocked tasks automatically is the sail's job and reads `blocked`; nothing here starts a task.
 
 ### On the board
 
@@ -120,7 +120,7 @@ Starting blocked tasks automatically is the autopilot's job and reads `blocked`;
 | ------------------------------------------------------ | ----------------------------------------------------------------------- |
 | `apps/server/src/db/migrations/011_task_relations.sql` | The table                                                               |
 | `apps/server/src/db/repos/relations.ts`                | Rows, neighbours and `path` (the cycle check)                           |
-| `apps/server/src/services/relations.ts`                | Add and remove with cycle detection, activity on both tasks             |
+| `apps/server/src/services/relations.ts`                | Add and remove with cycle detection, entries in both tasks' Logbooks             |
 | `apps/server/src/services/summaries.ts`, `core.ts`     | `blockedBy`, `blocks`, `blocked`; neighbours refreshed on publish       |
 | `apps/server/src/services/backup/*`                    | Dump, folder file and restore of relations                              |
 | `apps/server/src/mcp/tools/tasks.ts`, `mcp/format.ts`  | The arguments, and how relations render for agents                      |

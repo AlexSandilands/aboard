@@ -17,7 +17,7 @@ the task card's thread and session chips and start button ([epics.md](epics.md#o
 
 ### Where a task runs, on the card and panel
 
-A task that runs on a connected machine ([remote-machines.md](remote-machines.md#choosing-the-machine)) shows the
+A task that runs on a connected machine ([fleet.md](fleet.md#choosing-the-machine)) shows the
 machine's prefix in its card's number, `D182`, on the full card and the compact line (`MachineNumber` in
 `components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. Outlined: it will start there;
 tinted: the machine holds it; an amber dot: edits made here wait for the machine; greyed and struck through: the machine
@@ -45,7 +45,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   has no bands: a card of an epic shows the epic on the card as it does anywhere, and the epic's band loses it.
 - **Filters.** A project scope (`?project=`) doesn't hide the lane, since it is for the tasks you want whatever you
   are looking at. The card filters (search, needs attention, has PR, labels, the epic filter, in progress only, and the
-  status, tier, Autopilot, blocked and priority filters) apply
+  status, tier, Sail, blocked and priority filters) apply
   to its cards like any other. A lane with no cards isn't built.
 - **Off.** Settings → Board → Appearance → **Priority lane** (`showPriorityLane` in `board-view`, on by default).
   Off, priority tasks sit in their own lanes as any task.
@@ -68,7 +68,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   background. It is **stuck** once its top has scrolled past the header (`useStuck`, checked straight from the scroll
   event against a marker before the lane). Stuck, the lane gets `data-stuck` and a shadow, its cells scroll inside it,
   and its cards are `compact` (`BoardCell` → `SortableTaskCard` → `TaskCardContent`): one line with the number, the
-  project's icon, the title, the Autopilot badge, the first PR chip, and the blocked and attention icons. It then folds
+  project's icon, the title, the Sail badge, the first PR chip, and the blocked and attention icons. It then folds
   up one pixel per pixel scrolled (`stuckHeight` in `stuck.logic.ts`) down to its settled height: `pinnedLaneHeight`
   (Small 20vh, Medium 30vh by default, Large 45vh; Settings → Board → Appearance → **Pinned lane height**, disabled
   while the lane is off), or its one-line cards if they take less. So its bottom stays on the first project's header
@@ -82,7 +82,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   in and out of a stuck lane as in an unpinned one, with two differences: the drag preview is one line, and the board
   doesn't auto-scroll while a card from the stuck lane is dragged (its top scroll zone would reach the lane itself and
   unstick it), so use the wheel to reach a lane out of view.
-- **Autopilot** starts priority tasks first ([autopilot.md](autopilot.md#automations)).
+- **Sail** starts priority tasks first ([sail.md](sail.md#automations)).
 
 ### In progress, all projects
 
@@ -224,10 +224,10 @@ Above the sections, under the title, the panel shows the callouts (an agent's re
 the task's attention flags with their Dismiss ([dismissing flags](task-lifecycle.md#dismissing-flags)). They aren't
 sections: they can't be collapsed, moved or hidden, so a flag stays reachable whatever the sections' layout.
 
-The panel's sections, in default order, are Labels, Sessions, Links, Local review, Autopilot, Plan, Details (description and plan context
-together), Usage, Relations and Activity. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
+The panel's sections, in default order, are Labels, Sessions, Links, Local review, Sail, Plan, Details (description and plan context
+together), Usage, Relations and Logbook. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
 section shows a one-line summary in its header (`summarizeSection`): the label names, the number of threads and sessions (folded ones included) and any thread that needs you, the cost, tokens and cache share, the link count and
-any link problem, the blockers and what the task blocks, the automation settings that aren't at their default, open findings, the Autopilot run that needs attention, plan progress and the current step, the first line of the description (or of the
+any link problem, the blockers and what the task blocks, the automation settings that aren't at their default, open findings, the Sail run that needs attention, plan progress and the current step, the first line of the description (or of the
 plan context), or the event count and how long ago the last one was.
 
 That text is the fallback and what screen readers read. Where there is something to show, the section passes
@@ -244,15 +244,15 @@ toggles):
 | Relations    | `#N` chips, red for an open blocker, green once Done, outlined for what the task blocks; each opens its task       |
 | Automation   | Text only                                                                                                          |
 | Local review | The review badge                                                                                                   |
-| Autopilot    | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status |
+| Sail    | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status |
 | Plan         | The step bar (grey to-do, blue current, green done) with done/total and the current step                           |
-| Details, Activity | Text only                                                                                                     |
+| Details, Logbook | Text only                                                                                                     |
 
 **The attention icon.** A collapsed section that holds one of the task's attention reasons draws an `AttentionIcon`
 (its severity's colour) right after the title, whether its summary is plain or rich, so a warning the rich summary
-hides (a flagged Autopilot run reads "Done", PR and session chips carry no message) still shows. The message is the
+hides (a flagged Sail run reads "Done", PR and session chips carry no message) still shows. The message is the
 toggle's tooltip and part of its accessible name. `SECTION_ATTENTION` in `sections.logic.ts` is the one rule for which
-reasons belong where: Autopilot takes `autopilot`; Sessions `session_needs_input` and `session_failed`; Links
+reasons belong where: Sail takes `sail`; Sessions `session_needs_input` and `session_failed`; Links
 `pr_checks_failing`, `pr_changes_requested` and `pr_conflict`; Plan `blocked_step`; Local review `review_stalled`,
 `review_stuck`, `review_failed` and `review_unattended`. `import_failed` and `agent_request` belong to no section: the
 callouts at the top of the panel show them. `sectionAttention` picks the reason to show, an error before a warning, and
@@ -268,9 +268,9 @@ Until the user chooses, sections collapse by content (`collapsedByDefault`):
 | Links                | The task has no PRs, issues, tickets or URLs      |
 | Relations            | The task blocks nothing and is blocked by nothing ([relations](relations.md)) |
 | Local review         | No review rounds                                  |
-| Autopilot            | A task: never, the settings are its content. An epic (runs only): no run needs attention |
+| Sail            | A task: never, the settings are its content. An epic (runs only): no run needs attention |
 | Details              | No description and no plan context                |
-| Activity             | Always: it's a log, not a summary                 |
+| Logbook              | Always: it's a log, not a summary                 |
 
 A collapse choice is stored only when it differs from that default, so picking the default again lets
 the smart default apply. **Collapse all** and **Expand all** store a choice for every section, which pins
@@ -278,18 +278,18 @@ them until **Reset**. The **Customize sections** popover in the panel's top bar 
 hides sections, collapses or expands them all, and resets to the defaults. Stored layouts are
 re-validated on read (`normalizeSectionLayout`): unknown ids are dropped and sections added later are
 appended, except Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
-had them, since it used to be part of Links). There was once a separate Automation section; it is part of Autopilot now,
-so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Autopilot keeps its own.
-The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Autopilot, Local review, Plan, Details, Activity): the task-panel store is at version 2, and its migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
+had them, since it used to be part of Links). There was once a separate Automation section; it is part of Sail now,
+so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Sail keeps its own.
+The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Sail, Local review, Plan, Details, Logbook): the task-panel store's migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. Version 3 of the store renamed the `autopilot` and `activity` sections `sail` and `logbook` wherever a layout names them. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
 
-The Autopilot section (`AutopilotSection`) is where a task's Autopilot settings and runs are. Its first part is
-`AutopilotFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Autopilot
-may** with two chips, **start it** (`autopilot`: whether Start planned tasks may start it) and **merge it**
+The Sail section (`SailSection`) is where a task's Sail settings and runs are. Its first part is
+`SailFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Sail
+may** with two chips, **start it** (`sail`: whether Start planned tasks may start it) and **merge it**
 (`autoMerge`: whether its PR may merge into the default branch without the user: by `merge_task_pr`, or by
-Autopilot's Merge ready PRs with Into main on); **PR reviewers** (`PrReviewersControl`, [several
-reviewers](autopilot.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
-place for each run Autopilot starts on it (`TaskOperationPicker`, [per-task models](autopilot.md#per-task-models)).
-**Priority** and **For a person** (the old Manual task switch) are properties of the task rather than of what Autopilot
+Sail's Merge ready PRs with Into main on); **PR reviewers** (`PrReviewersControl`, [several
+reviewers](sail.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
+place for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
+**Priority** and **For a person** (the old Manual task switch) are properties of the task rather than of what Sail
 may do, so they are switches in Details (`TaskSwitches`, after Due date; epics get neither, Priority is disabled on an
 archived task). A chip is on or off: the data keeps Default
 / On / Off, but off saves Default (null), which acts as Off (`automationUpdate`, `mayState`); an explicit Off already
@@ -302,22 +302,22 @@ Below the settings and the flag notice come the task's runs, newest first, under
 saved and starts closed on each task. Folded, the heading adds how many runs it hides. The fold is one choice for every
 task, `runsFolded` in the task-panel prefs (stored, default open). Runs that need you show either way, capped or
 folded, in their place: queued and running runs, and the one behind the Needs attention flag (`dismissableRun`).
-`visibleRuns` in `autopilot.logic.ts` decides what shows.
+`visibleRuns` in `sail.logic.ts` decides what shows.
 
 Auto-review and the reviewer model are Local review's (#55 moved them there, out of the chips and a Reviewer row):
 the section's body opens with an **Auto-review** switch (`autoReview`: whether moving to Review opens a local review
 round; it follows the board's setting until it differs, and only then saves an explicit On or Off) and a **Reviewer**
 picker (the task's [reviewer model](local-review.md#the-reviewer-model): Inherit, which names what the project's or
 board's comes down to, a tier, a custom model or a provider's model, with a warning mark when the board reviewer can't
-run on it), both from `AutopilotFlags`' `Row`, for any task that isn't closed or for a person, before its first round
+run on it), both from `SailFlags`' `Row`, for any task that isn't closed or for a person, before its first round
 too. Collapsed, Local review reads "Not reviewed yet · Auto-review on" (then "· Reviewer deep" when the task sets one),
-and Autopilot "May start, merge · 2 models set" (`summarizeSection`).
+and Sail "May start, merge · 2 models set" (`summarizeSection`).
 
 An epic has no flags (no plan to start, no PR, no priority), and neither does a task for a person, so their panels
-show the section only once Autopilot has run on them, with the runs alone (collapsed unless a run needs a look).
+show the section only once Sail has run on them, with the runs alone (collapsed unless a run needs a look).
 
-Under the settings come the run notice and the task's Autopilot runs (status, automation and age with **Retry** on the
-same line; what it did; runner, the thread and session as links, cost; and the error), or "Autopilot hasn't run on this task". The collapsed header reads what it may do
+Under the settings come the run notice and the task's Sail runs (status, automation and age with **Retry** on the
+same line; what it did; runner, the thread and session as links, cost; and the error), or "Sail hasn't run on this task". The collapsed header reads what it may do
 ("May start, review", "Not automated"; "Runs on this epic" for an epic, "Runs on this task" for a task for a person), from the same chips
 (`mayState`, so a task that follows the board's Auto-review counts review when the board has it on), or the attention
 message when a run needs a look.
@@ -348,8 +348,8 @@ starts collapsed.
   say which thread they belong to, but an agent links its thread and its session together, so a session goes to the
   newest thread linked at or before it (by link creation time). A session linked before every thread goes to the
   oldest one, so a task with a single thread folds all of its Claude sessions.
-  Autopilot's sessions (`isAutopilotSession`: their run's finished or failed status, or the
-  runner's "Autopilot ·" name) and Copilot CLI sessions always stay rows.
+  Sail's sessions (`isSailSession`: their run's finished or failed status, or the
+  runner's "Sail ·" name) and Copilot CLI sessions always stay rows.
 
 #### The Links section
 
@@ -416,7 +416,7 @@ task drops it (`withClosedTask`).
 - **Layout.** From a window width of 56rem (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
   body is two columns: the title, callouts and where-it's-up-to (or an epic's tasks) then the main sections, and a
   21rem properties rail. `SECTION_COLUMNS` in `sections.logic.ts` is each section's default column (Plan, Details and
-  Activity in the main column, the rest in the rail); the user can move any section to the other column, saved in the
+  Logbook in the main column, the rest in the rail); the user can move any section to the other column, saved in the
   section layout's `columns`, which holds only the sections off their default (`sectionColumn`,
   `moveSectionToColumn`; unknown ids and values, and choices equal to the default, are dropped on read, and Reset
   clears them). The saved order, hidden and collapsed choices apply within each column, and each column is its own
@@ -449,26 +449,26 @@ shell, PowerShell, YAML, TOML, SQL, CSS, Go, Rust, diff, C-likes and Dockerfile)
 classes, coloured from theme tokens like the script editor. A block shows plain until the highlighter has loaded, and
 stays plain for any other language.
 
-### Autopilot on the board
+### Sail on the board
 
-Four things on the board show Autopilot, all from `BoardSnapshot.autopilot` (pause and the runs in flight,
-kept live by `autopilot.changed`) and none of them shown while the catalogue has no automations. A fifth, the
+Four things on the board show Sail, all from `BoardSnapshot.sail` (pause and the runs in flight,
+kept live by `sail.changed`) and none of them shown while the catalogue has no automations. A fifth, the
 [digest button](#digest-of-what-changed), is always there:
 
-- **The lane's Autopilot pill**, after the lane's other header buttons (`AutopilotPill`). Off (no automation
+- **The lane's Sail pill**, after the lane's other header buttons (`SailPill`). Off (no automation
   is on for the project) is dim; on and idle is a calm ring; paused is warning-coloured with a pause icon; while
-  a run is going in the project a bright arc circles the border and a glow breathes behind it (`.autopilot-pill`
+  a run is going in the project a bright arc circles the border and a glow breathes behind it (`.sail-pill`
   in `index.css`; both animations are off under `prefers-reduced-motion`). A run still going counts as active
-  even under Pause all. Clicking it opens a popover (`ScopePopover`) with a header ("Autopilot" and a cog button,
-  tooltip "Autopilot settings", that closes it and opens Settings → Autopilot) and one row per automation, the compact
-  form of the **Where it runs** widget in Settings ([autopilot.md](autopilot.md#the-ui)). Every row is a `WhereRow`
+  even under Pause Sail. Clicking it opens a popover (`ScopePopover`) with a header ("Sail" and a cog button,
+  tooltip "Sail settings", that closes it and opens Settings → Sail) and one row per automation, the compact
+  form of the **Where it runs** widget in Settings ([sail.md](sail.md#the-ui)). Every row is a `WhereRow`
   (a `ScopeRow` in a `ScopeCard`): the name (its description is the name's tooltip), a muted line saying where the
   automation runs overall ("On everywhere except storefront", the widget's sentence from `describeWhere`) and an on/off
   switch for this project. The switch always shows what the automation does here, and a click saves the project's
   switch the way the widget's exceptions do (`scopeToggle`: an override only when the board gives something else, so
-  turning it back leaves no row; there is no faded state or ↺). An automation in [Preview](autopilot.md#preview) here
+  turning it back leaves no row; there is no faded state or ↺). An automation in [Preview](sail.md#preview) here
   is on, with an amber **Preview** badge by its name. The rows read the same cached switches
-  (`useAutopilotModes`, one request for every scope) and save with `useApplyWhere`, so the popover
+  (`useSailModes`, one request for every scope) and save with `useApplyWhere`, so the popover
   and the widget never disagree. An automation that can't be turned on (`blocked`, an empty required tool slot)
   shows a ⚠ with the reason as its tooltip and its switch can only be turned off. An automation with no switch
   (`alwaysOn`: Recurring tasks, whose rules have their own) isn't listed. Paused is a one-line `Alert` with a **Resume** button
@@ -481,27 +481,27 @@ kept live by `autopilot.changed`) and none of them shown while the catalogue has
     Settings) that opens the run history page filtered to the project and a **▶ Run now** button
     (`useRunOrchestrateNow`; disabled with a spinner while a run is going or asked for, a refusal is a toast with the
     server's reason). It reads `useOrchestrateState`, refetched on
-    `autopilot.changed`, on task changes and every minute. Epic popovers don't have it (Orchestrate has no epic scope).
+    `sail.changed`, on task changes and every minute. Epic popovers don't have it (Orchestrate has no epic scope).
     The rest of the automations follow under an "Automations" label.
-  - **The pill's countdown.** While Orchestrate is on in the project the pill reads `Autopilot · 12m`
+  - **The pill's countdown.** While Orchestrate is on in the project the pill reads `Sail · 12m`
     (`pillTimerAt`, `formatPillCountdown`): only when a slot would run, so not while paused, while its run is going,
     with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule) or in quiet hours
-    at the slot. The daily caps are left to the popover. One display preference, `showAutopilotTimer` in
-    `useBoardView` (default on), is switched in Settings → Appearance (**Autopilot countdown on lanes**,
-    `board.appearance.autopilot-countdown`; the old `autopilot.engine.orchestrate.countdown` target redirects there).
-- **The epic's Autopilot button** (`AutopilotEpicButton`), a small circle at the end of the epic band's header and
-  in the epic panel's top bar. It has the pill's four states and the same sweep (it wears `.autopilot-pill`, so
+    at the slot. The daily caps are left to the popover. One display preference, `showSailTimer` in
+    `useBoardView` (default on), is switched in Settings → Appearance (**Sail countdown on lanes**,
+    `board.appearance.sail-countdown`).
+- **The epic's Sail button** (`SailEpicButton`), a small circle at the end of the epic band's header and
+  in the epic panel's top bar. It has the pill's four states and the same sweep (it wears `.sail-pill`, so
   reduced motion is respected), animates while a run on one of the epic's tasks is going (`epicId` on the active
   run), and opens the same popover (`ScopePopover`) for the epic, whose rows switch the epic against its project (a row's
   line is the widget's sentence, so "epic #5 Off" shows when it is). The epic's delivery control is a card of its own below the automations. Automations with `epicScope: false` (Digest) aren't listed and don't count. Off means nothing is on for the epic's
   tasks, whether the epic or its project says so. It isn't shown for an archived epic.
-- **The header's pause button** (`PauseAllButton`): Pause all, which turns into a labelled "Autopilot paused ·
+- **The header's pause button** (`PauseSailButton`): Pause Sail, which turns into a labelled "Sail paused ·
   Resume" while set.
-- **A card badge** (`AutopilotBadge`) with a spinner while a run is working on the task.
+- **A card badge** (`SailBadge`) with a spinner while a run is working on the task.
 
 ### Digest of what changed
 
-The digest (what it makes is in [autopilot.md](autopilot.md#automations)) has a button in the header, between the
+The digest (what it makes is in [sail.md](sail.md#automations)) has a button in the header, between the
 pause button and the notifications bell (`DigestButton`). It is always shown, since "Generate now" works with the
 automation off. A dot marks unread digests (with screen-reader text "Digest of what changed, N unread"), and the
 icon becomes a spinner while a run of the `digest` automation is active; it stays clickable then, so older digests
@@ -515,9 +515,9 @@ can still be read. It opens the panel (`DigestDialog`, opened by `digestOpen` in
 - Older and Newer buttons and a select (the last 30, unread ones marked) in the footer. Opening the panel marks the
   digest on screen read, and browsing to another marks that one; only the one being looked at is marked.
 - **Generate now** makes a digest; it is disabled while an agent is writing one, which shows as an info alert. A 409
-  shows a toast. The command palette's **Autopilot: digest now** opens the panel and generates.
+  shows a toast. The command palette's **Sail: digest now** opens the panel and generates.
 
-The list is a query (`useDigests`, `state/digests.ts`) refetched on every `autopilot.changed` and on reconnect.
+The list is a query (`useDigests`, `state/digests.ts`) refetched on every `sail.changed` and on reconnect.
 
 ### Dependency lines
 
@@ -542,7 +542,7 @@ normally ends. The panel's PR row puts the same text in a hint on **Review requi
 
 Right-click, the Menu key or Shift+F10 on a card (or an epic's header, in its band or as a finished epic's card) opens its menu: **Move to**
 (the statuses, through `useSetTaskStatus`, so the plan gate still opens the plan editor; not offered for an epic, whose
-status follows its tasks), the **Turn Autopilot / auto-merge / auto-review on / off** items (`AutomationMenuItems`;
+status follows its tasks), the **Turn Sail / auto-merge / auto-review on / off** items (`AutomationMenuItems`;
 see below), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
 which take a `TaskSummary`, since a card has no more; **Save as template…** fetches the task's detail when picked
@@ -561,8 +561,8 @@ offers both **Mark as priority** and **Remove priority** while a uniform one off
 - **Move to**: skips epics, archived cards and cards already there, and refuses planless cards outside Backlog like the
   server does (shown as "N without a plan" beside the status, and counted as skipped in the toast).
 - **Mark as priority / Remove priority**, **Archive / Unarchive**.
-- **Turn Autopilot / auto-merge / auto-review on / off** (`AutomationMenuItems`, the same component the single-card
-  menu uses with one card): skips epics, manual and archived cards, like the panel's Autopilot section. Autopilot and
+- **Turn Sail / auto-merge / auto-review on / off** (`AutomationMenuItems`, the same component the single-card
+  menu uses with one card): skips epics, manual and archived cards, like the panel's Sail section. Sail and
   auto-merge compare `=== true` and Off clears the flag to Default (it behaves like Off, and the panel keeps reading
   "Default"). Auto-review compares the effective value (`task.autoReview ?? settings.autoReview`) and Off writes
   `false`, because clearing to Default would leave it on while the board's setting is on.
@@ -577,7 +577,7 @@ and end in one summary toast ("Moved 2 tasks to Review, 1 skipped (no plan)"). T
 
 ### The settings page
 
-Settings is a floating window over the board, and still a route: `/settings/<group>` with group `board`, `keybindings`, `tasks`, `agents`, `autopilot`,
+Settings is a floating window over the board, and still a route: `/settings/<group>` with group `board`, `keybindings`, `tasks`, `agents`, `sail`,
 `integrations` or `project` (`/settings` and unknown groups redirect to `board`). `agents` is one page
 (`agents/AgentsPage.tsx`) with three sections, the first two on the same split card (`agents/SplitCard.tsx`: a list on
 the left and the selected item's settings on the right, side by side from a 48rem container and stacked below it), so
@@ -605,7 +605,7 @@ providers, tiers and custom models are each a row in a list, however many there 
   (`createHandoffEdits` in `customHandoffs.logic.ts`, tested). What they do is in
   [agent-handoff.md](agent-handoff.md#custom-hand-offs).
 - **Operations** (`agents.operations`, `agents/OperationsSection.tsx`): the board's model for each operation in
-  `OPERATIONS`, in cards for Review, Autopilot and Board tools (`OPERATION_GROUPS`, `operations.logic.ts`), a row each
+  `OPERATIONS`, in cards for Review, Sail and Board tools (`OPERATION_GROUPS`, `operations.logic.ts`), a row each
   (`agents.operations.<op>`), whose one line is what it resolves to, with what the operation is behind its ⓘ. The picker offers **Default** (nothing saved: the operation's default), the task's own
   model where that differs from the default (saved as `inherit`), the tiers, the custom models and any provider's
   model. The line under it is the resolver run in the browser (`resolvesTo`): what runs it now and why, the resolver's
@@ -621,14 +621,15 @@ results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](des
 
 Models, Custom hand-offs and Operations show only once a provider is added.
 
-`autopilot` is three tabs, each a sidebar section with a path of its own: **Automations** (`autopilot.automations`,
-`/settings/autopilot`: a status strip, Needs you, and every automation on the same split card, `?automation=`
-picking one), **Runs** (`autopilot.runs`, the run history at `/settings/autopilot/runs/<automation>`) and **Limits &
-safety** (`autopilot.limits`, `/settings/autopilot/limits`). A target on Runs or Limits navigates to that path
-(`autopilotTabOf`), and the two count as pages, not editors (`isEditorPath`), so Esc leaves Settings from them. The
+`sail` is three tabs, each a sidebar section with a path of its own: **Automations** (`sail.automations`,
+`/settings/sail`: a status strip, Needs you, and every automation on the same split card, `?automation=`
+picking one), **Runs** (`sail.runs`, the run history at `/settings/sail/runs/<automation>`) and **Limits &
+safety** (`sail.limits`, `/settings/sail/limits`). A target on Runs or Limits navigates to that path
+(`sailTabOf`), and the two count as pages, not editors (`isEditorPath`), so Esc leaves Settings from them. The
 split card takes `detailOpen` there: under 48rem it shows the list or the detail, not both, and the detail has an
-**All automations** link back (`SplitBack`). What the tabs hold is in [autopilot.md](autopilot.md#the-ui). The old
-page's targets (`autopilot.engine…`, `autopilot.custom…`) redirect to where they are now.
+**All automations** link back (`SplitBack`). What the tabs hold is in [sail.md](sail.md#the-ui).
+Targets and URLs from when it was called Autopilot (`autopilot.…`, `/settings/autopilot`) don't redirect
+([ADR 0024](../decisions/0024-sail-fleet-logbook.md)).
 
 `integrations` keeps GitHub, Ticket systems and Terminal.
 Old targets and URLs are read as they are now (`redirectSettingsTarget`, applied by `parseSettingsTarget` and the
@@ -638,9 +639,9 @@ route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `a
 The reviewer and issue-import models live only under Operations: their
 old rows in Tasks show one line of what they resolve to with a **Change** link (`OperationModelLink`). Targets from
 before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
-are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `autopilot/custom/<id>` and
+are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `sail/custom/<id>` and
 `project/recurring/<id>`, with `new` for one not saved yet. The rule editor's path stays under `project/` for old
-links, but its crumbs and the rail say Autopilot and leaving it returns to the Recurring tasks automation
+links, but its crumbs and the rail say Sail and leaving it returns to the Recurring tasks automation
 (`editorListSection("project")`). Its `?project=` is the rule's project.
 
 #### The project scope
@@ -670,14 +671,14 @@ project** badge and a reset to the board's while one is set (`override` on `Sett
 Every other page shows only the board's values. A board row some projects override has an **Overridden in N
 projects** line (`OverriddenInProjects`, fed by `useOverridingProjects(field)`, a board `select` so it re-renders only
 when that list changes): with one project a link to its row on the Projects page, with several a menu of them. On
-Autopilot, what a project sets for itself has its own picker inside the section, in local state rather than the URL
+Sail, what a project sets for itself has its own picker inside the section, in local state rather than the URL
 (an old link's `?project=` only picks its first value):
 Limits & safety › Variables (`variables`, the board's shown as inherited) and the Recurring tasks detail (that
 project's rules and the example rules). Where an automation runs per project is its Where it runs table.
 
 Old targets still land: the Project page's sections from before #151 (`project.plan-skill`, `project.review-skill`,
-`project.models` and their rows) redirect to `project.overrides…` (`MOVED_TARGETS`), and `project.autopilot…` and
-`project.recurring…` to Autopilot. A link from when Tasks, Agents and Autopilot had the scope, to one of the three
+`project.models` and their rows) redirect to `project.overrides…` (`MOVED_TARGETS`), and
+`project.recurring…` to Sail. A link from when Tasks, Agents and Sail had the scope, to one of the three
 board rows above with `?project=`, goes to that project's row on the Projects page (`redirectSettingsTarget(target,
 project)`, applied by the route's `beforeLoad` and `useOpenSettings`), and the router keeps `?project=` on every
 redirect.
@@ -759,7 +760,7 @@ redirect.
   takes the question and the index as `askEntries` sends it, since the web app owns the index. It runs a no-tools
   request (`access: "none"`) through the shared headless executor, on the Ask operation's provider and its CLI path
   (`harnessCliSetting`; Codex, which can't be started with no tools, runs it read-only in an empty folder, see
-  [No-tools runs](autopilot.md#no-tools-runs)) and model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
+  [No-tools runs](sail.md#no-tools-runs)) and model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
   added provider can return structured output and run with no tools), with a $0.05 budget and a 60 s timeout, in an empty temp folder, and asks for `{ settingId | null,
   answer }`. The question and the index are fenced as data with a random fence. A `settingId` that isn't one of the
   request's ids becomes null (the answer stays). Only one question runs at a time (the page discards an edited pending question but can't stop its run), so a second
@@ -779,7 +780,7 @@ redirect.
   scroll and resize it reads their tops, and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has
   passed a line near the top (the last one when scrolled to the bottom). The list highlights that section.
 - **Ways in.** The sidebar gear, Ctrl/Cmd+, (`settings.open`), the palette's "Settings: <group or section>"
-  entries (sections only once a query is typed), a project's gear or right-click (project page), and the Autopilot
+  entries (sections only once a query is typed), a project's gear or right-click (project page), and the Sail
   popover (its settings cog).
 - **Editors.** `EditorFrame`'s parts render the template, custom automation and rule editors as a dialog by
   default and as page blocks inside `EditorPage`, so Save as template keeps its dialog. Cancel, Save and Esc all
@@ -917,8 +918,8 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/task/TaskWindow.tsx`, `taskWindowExit.ts`, `taskLayout.ts`, `board/taskWindow.logic.ts` (tested) | The task window, how it is left (dock or close), the layout context its parts read, and its URL state |
 | `apps/web/src/components/markdown/CodeBlock.tsx`, `codeHighlight.ts`, `codeBlock.logic.ts` (tested) | Highlighted fenced code blocks |
 | `apps/web/src/components/board/reveal.logic.ts`, `revealCard.ts` | Revealing a task: the steps and scroll target (tested), the scroll and flash |
-| `apps/web/src/components/autopilot/autopilot.logic.ts` | Pill state, Inherit labels, config and limit parsing, run labels (tested) |
-| `apps/web/src/components/autopilot/AutopilotPill.tsx`, `AutopilotEpicButton.tsx`, `ScopePopover.tsx`, `PauseAllButton.tsx`, `AutopilotBadge.tsx`, `AutopilotSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
+| `apps/web/src/components/sail/sail.logic.ts` | Pill state, Inherit labels, config and limit parsing, run labels (tested) |
+| `apps/web/src/components/sail/SailPill.tsx`, `SailEpicButton.tsx`, `ScopePopover.tsx`, `PauseSailButton.tsx`, `SailBadge.tsx`, `SailSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
 | `apps/web/src/components/digest/` (`digest.logic.ts` is tested), `state/digests.ts` | The header button, the panel and the digest queries |
 | `apps/web/src/components/markdown/taskRefs.logic.ts` | Linking `#N` task numbers in rendered Markdown (tested) |
 | `apps/web/src/components/task/sections.logic.ts`       | Section ids, defaults, summaries, layout validation (tested)      |

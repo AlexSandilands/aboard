@@ -4,7 +4,7 @@ Board task: #9.
 
 How the GitHub repo is protected and configured, for a project with one maintainer. `main` only changes through
 a pull request whose CI is green, and nobody, the admin included, can push to it directly, force-push it or delete
-it. No review is required, so a green PR can be merged straight away, by hand, from the board or by Autopilot,
+it. No review is required, so a green PR can be merged straight away, by hand, from the board or by Sail,
 with nothing to bypass. The settings live in the repo and a script applies them.
 
 ## How it works
@@ -40,8 +40,8 @@ fails the release's version check has to stay, or the ruleset has to be switched
   makes writes a tidier message: the commit subjects as a list and the trailers once at the end
   ([the squash commit message](github-prs.md#the-squash-commit-message)). Squash is for
   every PR except an integration branch's, which is rebase-merged ([below](#merging-an-integration-branch)).
-  Autopilot's merges of task PRs into an epic's branch prefer a merge commit, then squash: with merge commits off
-  they squash ([Autopilot](autopilot.md)).
+  Sail's merges of task PRs into an epic's branch prefer a merge commit, then squash: with merge commits off
+  they squash ([Sail](sail.md)).
 - **Auto-merge** allowed, **update branch** offered, **head branches deleted** on merge.
 - **Dependabot alerts and security updates** on.
 
@@ -136,7 +136,7 @@ back on. The same goes for deleting a release tag.
 - **No bypass list.** An admin bypass would be needed to merge every PR if a review were required; without one
   there's nothing to bypass, and the rules protect against the admin's own mistakes too. Switching the ruleset off
   is the escape hatch, and it's deliberate enough not to happen by accident.
-- **Board and Autopilot merges keep working.** `merge_task_pr` and Autopilot merge only a PR that GitHub reports
+- **Board and Sail merges keep working.** `merge_task_pr` and Sail merge only a PR that GitHub reports
   as mergeable and green ([GitHub PRs](github-prs.md#merging)); with no approval required, a green PR is
   `CLEAN`.
 - **Squash, and rebase for integration branches.** One commit per PR keeps `main` linear and its history

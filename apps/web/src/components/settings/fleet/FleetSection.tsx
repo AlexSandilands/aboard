@@ -621,7 +621,7 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
 
 /**
  * Settings › Integrations › Fleet: the other computers this board runs tasks on
- * (docs/features/fleet.md#the-machines-page). One row per machine that opens to its version, logins,
+ * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to its version, logins,
  * routes and name; a machine that needs something opens by itself.
  */
 export function FleetSection() {

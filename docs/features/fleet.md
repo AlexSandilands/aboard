@@ -1,8 +1,9 @@
-# Remote machines
+# Fleet
 
 Board tasks: #179, #180, #181, #12, #182, #183, #184, #185, #188, in epic #178 (run tasks on another machine).
 
-A task can be set to run on another machine: a server or a second computer the board connects to. That machine
+The machines a board connects to are its **Fleet**; a single one is called a machine. A task can be set to run on one
+of them, a server or a second computer. That machine
 runs the same server as the board, started in the **runner** role: it serves no board or web app, holds the
 tasks sent to it, and runs their agents. This page covers what exists so far: the runner role, the release and the
 script that put the server on a machine with nothing installed, the background service that keeps it running, how
@@ -12,13 +13,13 @@ and [held tasks](#held-tasks): handing a task to a machine, the change log the m
 replays, the board's own edits to a held task, the numbers a machine gives the tasks it makes, and
 [work on the machine](#work-on-the-machine): the headless runs, review rounds and scripts of a held task, and how
 the board shows the sessions and tokens of work it can't see, [interactive work](#interactive-work): T3 Code
-threads in the machine's own T3 Code and CLI sessions opened over ssh in tmux there, and [Autopilot on the
-machine](#autopilot-on-the-machine): the machine's own engine running the board's automations over the tasks it
+threads in the machine's own T3 Code and CLI sessions opened over ssh in tmux there, and [Sail on the
+machine](#sail-on-the-machine): the machine's own engine running the board's automations over the tasks it
 holds, so a chain of tasks goes on while the board is off, and [a board that is also a
 runner](#a-board-that-is-also-a-runner): one install, a laptop say, with its own board that another board can run
 tasks on.
 
-What a user does is in the [guide](../guide/remote-machines.md).
+What a user does is in the [guide](../guide/fleet.md).
 
 ## How it works
 
@@ -168,7 +169,7 @@ Windows has no service; `service` says to run `<id>-server --runner` by hand.
 ### Logs
 
 A running server, board or runner, starts each line it writes with the time in ISO UTC
-(`2026-11-29T08:15:30.123Z [git] …`), then a tag naming the part that wrote it (`[machines]`, `[autopilot]`, `[git]`).
+(`2026-11-29T08:15:30.123Z [git] …`), then a tag naming the part that wrote it (`[fleet]`, `[sail]`, `[git]`).
 Where each one goes:
 
 | Server                                   | Its log                                                                                   |
@@ -205,15 +206,15 @@ span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
 
 | Side   | Tag            | Lines                                                                                                                                                                                                                                                                                                       |
 | ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Board  | `[machines]`   | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                           |
-| Board  | `[machines]`   | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                             |
-| Board  | `[machines]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
-| Board  | `[machines]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
-| Board  | `[machines]`   | The board's settings, Autopilot's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Autopilot's settings                                                                                                                                        |
-| Both   | `[autopilot]`  | Each Autopilot run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
-| Runner | `[machines]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/machine.ts`)                                                                                                                                       |
-| Runner | `[machines]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
-| Runner | `[machines]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Autopilot's taken, and projects cloned for a pinned automation                                                                                                                  |
+| Board  | `[fleet]`   | A hand-over and its log head, or why it failed; a take-back (by force: whether the machine was told), one not given back after its reads, a pull-back (`sync.ts`)                                                                                                                                           |
+| Board  | `[fleet]`   | A machine's log that can't be read, once, and read again with how long it was down and how many rounds failed (`sync.ts` loop); a catch-up before a job is judged: entries from → to, count, time, failed tries (`silence.ts`)                                                                             |
+| Board  | `[fleet]`   | A job started and how it ended, with its time; its first failed try with the grace left, reached again, given up after the grace; a run read again after a restart and its verdict (`remoteWork.ts`)                                                                                                       |
+| Board  | `[fleet]`   | Each route opened (or answering but unpaired or needing an update), failed with why (on a new reason), dropped with why (an ssh tunnel that exited says what ssh said and its exit code), set aside for a better one (`link.ts`); the version a machine runs when it changes, and each update asked (`index.ts`) |
+| Board  | `[fleet]`   | The board's settings, Sail's settings (revision, paused, pinned projects) and each image, when they are sent; a machine that says it lost Sail's settings                                                                                                                                        |
+| Both   | `[sail]`  | Each Sail run started, and how it ended: status, time, session id, cost, error (`engine.ts`). A runner's own runs are its lines; on a hosted runner they carry `[runner]`                                                                                                                              |
+| Runner | `[fleet]`   | A hand-over received: a project new here (its folder, and on a hosted runner how long its clone took), the task now held and its folder; a take-back given (`http/routes/fleetApi.ts`)                                                                                                                                       |
+| Runner | `[fleet]`   | Each paired board's first poll since the runner started, and its first after a gap of over two minutes (`<board> is back after 4h 3m`), never the polls between                                                                                                                                           |
+| Runner | `[fleet]`   | A job for the board started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the board's settings and Sail's taken, and projects cloned for a pinned automation                                                                                                                  |
 | Runner | `[update]`     | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts                                                                                                                  |
 | Runner | `[t3]`         | The board connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                                                                                                                                 |
 | Runner | `[logins]`     | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                                                                                                                                  |
@@ -226,36 +227,38 @@ and nothing else identifies a runner: not its address, which moves, and not its 
 
 ### The machine API
 
-What a board says to a runner is under `/machine/`, apart from the board's own API. Schemas and paths are in
-`packages/contracts/src/machines.ts`.
+What a board says to a runner is under `/fleet/`, apart from the board's own API. The descriptor, pairing and the
+update request stay under `/machine/`, where they were before the feature was called Fleet: they are what a board and
+a runner with different protocol versions still say to each other, so that the older one can be updated
+([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). Schemas and paths are in `packages/contracts/src/fleet.ts`.
 
 | Route                      | Token | What it does                                                                |
 | -------------------------- | ----- | --------------------------------------------------------------------------- |
 | `GET /machine/descriptor`  | no    | Who this server is. Served by a board too, to its own machine only          |
 | `POST /machine/pair`       | no    | Trades a pairing code for a token                                           |
-| `GET /machine/session`     | yes   | What the token is good for: the paired board, since when, and the descriptor |
-| `DELETE /machine/session`  | yes   | The board unpairing itself: its token stops working                         |
-| `GET /machine/status`      | yes   | Version, platform, runs in flight, logins, what a CLI session there would find, and where an update is ([below](#status-and-logins)) |
+| `GET /fleet/session`     | yes   | What the token is good for: the paired board, since when, and the descriptor |
+| `DELETE /fleet/session`  | yes   | The board unpairing itself: its token stops working                         |
+| `GET /fleet/status`      | yes   | Version, platform, runs in flight, logins, what a CLI session there would find, and where an update is ([below](#status-and-logins)) |
 | `POST /machine/update`     | yes   | The board asking the runner to update to a version ([below](#updates))      |
-| `POST /machine/tasks`      | yes   | The board handing a task over ([held tasks](#held-tasks))                   |
-| `DELETE /machine/tasks/:id` | yes  | The board taking a task back                                                |
-| `GET /machine/changes`     | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it |
-| `POST /machine/edits`      | yes   | An edit made on the board to a task the runner holds                        |
-| `POST /machine/replies`    | yes   | The board's answer to something the runner asked                            |
-| `POST /machine/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
-| `GET /machine/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
-| `PUT /machine/settings`    | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for)) |
-| `POST /machine/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
-| `PUT /machine/attachments/:id` | yes | One of a held task's pasted images; `GET ?taskId=` one attached there, copied back ([images](#images)) |
-| `POST /machine/t3`         | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine)) |
-| `POST /machine/t3/connect` | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board)) |
-| `POST /machine/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
-| `PUT /machine/autopilot`   | yes   | The board's Autopilot, for the machine's own engine ([below](#autopilot-on-the-machine)) |
-| `PUT /machine/references`  | yes   | The tasks held ones point at, as the board has them now                     |
-| `GET /machine/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
-| `PUT /machine/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
-| `GET /machine/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
-| `POST /machine/projects/:id/t3` | yes | Add the checkout to its T3 Code, unless it has a project for it already |
+| `POST /fleet/tasks`      | yes   | The board handing a task over ([held tasks](#held-tasks))                   |
+| `DELETE /fleet/tasks/:id` | yes  | The board taking a task back                                                |
+| `GET /fleet/changes`     | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it |
+| `POST /fleet/edits`      | yes   | An edit made on the board to a task the runner holds                        |
+| `POST /fleet/replies`    | yes   | The board's answer to something the runner asked                            |
+| `POST /fleet/jobs`       | yes   | The board starting work on a held task: a run, a command, a script ([below](#work-on-the-machine)); or an operation with no task ([below](#jobs-without-a-task)) |
+| `GET /fleet/jobs/:id`    | yes   | The board reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going |
+| `PUT /fleet/settings`    | yes   | The board's settings the machine works by, and the providers in use there ([ready for](#ready-for)) |
+| `POST /fleet/transcript` | yes   | A page of the transcript of a session that ran on the machine               |
+| `PUT /fleet/attachments/:id` | yes | One of a held task's pasted images; `GET ?taskId=` one attached there, copied back ([images](#images)) |
+| `POST /fleet/t3`         | yes   | The board acting in the machine's T3 Code for a held task ([below](#t3-code-on-the-machine)) |
+| `POST /fleet/t3/connect` | yes   | The board connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board)) |
+| `POST /fleet/sessions`   | yes   | The folder and link of a CLI session the board opens there over ssh ([below](#terminals-on-the-machine)) |
+| `PUT /fleet/sail`   | yes   | The board's Sail, for the machine's own engine ([below](#sail-on-the-machine)) |
+| `PUT /fleet/references`  | yes   | The tasks held ones point at, as the board has them now                     |
+| `GET /fleet/projects`    | yes   | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine)) |
+| `PUT /fleet/projects/:id` | yes  | Check a folder for a project's checkout there, and record it unless a dry run |
+| `GET /fleet/projects/:id/t3` | yes | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)) |
+| `POST /fleet/projects/:id/t3` | yes | Add the checkout to its T3 Code, unless it has a project for it already |
 
 ```json
 {
@@ -263,9 +266,9 @@ What a board says to a runner is under `/machine/`, apart from the board's own A
   "instanceId": "bf549746-2379-4a1c-98c5-6cb10f70aafb",
   "name": "devbox",
   "version": "1.4.2",
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "role": "runner",
-  "capabilities": ["pairing", "status", "update", "tasks", "runs", "autopilot"],
+  "capabilities": ["pairing", "status", "update", "tasks", "runs", "sail"],
   "paired": false,
   "updatesWithApp": false
 }
@@ -278,11 +281,11 @@ misread a newer one. `capabilities` lists what the runner can do; a board drops 
 `updatesWithApp` is true for a runner a board hosts ([below](#a-board-that-is-also-a-runner)), which no board updates;
 a runner from before it leaves it out, which reads as false.
 
-The guard treats `/machine/*` on a runner by its own rules ([architecture](../architecture.md#the-guard),
+The guard treats `/fleet/*` and `/machine/*` on a runner by its own rules ([architecture](../architecture.md#the-guard),
 [ADR 0015](../decisions/0015-machine-api-auth.md)): no `Origin` at all, a `Host` that is an address, a local name
 or a `*.ts.net` name, and a paired token on every route but the first two, which the guard checks before the route
 runs. A route reads who called with `machinePairingOf(c)`. The token goes in `Authorization: Bearer` only, and opens
-nothing outside `/machine/`.
+nothing outside those two.
 
 ### Pairing
 
@@ -294,7 +297,7 @@ Pairing code for devbox: N5PA-RV5M-TS7J
 It works once, within 10 minutes, and replaces any earlier code.
 ```
 
-The command writes the code's hash into the runner's database (`machine_pairing_codes`), whether or not the runner
+The command writes the code's hash into the runner's database (`fleet_pairing_codes`), whether or not the runner
 is running; there is no request that makes a code. The code is 12 symbols from an alphabet without `0 O 1 I L`,
 typed in any case with or without the dashes.
 
@@ -304,9 +307,9 @@ The board sends it to `POST /machine/pair` with its own instance id and name, an
 { "token": "<token id>.<secret>", "tokenId": "MYu8FofG2L5j", "instanceId": "bf549746-…" }
 ```
 
-- The runner keeps the token's id and the SHA-256 of its secret (`machine_tokens`). The board keeps the token in
+- The runner keeps the token's id and the SHA-256 of its secret (`fleet_tokens`). The board keeps the token in
   `<data dir>/machine-tokens.json`, readable by the user only, keyed by the runner's instance id
-  (`integrations/machineSecrets.ts`). It is not a setting, so it is in no backup and no response to the browser.
+  (`integrations/fleetSecrets.ts`). It is not a setting, so it is in no backup and no response to the browser.
 - A wrong, used or expired code is a 400. After ten wrong codes in a minute from one address, that address is
   refused until the minute is over.
 - **One board per runner.** A runner paired with one board answers another's code with a 409 and doesn't spend the
@@ -319,7 +322,7 @@ commands use the runner's data dir, so run them with the `brandEnv("HOME")` the 
 
 ### The board's client
 
-`integrations/machineClient.ts` is the only code that sends a pairing code or a token to another machine. Given a
+`integrations/fleetClient.ts` is the only code that sends a pairing code or a token to another machine. Given a
 runner's instance id and one address for it, each call:
 
 1. **Checks the address.** `https` goes anywhere. Plain `http` goes only to loopback (an SSH tunnel) or a
@@ -332,27 +335,27 @@ runner's instance id and one address for it, each call:
    the runner dropped the token (`revoked`).
 
 `pair(url, code)` does the same before sending the code, and stores the token only when the answer names the
-machine the descriptor did. `MachineClientError.reason` is what callers branch on. `request` takes
+machine the descriptor did. `FleetClientError.reason` is what callers branch on. `request` takes
 `{ anyProtocol: true }` to skip the protocol check, which only the update request uses.
 
 ### Connecting a machine
 
-A board keeps the machines it is connected to in the `machines` table (`services/machines.ts`): the runner's
+A board keeps the machines it is connected to in the `machines` table (`services/fleet.ts`): the runner's
 instance id, a name, a prefix, its routes in order, and what it last said of itself (version, protocol version,
 platform, logins, when). The table is in no backup: which machines a board reaches, and how, belongs to the machine
-the board runs on. How each is reached right now is not stored; `integrations/machines/` holds it in memory and
-`GET /api/machines` returns both together.
+the board runs on. How each is reached right now is not stored; `integrations/fleet/` holds it in memory and
+`GET /api/fleet` returns both together.
 
 There are two ways in, and they end in the same paired state:
 
-- **Over SSH** (`POST /api/machines {via: "ssh", target}`): the board pipes the install script to
+- **Over SSH** (`POST /api/fleet {via: "ssh", target}`): the board pipes the install script to
   `ssh <target> sh -s -- --porcelain --version <its own version>`, opens a tunnel to the port the script reports,
   pairs through it with the code and the instance id the script printed, stores the machine with the SSH route,
   and connects. With `tailscale: true` the script is passed `--tailscale` and the address it reports becomes a second
   route. The answer is an install (`MachineInstall`: six steps, each pending, running, done or failed, with the end
-  of what the remote printed); it stays in `GET /api/machines`' `installs` until dismissed
-  (`DELETE /api/machines/installs/:id`). The line with the pairing code never reaches that log.
-- **By a pairing code** (`POST /api/machines {via: "code", url, code}`): for a machine the board can't SSH to. The
+  of what the remote printed); it stays in `GET /api/fleet`' `installs` until dismissed
+  (`DELETE /api/fleet/installs/:id`). The line with the pairing code never reaches that log.
+- **By a pairing code** (`POST /api/fleet {via: "code", url, code}`): for a machine the board can't SSH to. The
   user runs the install script there with `--tailscale` and gives the board the address and code it prints. The
   board pairs at that address, which becomes the machine's route.
 
@@ -369,9 +372,9 @@ machine is paired by then. If storing a newly paired machine fails, its token is
 **The prefix** is one to three capitals or digits starting with a letter, suggested from the name (`devbox` → `D`,
 then `DE`, …) and unique among the board's machines. Tasks made on the machine while the board can't be reached
 will be numbered with it, so once one is (`machines.fixPrefix`, called by the later task that numbers them) it
-can't change. Until then `PATCH /api/machines/:id` changes it, the name and the routes.
+can't change. Until then `PATCH /api/fleet/:id` changes it, the name and the routes.
 
-`DELETE /api/machines/:id` tells the runner to drop the board's token when it can be reached, forgets the token and
+`DELETE /api/fleet/:id` tells the runner to drop the board's token when it can be reached, forgets the token and
 the machine, and leaves the runner installed: `<id>-server service uninstall` on the machine removes it.
 
 A board run from source has version `0.0.0`, which no release carries, so it refuses an SSH install and asks for no
@@ -380,10 +383,10 @@ updates, unless `brandEnv("RELEASE_URL")` names a folder or server holding the r
 there and passes `--base-url`. With no release at all, the add dialog shows `<id>-server pair` in place of an
 install command that would 404.
 
-### The Machines page
+### The Fleet page
 
-Settings → Integrations → Machines (`components/settings/machines/`) is `GET /api/machines` drawn as one card: a row
-per install that hasn't finished, then a row per machine. The list is refetched on `machines.changed`, which the
+Settings → Integrations → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: a row
+per install that hasn't finished, then a row per machine. The list is refetched on `fleet.changed`, which the
 server publishes on every change to a machine, its link or an install, so nothing on the page polls.
 
 - **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, the route in use and
@@ -416,7 +419,7 @@ A machine has an ordered list of routes (`MachineRoute`), the first being the on
 | `ssh`    | `ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<runner port> <target>`: the runner stays on its own loopback and the board reaches it at a loopback port of its own |
 | `direct` | The runner's own URL: its Tailscale address or name over http, or an https URL                      |
 
-`integrations/machines/link.ts` is one machine's connection:
+`integrations/fleet/link.ts` is one machine's connection:
 
 - Routes are tried in order, and the first that answers **as the expected instance** is used. A route that
   answers as another machine fails like one that doesn't answer.
@@ -424,7 +427,7 @@ A machine has an ordered list of routes (`MachineRoute`), the first being the on
 - Every 30 seconds the route in use is checked, and every better route whose wait is over is tried again. When
   one works the link moves back to it and closes the other.
 - A tunnel whose `ssh` exits is replaced at once, starting from the first route.
-- `POST /api/machines/:id/check` tries every route now, whatever their waits.
+- `POST /api/fleet/:id/check` tries every route now, whatever their waits.
 
 What a machine's `connection` says:
 
@@ -434,15 +437,15 @@ What a machine's `connection` says:
 | `connecting`   | No route has been tried yet                                                                   |
 | `unreachable`  | No route works now; they keep being retried. `error` is the first route's reason              |
 | `needs-update` | Reachable, on another protocol version ([below](#updates))                                    |
-| `unpaired`     | Reachable, but it no longer accepts the board's token. `POST /api/machines/:id/pair {code}` pairs again |
+| `unpaired`     | Reachable, but it no longer accepts the board's token. `POST /api/fleet/:id/pair {code}` pairs again |
 
 `routeStates` has each route's own state (`active`, `standby`, `connecting`, `failed` with its error and next try).
-`integrations.machines.request(id, path)` is how the rest of the server talks to a machine: over the route in use,
+`integrations.fleet.request(id, path)` is how the rest of the server talks to a machine: over the route in use,
 and only while it is `connected`.
 
 ### Status and logins
 
-While a machine is connected the board reads `GET /machine/status` on every check and keeps the answer:
+While a machine is connected the board reads `GET /fleet/status` on every check and keeps the answer:
 
 ```json
 {
@@ -480,7 +483,7 @@ While a machine is connected the board reads `GET /machine/status` on every chec
 }
 ```
 
-A runner needs its own logins; the board only reports what is missing. `integrations/machines/logins.ts` checks
+A runner needs its own logins; the board only reports what is missing. `integrations/fleet/logins.ts` checks
 them on the runner, with the service's `PATH`, at most once a minute:
 
 | Login    | How it is checked                                                                               |
@@ -518,7 +521,7 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   folder set up there yet), or `unknown` (being checked, which the card reads as "Checking"; didn't finish; or a checkout
   with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result; only the
   `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed. Other failures quote git's last line.
-- It never slows the status: `/machine/status` answers with the last result (`unknown` "Being checked." at first)
+- It never slows the status: `/fleet/status` answers with the last result (`unknown` "Being checked." at first)
   and starts a check in the background when one is due. A pass is checked again after 10 minutes, anything else after
   a minute, so a fix the user makes shows within a minute. gh's login is read only when a push fails, for the fix text.
 - Nothing is fixed: credentials on a machine are its user's. The `command` is what the card offers to copy (and what
@@ -550,16 +553,16 @@ in Settings → Agents → Providers that something would run on a machine: a ha
 hand-off's, and each agent automation on at the board or a project, resolved as `resolveOperationModel` would for a
 task on every tier and every custom model a label picks (the board reviewer too, while headless review is on). T3 Code
 counts for a T3 hand-off, or an automation whose runner is `t3` or `auto`. The board computes it
-(`integrations/machines/providersInUse.ts`), lists it in `GET /api/machines` (`providersInUse`) and sends it beside the
-settings as `configuredProviders` in `PUT /machine/settings`, since no setting holds it. A runner keeps it in memory;
+(`integrations/fleet/providersInUse.ts`), lists it in `GET /api/fleet` (`providersInUse`) and sends it beside the
+settings as `configuredProviders` in `PUT /fleet/settings`, since no setting holds it. A runner keeps it in memory;
 one that hasn't been sent it (an older board, or since a restart) checks every provider added and on. The card names
 the providers left out ("GitHub Copilot isn't checked: nothing that runs on engine uses it").
 
-**What the runner checks** (`integrations/machines/readiness.ts`) is what an ssh session there would find. It runs the
-one check script (`integrations/machines/checkScript.ts`) the way sshd runs a session's command: through the user's
+**What the runner checks** (`integrations/fleet/readiness.ts`) is what an ssh session there would find. It runs the
+one check script (`integrations/fleet/checkScript.ts`) the way sshd runs a session's command: through the user's
 own shell (`$SHELL -c "sh -lc '…'"`, the account's shell first), so the PATH that shell's startup files set (fish's
 config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a session (`HOME`, `USER`, a plain `PATH`,
-…). At most once a minute, and `/machine/status` waits at most 4 seconds for it, as for the
+…). At most once a minute, and `/fleet/status` waits at most 4 seconds for it, as for the
 logins. The script puts the folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`,
 `/opt/homebrew/bin`, `/usr/local/bin`) and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS
 (os-release's `ID` and `PRETTY_NAME`, or macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk,
@@ -591,7 +594,7 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   Homebrew installs, npm installs of the CLIs, Google's installer for agy, and `gh auth setup-git`. Anything else is refused on both sides with
   "run `…` yourself"; an id outside the list doesn't parse. A runner older than a fix (one on a release from before
   `install-antigravity`) refuses its id, and the card says to update that runner (`fixError`).
-- **`fix-command`** (`integrations/machines/fixOperations.ts`) runs that argv in the user's login shell started as the
+- **`fix-command`** (`integrations/fleet/fixOperations.ts`) runs that argv in the user's login shell started as the
   card's own check starts it: from only what sshd gives a session (`loginShellEnvironment`), never the runner
   service's environment, so a CLI that only the service's `PATH` finds (an nvm prefix) doesn't pass here and stay
   missing on the card. With the installers' folders on `PATH`, stdin closed and nothing that prompts
@@ -615,7 +618,7 @@ Some of those commands the board can have the machine run (**Fix**), and some an
     `sudo -n true`, for `sudo -n -l` (which lists without a password only when some entry is NOPASSWD, as in
     `NOPASSWD: /usr/bin/apt`), for `doas -n true`, and for membership of the docker, lxd or incus-admin groups, whose
     sockets are root; `asks` otherwise, or `none` with neither sudo nor doas there. It is sent as `sudo` in
-    `/machine/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
+    `/fleet/status` and shown as `Machine.fixes.sudo`, and believed for 30 minutes, since a `sudo -n` that wants a
     password is logged as a failed attempt. `fix-with-agent` asks again just before it starts and refuses
     `passwordless`, and an answer it couldn't get.
   - Not covered: polkit rules that let this user act as root without authenticating (run0, systemctl) are rare on a
@@ -624,30 +627,30 @@ Some of those commands the board can have the machine run (**Fix**), and some an
   agent only where Fix can't do the item (it needs sudo, the package manager isn't known, or that Fix failed), never
   on Windows, with the machine's Claude Code logged in and sudo known to ask for a password (or not be there).
   Otherwise `agentOff` says why. `gh auth setup-git` is offered only once gh itself is logged in. The board checks
-  the same before it sends anything (`integrations/machines/fixes.ts`).
+  the same before it sends anything (`integrations/fleet/fixes.ts`).
 - **The card** (`FixMenu.tsx`, `fixMenu.logic.ts`) gives each row with a fix id one split button: Fix where it is
   offered, else Fix with agent (first once that Fix has failed), else Copy command; its menu lists all three, each
   with what it does or why it is off. A running fix takes the button's place with Stop; how it ended shows under
   the row with its output until dismissed, and the row stays under Needs you until then, even once its check
   passes. A row with no fix id (a login in a browser, `ssh-copy-id`), or on a runner without `prerequisiteFixes`,
   keeps its command and Copy.
-- **On the board**, `POST /api/machines/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
-  `GET /api/machines/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
-  check passes); `DELETE /api/machines/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
+- **On the board**, `POST /api/fleet/:id/fixes {fix, mode: "command" | "agent"}` starts one and answers 202;
+  `GET /api/fleet/:id/fixes` lists them (`MachineFixProgress`: running, done or failed, the output, whether the
+  check passes); `DELETE /api/fleet/:id/fixes/:fix` cancels one still running (the job's processes are killed) or
   forgets one that ended. They are kept in memory, the last of each fix. A Fix that failed is remembered (with what it
   printed) until a Fix of that item works, or its result is dismissed, so the agent stays offered, and told it, after
   an agent's try fails too (`commandFailed` on each entry). A Fix whose command exits 0 while the check still fails
   (npm installing outside the login shell's `PATH`) counts as failed. When one ends the board reads the machine's
   status again, so the card's row shows the check's new answer at once.
 - **Versions.** A runner says `prerequisiteFixes`; `Machine.fixes` is null for one that doesn't, and nothing is
-  offered on it. In a sandbox, `PUT /api/demo/machines/:id/fixes` sets what the list shows.
+  offered on it. In a sandbox, `PUT /api/demo/fleet/:id/fixes` sets what the list shows.
 
-**The ssh check** is the board's (`checkSsh` in `integrations/machines/index.ts`): a BatchMode `ssh` on the route a
+**The ssh check** is the board's (`checkSsh` in `integrations/fleet/index.ts`): a BatchMode `ssh` on the route a
 session would use (`sshRouteOf`) that runs `echo checked`, with a 20-second timeout. `ok`; `failing` with
 `sshFailure`'s sentence and, for a login that asks for a password, `ssh-copy-id <target>` to run here, or for a host key
 never seen, `ssh <target>` once; `unknown` when ssh won't start here; `none` when the machine has no SSH route. It runs
 after a status read when the last check is over 5 minutes old (with background work on: never with the pollers off,
-as in tests and the sandbox, unless a test asks for it), and on demand: `POST /api/machines/:id/readiness` checks
+as in tests and the sandbox, unless a test asks for it), and on demand: `POST /api/fleet/:id/readiness` checks
 the ssh login and the status again (a check under 15 seconds old is reused), which the card calls when it opens and
 from Check now, and the hand-off menu when it opens on a held task. Kept in memory, as `Machine.ssh`.
 
@@ -669,17 +672,17 @@ off, and the launch's own check still runs. Where it shows:
 "Ready." or what it needs, with **See what's missing** and **Got it**. It shows for a day after the machine was added,
 until dismissed on that browser.
 
-In a sandbox, `PUT /api/demo/machines/:id/report` lays a report over what a machine said (logins, pushes, T3 Code,
+In a sandbox, `PUT /api/demo/fleet/:id/report` lays a report over what a machine said (logins, pushes, T3 Code,
 OS, readiness, the ssh check), so each state can be seen without a machine in it; `null` clears it.
 
 ### Updates
 
 The board decides the version; a runner never updates by itself. After each check, a board whose own version is
 newer than the machine's sends `POST /machine/update {"version": "<the board's>", "now": false}`, and the runner
-(`integrations/machines/selfUpdate.ts`):
+(`integrations/fleet/selfUpdate.ts`):
 
 1. waits while it has runs in flight, looking every 15 seconds (`waiting`). `"now": true`, from
-   `POST /api/machines/:id/update {"now": true}`, doesn't wait: the restart ends those runs;
+   `POST /api/fleet/:id/update {"now": true}`, doesn't wait: the restart ends those runs;
 2. downloads the tarball for its own platform and the checksums from that version's release, and checks the
    SHA-256 (`downloading`). The URL is built on the runner from the version; the request can't name one;
 3. unpacks it beside the running release and runs its launcher with `--version`, which must print the version
@@ -689,8 +692,8 @@ newer than the machine's sends `POST /machine/update {"version": "<the board's>"
    runner again, now through `current` on the new release.
 
 A failure anywhere before step 4 leaves the running version as it was and reports `failed` with the reason. The
-board doesn't ask again by itself after a failure; `POST /api/machines/:id/update` does. The answer to the request
-and `GET /machine/status` both carry where the update is (`MachineUpdateState`).
+board doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The answer to the request
+and `GET /fleet/status` both carry where the update is (`MachineUpdateState`).
 
 A runner a board hosts ([below](#a-board-that-is-also-a-runner)) is never asked: its descriptor says it updates with
 the app it is part of, the board's Version line says to update that app, and it answers 409 if asked anyway. On a
@@ -704,7 +707,7 @@ A machine **newer** than the board is left alone (`versionState: "newer"`): goin
 database the newer version has migrated. The board is the one to update. Every way in holds to it: the install
 script stops, before it downloads anything, when the runner already on the machine is newer than the version asked
 for (so a reinstall over SSH, or the script run by hand with an older `--version`, can't do it either); the board's
-`POST /api/machines/:id/update` answers 409 for a newer machine, and a runner answers 409 to a version older than
+`POST /api/fleet/:id/update` answers 409 for a newer machine, and a runner answers 409 to a version older than
 its own.
 
 **Insiders.** The runners follow the board, pre-releases included: a board on `1.5.0-rc.1`
@@ -733,7 +736,7 @@ variable). Then:
 
 A board refuses to start with it.
 
-To reach a runner over `https`, put a reverse proxy in front of it that forwards **only paths under `/machine/`**.
+To reach a runner over `https`, put a reverse proxy in front of it that forwards **only paths under `/fleet/` and `/machine/`**.
 Everything a proxy on the machine forwards arrives from loopback, so anything else it passed on would be the
 runner's local API, open to whoever reaches the proxy. The guard refuses such requests when they carry a
 forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`), which most proxies add, but a
@@ -749,25 +752,25 @@ task's summary carries `hold: {machineId, machineName, since, waiting}`, which t
 
 ```text
  board                                          runner
- POST /api/tasks/:id/hold ──POST /machine/tasks──► working copy (the task's own rows, the board's ids)
+ POST /api/tasks/:id/hold ──POST /fleet/tasks──► working copy (the task's own rows, the board's ids)
                                                         │ an agent's tool call, or an edit the board sent
                                                         ▼
- services/holds.apply ◄──GET /machine/changes── change_log: one entry per write, in order
+ services/holds.apply ◄──GET /fleet/changes── change_log: one entry per write, in order
         │ one write, events published                   ▲
         ▼                                               │
- browsers (SSE)          edit on the board ──POST /machine/edits──┘
+ browsers (SSE)          edit on the board ──POST /fleet/edits──┘
 ```
 
-A hand-over (`integrations/machines/sync.ts` `handOver`) sends the task's identity (id, number, kind, who made
-it), its state, its last 50 activity entries (so an agent on the machine reads the same handover notes), its
+A hand-over (`integrations/fleet/sync.ts` `handOver`) sends the task's identity (id, number, kind, who made
+it), its state, its last 50 Logbook entries (so an agent on the machine reads the same handover notes), its
 project, and the tasks it points at. The runner stores it in its ordinary tables under the board's ids
 (`services/workingCopies.ts` `accept`), so every service and tool works on it as on a board; `working_copies`
 says which task rows are held. The board records the hold only after the runner has answered, and refuses when the
 task is no longer as it was sent (its whole state is compared: a link added meanwhile doesn't stamp the task). An epic, a manual task and an archived task can't be handed over.
 
 **What the copy carries**, and so what the machine orders: title, description, plan context, status, resolution,
-the flags (Autopilot, auto-merge, auto-review, reviewer model, priority, manual), the task's PR reviewers
-(`prReviewers`, [Review PRs](autopilot.md#several-reviewers); added to `CopiedTaskFields` without raising
+the flags (Sail, auto-merge, auto-review, reviewer model, priority, manual), the task's PR reviewers
+(`prReviewers`, [Review PRs](sail.md#several-reviewers); added to `CopiedTaskFields` without raising
 `CHANGE_LOG_FORMAT`, so it is optional and an entry without it leaves the task's as it is), due date, an agent's
 request for attention, the suggested model, labels, the plan, its review rounds with their findings, links (without what a
 poller read of them: each side polls for itself, except a session that ran on the machine, whose status is the
@@ -792,14 +795,14 @@ more is dropped.
 
 On a runner, every write that touches a held task appends one entry to `change_log` before it commits
 (`core.beforeCommit`, `services/workingCopies.ts` `logChanges`), so a change and its entry are one transaction. An
-entry is **the task's whole state after the change**, plus the activity entries the change wrote:
+entry is **the task's whole state after the change**, plus the Logbook entries the change wrote:
 
 | Kind       | When                                           | Carries                                                    |
 | ---------- | ---------------------------------------------- | ---------------------------------------------------------- |
-| `state`    | A held task changed                            | The state, the new activity, and what its sessions and runs there have used |
+| `state`    | A held task changed                            | The state, the new Logbook entries, and what its sessions and runs there have used |
 | `created`  | A task was made on the runner                  | Its identity, project and references too; it is held at once |
 | `released` | The board took the task back                   | The last state; the runner drops its copy with this entry. For a [hand-back](#handing-a-finished-task-back), also `handBack {reason, kept}` (optional, no new format) |
-| `run`      | A run of the machine's own Autopilot was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
+| `run`      | A run of the machine's own Sail was written (format 2) | The run as it stands, under the board's id for its project; `taskId` is "" for a run with no task |
 | `notice`   | A notification was raised on the runner (format 2) | Its kind, task, title, body and dedupe key          |
 
 A write that changed nothing logs nothing (the state last logged is kept beside the copy). Entry ids are the
@@ -808,7 +811,8 @@ runner whose database was replaced, whose ids start again.
 
 ### The log's format
 
-Every entry carries the format it was written in (`CHANGE_LOG_FORMAT`, `packages/contracts/src/workingCopies.ts`).
+Every entry carries the format it was written in (`CHANGE_LOG_FORMAT`, `packages/contracts/src/workingCopies.ts`; format 3 is
+the one with the Sail and Logbook names).
 A runner can hold days of entries while the board updates itself, so **a board reads every format ever written**:
 
 - Raising `CHANGE_LOG_FORMAT` needs a function in `CHANGE_LOG_UPGRADERS` that turns the format before into the new
@@ -822,8 +826,8 @@ A runner can hold days of entries while the board updates itself, so **a board r
 
 ### Replay
 
-The board reads each machine's log with `GET /machine/changes?after=<last id applied>&wait=<ms>`
-(`integrations/machines/sync.ts`). The runner holds the request open up to `wait` (8 seconds) while it has nothing
+The board reads each machine's log with `GET /fleet/changes?after=<last id applied>&wait=<ms>`
+(`integrations/fleet/sync.ts`). The runner holds the request open up to `wait` (8 seconds) while it has nothing
 to say, and answers the moment the log grows, so a change is on the board within that request. The same read is
 the catch-up: after the board was off, or the link was down, it asks from where it stopped and gets everything
 since, 200 entries at a time. The loop runs for every connected machine whether or not the pollers do.
@@ -831,11 +835,11 @@ since, 200 entries at a time. The loop runs for every connected machine whether 
 `services/holds.ts` `apply` takes one answer in one write:
 
 - Entries are applied in id order. Each writes the state over the board's rows (`services/taskState.ts`), appends
-  the activity as it was logged there (its time and actor), moves the card to the end of its new lane when the
+  the Logbook entries as they were logged there (their time and actor), moves the card to the end of its new lane when the
   status changed, re-derives the task's epic, and marks the task changed, so browsers get the same `task.upserted`
   a local change sends ([live sync](live-sync.md)). The board doesn't re-run the rules: the runner ran the same
   code when it made the change.
-- **An entry is applied once.** The position (`machine_sync.applied_log_id`) is written in the same transaction
+- **An entry is applied once.** The position (`fleet_sync.applied_log_id`) is written in the same transaction
   as the entries, and an entry at or before it is skipped. So an answer that arrives twice, or a read repeated
   after the connection dropped halfway, changes nothing. A state is also the same whichever way it is written, so
   an entry applied twice would leave the task as it was.
@@ -861,9 +865,9 @@ that copy is current: the quiet-task, waiting-thread and unblocked [reminders](n
 automation that looks over a whole project (`judgesHeldTasks`, set on Orchestrate), whose project candidate is
 skipped unrecorded while any of its tasks waits.
 
-`integrations/machines/freshness.ts` keeps, per machine, how the latest round of `pump` ended and when it began:
+`integrations/fleet/freshness.ts` keeps, per machine, how the latest round of `pump` ended and when it began:
 log read through, more to read, or the machine not reached. It also keeps when the board last woke: boot, or a
-gap of more than two ticks between the Autopilot engine's passes. A machine's held tasks are judged again once the
+gap of more than two ticks between the Sail engine's passes. A machine's held tasks are judged again once the
 latest round that began since the wake read its log through, or once every round has failed for two minutes
 (`OFFLINE_AFTER_MS`) since the wake, or since the last round that reached the machine. An offline machine leaves
 nothing newer to wait for, so its tasks are judged on the last-known state. The two minutes are there because
@@ -872,8 +876,8 @@ the first rounds fail for a machine that answers moments later with its night's 
 wake doesn't count: it may have read the log before the machine's night's work. An entry the board can't read
 counts as read through, because replay stays stuck there until a fix. The wait is usually one poll, a few
 seconds, and the task is judged on the next pass after it. An automation over a single task is usually the
-machine's own Autopilot's to run ([below](#autopilot-on-the-machine)); where the board runs it instead (a runner
-from before Autopilot ran there), its candidate for a held task waits the same way, unrecorded.
+machine's own Sail's to run ([below](#sail-on-the-machine)); where the board runs it instead (a runner
+from before Sail ran there), its candidate for a held task waits the same way, unrecorded.
 
 ### Edits from the board
 
@@ -883,16 +887,16 @@ wrapper, in one write:
 
 1. applies the edit on the board, so the card shows it at once;
 2. queues it in `held_edits`: the method's name, its arguments, the ids it gave what it made (a step, a link), and
-   the activity entries it wrote.
+   the Logbook entries it wrote.
 
 `hold.waiting` counts the queued edits the machine hasn't answered, and the panel's chip reads `On devbox · 2 waiting`.
-`hold.waitingSteps` (the steps an `updateStep` or `moveStep` edit names) and `hold.waitingEvents` (the activity those
+`hold.waitingSteps` (the steps an `updateStep` or `moveStep` edit names) and `hold.waitingEvents` (the Logbook entries those
 edits wrote here) let the panel mark them: a clock beside the step, and "waiting for devbox" in place of the
 entry's age.
-The edits are sent in order (`POST /machine/edits`), straight away while the machine is connected, and before the
+The edits are sent in order (`POST /fleet/edits`), straight away while the machine is connected, and before the
 next read of its log otherwise. The runner runs the same method with the same arguments, handing out the same ids
 (`core.withIds`), so an edit made later on the board can point at a step an earlier one added. Its outcome is a
-log entry like any other, and when the board applies it the queued edit goes, with the activity the board wrote
+log entry like any other, and when the board applies it the queued edit goes, with the Logbook entries the board wrote
 for it: the machine's entries are the ones kept.
 
 The machine's order wins. What an agent did while the link was down is already in its log, so the board's edits
@@ -907,7 +911,7 @@ What is the board's alone isn't sent: a card's place in its lane, and its epic.
 The methods passed on are the ones that change a task, its plan, its links, a request for attention and its review
 rounds (`reviews.openRound`, `submit`, `resolveFinding`): Run review or a finding resolved on the board happens on
 the machine, under the ids the board gave. So is a session Orchestrate asks for (`taskSessions.request`) when the
-machine runs Autopilot, with the time it was asked ([Task sessions](autopilot.md#task-sessions)): the machine's own
+machine runs Sail, with the time it was asked ([Task sessions](sail.md#task-sessions)): the machine's own
 Task sessions starts it. A machine that answered without the `taskSessions` capability is refused it up front; one not
 heard from yet gets it queued, and refuses it on reconnect if its version can't read it.
 
@@ -939,8 +943,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
   along, as at a start. A failure keeps the choice and says "This board still holds #N: <why>. Choose engine again to
   hand it over."; `choose` hands over even when the choice is unchanged, so picking again is the retry. The hand-off
   window's strip leaves the flag out and only saves, as does a change of a project's Runs on. A pick is refused, saving
-  nothing, while a launch or another pick is handing the task over. `machineSync.handOver` itself refuses a second
-  hand-over of a task on its way, and the board's Autopilot leaves such a task alone (`handingOver`, read by
+  nothing, while a launch or another pick is handing the task over. `fleetSync.handOver` itself refuses a second
+  hand-over of a task on its way, and the board's Sail leaves such a task alone (`handingOver`, read by
   `boardPlacement`): the one that lost would have the machine give up the copy the board holds.
 - **Moving a started task for a session that writes code** (#234, ADR 0020). In a hand-off window for a session that
   writes code (`sessionWritesCode`: work, a PR fix; a custom hand-off by `customHandoffWritesCode`) on a task
@@ -952,11 +956,11 @@ machine), then this machine. A machine the board no longer has counts as no choi
   routes). While it moves the task the chip reads "Engine → Devbox", and the line under the strip (`moveStatus`) is
   grey while the board checks (`GET /api/tasks/:id/move?to=&kind=`, `launchOn.moveCheck`), the move warning once it
   can go, or the refusal; send is off meanwhile (`moveBlocker`). The check refuses, in this order: the new machine
-  can't take the task (the same checks as a Backlog hand-over); an Autopilot run queued or running for it; an agent at
+  can't take the task (the same checks as a Backlog hand-over); a Sail run queued or running for it; an agent at
   work on it where the code is (`agentAtWorkOn(task, now, at)`); the machine with the code can't be reached (the line
   offers "Take back without Engine…", the panel's forced pull-back with its words); a runner without the `codeState`
   capability; commits on the task's branches that origin doesn't have, or uncommitted changes in its worktrees
-  (`integrations/codeState.ts` `taskCodeState`: a runner answers `GET /machine/tasks/:id/code` from its runs' and
+  (`integrations/codeState.ts` `taskCodeState`: a runner answers `GET /fleet/tasks/:id/code` from its runs' and
   sessions' worktrees, the board reads its own checkout). The launch checks again (`launchOn.around` →
   `moveThenLaunch`), then pulls the task back when a machine holds it (`sync.pullBack`, which fetches here), hands it
   to the new machine alone (not what it blocks), and starts the session; a launch that fails there takes the task
@@ -968,41 +972,41 @@ machine), then this machine. A machine the board no longer has counts as no choi
   or thread of a started task, not yet finished, linked on a machine it has since left (`leftBehind`) isn't its agent any
   more, the panel marks a board-local one "This machine", and Open in terminal refuses it with why
   (`agentSessions.resume`, `movedAway`); a finished task's sessions open where they ran, to ask about the work.
-- **Handing over at start.** The board's runner is wrapped (`integrations/machines/startOn.ts` `handOverFirst`,
+- **Handing over at start.** The board's runner is wrapped (`integrations/fleet/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
-  `autopilot`. One engine starts the task:
-  - **A machine that runs Autopilot** (`machines.can(id, "autopilot") !== false`) starts it itself. In the step that
+  `sail`. One engine starts the task:
+  - **A machine that runs Sail** (`machines.can(id, "sail") !== false`) starts it itself. In the step that
     records the hold (`handOver`'s `onHeld`), the board's run gives up its `start:<task>:<statusChangedAt>` key for
-    `handover:<task>:<runId>` (`autopilot.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the
+    `handover:<task>:<runId>` (`sail.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the
     only one with that key and nothing retires either. Until then the key keeps the board from starting the task again
     while the hand-over goes on. The board's run then ends **skipped** with no job (`HandedOverError`): "Handed #N to
-    devbox; its Autopilot starts it there", plus when it won't be at once (the machine's quiet hours, a full
+    devbox; its Sail starts it there", plus when it won't be at once (the machine's quiet hours, a full
     concurrency slot, counting its agents still at work in T3 threads, a daily cap: `machineAgentHold`). It has no Retry (`canRetryRun`) and counts as no agent run
     (`startedSince`). Such candidates are `startsNoAgent` (`Placement.handsOver`), so the board's quiet hours and caps
     don't hold them back: the machine's apply there. Once held, the task takes none of the board's Start planned room
     either, even before the machine's run reaches the board (`CheckContext.ownsTask`).
-  - **A machine that doesn't** (a runner from before Autopilot ran there) gets the run as a job like every run of a
+  - **A machine that doesn't** (a runner from before Sail ran there) gets the run as a job like every run of a
     held task, and the run keeps its `start:` key, so the board doesn't start the task again.
 
   A hand-over that fails (the machine can't be reached, the project isn't set up there) fails the run with that reason,
   under its `start:` key; nothing starts here instead. After a pull-back before the machine started it, the board
-  starts the task itself. A hand-over by hand (`holds.prepare`) is refused while a board Autopilot run on the task is
+  starts the task itself. A hand-over by hand (`holds.prepare`) is refused while a board Sail run on the task is
   queued or running, except the start doing it (`forRun`): that run's key would no longer keep the machine's engine
   off the same work. A held, flagged Planned task the machine hasn't started for 15 minutes of reads that each
-  caught up with its log (`integrations/machines/stuckStarts.ts`, after every read) gets an attention request as
-  `autopilot`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
-  finishing, a flag turned On), and Pause all and the machine's quiet hours and caps start it again. A Planned task
+  caught up with its log (`integrations/fleet/stuckStarts.ts`, after every read) gets an attention request as
+  `sail`, once per hold and entry into Planned. The wait counts from when the task could first start (a blocker
+  finishing, a flag turned On), and Pause Sail and the machine's quiet hours and caps start it again. A Planned task
   goes to a machine with Start planned or a pick in the panel (above), not at launch: a thread or session from the
   hand-off window on one the board still holds runs on this machine, so the window refuses one that would start its work, and lets planning it run here. Once a machine holds the task, its
   threads and sessions start there ([interactive work](#interactive-work)).
 - **Handing over at launch** ([ADR 0020](../decisions/0020-code-location-and-session-location.md)). A thread or session
   started from the hand-off window, or a custom hand-off, on a **Backlog** task no machine holds that resolves to a
-  machine hands the task there first (`integrations/machines/launchOn.ts`, around `startT3Thread`, `startSession` and
+  machine hands the task there first (`integrations/fleet/launchOn.ts`, around `startT3Thread`, `startSession` and
   the custom hand-off launcher; not `start_task_thread`, which an agent calls). Before it hands over, `check` refuses
   with why: the machine isn't connected; the project's folder there is `not-set-up` or `missing` (as the machine last
   reported; not known yet is left to the hand-over); for a CLI session, a runner without `sessions` or no SSH route; for
   a T3 thread, a runner without `launchHandOver` or a T3 Code that can't start threads (`machineT3Unavailable`). Then
-  `machineSync.handOver` (as the user, `alone`: a flagged task's dependents follow only once the launch has started,
+  `fleetSync.handOver` (as the user, `alone`: a flagged task's dependents follow only once the launch has started,
   `handOverDependents`), and the launch goes through the held routes. One launch at a time hands a task over; a second
   meanwhile is refused. A CLI session's input (its mode, images, workspace) is checked before the hand-over
   (`sessionLaunch.checkOnMachine`), so a launch refused anyway hands nothing over. A launch that fails after that takes
@@ -1011,9 +1015,9 @@ machine), then this machine. A machine the board no longer has counts as no choi
   such a task are the machine's as for a held one (`sessionMachine`): its CLIs with why one can't open there, and its T3
   Code entry. The dialog's options for such a
   task are the machine's: the CLI session's as for a held task, and the T3 thread's from the machine's T3 Code by the
-  board's project id (`POST /machine/t3 {op: "projectOptions"}`, which the runner answers for a project it has with a
+  board's project id (`POST /fleet/t3 {op: "projectOptions"}`, which the runner answers for a project it has with a
   folder). The task stays held in Backlog or Planned; a planning session there plans it on the machine, and its
-  Autopilot starts it.
+  Sail starts it.
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
   devbox", dashed while this board still holds the task; a menu of the project's default and this machine, then the machines under **Ready** with the project's
   folder there, **Needs setting up** ("Not set up · Set up…") and **Can't be reached**) and, once held, is the hold
@@ -1036,19 +1040,19 @@ machine), then this machine. A machine the board no longer has counts as no choi
   app shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with
   a toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
-  now (`POST /api/machines/:id/check`). It is not an attention flag: the agent there carries on.
+  now (`POST /api/fleet/:id/check`). It is not an attention flag: the agent there carries on.
 - **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one (for a Backlog task, that
   a session the user starts on it from the board hands it there first; that the board holds it until then, so devbox
   can't change it, and that the user can hand it over from the panel), `Held by: devbox (…)` once it has (and that it
   comes back by itself once finished, or when the user pulls it back), and `Ran on: devbox` once it is back; only the
   user changes where a task runs.
 
-A task-less scheduled automation's own machine pin is #184's, with Autopilot on the machine: a job today needs a held
+A task-less scheduled automation's own machine pin is #184's, with Sail on the machine: a job today needs a held
 task.
 
 ### Pulling a task back
 
-`POST /api/tasks/:id/pull-back {force?}` (`machineSync.pullBack`) is the user's way to bring a started task here. It is
+`POST /api/tasks/:id/pull-back {force?}` (`fleetSync.pullBack`) is the user's way to bring a started task here. It is
 refused (CONFLICT, naming the automation) while a run for the task is queued or going, so there is no agent on the
 machine to stop; runs push their own branch. Otherwise it takes the task back as below (with `force` for a machine that
 can't be reached, which the panel offers only then), sets the task to `here`, and fetches `origin` in the board's
@@ -1057,7 +1061,7 @@ checkout so the branch the machine pushed is here. A fetch that fails is logged,
 ### Handing a finished task back
 
 A finished task the machine holds comes back by itself, so it doesn't sit held for ever after its PR merged
-(`machineSync.handBackFinished`). Nothing about it shows but one activity line; there is no prompt, toast or confirm.
+(`fleetSync.handBackFinished`). Nothing about it shows but one Logbook line; there is no prompt, toast or confirm.
 
 - **When.** After each read of the machine's log that left nothing more to read, the read loop runs a pass for that
   machine: outside `pump` (a release reads the log itself, so a pass inside it would re-enter), not awaited, and one
@@ -1071,9 +1075,9 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
   includes a session on the machine, whose status travels), no board run queued or going, and no run
   [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected, since the
   correction may change the task.
-- **How.** The release as [below](#taking-a-task-back), with `DELETE /machine/tasks/:id?ifIdle=1&handBack=<reason>`
-  (and `mergedHeads=<sha,…>`, the head commits of the task's merged PRs as the board polled them). The runner (`integrations/machines/runnerRelease.ts`)
-  refuses (CONFLICT) while a job for the task is going there (`jobs.runningFor`), an Autopilot run of its own or the
+- **How.** The release as [below](#taking-a-task-back), with `DELETE /fleet/tasks/:id?ifIdle=1&handBack=<reason>`
+  (and `mergedHeads=<sha,…>`, the head commits of the task's merged PRs as the board polled them). The runner (`integrations/fleet/runnerRelease.ts`)
+  refuses (CONFLICT) while a job for the task is going there (`jobs.runningFor`), a Sail run of its own or the
   board's is queued or going, or an agent is at work on it, and also while its own copy isn't finished: the board's
   copy may be behind (reopened there). A refusal is no failure: the task stays held and the board asks again after
   `HAND_BACK_RETRY_MS` (2 minutes). Other failures are logged. Once the hold has ended the board fetches `origin`, as
@@ -1081,7 +1085,7 @@ A finished task the machine holds comes back by itself, so it doesn't sit held f
 - **Cleaning up on the machine.** Before it releases, the runner reads the task's worktrees while it still has the
   task's rows (a release may drop them): its runs' `worktreePath` and the folders of its agent sessions whose process
   is gone (an open session, idle at its prompt, keeps its folder, and so does one whose status hasn't been read yet), only those inside its worktrees folder, never a
-  project's checkout. Each goes through `removeWorktree` with the Autopilot and session branch prefixes: one with
+  project's checkout. Each goes through `removeWorktree` with the Sail and session branch prefixes: one with
   uncommitted changes is kept (`dirty`), and one whose branch has commits on no branch of `origin` too (`unpushed`),
   so a Won't do task's unpushed work is never lost, unless its tip is one of `mergedHeads` or behind one: a squash
   merge that deleted the PR's branch leaves its commits on no branch of `origin`, but they are in what merged, so
@@ -1138,7 +1142,7 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
 A project's archive or delete waits the same way, for every task of it a machine holds; `waitForHeldTasks` wraps
 `projects.update` (`archived: true`) and `projects.delete` too. It records one intent per held task in one group
 (`archive_project` or `delete_project`, the task itself as the target and the project in `args.projectId`, so
-`held_intents` needed no migration), logs `intent_waiting` on each held task (a project has no activity of its own),
+`held_intents` needed no migration), logs `intent_waiting` on each held task (a project has no Logbook of its own),
 and returns at once: `DELETE /api/projects/:id` answers **202** with the project instead of 204. The last held task
 back carries it out through the ordinary `projects.update` / `projects.delete`, so tasks made in the project meanwhile
 go with it, and a project already gone or archived leaves nothing to do. Each pass does every released task's own
@@ -1187,7 +1191,7 @@ to take it back from.
 Each of the board's projects has one folder on each machine, which the user chooses there
 ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. The runner
 records it with its copy of the project (`copied_projects.checkout`, as resolved when chosen) and that record is the
-truth; the board keeps what the runner last reported in memory, from `checkouts` in `/machine/status`, beside
+truth; the board keeps what the runner last reported in memory, from `checkouts` in `/fleet/status`, beside
 `pushes`, so it is in no backup.
 
 | State        | Means                                                                                        |
@@ -1197,19 +1201,19 @@ truth; the board keeps what the runner last reported in memory, from `checkouts`
 | `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019             |
 | `unknown`    | The board's only: not heard from the machine since it started, or a runner without `checkouts` |
 
-**Setting one up** (`integrations/machines/projects.ts` on the board, `projectFolders.ts` on the runner):
+**Setting one up** (`integrations/fleet/projects.ts` on the board, `projectFolders.ts` on the runner):
 
-- `GET /machine/projects?remote=host/owner/repo` answers the runner's checkouts and, with `remote`, the clones of
+- `GET /fleet/projects?remote=host/owner/repo` answers the runner's checkouts and, with `remote`, the clones of
   it under the home folder of the user it runs as: a breadth-first walk at most four folders deep, 4,000 folders and
   two seconds, eight answers, that skips hidden folders, symlinks and `node_modules`-like ones, reads `origin` from
   `.git/config` without running git, and doesn't descend into a repository.
-- `PUT /machine/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
+- `PUT /fleet/projects/:id {project, path, dryRun}` checks the folder and, unless `dryRun`, records it. The folder
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
   inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
   `host/owner/repo`. Each refusal is a sentence the dialog shows as it is.
 - A project the runner hasn't got is made there (`adoptProject`). One it has is moved (`projects.update` of its
-  `workspaceRoot`), never made twice, and only while the runner holds no task of it and runs no Autopilot run for it.
+  `workspaceRoot`), never made twice, and only while the runner holds no task of it and runs no Sail run for it.
 - A clone is the task-less operation `project.clone` ([jobs without a task](#jobs-without-a-task)): into a folder
   that doesn't exist or is empty, outside the runner's own, from a URL that names the same repository over https,
   ssh or git (nothing git would read as an option or a command), with prompts off. git's progress lines reach the
@@ -1219,8 +1223,8 @@ truth; the board keeps what the runner last reported in memory, from `checkouts`
 - The board sends what it calls the machine (`machineName`) with a hand-over and a set-up, so the runner's sentences
   name it as the user does.
 
-**Handing a task over** (`POST /machine/tasks`) needs it: a runner refuses a project with a repository and no folder
-("App isn't set up on engine: choose its folder there under Settings › Machines › engine › Projects") or one whose
+**Handing a task over** (`POST /fleet/tasks`) needs it: a runner refuses a project with a repository and no folder
+("App isn't set up on engine: choose its folder there under Settings › Fleet › engine › Projects") or one whose
 folder is gone, and nothing is handed over. A project with no repository needs no folder. A task the runner already
 holds keeps the folder it had; only a new hand-over needs one. A scheduled automation pinned to the machine waits
 for its project to be set up there.
@@ -1230,7 +1234,7 @@ it ("runs a version that clones projects by itself; update it first"), sending n
 blocked; a runner refuses a hand-over without `checkouts: true` from an older board ("update the board").
 
 **A board's own runner** ([below](#a-board-that-is-also-a-runner)) is unchanged: it doesn't say `checkouts`, refuses
-`/machine/projects`, and still clones a project the first time into `<data dir>/repos/<host-owner-repo>`
+`/fleet/projects`, and still clones a project the first time into `<data dir>/repos/<host-owner-repo>`
 (`checkouts.ts`): its routing tells its agents apart by its data dir.
 
 A task made on the runner names its project the same way (the board's id, else its repository), which is how the
@@ -1309,13 +1313,13 @@ expectation reads at once; a changed program reads "Not checked yet" until it ru
 version and the regular expression are looked for in stdout first, then in the end of what it printed, stderr
 included, since some tools report there (`java -version`).
 
-**The schedule** (`integrations/machines/projectChecks.ts`) looks every minute, with background work on, for a
+**The schedule** (`integrations/fleet/projectChecks.ts`) looks every minute, with background work on, for a
 project with accepted checks and a machine where its folder is `ready`, connected and not a board's own runner, last
 tried over 10 minutes ago. `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just
-set and the card's Check now (`POST /api/machines/:id/project-checks`, every project on that machine). Asked again
+set and the card's Check now (`POST /api/fleet/:id/project-checks`, every project on that machine). Asked again
 while a run is going there, the board runs once more when it ends, with the checklist as it is then: the run going
 was sent what was accepted when it started. Results are kept in memory on the board, like the checkouts, and each run
-publishes `machines.changed`. A
+publishes `fleet.changed`. A
 runner from before #228 refuses the operation ("doesn't know the operation \"project.checks\"; update it"), which
 shows as the machine's `error` for the project.
 
@@ -1334,7 +1338,7 @@ Nothing proposes checks again by itself.
 | `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                     |
 | `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                             |
 
-`GET /api/machines/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
+`GET /api/fleet/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
 **Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
@@ -1346,21 +1350,21 @@ fix to run in the project's folder there. There is no tile per project: the list
 
 ### Work on the machine
 
-A task a machine holds is worked on there, with the code a board runs locally. A machine that runs Autopilot itself
-(the `autopilot` capability) decides its own runs ([below](#autopilot-on-the-machine)); for a runner from before
+A task a machine holds is worked on there, with the code a board runs locally. A machine that runs Sail itself
+(the `sail` capability) decides its own runs ([below](#sail-on-the-machine)); for a runner from before
 that, and for what the board starts by hand, the board decides and sends the work as a job:
 
 ```text
  board                                                    runner
  engine: a run for a held task
-   └─ remoteWork.runner ──POST /machine/jobs {run}──► jobs: started in the background
-        │ ◄──GET /machine/jobs/:id?after&wait── updates (session, worktree, model), then the result
+   └─ remoteWork.runner ──POST /fleet/jobs {run}──► jobs: started in the background
+        │ ◄──GET /fleet/jobs/:id?after&wait── updates (session, worktree, model), then the result
         ▼
-   the board's run row                                createAutopilotRunner: worktree, push guard, run tokens, CLI
+   the board's run row                                createSailRunner: worktree, push guard, run tokens, CLI
 ```
 
-**Jobs.** `POST /machine/jobs` takes `{id, kind, taskId, params}` and answers at once; the work goes on in the
-background (`integrations/machines/jobs.ts`). The board reads `GET /machine/jobs/:id?after=<seq>&wait=<ms>`, held
+**Jobs.** `POST /fleet/jobs` takes `{id, kind, taskId, params}` and answers at once; the work goes on in the
+background (`integrations/fleet/jobs.ts`). The board reads `GET /fleet/jobs/:id?after=<seq>&wait=<ms>`, held
 open up to 8 seconds while nothing is new, until the job is `done` or `failed`, then deletes it. The same id sent
 twice starts one job. Jobs are in memory, and a run's outcome is also in the runner's record of the run (below):
 
@@ -1369,7 +1373,7 @@ twice starts one job. Jobs are in memory, and a run's outcome is also in the run
   [without a task](#jobs-without-a-task) can.
 - A machine the board can't reach is asked again (2 seconds, doubling to 30) until it has been silent for 15
   minutes (5 for a command or a script), counted from its last answer and not from when the job began: a link that
-  drops late in a long run costs nothing. The silence is the board's own awake time (`integrations/machines/silence.ts`):
+  drops late in a long run costs nothing. The silence is the board's own awake time (`integrations/fleet/silence.ts`):
   the waits between tries plus what each failed request took, at most its timeout. A board that slept for hours
   mid-job (an idle suspend) hasn't heard hours of silence, and its first failed read after waking costs seconds. The
   first failure after an answer has the link try its routes at once (`machines.check`), since after a suspend an ssh
@@ -1408,15 +1412,15 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
  board                                                      runner
  remoteWork.taskless(machine, target, spec, args)
    ├─ checks: tasklessJobs, the scope, args against spec
-   └──POST /machine/jobs {kind: "operation", target, operation, args, timeoutMs}──►
+   └──POST /fleet/jobs {kind: "operation", target, operation, args, timeoutMs}──►
                                                          runnerWork: the operation is registered here, the scope
                                                          is one it runs in, args parse, the folder exists
-        ◄──GET /machine/jobs/:id── updates, then the result   operation.run({args, cwd, exec, signal, update})
-   (signal aborts) ──DELETE /machine/jobs/:id──►          cancelled: its process tree is killed
+        ◄──GET /fleet/jobs/:id── updates, then the result   operation.run({args, cwd, exec, signal, update})
+   (signal aborts) ──DELETE /fleet/jobs/:id──►          cancelled: its process tree is killed
 ```
 
 - **Operations, never commands.** The board names an operation by its id with its arguments; the runner runs only
-  the ones in `MACHINE_OPERATIONS` (`integrations/machines/operations.ts`), so a board (or whoever holds its token)
+  the ones in `MACHINE_OPERATIONS` (`integrations/fleet/operations.ts`), so a board (or whoever holds its token)
   can't run a command line there. Each operation's spec (`defineMachineOperation` in contracts: its id, the scopes
   it runs in, a zod schema of its arguments, its longest run) is shared: the board checks the arguments before
   sending, the runner again before running. A feature that needs one adds its spec and what it does.
@@ -1444,14 +1448,14 @@ project's checks (#228). It goes as a job too, of the kind `operation`, behind t
 
 `recover()` leaves a run that was going on a machine (its task held there, `running`, not a nudge into the board's
 own T3) running, with the detail "Re-attaching to <machine> after a board restart", and the server hands those to
-`Integrations.reattach` (`integrations/machines/reattach.ts`) once it is up. A queued run was never sent, and fails
-and is flagged as before. Each run's job is read again by the run's id with `GET /machine/jobs/:id?after=0`, never a
+`Integrations.reattach` (`integrations/fleet/reattach.ts`) once it is up. A queued run was never sent, and fails
+and is flagged as before. Each run's job is read again by the run's id with `GET /fleet/jobs/:id?after=0`, never a
 `POST`: a POST of an id the machine forgot would start a second agent. Everything the job recorded is applied again
 from the start, and a machine that can't be reached is asked again as above: its silence counts from nothing, and the
 tries while its link makes its first try of its routes after `recover()` count only towards the longer bound.
 
 A job that is gone from the runner's memory (the runner restarted or updated since, or the 6 hours a finished job is
-kept are out) is answered from the runner's record of the run (`autopilot.adopted`, the row `runnerWork` keeps under
+kept are out) is answered from the runner's record of the run (`sail.adopted`, the row `runnerWork` keeps under
 the board's id):
 
 | On the runner                                    | It answers                                   | The board's run                                       |
@@ -1462,7 +1466,7 @@ the board's id):
 | No record                                        | `unknown` with `started: false`              | Nothing ran: retired as a hand retry, no flag         |
 | (an older runner) nothing                        | a plain `unknown`                            | Failed and flagged: it may have run                   |
 
-A run that never started is retired (`autopilot.retireUnstarted`, key `retried:<id>:<key>`), so the engine starts the
+A run that never started is retired (`sail.retireUnstarted`, key `retried:<id>:<key>`), so the engine starts the
 work again; unless a restart already cut the same work short, when it is flagged, as `recover` does. A machine that
 stays unreachable past the grace period fails the run and flags it, and the run is read again once the machine is
 reached ([below](#a-machine-that-couldnt-be-reached)).
@@ -1470,7 +1474,7 @@ reached ([below](#a-machine-that-couldnt-be-reached)).
 Once a job's end is read (`done` or `failed`) the board reads that machine's log until it has no more, tried again for
 up to 15 minutes of awake time, and only then judges the run: the agent's move out of Planned reaches the board through the log, and
 a job that ended while the board was off would otherwise be judged against the board's stale copy of the task. Then
-the run ends through `autopilot.finish` and the engine's `runEnded` listener, and the job is deleted on the machine.
+the run ends through `sail.finish` and the engine's `runEnded` listener, and the job is deleted on the machine.
 
 The automation's `act`, which would have judged the answer, is gone after a restart, so each automation says how a
 re-attached run that ended well ends (`afterRestart` on `Automation`):
@@ -1482,18 +1486,18 @@ re-attached run that ended well ends (`afterRestart` on `Automation`):
 | `flag` (default)| Everything else                                    | Failed and flagged: "It finished on <machine>, but what it answered wasn't acted on" |
 
 A job that failed fails the run and flags it, whatever the automation. In practice only Start planned lands here:
-a machine that runs Autopilot runs every other automation on the tasks it holds itself
-([Autopilot on the machine](#autopilot-on-the-machine)), and Start planned hands the task over as it starts. The
+a machine that runs Sail runs every other automation on the tasks it holds itself
+([Sail on the machine](#sail-on-the-machine)), and Start planned hands the task over as it starts. The
 errors of a restart start with "The board restarted", so they don't count toward an automation's auto-pause.
 
 **Runs.** The board's runner is wrapped (`remoteWork.runner`): a request whose task is held goes to its machine,
 anything else (a task the board holds, a run with no task, a nudge into a T3 thread) runs here. On the machine
-`runnerWork` hands it to the machine's runner (`createMachineRunner`, which its own Autopilot's runs go through too)
-and on to the same `createAutopilotRunner`, so the worktree is under the runner's data dir (`<data dir>/worktrees`),
+`runnerWork` hands it to the machine's runner (`createMachineRunner`, which its own Sail's runs go through too)
+and on to the same `createSailRunner`, so the worktree is under the runner's data dir (`<data dir>/worktrees`),
 with the push guard and, for a run that has them, run tools minted and served by the runner itself. Three things
 differ from a run on a board:
 
-- It runs in the machine's own T3 Code only when it can ([below](#t3-code-threads-from-autopilot)), else headless:
+- It runs in the machine's own T3 Code only when it can ([below](#t3-code-threads-from-sail)), else headless:
   an automation set to T3 Code still runs, and its detail says why ("Ran headless on devbox: its T3 Code isn't
   connected."). A machine from before this (no `t3Runs` capability) is sent every job headless, and the board's note
   says to update it.
@@ -1502,10 +1506,10 @@ differ from a run on a board:
   (`startFromOrigin`; a base that is already a remote ref needs none). Nothing names `origin/main`.
 - The agent gets the runner's own MCP endpoint (`http://127.0.0.1:<runner port>/mcp`) in place of the CLI's own
   registration under the board's name, as every headless run on every board does
-  ([The board's own server](autopilot.md#the-boards-own-server)): a machine set up only as a runner has none, and one
+  ([The board's own server](sail.md#the-boards-own-server)): a machine set up only as a runner has none, and one
   that also runs a board has that board's.
 
-The runner keeps the run in its own `autopilot_runs` under the board's id while it goes (`autopilot.adopt`), so it
+The runner keeps the run in its own `sail_runs` under the board's id while it goes (`sail.adopt`), so it
 counts in `runsInFlight` (with the commands and scripts going, which an update would cut short just the same), its session's status follows it, and the worktree cleanup finds it later. It logs nothing
 on the task and flags nothing: the board's run does.
 
@@ -1517,13 +1521,13 @@ machine reads too.
 **The board's settings.** A runner's own settings were never set by anyone, so the board sends the ones a machine
 works by (`MACHINE_SETTING_KEYS`): auto-review, the round limit, the board reviewer and its budget, the built-in
 review skill, the operation models, tiers and profiles, which providers are on, and ticket systems. They go with
-`PUT /machine/settings` before a hand-over and a run, and on the next poll after they change or after the machine
+`PUT /fleet/settings` before a hand-over and a run, and on the next poll after they change or after the machine
 turns up on another version (an update, a reinstall). Each send carries a `revision` (a hash of what was sent),
 which the runner keeps in `runner_state` and reports with every answer to the poll (`ChangesResponse.settingsRevision`):
 a machine that reports another one, or none (its database was replaced at the same version), is sent them again on
 the next round. The revision is of what was sent, not of what the machine ended up with, which differs by design. A
 runner that reports none at all (an older one) is sent them only when they change or its version does. Where each CLI is
-(`cliPath`) stays the machine's own, and a review skill kept in a file on the board isn't sent. A board's Autopilot
+(`cliPath`) stays the machine's own, and a review skill kept in a file on the board isn't sent. A board's Sail
 agent defaults (budget, timeout) are resolved on the board and travel in the run's options.
 
 **Review rounds.** Rounds are part of the working copy, so they open where the rules run: an agent on the machine
@@ -1545,12 +1549,12 @@ runs once per project), so it runs on the board.
 A run whose job the board gave up on, because the machine stayed silent past the grace period (or its link never
 finished its first try of its routes), fails as before ("<machine> couldn't be reached, so what became of this is unknown"), and
 is flagged by its automation. The job may well have finished there. So the run is marked with the machine's id
-(`autopilot_runs.unreachable_machine_id`, migration 060: a fact on the run, not its text, and not found through the
+(`sail_runs.unreachable_machine_id`, migration 060: a fact on the run, not its text, and not found through the
 task's hold, which a hand-back can end meanwhile), by `remoteWork` when the run's job was given up on and by the
 reattacher when a re-attach ended unreachable.
 
 Whenever a pass of the machine's link finds it connected (as it comes up, and on each check after, about every 30
-seconds: `MachinesDeps.onConnected`), `reattacher.correct` goes through that machine's marked runs, one pass per
+seconds: `FleetDeps.onConnected`), `reattacher.correct` goes through that machine's marked runs, one pass per
 machine at a time. Every check rather than only the moment the link comes up, because a run can be given up on while
 the link still looks up (requests failing behind a route that hasn't been dropped yet), or be marked during a pass.
 With nothing marked it is one indexed lookup. For each run:
@@ -1562,9 +1566,9 @@ With nothing marked it is one indexed lookup. For each run:
    `never_started`) loses it.
 3. The machine's log is read through (`catchUp`; an entry the board can't read ends it at once), and the run is judged as a re-attached one is (`afterRestart`): Start
    planned succeeds when its agent moved the task out of Planned.
-4. `autopilot.correctOutcome` rewrites the run: status, summary, error and what the job recorded (cost, session). The
+4. `sail.correctOutcome` rewrites the run: status, summary, error and what the job recorded (cost, session). The
    flag stays only when the real outcome raises it. A run that succeeded has its inbox entry marked read and lifts
-   the auto-pause its own failure caused ([auto-pause](autopilot.md)). One activity line says so ("Start planned
+   the auto-pause its own failure caused ([auto-pause](sail.md)). One Logbook line says so ("Start planned
    finished after all, as engine said once it could be reached again: …"); nothing new is notified. Then the engine's
    `runEnded` listener and the job is deleted on the machine.
 
@@ -1580,7 +1584,7 @@ id and name, set by the runner's run and by `link` on a runner's MCP.
 | ------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | Status and title    | The runner's session poll, which runs with no browser connected | In the task's state: `links[].snapshot`       |
 | Token usage         | The runner's usage readers and its runs' own output | Beside the state in each entry: `usage`, the task's rows whole |
-| Transcript          | On the runner, by session id and folder  | `POST /machine/transcript`, when `get_session_transcript` asks |
+| Transcript          | On the runner, by session id and folder  | `POST /fleet/transcript`, when `get_session_transcript` asks |
 
 The board never reads or polls a session whose link names another machine, and opens it there over ssh
 ([terminals](#terminals-on-the-machine)). A T3 Code thread started on the machine is the same: `ref.machine` on the
@@ -1591,7 +1595,7 @@ back, for as long as the machine is connected.
 #### Images
 
 A task's pasted images are files in the board's data dir. After a hand-over, and again before each run, the board
-sends the ones the machine doesn't have (`PUT /machine/attachments/:id`); the runner keeps them under the board's
+sends the ones the machine doesn't have (`PUT /fleet/attachments/:id`); the runner keeps them under the board's
 ids in its own attachments folder, and drops them with the task's copy when the task is taken back, so every
 hand-over sends them all. So the paths an agent is given there (`get_task`'s Images, the reviewer's
 `--add-dir`) are the runner's own.
@@ -1600,7 +1604,7 @@ An image attached on the machine (an agent's `update_step(images)`, a paste into
 other way. The log carries its `![name](attachment:<id>)` token in the task's text, not the file, so after each read
 of the log the board looks at the tasks it changed (`fetchImages` in `remoteWork.ts`, not awaited by the read) for
 ids in the description, plan context, step notes and notes that it has no image for, and asks the runner for each,
-one at a time (`GET /machine/attachments/:id?taskId=`). It keeps each under the same id with `attachments.adopt`
+one at a time (`GET /fleet/attachments/:id?taskId=`). It keeps each under the same id with `attachments.adopt`
 (type, size and signature checks), whose change event makes open browsers load it; from then on it is the board's
 like any other image (backed up, shown while the machine is away, listed by `get_task`). The first read of a
 machine's log after the board starts also looks at every task it holds, for images attached before this existed.
@@ -1617,22 +1621,22 @@ machine's log after the board starts also looks at every task it holds, for imag
 - **Until it arrives** the browser shows the image's pill as "On <machine>, not here yet" for a held task, and
   "Image missing" otherwise ([attachments](attachments.md#on-a-connected-machine)).
 
-### Autopilot on the machine
+### Sail on the machine
 
-A machine with the `autopilot` capability runs the same engine as a board ([ADR 0008](../decisions/0008-autopilot-engine.md)),
+A machine with the `sail` capability runs the same engine as a board ([ADR 0008](../decisions/0008-autopilot-engine.md)),
 by the board's switches and automations, over the tasks it holds. So a chain of flagged tasks goes on while the board
 is off: the machine starts the next one when its blockers finish, reviews, fixes and merges, and the board catches up
 on what happened when it is back.
 
 ```text
  board                                                          runner
- autopilotSync ──PUT /machine/autopilot {revision, …}──► runnerAutopilot: the board's switches, by its own ids
+ sailSync ──PUT /fleet/sail {revision, …}──► runnerSail: the board's switches, by its own ids
                ◄────────────── {revision} ───────────────  engine (runnerPlacement): its held tasks only
- holds.apply ◄──GET /machine/changes── run and notice entries, with the task's states
+ holds.apply ◄──GET /fleet/changes── run and notice entries, with the task's states
 ```
 
-**One engine per candidate** (`autopilot/placement.ts`). The board's engine leaves out every candidate whose task a
-machine holds when that machine runs Autopilot (`machines.can(id, "autopilot")`, unknown counting as yes), and every
+**One engine per candidate** (`sail/placement.ts`). The board's engine leaves out every candidate whose task a
+machine holds when that machine runs Sail (`machines.can(id, "sail")`, unknown counting as yes), and every
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
 PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
@@ -1640,19 +1644,19 @@ the board's: Recurring tasks, the digest, Orchestrate's look over a project (but
 board is away, [below](#orchestrate-while-the-board-is-away)), Auto-archive, other people's PRs and the
 reminders. A runner from before this gets no config and the board keeps sending its runs as jobs.
 
-**What the board sends** (`PUT /machine/autopilot`, `MachineAutopilotConfig`): every Autopilot switch and its config,
+**What the board sends** (`PUT /fleet/sail`, `MachineSailConfig`): every Sail switch and its config,
 by the board's project ids, which the runner maps to its own and keeps for projects it adopts later (a hand-over
-applies them again); the engine settings with the machine's limits laid in; the custom automations; Pause all; where
+applies them again); the engine settings with the machine's limits laid in; the custom automations; Pause Sail; where
 automations paused themselves; and the projects a pinned automation runs in, which the runner clones in the background
 as for a hand-over; and the automation variables, the board's and each project's, so a custom automation that reads
 one runs there too. Each config is named by a `revision` (a hash of it). The board sends it on every round of the
-machine's log, at hand-over and soon after anything in Autopilot changes, when it differs from what the machine has;
+machine's log, at hand-over and soon after anything in Sail changes, when it differs from what the machine has;
 the machine answers with the revision it took, and the runner keeps it in `runner_state`, so it runs by it after a
 restart with the board away. Every answer to the board's poll says which revision the runner has and whether it is
-paused (`ChangesResponse.autopilot`), so a board that restarted, or a runner whose database was replaced, is set right
+paused (`ChangesResponse.sail`), so a board that restarted, or a runner whose database was replaced, is set right
 on the next round. Models, review settings and providers go as before ([the board's settings](#work-on-the-machine)).
 
-**What Autopilot did before the hand-over** goes with the task: its finished real runs (`HandOverRequest.runs`), as
+**What Sail did before the hand-over** goes with the task: its finished real runs (`HandOverRequest.runs`), as
 history the machine's engine counts (a head already reviewed, Review PRs' rounds, Fix PRs' attempts) and doesn't send
 back. The runner marks such history `machine: BOARD_HISTORY`, so its own limits and worktree clean-up leave it out. A
 scheduled automation pinned to the machine takes its history the same way, in the config (`history`), so a slot or a
@@ -1660,29 +1664,29 @@ check item the board already did isn't done again there. Dedupe keys that name a
 `check:<project>:…`) travel in the board's project ids both ways: the runner swaps its own in when it logs a run, and
 the board's in when it takes history (`swapId`).
 
-**Retry and Dismiss** on a run of a held task (the panel's, Run history's, `retry_autopilot_run`) are edits like any
-other (`autopilot.retry`, `autopilot.dismiss`) when its machine runs Autopilot: applied on the board at once and on
+**Retry and Dismiss** on a run of a held task (the panel's, Run history's, `retry_sail_run`) are edits like any
+other (`sail.retry`, `sail.dismiss`) when its machine runs Sail: applied on the board at once and on
 the machine, where its engine then picks the work up again. A retry the machine refuses (it doesn't have the run) gives
 the board's run its key back. A retry of a pinned automation's task-less run (the machine's own, or one from before the pin it has as
 history) goes in the config (`retried`, for a week) and the runner retires the same run.
 
-**Runs on the machine** are its own: in its own `autopilot_runs`, counted against its own limits, from origin and in
+**Runs on the machine** are its own: in its own `sail_runs`, counted against its own limits, from origin and in
 its T3 Code or headless (`createMachineRunner`, as a job is). The runner logs each one as it is written (`run` entries, change log format 2),
-and the board keeps it under the same id with `machine_id` and `machine_name` set (`autopilot.keepFromMachine`). A run
+and the board keeps it under the same id with `machine_id` and `machine_name` set (`sail.keepFromMachine`). A run
 the board sent as a job isn't logged: the board has it. Such runs show "on devbox" in the run history and the task's
-Autopilot section. The board's limits, `recover` and worktree cleanup leave them out, and the board counts each
+Sail section. The board's limits, `recover` and worktree cleanup leave them out, and the board counts each
 machine's runs apart (`usage(…, machineId)`). Nor do the board's own one-at-a-time checks (a
 scheduled agent's slot, Merge ready PRs' repository) count them. When the machine is removed, or its log comes from a
 replaced database, the board ends the runs it still had going for it as failed, since nothing on the machine will
-(`autopilot.endMachineRuns`). When the board had tried the same work before handing the task over
+(`sail.endMachineRuns`). When the board had tried the same work before handing the task over
 (the same automation and dedupe key) and that run has ended, its run is retired as a retry retires one, so the
 machine's is kept. A board run under the key that is still queued or running is never retired: the machine's run is
 kept as history instead (`retried:<id>:<key>`), and stays so as the machine reports it. A start handed over gives up
 its key first ([handing over at start](#choosing-the-machine)), so this is only a run gone astray.
 
-**Worktrees** of the runner's runs are cleaned up as a board's are (`autopilot/cleanup.ts`). A run's Autopilot branch
+**Worktrees** of the runner's runs are cleaned up as a board's are (`sail/cleanup.ts`). A run's Sail branch
 goes with its worktree: by force (`git branch -D`) when it has no commits of its own, none on any branch of origin
-(`hasOwnCommits`, `deleteRunBranch` in `autopilot/worktrees.ts`), else only once git sees it merged. A run that was
+(`hasOwnCommits`, `deleteRunBranch` in `sail/worktrees.ts`), else only once git sees it merged. A run that was
 skipped, or was a second start (another run of its automation on the task began before it and was still going),
 loses a worktree with no
 changes and no commits at once; any other run keeps its worktree until its PR merges or the retention ends, so its
@@ -1696,34 +1700,34 @@ raised, since a poller resolves on every read. One raised while the runner appli
 board raised it when it made the edit. **Auto-pause** is the board's: it counts failures in a row over the runs it keeps, the
 machine's included, and the pause goes down with the config; the runner never pauses by itself.
 
-**Pull requests.** While a machine that runs Autopilot holds a task, the board's poller leaves the task's PR links
+**Pull requests.** While a machine that runs Sail holds a task, the board's poller leaves the task's PR links
 alone (`polledElsewhere`): the runner polls them with its own `gh`, and its state carries what it read
 (`readTaskState(…, { prSnapshots: true })`), so the card still shows checks and reviews. Review PRs, Fix PRs and Merge
-ready PRs run on the runner, as do their head-move checks in its clone. Before a run of its own Autopilot, a task in an
+ready PRs run on the runner, as do their head-move checks in its clone. Before a run of its own Sail, a task in an
 integration epic gets its branch on origin if it isn't there (`ensureEpicBranch`, with the runner's own login).
 
-**Chains.** Handing over a task whose Autopilot flag is On also hands over what it blocks, and so on down, when those
-tasks resolve to the same machine ([their machine](#choosing-the-machine), `taskRunsOn`, as `MachineSyncDeps.machineFor`). A task that resolves to the board stays and waits
-for it. A blocker the board holds that finishes there reaches the machine with the next round (`PUT /machine/references`,
+**Chains.** Handing over a task whose Sail flag is On also hands over what it blocks, and so on down, when those
+tasks resolve to the same machine ([their machine](#choosing-the-machine), `taskRunsOn`, as `FleetSyncDeps.machineFor`). A task that resolves to the board stays and waits
+for it. A blocker the board holds that finishes there reaches the machine with the next round (`PUT /fleet/references`,
 sent when the references of its held tasks change), so the machine starts what it blocked.
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`AutopilotLimits`, `machines.autopilot_limits_json`; none set means the board's own). Settings → Autopilot → Limits &
-safety edits them behind **Limits for**, which lists this board and the machines that run Autopilot, says whose limits
-apply and whether they have reached the machine (`GET /api/autopilot/machines`). Dry run, the agent defaults and
+(`SailLimits`, `machines.sail_limits_json`; none set means the board's own). Settings → Sail → Limits &
+safety edits them behind **Limits for**, which lists this board and the machines that run Sail, says whose limits
+apply and whether they have reached the machine (`GET /api/sail/fleet`). Dry run, the agent defaults and
 worktree retention are shared.
 
-**Pause all** is part of the config, so it reaches a connected machine within a round. `pauseDelivered` is false while
-a machine hasn't taken the board's current pause state (null until it has answered since the board started); the Autopilot page's status line and the header's Resume
+**Pause Sail** is part of the config, so it reaches a connected machine within a round. `pauseDelivered` is false while
+a machine hasn't taken the board's current pause state (null until it has answered since the board started); the Sail page's status line and the header's Resume
 button name such machines.
 
-**A scheduled automation pinned to a machine** (`autopilot_custom.machine_id`, **Runs on** in the automation's detail,
-`PUT /api/autopilot/custom/:id/machine`) runs there: the board's engine leaves it out, and the machine's engine runs
+**A scheduled automation pinned to a machine** (`sail_custom.machine_id`, **Runs on** in the automation's detail,
+`PUT /api/sail/custom/:id/machine`) runs there: the board's engine leaves it out, and the machine's engine runs
 it in its clone of each project it is on in, its agent, command or script with the machine's logins. Only a scheduled
-automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Autopilot (a runner from before it) can't be
+automation is pinned: one on tasks runs wherever each task is. A machine that doesn't run Sail (a runner from before it) can't be
 picked, and one pinned before that was known runs on the board, as **Runs on** says.
 
-#### T3 Code threads from Autopilot
+#### T3 Code threads from Sail
 
 An automation set to T3 Code or Auto starts its run on the machine as a thread in the machine's own T3 Code, which
 shows in the user's T3 app like any thread there, when all of these hold, checked in this order (`createT3Blocker` in
@@ -1748,7 +1752,7 @@ Otherwise the run goes headless and its detail's first line says why, above what
 | Ran headless on engine: T3 Code isn't running there.                                                | Not found, or not answering           |
 | Ran headless on engine: its T3 Code connection can only read, so it can't start threads.            | A read-only pairing                   |
 | Ran headless on engine: its T3 Code refused the connection (…).                                     | A token T3 refuses                    |
-| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Machines, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
+| Ran headless on engine: its T3 Code has no project for App; add it under Settings › Fleet, in its Projects. | The project isn't in T3 Code there; a board's own runner, which has no Add, leaves off the hint |
 | Ran headless on engine: none of its CLIs has an MCP server for … on it, which an agent in a T3 Code thread needs to read its task; add one to use T3 Code. | No CLI there is registered with the runner's MCP endpoint |
 
 A T3 Code-only automation fails on a board when T3 isn't there; on a machine it runs headless instead, since the user
@@ -1792,11 +1796,11 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
   make the board retire its run of that slot as the machine's (`keepFromMachine`) and run it again. Run now stays the board's.
 - **Failing.** Nothing pauses Orchestrate on a runner (it takes auto-pauses only from the board's config, which can't
   arrive while the board is away), so a standby that has failed three times in a row since the board was last seen
-  (`AUTOPILOT_AUTO_PAUSE_FAILURES`, `standbyFailing`) stops until the board is back, rather than failing every slot all
+  (`SAIL_AUTO_PAUSE_FAILURES`, `standbyFailing`) stops until the board is back, rather than failing every slot all
   night. On the board those failures don't count toward its own Orchestrate's auto-pause in the project
   (`autoPauseAfter` leaves a machine's Orchestrate runs out), since they were the machine's.
 - **Tools and prompt.** The standby is served the board's Orchestrate set; `message_task_thread` and
-  `retry_autopilot_run` in it are board-only here (`BOARD_ONLY_TOOLS`), so they refuse as on the machine's `/mcp`
+  `retry_sail_run` in it are board-only here (`BOARD_ONLY_TOOLS`), so they refuse as on the machine's `/mcp`
   (its run tools go through `guardRunnerTools` too). Its prompt says it runs on this machine while the board
   is away, sees only this machine's tasks, and that the board takes over when it is back; it starts a session with
   `start_task_session` where the board would message a thread, only when nothing is working on the task, and leaves
@@ -1810,7 +1814,7 @@ notices a stall. So a machine runs Orchestrate itself over the tasks it holds, o
   (`runsHere` is false), so nothing there asks the user about a task the board looks after again.
 - **Handing back.** The standby's runs reach the board in the log like any run of the machine's, with their
   handovers. The board reads them only as a note in its next look, never as its own Orchestrate's state, and waits an
-  interval after one ([Orchestrate](autopilot.md#automations)). [After a wake](#after-a-wake), it judges the machine's
+  interval after one ([Orchestrate](sail.md#automations)). [After a wake](#after-a-wake), it judges the machine's
   tasks only once their log is read, so it sees what the standby did first.
 
 ### Interactive work
@@ -1828,12 +1832,12 @@ links there carries `ref.machine`, so the board knows whose T3 Code it is in. Th
 `t3code://threads/<that T3's environment id>/<thread>`, which opens in the user's T3 app wherever that environment is
 connected.
 
-On the board, `withMachineThreads` (`integrations/machines/remoteT3.ts`) wraps its T3 integration, so everything that
+On the board, `withMachineThreads` (`integrations/fleet/remoteT3.ts`) wraps its T3 integration, so everything that
 acts on a task's thread reaches the right T3 Code without knowing there is a machine:
 
 | On the board                                              | For a held task                                                             |
 | --------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The launch dialog's options, starting from it             | `POST /machine/t3 {op: "options" \| "start"}`; the dialog's images are sent first, as the task's, and claimed here once it starts |
+| The launch dialog's options, starting from it             | `POST /fleet/t3 {op: "options" \| "start"}`; the dialog's images are sent first, as the task's, and claimed here once it starts |
 | A custom hand-off's thread (`launchTaskThread`)           | `{op: "launch"}`                                                            |
 | Messaging a thread with `ref.machine` (nudges, the review loop, `message_task_thread`) | `{op: "message", linkId}` to the machine that holds the task |
 | A thread's workspace, retrying its preparation            | Not known here: none, and "retry it there"                                  |
@@ -1846,8 +1850,8 @@ talks to its T3 Code.
 
 #### Connecting it from the board
 
-A runner's T3 Code token was set on the machine alone. Settings → Machines now has a **T3 Code on the machine** part
-in each machine's card: a badge with the state `/machine/status` reports, a sentence saying what to do, and a field
+A runner's T3 Code token was set on the machine alone. Settings → Fleet now has a **T3 Code on the machine** part
+in each machine's card: a badge with the state `/fleet/status` reports, a sentence saying what to do, and a field
 for a pairing link (or token) made in T3 Code's environment for that machine under Settings → Connections. While
 the field shows, an info hover by the part's title gives the steps: the desktop app's environment for the machine
 (often an SSH one, with no T3 app installed there), `t3 auth pairing create` on the machine as the alternative, and
@@ -1861,8 +1865,8 @@ the field shows, an info hover by the part's title gives the steps: the desktop 
 | `not-running`   | T3 Code isn't found on the machine, or doesn't answer (its sentence is in `detail`) |
 | `error`         | T3 Code refuses the token (expired or revoked, or too few scopes); its sentence is in `detail` |
 
-**Connect** posts to `POST /api/machines/:id/t3/connect`, which `machines.connectT3` sends straight to the machine
-(`POST /machine/t3/connect`, a route of its own: every op on `POST /machine/t3` is for a held task), then reads the
+**Connect** posts to `POST /api/fleet/:id/t3/connect`, which `machines.connectT3` sends straight to the machine
+(`POST /fleet/t3/connect`, a route of its own: every op on `POST /fleet/t3` is for a held task), then reads the
 machine's status again at once, so the badge doesn't wait for the half-minute check. The machine runs its own
 `t3.connect`, which exchanges a pairing link with its T3 Code, and answers its T3 state and any warning (a read-only
 link). The link or token passes through the board and is never stored, logged or returned there; the runner's answer
@@ -1886,7 +1890,7 @@ a T3 Code thread there when its T3 Code is connected, else connecting it, which 
 
 A thread started on the machine goes in the project its T3 Code has for the project's checkout there, so it shows
 in T3 Code like any thread the user started: same project, same worktrees. The runner finds that project, and adds
-one only when the user asks (`integrations/machines/t3Projects.ts`):
+one only when the user asks (`integrations/fleet/t3Projects.ts`):
 
 1. **By folder**: a T3 project whose folder is the checkout (symlinks resolved).
 2. **By the one stored**: the runner keeps its match in its copy of the project's `t3ProjectId`
@@ -1905,18 +1909,18 @@ match.
 | `not-connected` | The machine's T3 Code isn't running, connected or accepting the token: nothing can be told  |
 | `unavailable`   | The board can't know: a runner without `t3Projects`, the checkout not set up, the machine away |
 
-`GET /machine/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
+`GET /fleet/projects/:id/t3?remote=…` answers the state and stores a match; `POST` with the board's project adds
 the checkout under the board's title with T3's `projects.mutate` (`project.create`, `T3Integration.createProject`),
 which the `orchestration:operate` scope the board already pairs with allows. It matches first, so a project made in
 T3 Code meanwhile is found, not doubled. Both are a normal runner's only, under the `t3Projects` capability; a board's
-own runner refuses them like the rest of `/machine/projects`. On the board they are
-`GET`/`POST /api/machines/:id/projects/:projectId/t3` (`machineProjects.t3`, `addToT3`), and `t3` never throws: an
+own runner refuses them like the rest of `/fleet/projects`. On the board they are
+`GET`/`POST /api/fleet/:id/projects/:projectId/t3` (`machineProjects.t3`, `addToT3`), and `t3` never throws: an
 older runner or a failed call reads as `unavailable` with the reason.
 
 **A launch** on the runner asks the same matcher first, in the same order (`createT3Integration`'s `findProject`), so
 a thread goes where the card says even before anyone opens it; a project of the runner's own falls back to the
 stored id and folder, as on a board. With none it is refused with where to add it ("App isn't a project in T3 Code
-here yet; add it under Settings › Machines, in this machine's Projects", or "was removed; add it again" for a stored
+here yet; add it under Settings › Fleet, in this machine's Projects", or "was removed; add it again" for a stored
 one), which the board shows as "On engine: …". The sentence names no machine: the board may call it something else. A
 board's own runner has neither, and says what any board does.
 
@@ -1936,9 +1940,9 @@ not known yet leaves it on, and the window then shows what the machine answers.
 
 A CLI session of a held task, and any session whose link names a machine, opens in a terminal on the board that runs
 `ssh -t` to the machine and tmux there ([agent sessions](agent-sessions.md#on-a-machine)). For a new one,
-`POST /machine/sessions {taskId, harness, sessionId, label, workspace}` has the runner make a worktree under its data
+`POST /fleet/sessions {taskId, harness, sessionId, label, workspace}` has the runner make a worktree under its data
 dir from origin's copy of the base (or use its clone), link the session to its copy with the machine named, and answer
-the folder, branch and link id (`integrations/machines/runnerInteractive.ts`). The board checks over ssh first that
+the folder, branch and link id (`integrations/fleet/runnerInteractive.ts`). The board checks over ssh first that
 tmux and the CLI are there (the same check script as the card's), so a machine it can't open on makes no worktree; the
 card and the hand-off menu say so before that ([ready for](#ready-for)).
 
@@ -1962,7 +1966,7 @@ first:
 | The same while the board can't be reached                         | A task not held: an error saying so. A list: only what is held here, and a line saying that |
 | Changes a task the machine doesn't hold                           | Refused: it is changed on the board                             |
 | `add_to_backlog`, `create_task`                                   | Runs here; the task is held by this machine from the start      |
-| `create_epic`, merging, threads, Autopilot, suggestions, transcripts | Refused: those are the board's                               |
+| `create_epic`, merging, threads, Sail, suggestions, transcripts | Refused: those are the board's                               |
 
 A folder in a call passed on (`workspacePath`) is replaced by the board's id for that project. The board runs only
 the read tools for a machine (`createMachineToolCaller`), through its own `/mcp` endpoint, so the answer is the one
@@ -1972,9 +1976,9 @@ an agent on the board would get. The runner's server instructions end with a par
 ### Asking the board
 
 A runner never dials out: the board may be behind a NAT, or reach it only through an SSH tunnel. So what a runner
-asks of its board (`integrations/machines/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
+asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
 board's next poll of the log, which returns at once when there is a question, and the answer comes back as
-`POST /machine/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
+`POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
 
 ### Numbers given by a machine
@@ -1994,7 +1998,7 @@ where the old one stopped. The first prefixed task to arrive fixes the machine's
 ### A board that is also a runner
 
 One install can play both roles: a laptop with its own board can also run tasks for another board
-([ADR 0017](../decisions/0017-board-hosts-a-runner.md)). Settings › Integrations › Machines › This machine has the
+([ADR 0017](../decisions/0017-board-hosts-a-runner.md)). Settings › Integrations › Fleet › This machine has the
 switch, **Let other machines run tasks here**, off by default. It is stored in the board's settings as
 `hostedRunner` (`{enabled, bind}`), which no backup exports: it belongs to the machine.
 
@@ -2002,7 +2006,7 @@ switch, **Let other machines run tasks here**, off by default. It is stored in t
 `startServer` again with `hostedRunnerConfig` (`config.ts`): the runner role, data dir `<board data dir>/runner`, port
 `brandEnv("RUNNER_PORT")` (4318 by default), the board's token, and `hostedBy` set to the board's instance id. It is
 an ordinary runner with its own database, instance id, pairing codes, tokens, worktrees, clones, change log and
-Autopilot engine, so everything above holds for it unchanged, and nothing it holds is in the board's tables,
+Sail engine, so everything above holds for it unchanged, and nothing it holds is in the board's tables,
 backups, stats or notifications. What differs:
 
 - it starts and stops with the board (and with the switch), and comes back on at the board's next start when left on;
@@ -2055,14 +2059,14 @@ sees the board's tasks.
 
 `pnpm sandbox --runner` starts a second server in the runner role beside the sandbox's board, on its own free
 port, with its own data dir and user home under the sandbox's temp folder. Add `--pollers --seed machine` to try
-work on it: the pollers (Autopilot's engine on the board, the review watchdog and session status on the runner) are
+work on it: the pollers (Sail's engine on the board, the review watchdog and session status on the runner) are
 otherwise off in a sandbox, and the seed gives the board a project whose repository the runner already has a clone
 of, with an agent automation and a script automation to switch on. For an agent without a real one, set a stand-in
 script as the provider's CLI path in the runner's settings (`PATCH <runner.url>/api/settings`). The `SANDBOX_READY` line carries
 `runner: {url, port, home}`, and `pnpm sandbox stop` stops it with the rest
 ([sandbox skill](../../.claude/skills/sandbox/SKILL.md)). To pair with it, make a code on its data dir from
 `apps/server`: `<ID>_HOME=<runner.home>/data node --import tsx src/main.ts pair --json`, then
-`POST /api/machines {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. The sandbox's board also
+`POST /api/fleet {"via": "code", "url": "<runner.url>", "code": "<code>"}` on the board. The sandbox's board also
 gets a free `brandEnv("RUNNER_PORT")` (`hostedRunnerPort` in its ready line), so turning on **Let other machines run
 tasks here** there never takes 4318; to try it, pair a second board started by hand with its own `brandEnv("HOME")`
 and ports. A task is handed over
@@ -2070,7 +2074,7 @@ with `POST /api/tasks/:id/hold {"machineId": "<id>"}`; an agent on the runner is
 board catch up, stop its process (`kill -STOP <pid>`, then `-CONT`) or touch a server file so it restarts, and
 change the task on the runner meanwhile.
 
-To try a chain on the runner's own Autopilot: hand the tasks over **before** switching Start planned on (the board's
+To try a chain on the runner's own Sail: hand the tasks over **before** switching Start planned on (the board's
 engine would otherwise start the first one itself), and point the runner's Claude Code at a stand-in script that reads
 the prompt on stdin, moves the task it names through the runner's API, and prints `claude -p --output-format json`'s
 result line. Setting the board's own CLI path to `/bin/false` keeps the board from starting a real agent.
@@ -2127,7 +2131,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 - **A re-attached run ends by its automation's `afterRestart`, not by its `act`.** The action's code that would have
   judged the answer is gone with the process, and can't be entered again: the candidate isn't stored, and the guards
   at the top of `act` would refuse a run already going. Redoing the work (a `retry` mode) was for Review PRs and Fix
-  PRs, which a board no longer sends to a machine that runs Autopilot.
+  PRs, which a board no longer sends to a machine that runs Sail.
 - **The board's settings are sent, not asked for.** Rules run on the machine while the board is away (a move to
   Review opens a round), so the machine needs them beforehand; asking the board at that moment would not work.
 - **Review rounds in the state, usage beside it.** Rounds are edited from both sides, so they travel both ways with
@@ -2169,7 +2173,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 - **The machine runs the engine, not the board's runs by proxy.** Chaining has to go on while the board is off, so the
   rules that start the next task must run where the task is. Each candidate has exactly one engine (placement), so
   nothing runs twice, and a machine from before this keeps being driven by the board.
-- **The board's whole Autopilot goes down, not what one task needs.** Switches are per project and epic and custom
+- **The board's whole Sail goes down, not what one task needs.** Switches are per project and epic and custom
   automations come and go; the runner keeps them as sent and maps them to its projects as it adopts them, so a task
   handed over later, or a pinned automation, already has them.
 - **Runs and notifications travel in the log.** The log is already ordered, replayed once and caught up after an
@@ -2221,77 +2225,77 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |
 | `apps/server/src/app.ts`                | `/api/health` with the role                                           |
 | `apps/server/src/service/cli.ts`        | `service install`, `uninstall`, `status`                              |
-| `packages/contracts/src/machines.ts`    | The machine API's schemas, paths and `MACHINE_PROTOCOL_VERSION`       |
-| `apps/server/src/http/routes/machine.ts` | The descriptor, the pairing exchange and the session                 |
+| `packages/contracts/src/fleet.ts`       | The machine API's schemas, paths and `MACHINE_PROTOCOL_VERSION`       |
+| `apps/server/src/http/routes/fleetApi.ts` | The descriptor, the pairing exchange and the session                 |
 | `apps/server/src/http/guard.ts`         | The machine API's rules and the peer check                            |
 | `apps/server/src/http/addresses.ts`     | Loopback, tailnet, private or public; which connections a runner serves |
-| `apps/server/src/services/machineAuth.ts` | Pairing codes and tokens on the runner                              |
+| `apps/server/src/services/fleetAuth.ts` | Pairing codes and tokens on the runner                              |
 | `apps/server/src/pairCli.ts`            | `pair`, `pair list`, `pair revoke`                                    |
-| `apps/server/src/integrations/machineClient.ts` | The board's client: address rule, id and protocol checks, no redirects |
-| `apps/server/src/integrations/machineSecrets.ts` | The board's tokens file                                       |
+| `apps/server/src/integrations/fleetClient.ts` | The board's client: address rule, id and protocol checks, no redirects |
+| `apps/server/src/integrations/fleetSecrets.ts` | The board's tokens file                                       |
 | `apps/server/src/service/definitions.ts` | The systemd unit and launchd plist                                   |
 | `packages/contracts/src/runnerInstall.ts` | The release's file names and URL, and the install script            |
-| `apps/server/src/services/machines.ts`  | The machines a board is connected to, as stored; prefixes            |
-| `apps/server/src/integrations/machines/index.ts` | Connecting, the install job, one link per machine, status and update requests |
-| `apps/server/src/integrations/machines/bootstrap.ts` | The install over SSH and what it prints                  |
-| `apps/server/src/integrations/machines/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
-| `apps/server/src/integrations/machines/link.ts` | Route order, waits and moving back                           |
-| `apps/server/src/integrations/machines/logins.ts` | The runner's login checks                                  |
+| `apps/server/src/services/fleet.ts`  | The machines a board is connected to, as stored; prefixes            |
+| `apps/server/src/integrations/fleet/index.ts` | Connecting, the install job, one link per machine, status and update requests |
+| `apps/server/src/integrations/fleet/bootstrap.ts` | The install over SSH and what it prints                  |
+| `apps/server/src/integrations/fleet/ssh.ts`, `tunnel.ts` | `ssh`'s arguments and failures; opening a route   |
+| `apps/server/src/integrations/fleet/link.ts` | Route order, waits and moving back                           |
+| `apps/server/src/integrations/fleet/logins.ts` | The runner's login checks                                  |
 | `packages/contracts/src/machineReadiness.ts` | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer` |
 | `packages/contracts/src/machineFixes.ts` | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, the board's API |
-| `apps/server/src/integrations/machines/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
-| `apps/server/src/integrations/machines/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
-| `apps/server/src/integrations/machines/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
-| `apps/server/src/integrations/machines/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
-| `apps/server/src/integrations/machines/providersInUse.ts` | The providers in use, from the settings and Autopilot      |
-| `apps/server/src/integrations/machines/selfUpdate.ts` | The runner updating itself                             |
-| `apps/server/src/http/routes/machines.ts` | `/api/machines`                                                    |
+| `apps/server/src/integrations/fleet/fixOperations.ts` | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt |
+| `apps/server/src/integrations/fleet/fixes.ts` | On a board: starting fixes, following them, checking they are offered |
+| `apps/server/src/integrations/fleet/checkScript.ts` | The one check script and its reading, for the runner and the preflight |
+| `apps/server/src/integrations/fleet/readiness.ts` | The runner's check of tmux, the CLIs in use, the OS and sudo  |
+| `apps/server/src/integrations/fleet/providersInUse.ts` | The providers in use, from the settings and Sail      |
+| `apps/server/src/integrations/fleet/selfUpdate.ts` | The runner updating itself                             |
+| `apps/server/src/http/routes/fleet.ts` | `/api/fleet`                                                    |
 | `packages/contracts/src/workingCopies.ts` | The log entry formats, `readChangeLogEntry`, and what a board and a runner exchange about a held task |
 | `packages/contracts/src/taskNumbers.ts` | `taskLabel`, `parseTaskNumberRef`: a number with a machine's prefix  |
 | `apps/server/src/services/workingCopies.ts` | A runner's working copies and change log: taking a task, logging, releasing, applying the board's edits |
 | `apps/server/src/services/holds.ts`     | A board's holds: preparing a hand-over, applying log entries, settling edits |
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
-| `apps/server/src/integrations/machines/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
-| `apps/server/src/integrations/machines/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
-| `apps/server/src/integrations/machines/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
-| `apps/server/src/integrations/machines/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
-| `apps/server/src/integrations/machines/checkouts.ts` | A board's own runner's clones of the board's projects      |
-| `apps/server/src/integrations/machines/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
-| `apps/server/src/integrations/machines/projects.ts` | On a board: each machine's Projects view, Set up and clones |
-| `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/machine/projects`, `project.clone`, the board's API |
+| `apps/server/src/integrations/fleet/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
+| `apps/server/src/integrations/fleet/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
+| `apps/server/src/integrations/fleet/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
+| `apps/server/src/integrations/fleet/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
+| `apps/server/src/integrations/fleet/checkouts.ts` | A board's own runner's clones of the board's projects      |
+| `apps/server/src/integrations/fleet/projectFolders.ts` | On a runner: checking a folder for a project's checkout, clone targets, suggestions |
+| `apps/server/src/integrations/fleet/projects.ts` | On a board: each machine's Projects view, Set up and clones |
+| `packages/contracts/src/machineProjects.ts` | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, the board's API |
 | `packages/contracts/src/projectChecks.ts` | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the board's view |
 | `apps/server/src/integrations/projectChecklist.ts` | The agent that proposes a project's checks from its repository |
-| `apps/server/src/integrations/machines/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
+| `apps/server/src/integrations/fleet/projectChecks.ts` | On a board: running each project's checks on its machines, the schedule, judging, `stale` |
 | `apps/server/src/integrations/stackFingerprint.ts` | What a checklist was made from: lockfiles, version files, CI workflows |
 | `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks |
-| `apps/web/src/components/settings/machines/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
+| `apps/web/src/components/settings/fleet/MachineProjectsPart.tsx` | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`) |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts` | The hand-off's T3 Code entry for a held task: on, or off with why |
 | `apps/server/src/mcp/runnerTools.ts`    | The tools on a runner: what runs here, what is passed on, what is refused |
 | `packages/contracts/src/machineJobs.ts` | Jobs, the settings, transcript and image requests                    |
-| `apps/server/src/integrations/machines/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
-| `apps/server/src/integrations/machines/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
-| `apps/server/src/integrations/machines/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
-| `apps/server/src/integrations/machines/runnerInteractive.ts` | The runner's side of interactive work: `POST /machine/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /machine/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
-| `apps/server/src/integrations/machines/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
-| `apps/server/src/integrations/machines/t3Projects.ts` | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code)) |
+| `apps/server/src/integrations/fleet/remoteWork.ts` | The board's side: sending runs, commands, scripts and task-less operations, reading a run's job again after a restart, settings, images, the unpushed check, transcripts |
+| `apps/server/src/integrations/fleet/runnerWork.ts` | The runner's side: what each job kind does, answering a job gone from memory from its record, and taking the board's settings; `createMachineRunner` and `createT3Blocker`, whether a run there is a T3 thread or headless and why |
+| `apps/server/src/integrations/fleet/reattach.ts` | After a board restart: reading a run's job again on its machine and ending the run by how it ended |
+| `apps/server/src/integrations/fleet/runnerInteractive.ts` | The runner's side of interactive work: `POST /fleet/t3` on its own T3 Code, connecting it and its state (`machineT3Status`), `POST /fleet/sessions` and the terminals waiting for a session to link itself (`terminalFor`) |
+| `apps/server/src/integrations/fleet/remoteT3.ts` | The board's T3 Code with a held task's threads sent to its machine (`withMachineThreads`) |
+| `apps/server/src/integrations/fleet/t3Projects.ts` | A runner's checkout as a project in its T3 Code: matching it, adding it, a launch's fallback ([its project in T3 Code](#its-project-in-t3-code)) |
 | `apps/server/src/integrations/remoteTerminal.ts` | A session on a machine: ssh route, tmux script, quoting, preflight (tested) |
-| `apps/server/src/integrations/machines/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
-| `apps/server/src/integrations/machines/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
-| `packages/contracts/src/machineAutopilot.ts` | What a board sends a machine of its Autopilot, limits, the settings page's view of each machine |
-| `apps/server/src/autopilot/placement.ts` | Which engine acts on which candidate: the board's or a machine's            |
-| `apps/server/src/integrations/machines/autopilotSync.ts` | The board sending its Autopilot to each machine, and what each has taken |
-| `apps/server/src/services/runnerAutopilot.ts` | A runner taking the board's Autopilot as its own                   |
+| `apps/server/src/integrations/fleet/jobs.ts` | A runner's jobs in memory, their timeout and cancel, and the errors that travel |
+| `apps/server/src/integrations/fleet/operations.ts` | The operations a task-less job may name, and the `exec` they run programs with |
+| `packages/contracts/src/machineSail.ts` | What a board sends a machine of its Sail, limits, the settings page's view of each machine |
+| `apps/server/src/sail/placement.ts` | Which engine acts on which candidate: the board's or a machine's            |
+| `apps/server/src/integrations/fleet/sailSync.ts` | The board sending its Sail to each machine, and what each has taken |
+| `apps/server/src/services/runnerSail.ts` | A runner taking the board's Sail as its own                   |
 | `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`                              |
 | `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `PUT …/run-on` |
 | `packages/contracts/src/runOn.ts`       | `RUN_HERE`, `resolveRunOn`, `runOnLocked`                             |
 | `apps/server/src/services/runOn.ts`     | `taskRunsOn`: where a task runs, read on the server                   |
-| `apps/server/src/integrations/machines/startOn.ts` | Handing a task to its machine when Start planned starts it  |
-| `apps/server/src/integrations/machines/launchOn.ts` | Handing a Backlog task to its machine when a session starts on it (ADR 0020) |
+| `apps/server/src/integrations/fleet/startOn.ts` | Handing a task to its machine when Start planned starts it  |
+| `apps/server/src/integrations/fleet/launchOn.ts` | Handing a Backlog task to its machine when a session starts on it (ADR 0020) |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts` | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks |
 | `apps/web/src/components/settings/ProjectRunOnRow.tsx` | Project settings › Runs on                               |
 | `apps/server/src/test/boardAndRunner.ts` | A paired board and runner for tests, with a link that can be cut    |
-| `apps/web/src/components/settings/machines/` | The Machines section (with its T3 Code part, `t3Line`), the add dialog and their logic |
+| `apps/web/src/components/settings/fleet/` | The Fleet section (with its T3 Code part, `t3Line`), the add dialog and their logic |
 | `apps/web/src/state/machines.ts`        | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view |
 | `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts` | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code |
 | `apps/server/scripts/bundle.ts`         | The bundle, then the tarballs with `--tarballs`                       |
@@ -2299,5 +2303,5 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/scripts/sandbox.ts`        | `--runner`; the board's free `brandEnv("RUNNER_PORT")`                |
 | `apps/server/src/hostedRunner.ts`       | A board's own runner: starting it, its status and pairing, which store a call belongs to |
 | `apps/server/src/http/hostedForward.ts` | Handing the board's MCP and REST calls about the hosted runner's tasks to it |
-| `apps/web/src/components/settings/machines/HostedRunnerSection.tsx`, `hostedRunner.logic.ts` | Settings' This machine |
+| `apps/web/src/components/settings/fleet/HostedRunnerSection.tsx`, `hostedRunner.logic.ts` | Settings' This machine |
 | `.github/workflows/release.yml`         | The `server` job                                                      |

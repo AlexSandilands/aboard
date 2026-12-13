@@ -8,7 +8,7 @@ Amends [0003](0003-localhost-guard.md), which stays the rule for everything else
 
 [0003](0003-localhost-guard.md) made the server reachable from its own machine only, and ended with "remote or
 multi-user hosting would need real auth first". Running tasks on another machine (epic #178,
-[remote machines](../features/remote-machines.md)) is that case: the board on one machine has to call the runner
+[remote machines](../features/fleet.md)) is that case: the board on one machine has to call the runner
 on another, over an SSH tunnel or a Tailscale network.
 
 A tunnel alone would have kept 0003 intact, since its requests arrive from loopback. Tailscale doesn't: the runner

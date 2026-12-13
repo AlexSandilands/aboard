@@ -29,15 +29,15 @@ labels.json          label colour overrides
 templates.json       task templates (absent in backups taken before templates existed)
 relations.json       blocks / blocked-by pairs
 counters.json
-autopilot.json       Autopilot switches and config per scope (optional: older dumps have none)
+sail.json       Sail switches and config per scope (optional: older dumps have none, or `autopilot.json`)
 recurring.json       recurring-task rules (optional: absent before Recurring tasks)
-custom-automations.json  custom Autopilot automations (optional: absent before them)
+custom-automations.json  custom Sail automations (optional: absent before them)
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines (optional: absent before moving tasks)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)
 tasks/2026-10/task-42.json   one task with its phases, steps, links, attachment rows, labels, reviews, findings and dismissed flags
 attachments/<task id>/<id>.png   the task's pasted images (see attachments.md)
-events/2026-10.json          the activity log for the month the events happened
+events/2026-10.json          the Logbook for the month the events happened
 ```
 
 - Tasks go in the folder for the month they were **created**, so old folders stop changing. Events live
@@ -55,18 +55,18 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 - **Settings** are exported from an allow-list (`EXPORTED_SETTINGS` in `apps/server/src/services/settings.ts`).
   The T3 token and the backup settings themselves (they describe this machine) stay out, and so does any key
   nobody has added to the list. A test fails when a new setting is in neither the allow-list nor the
-  machine-only list. Saved board views (`savedViews`, [saved-views](saved-views.md)) and Autopilot's engine
-  settings (`autopilotEngine`) and custom automations' board-wide variables (`automationVariables`; a project's own
+  machine-only list. Saved board views (`savedViews`, [saved-views](saved-views.md)) and Sail's engine
+  settings (`sailEngine`) and custom automations' board-wide variables (`automationVariables`; a project's own
   are its `variables_json` column, which goes with the project) are exported, and so is `generalProjectId` (which project is General), so a
   restore doesn't make a second one; a dump from before General existed gets a new one on the next start;
-  its pause (`autopilotPaused`) isn't, so restoring a backup can't lift Pause all.
-- **Autopilot runs** are history, so they stay out; Autopilot's settings go in ([autopilot](autopilot.md)). The same
-  goes for deleting them: the run history page deletes runs by hand ([autopilot](autopilot.md#run-history)), and a
+  its pause (`sailPaused`) isn't, so restoring a backup can't lift Pause Sail.
+- **Sail runs** are history, so they stay out; Sail's settings go in ([sail](sail.md)). The same
+  goes for deleting them: the run history page deletes runs by hand ([sail](sail.md#run-history)), and a
   backup can't bring them back.
-- **Automation drafts** (`autopilot_drafts`, [autopilot](autopilot.md#drafts)) are a hand-off from an agent that
+- **Automation drafts** (`sail_drafts`, [sail](sail.md#drafts)) are a hand-off from an agent that
   expires; only importing one makes it the user's, as a custom automation, which is backed up.
-- **Which machine holds a task** ([remote machines](remote-machines.md#held-tasks)): `task_holds`, the position in
-  each machine's log (`machine_sync`), the edits waiting for a machine (`held_edits`) and the archives, deletes and
+- **Which machine holds a task** ([Fleet](fleet.md#held-tasks)): `task_holds`, the position in
+  each machine's log (`fleet_sync`), the edits waiting for a machine (`held_edits`) and the archives, deletes and
   moves waiting for one (`held_intents`), like the `machines` table
   itself, belong to this board and that machine. The dump lists its tables by name, so none of them is in it, and a
   runner's working copies and change log aren't either. A held task is backed up as the board last saw it; restored,
@@ -74,7 +74,7 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   waiting for a machine, and a machine that still has one of the tasks is told to drop it. The counters are in the dump, so the highest number each machine's prefix
   reached (`machine_task_number:<prefix>`) survives a restore.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
-  every poll (`pr_changes_json` is when each PR state began, for Autopilot's custom PR triggers).
+  every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
   Dumping them would make every scheduled run a commit; the pollers refill them after a restore.
 
 ### Restoring a board
@@ -105,7 +105,9 @@ a task it replaces. Epics work the same way: a task goes back into its epic only
 project (else it comes back loose), a replaced epic keeps its tasks, and the epics involved re-derive their
 status ([epics](epics.md)). A task in the trash here is replaced without force, keeping its number, and every
 restored task comes back live (`deleted_at` cleared). A dump at an older schema is first
-loaded into an in-memory database, migrated and dumped again, so its rows fit the current tables. The CLI
+loaded into an in-memory database, migrated and dumped again, so its rows fit the current tables. One from before
+Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
+[ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI
 sends it to the running server (`POST /api/backup/restore-task`) so open boards update, or writes the
 database directly when no server is running.
 
@@ -132,7 +134,7 @@ Settings → Board → Data → **Restore…** (`RestoreDialog.tsx`) restores fr
   upgrades the dump, copies the open database to `<db>.before-restore-<time>` with `VACUUM INTO`, then wipes and
   loads every table the dump holds in one transaction, with the checks `restoreBoard` makes, and keeps the
   machine-only settings. Foreign keys are off around that transaction, so wiping a task doesn't cascade into
-  tables the dump doesn't hold: a task that comes back keeps its notifications and Autopilot runs, and rows left
+  tables the dump doesn't hold: a task that comes back keeps its notifications and Sail runs, and rows left
   pointing at nothing are deleted, as the cascade would have. The service then publishes `board.reset`, and open
   boards refetch everything ([live-sync](live-sync.md)). The restore is synchronous from the VACUUM to the
   commit, so no scheduler tick or request writes in between; an agent run already going carries on against the
@@ -283,7 +285,7 @@ from; running tasks on another machine is #12.
   an archived copy here) and its projects, each matched to one here (`matchProjects`): the same project id (a board
   restored from this one shares them), then the same repo, then the same title. `machine.json` is written by each
   run beside the dump: its projects' origins (`git remote get-url origin` in each `workspaceRoot` that exists,
-  `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Autopilot run
+  `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Sail run
   or a running agent session, and tasks a connected machine holds (a move of one is refused like any busy task's:
   the machine orders its changes; a move that arrives anyway ends the hold), with `heldBy` naming each one's machine
   so the refusal says where to take it back. Neither is in the dump (runs and link snapshots aren't backed up), which is why the

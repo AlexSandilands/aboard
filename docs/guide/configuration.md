@@ -10,7 +10,7 @@ desktop app share it, so it's one board however you open it.
 ## Network and ports
 
 The server only listens on `127.0.0.1`, port 4317. Set `ABOARD_PORT` to move it. All environment
-variables use the `ABOARD_` prefix. A [runner](remote-machines.md) on another machine listens on port 4318 by default:
+variables use the `ABOARD_` prefix. A [runner](fleet.md) on another machine listens on port 4318 by default:
 [which address agents use](connect-agents.md#on-a-machine-that-runs-tasks-for-your-board).
 
 Once a day the board downloads [LiteLLM](https://github.com/BerriAI/litellm)'s model price list from GitHub, to
@@ -62,7 +62,7 @@ machine's folder (this machine's by default) and a commit, then either:
   changed task is replaced by the backup's version.
 - **Whole board**: replaces the board with the backup, after you type RESTORE. The board as it was is copied
   beside the database first (`data.sqlite.before-restore-<time>`). This machine's own setup (the backup folder,
-  the T3 token, Autopilot's pause) stays. Restoring another machine's folder asks whether this is the same board
+  the T3 token, Sail's pause) stays. Restoring another machine's folder asks whether this is the same board
   on new hardware, in which case this machine takes that folder over and backs up into it, or a new board, which
   keeps backing up to this machine's own folder.
 
@@ -82,7 +82,7 @@ Tick the tasks and choose:
 - **Move** (the default): the tasks come onto this board, and the other machine archives its copies at its next
   backup run. Their cards there say where they went ("Moved to laptop #57"). If one changed there after the backup
   you took it from, it's still archived and the inbox says so, so you can carry the change over by hand. A task an
-  agent session or Autopilot run was working on at that backup can't be moved, only copied, and neither can one
+  agent session or Sail run was working on at that backup can't be moved, only copied, and neither can one
   that machine already moved somewhere else: move it from there.
 - **Copy**: the tasks come onto this board and stay on the other one too; the two copies then go their own ways.
 

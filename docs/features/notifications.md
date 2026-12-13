@@ -23,44 +23,44 @@ write that made the change, so the change and its notification commit together.
 | `pr_checks_failing`                                                 | An open or draft PR's checks become `failing`, or fail again on a new head                                                                                                                                                                                                                                                                                                                                                  | `checks:<linkId>:<headOid>`                                                                                |
 | `pr_changes_requested`                                              | An open or draft PR's review decision becomes `changes_requested`                                                                                                                                                                                                                                                                                                                                                           | `changes:<linkId>:<updatedAt>`                                                                             |
 | `review_finished` ("Review needs you")                              | A local review loop ends without a clean result: a round is submitted with blocking or major findings open at the round limit (Stuck), or a round is set `failed` or `stalled` (`reviews.notifyIfUnresolved`). Not for every submitted round. Opening a round, or a new outcome for one, reads the task's earlier ones                                                                                                      | `review:<roundId>:<state>`                                                                                 |
-| `autopilot_failed`                                                  | A real Autopilot run fails, or ends flagged `needsAttention` (it gave up or needs you); also runs a restart stranded, except a Review PRs or Fix PRs run it retries                                                                                                                                                                                                                                                         | `autopilot:<runId>`                                                                                        |
+| `sail_failed`                                                  | A real Sail run fails, or ends flagged `needsAttention` (it gave up or needs you); also runs a restart stranded, except a Review PRs or Fix PRs run it retries                                                                                                                                                                                                                                                         | `sail:<runId>`                                                                                        |
 | `agent_request`                                                     | An agent calls `request_attention` on a task (`services/attention.ts`)                                                                                                                                                                                                                                                                                                                                                      | `request:<taskId>:<requestedAt>`                                                                           |
 | `thread_waited` ("A thread or session has waited on me for 30 min") | A task's T3 thread, or an agent session linked to it, has been in `input` or `approval` for 30 minutes (by its snapshot's `lastActivityAt`), found by the reminders below; not a follow-up thread, nor one whose flag was dismissed                                                                                                                                                                                         | `waiting:<linkId>:<lastActivityAt>`                                                                        |
-| `task_quiet` ("In Progress work is quiet for 24 h")                 | An In Progress task, not manual and not an epic, has had no activity by anyone but Autopilot for 24 hours (the move into In Progress counts as activity)                                                                                                                                                                                                                                                                    | `stale:<taskId>:<lastActivityAt>`                                                                          |
+| `task_quiet` ("In Progress work is quiet for 24 h")                 | An In Progress task, not manual and not an epic, has had no activity by anyone but Sail for 24 hours (the move into In Progress counts as activity)                                                                                                                                                                                                                                                                    | `stale:<taskId>:<lastActivityAt>`                                                                          |
 | `task_unblocked` ("A task's last blocker finished")                 | The last unfinished blocker of a task reached Done (or was closed) in the last 24 hours; a partially unblocked task waits                                                                                                                                                                                                                                                                                                   | `unblock:<taskId>:<latest blocker statusChangedAt>`                                                        |
-| `autopilot_notice`                                                  | Anything else an automation sends through `notify()`: a new digest (task-less, with the counts)                                                                                                                                                                                                                                                                                                                             | the caller's (`digest:<id>`)                                                                               |
+| `sail_notice`                                                  | Anything else an automation sends through `notify()`: a new digest (task-less, with the counts)                                                                                                                                                                                                                                                                                                                             | the caller's (`digest:<id>`)                                                                               |
 | `suggestion`                                                        | An agent suggests a change to a prompt or skill ([suggestions](suggestions.md)); task-less, opens Settings › Suggestions from the inbox                                                                                                                                                                                                                                                                                     | `suggestion:<id>`                                                                                          |
-| `automation_draft`                                                  | An agent drafts a custom automation (`draft_automation`, [autopilot](autopilot.md#drafts)); task-less, opens Needs you in Settings › Autopilot, which lists the drafts                                                                                                                                                                                                                                                      | `automation_draft:<id>`                                                                                    |
-| `pr_ready`                                                          | Review PRs found another person's PR clean, but the approval gate (or its Approve switch being off) leaves the approval to the user ([autopilot](autopilot.md#other-peoples-prs)); task-less, opens Settings › Autopilot › Needs you                                                                                                                                                                                        | `pr-ready:<host>/<repo>#<n>:<head>`, marked read once the PR leaves Needs you                              |
+| `automation_draft`                                                  | An agent drafts a custom automation (`draft_automation`, [sail](sail.md#drafts)); task-less, opens Needs you in Settings › Sail, which lists the drafts                                                                                                                                                                                                                                                      | `automation_draft:<id>`                                                                                    |
+| `pr_ready`                                                          | Review PRs found another person's PR clean, but the approval gate (or its Approve switch being off) leaves the approval to the user ([sail](sail.md#other-peoples-prs)); task-less, opens Settings › Sail › Needs you                                                                                                                                                                                        | `pr-ready:<host>/<repo>#<n>:<head>`, marked read once the PR leaves Needs you                              |
 | `backup_notice`                                                     | The git backup moved a flat backup repo into this machine's folder, or set unpushed backups that clashed with another machine's folder aside on a branch ([backup](backup.md#machine-folders)); task-less, opens Settings › Data. Also: a task moved to another machine that had changed here since the backup it was taken from, or had work going on it ([backup](backup.md#moving-tasks-between-machines)); on that task | `backup_notice:migrated:<instanceId>`, `backup_notice:set-aside:<sha>`, `backup_notice:moved:<transferId>` |
 
-**Reminders** are the three kinds above that nothing changes to produce: `sendReminders` (`autopilot/reminders.ts`) looks
-for them on the Autopilot engine's pass (every minute and after board events), before the Pause all check, so they
+**Reminders** are the three kinds above that nothing changes to produce: `sendReminders` (`sail/reminders.ts`) looks
+for them on the Sail engine's pass (every minute and after board events), before the Pause Sail check, so they
 are never held back by it, and quiet hours only mute their pop-ups like any notification. Dry run does stop them, as it stops everything that
 would change the board: they send and note nothing, and report what is still true once it is off. Each runs only while its switch
-is on, in every project (it has no Autopilot scope), and adds a note under the actor `autopilot` ("Stale: no activity
+is on, in every project (it has no Sail scope), and adds a note under the actor `sail` ("Stale: no activity
 for 26h", "Thread waiting for input for 45m", "Unblocked: #12 finished") when the notification was new. Those notes
 aren't activity, or the note would end the quiet period it reports. A reminder is skipped when a notification with its
-dedupe key exists, or when the retired automation has a run under that key (its notices were `autopilot_notice`, off by
+dedupe key exists, or when the retired automation has a run under that key (its notices were `sail_notice`, off by
 default, so they may never have been stored), so an upgrade doesn't repeat what was already reported. The key lives in
 the notification, which is pruned after 30 days: a task left quiet, or a thread left waiting, longer than that is
 reminded of once more, with another note, each month. After the board boots or wakes, a task a machine holds is
 skipped until that machine's log has been read since (or the machine has stayed out of reach for two minutes), so a night's work there
-isn't taken for quiet ([remote machines](remote-machines.md#after-a-wake)). They were the Remind me about stuck tasks
+isn't taken for quiet ([Fleet](fleet.md#after-a-wake)). They were the Remind me about stuck tasks
 (`unstick`) and Unblock dependents (`unblock_dependents`) automations, with the same detection and dedupe keys. One thing
 is gone: a quiet task no longer gets a "Stale" reason on its card and in the sidebar's Needs attention list, because
 that came from the automation's run, and a reminder records none; the inbox notice is the signal now; the
-two keys stay in `RETIRED_AUTOMATION_TITLES` so their old runs show a plain name. `board_activity` and the stats read
+two keys stay in `RETIRED_AUTOMATION_TITLES` so their old runs show a plain name. `board_logbook` and the stats read
 the stalls from these notifications as well as from those old runs. Migration `047_reminder_notifications` set the
 three switches: each of the two automations' effective state somewhere (the project's mode, else the board's, or an
-unarchived epic with it On) became the setting, and an install with no projects or Autopilot settings keeps the defaults
+unarchived epic with it On) became the setting, and an install with no projects or Sail settings keeps the defaults
 (on, on, and off for `task_unblocked`).
 
-**On a connected machine.** What a runner raises (an agent's request for attention, a failed run of its own Autopilot,
+**On a connected machine.** What a runner raises (an agent's request for attention, a failed run of its own Sail,
 failing checks on a held task's PR) is passed to the board in its change log, before the runner's own switches decide
 anything, and the board raises it again under the same dedupe key, by its own switches and quiet hours. So it
 reaches the inbox once, when the board next reads the machine's log
-([remote machines](remote-machines.md#autopilot-on-the-machine)).
+([Fleet](fleet.md#sail-on-the-machine)).
 
 The thread and PR producers sit in `links.setSnapshot`, the call both pollers make, and compare the new
 snapshot with the stored one. **A link seen for the first time never notifies**: whatever state it was linked
@@ -77,11 +77,11 @@ producer's own write:
 | `thread_waiting`       | The thread's next snapshot is not `input` or `approval`, or it is archived                                                                                                                                                                                                                        |
 | `session_waiting`      | The session's next snapshot is not `input` or `approval`, its flag is dismissed, or one of its tasks is opened                                                                                                                                                                                    |
 | `thread_waited`        | The thread stops waiting (`links.setSnapshot`, by the key prefix `waiting:<threadLinkId>:`), as for `thread_waiting`                                                                                                                                                                              |
-| `task_quiet`           | Someone but `autopilot` logs activity on the task (a note or any `task_events` row: `endQuietNotice`, called from `fx.log` and `addNote`)                                                                                                                                                         |
+| `task_quiet`           | Someone but `sail` logs activity on the task (a note or any `logbook_entries` row: `endQuietNotice`, called from `fx.log` and `addNote`)                                                                                                                                                         |
 | `pr_checks_failing`    | The next snapshot's checks are not failing (a later head passes), or the PR is merged or closed                                                                                                                                                                                                   |
 | `pr_changes_requested` | The decision is no longer `changes_requested`, or the PR is merged or closed                                                                                                                                                                                                                      |
 | `agent_request`        | The request is cleared or dismissed                                                                                                                                                                                                                                                               |
-| A dismissed flag's     | The user [dismisses the flag](task-lifecycle.md#dismissing-flags) on the task: the PR's checks and changes notifications, the thread's, the task's `review_finished` or `autopilot_failed`                                                                                                        |
+| A dismissed flag's     | The user [dismisses the flag](task-lifecycle.md#dismissing-flags) on the task: the PR's checks and changes notifications, the thread's, the task's `review_finished` or `sail_failed`                                                                                                        |
 | Any of a task's        | The task is Done or archived: `core.write` does it once for every task a write moved, closed or archived (the `status_changed`, `closed` and `archived` log entries), whichever route got it there. A task notified in that same write is skipped, and a later touch of a Done task reads nothing |
 
 Matching uses the dedupe key's prefix (`thread:<environmentId>:<threadId>:`, `checks:<linkId>:`, `changes:<linkId>:`) or task and
@@ -111,7 +111,7 @@ REST (`http/routes/notifications.ts`):
 ### Events and delivery
 
 `notification.created` carries the notification, the new `unread` count and `popup`. `popup` is false during
-quiet hours when **Mute during quiet hours** is on (the window is Autopilot's, `engine.quietHours`): the
+quiet hours when **Mute during quiet hours** is on (the window is Sail's, `engine.quietHours`): the
 notification is in the inbox but nothing pops up. `notifications.changed` carries `unread` after notifications
 are read, or removed with their task. See [live sync](live-sync.md).
 
@@ -148,7 +148,7 @@ where a pop-up belongs:
 ### Settings
 
 `AppSettings.notifications` (stored under the `notifications` settings key, exported in backups): a switch
-per kind and `muteInQuietHours`. Every switch defaults on except `autopilot_notice` and `task_unblocked` (`DEFAULT_NOTIFICATION_KINDS`).
+per kind and `muteInQuietHours`. Every switch defaults on except `sail_notice` and `task_unblocked` (`DEFAULT_NOTIFICATION_KINDS`).
 Only switches the user set are stored, so a kind they never touched follows the default, including a changed one.
 Settings saved before this change hold the whole record, so those keep what they had. **Settings → Board → Notifications** shows them, the browser
 permission state, and what the quiet-hours window is.
@@ -156,7 +156,7 @@ permission state, and what the quiet-hours window is.
 ### The bell's filter
 
 The popover filters by **group**, not kind, so the row stays one line however many kinds exist.
-`NOTIFICATION_KIND_GROUP` (contracts) maps every kind to Agents, Tasks, PRs, Reviews, Autopilot, Suggestions or Backup; it is an
+`NOTIFICATION_KIND_GROUP` (contracts) maps every kind to Agents, Tasks, PRs, Reviews, Sail, Suggestions or Backup; it is an
 exhaustive `Record`, so a new kind has to pick one. The chips show only the groups present in the inbox.
 
 ### Agent requests
@@ -174,7 +174,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
   flag, so a glance doesn't lose it.
 - With the kind's switch off the flag still shows; only the notification is skipped.
 - A task that is finished (moved to Done or closed) loses its request, and one can't be made on a Done task.
-- The task's activity log has `attention_requested` and `attention_cleared`.
+- The task's Logbook has `attention_requested` and `attention_cleared`.
 
 ## Decisions
 
@@ -209,7 +209,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 | `apps/server/src/db/migrations/014_notifications.sql`             | The table                                                                    |
 | `apps/server/src/db/repos/notifications.ts`                       | SQL                                                                          |
 | `apps/server/src/services/notifications.ts`                       | `notify`, list, read, pruning, quiet hours                                   |
-| `apps/server/src/services/links.ts`, `reviews.ts`, `autopilot.ts` | The producers, and for links the auto-read                                   |
+| `apps/server/src/services/links.ts`, `reviews.ts`, `sail.ts` | The producers, and for links the auto-read                                   |
 | `apps/server/src/services/core.ts`                                | `fx.notified` and the two events                                             |
 | `apps/server/src/http/routes/notifications.ts`                    | REST                                                                         |
 | `apps/web/src/components/notifications/`                          | Bell and inbox, settings section, delivery, badges, `notifications.logic.ts` |

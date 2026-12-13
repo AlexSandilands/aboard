@@ -57,11 +57,11 @@ the round left to the agent, tasks sat at "Fixed, re-review". A round the board 
 the watchdog below (its grace, the nudge of the task's [implementing T3 thread](agent-handoff.md#follow-up-threads), then the board reviewer). It only does so
 when auto-review is on for the task and the task is in Review (not Done or archived, where nothing would run the
 round). A PR opened before the loop ends would be reviewed on GitHub too, so
-Autopilot's [Review PRs](autopilot.md) waits for the loop (`reviewIsInProgress`), and
+Sail's [Review PRs](sail.md) waits for the loop (`reviewIsInProgress`), and
 `move_task` to Review with a PR already linked says to finish the loop first and push fixes to that PR. A loop that
 ended with minors open still has the agent fixing them, so Review PRs also waits while the task's agent is at work,
 up to 45 minutes after the round's submission or the last push, and for two minutes after each push
-([Review PRs](autopilot.md), `prWaitsForAgent`).
+([Review PRs](sail.md), `prWaitsForAgent`).
 
 ### Findings
 
@@ -82,7 +82,7 @@ keep counting across cycles.
 ### The reviewer model
 
 The reviewer subagent and the board reviewer are two operations (`reviewer`, `boardReviewer` in
-[Autopilot's Models](autopilot.md#models)), each with a `ModelChoice` (a tier, a custom model, a model typed for one
+[Sail's Models](sail.md#models)), each with a `ModelChoice` (a tier, a custom model, a model typed for one
 provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
 (Settings → Projects → This project's overrides, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and
@@ -132,7 +132,7 @@ card only asks for your attention when the loop ended without a clean result:
 *Fixed, re-review* means the latest round's blocking or major findings are all resolved and the next round is
 due. When they are resolved in the last allowed round there is no next round, so the badge reads *Fixed at round
 limit* (a muted tone, with nothing to wait for or do) and the task counts as done with the loop: Review PRs and
-`merge_task_pr` don't wait on it. If Autopilot's [PR review](autopilot.md) then comes back clean (a real,
+`merge_task_pr` don't wait on it. If Sail's [PR review](sail.md) then comes back clean (a real,
 succeeded Review PRs run with the hand-off `clean` and no blocking or major issues) that started after the last of
 those fixes was resolved, that review
 stands in for the re-review: the state becomes *Reviewed* (`verifiedOnPr` on the summary), and `get_task` says
@@ -169,7 +169,7 @@ fallbacks in order:
 The board runs a headless CLI in the task's checkout: the linked T3 thread's worktree when T3 reports one,
 else the project folder. One review runs at a time. It runs on the board reviewer's provider
 (`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
-([Headless drivers](autopilot.md#headless-drivers)). A custom review skill (Settings → Tasks → Review) goes into the
+([Headless drivers](sail.md#headless-drivers)). A custom review skill (Settings → Tasks → Review) goes into the
 prompt as text on every provider (`readSkillBody`), never as a path to read: it lives outside the checkout, where a
 locked-down reviewer can't reach. One that can't be read gives way to the built-in skill, and the prompt says why. The task diff is the user's own, so it needs structured output
 and an isolated read-only run, not the untrusted lockdown.
@@ -191,7 +191,7 @@ and an isolated read-only run, not the untrusted lockdown.
   file, so the screenshots need no extra folder. The findings schema goes in strict form (`strictSchema`). Codex
   reports no cost and takes no budget: only the 20-minute timeout stops it.
 - **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
-  ([The ACP driver](autopilot.md#the-acp-driver)). It reads the checkout through the board's folder tools
+  ([The ACP driver](sail.md#the-acp-driver)). It reads the checkout through the board's folder tools
   (`git_merge_base`, `git_diff`, `git_status`, `list_files`, `search_files`) and `read_file` by absolute path, the
   screenshots' folder included (the job's `readDirs`), and hands in its findings with `submit_result`. It reports no
   cost: only the 20-minute timeout stops it.
@@ -215,7 +215,7 @@ Settings → Agents → Providers → Claude Code shows the result of running `c
 ### A task a machine holds
 
 A task handed to a connected machine is reviewed there, where its change is
-([remote machines](remote-machines.md#work-on-the-machine)). Its rounds and findings are part of what the machine
+([Fleet](fleet.md#work-on-the-machine)). Its rounds and findings are part of what the machine
 holds, so they open on the machine by the board's settings (auto-review, the round limit, the reviewer model,
 which the board sends it), and the board shows them as they arrive. The machine's own watchdog runs these
 fallbacks, with the board reviewer working in the task's worktree there (a task with no worktree on the machine
@@ -257,7 +257,7 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
   already short of width, and cards narrower than now get too busy, so review state is a badge.
 - **No gate.** Moving to Review is never blocked by open findings; the card signals instead.
 - **Review before the PR.** With auto-review on, "Review" means "done, being reviewed locally", and the PR
-  is opened once the loop ends. Autopilot's PR review holds off until then, for a task not yet in Review as well
+  is opened once the loop ends. Sail's PR review holds off until then, for a task not yet in Review as well
   as one whose loop is running; `link` of an early PR still works but says to finish the loop first. Without it, agents open and link the PR before moving to Review, as
   before.
 - **Say it where the loop ends.** The brief at the start of the loop was the only place that said to open

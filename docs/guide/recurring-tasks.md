@@ -1,12 +1,12 @@
 # Recurring tasks
 
 A recurring rule makes a task from a [template](templates.md) on a schedule: a weekly dependency bump, a
-`pnpm audit`, a docs check, a release checklist. It is part of Autopilot, but no agent is involved: the
+`pnpm audit`, a docs check, a release checklist. It is part of Sail, but no agent is involved: the
 board creates the task, and you or an agent do the work.
 
 ## Setting one up
 
-Open **Settings → Autopilot** and pick **Recurring tasks**: every project's rules are listed there, each project with
+Open **Settings → Sail** and pick **Recurring tasks**: every project's rules are listed there, each project with
 its own **New rule**. Pick a project in the menu above the rules to see only its rules, with the examples below
 them. There is no switch for Recurring tasks as a whole:
 a rule that is on runs.
@@ -18,18 +18,18 @@ a rule that is on runs.
    task (`Bump dependencies {{date}}`).
 3. Choose when: on chosen **weekdays**, or **every N days** counted from a start date, at a time of day. Times
    are local.
-4. **Flag for Autopilot** gives the new tasks the Autopilot flag, so Start planned tasks may pick them up.
+4. **Flag for Sail** gives the new tasks the Sail flag, so Start planned tasks may pick them up.
 
-Each rule shows when it is next due and what became of the last task it made. The switch on a rule pauses it. Pause all stops every rule too, until it is lifted.
+Each rule shows when it is next due and what became of the last task it made. The switch on a rule pauses it. Pause Sail stops every rule too, until it is lifted.
 
 ## What it does
 
-- When a slot comes, it creates a task from the template, with a note "Created by Autopilot from recurring
+- When a slot comes, it creates a task from the template, with a note "Created by Sail from recurring
   rule …". A template with a plan gives a **Planned** task; one without gives a **Backlog** task.
 - If the task it made last time is still open (not Done, closed or archived), the slot is **skipped** and
   logged, so a chore nobody has done doesn't pile up.
 - If the board was off when a slot came, it makes **one** task when it is back, not one per missed slot.
-- A new rule, a rule switched back on, a rule whose schedule you change, and every rule when you lift Pause all,
+- A new rule, a rule switched back on, a rule whose schedule you change, and every rule when you lift Pause Sail,
   start from now: they don't catch up on slots that
   passed before. Only the board being off does.
 - A task made late has the date it was made in its title, not the date of the slot.

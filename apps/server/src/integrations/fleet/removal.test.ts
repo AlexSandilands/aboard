@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 
 // Removing a machine takes back the tasks it holds (docs/features/fleet.md), and says so in each task's log, so
-// the Fleet stats (docs/features/stats.md#machines) don't count a later finish under the removed machine.
+// the Fleet stats (docs/features/stats.md#fleet) don't count a later finish under the removed machine.
 
 const stops: Array<() => void> = [];
 afterEach(() => {

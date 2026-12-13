@@ -25,7 +25,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)).
 - The one exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
   token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay
-  under `/machine/*`, so two versions can still tell each other to update
+  under `/fleet/*`, so two versions can still tell each other to update
   ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Register its routes in `http/routes/fleetApi.ts`
   and let the guard check the token (`machinePairingOf(c)`). Only `integrations/fleetClient.ts` sends a machine
   token anywhere, and nothing returns `machine-tokens.json` through the API. The board's side is
@@ -35,7 +35,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   are wrapped in `services/heldEdits.ts`, which queues the edit for the machine); a new method that changes a task
   needs a route there, or its change is overwritten by the machine's next log entry. Print a task's number with
   `taskLabel`, never `#${task.number}`: a machine numbers its own tasks `#E7`
-  ([the Fleet](../../docs/features/fleet.md#held-tasks)).
+  ([Fleet](../../docs/features/fleet.md#held-tasks)).
 - MCP results are plain text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).
@@ -44,7 +44,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   file is merely read, which kills Sail runs. `scripts/dev.ts` starts `tsx watch` with stdin ignored:
   under `concurrently` on Windows, an inherited idle stdin pipe hangs the server before it listens.
   `scripts/bundle.ts` builds `dist/server.mjs` for the desktop app, and with `--tarballs` the headless server
-  release for remote machines (`scripts/tarball.ts`, [the Fleet](../../docs/features/fleet.md)).
+  release for remote machines (`scripts/tarball.ts`, [Fleet](../../docs/features/fleet.md)).
 - `--runner` starts the runner role, which serves no web app; `/api/health` reports the role, and `pair` makes its
   pairing codes. Code that only a
   board should run checks `config.role`.

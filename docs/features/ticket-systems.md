@@ -26,7 +26,7 @@ its tickets. Ticket keys and URLs become `ticket` links, and a ticket can be pas
 | `mcpProvider`        | Optional: the provider whose MCP servers read its tickets, over the board-wide choice     |
 
 `mcpProvider` is the system's own pick of which provider runs its imports, for a tracker whose server the user set up
-in a different CLI from the rest ([Your own MCP servers](autopilot.md#your-own-mcp-servers)). The editor shows it as
+in a different CLI from the rest ([Your own MCP servers](sail.md#your-own-mcp-servers)). The editor shows it as
 **Provider**, with "Board's choice" for absent, and warns when the provider that would run the import doesn't list a
 server the import tools name.
 

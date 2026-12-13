@@ -7,7 +7,7 @@ Builds on [0001](0001-service-layer.md) and [0005](0005-sse-without-replay.md), 
 ## Context
 
 A task can be worked on by an agent on another machine (epic #178,
-[remote machines](../features/remote-machines.md#held-tasks)). The board that owns the task may be off, or out of
+[remote machines](../features/fleet.md#held-tasks)). The board that owns the task may be off, or out of
 reach, while that agent works, and the user may edit the same task on the board meanwhile. Until now a task had one
 database and [0001](0001-service-layer.md)'s one path for every change, so there was nothing to reconcile.
 
@@ -26,7 +26,7 @@ between them, and what the board shows of an edit the other side hasn't seen.
   stays. A method that changes a task without a route there is overwritten by the machine's next entry.
 - **A board reads every log format ever written.** Entries carry their format; a new format comes with an upgrader
   from the one before and a fixture that is never edited
-  ([the log's format](../features/remote-machines.md#the-logs-format)).
+  ([the log's format](../features/fleet.md#the-logs-format)).
 - **A task's number never changes, and may carry a machine's prefix.** `#E7` is two fields. Code prints a number
   with `taskLabel` and reads one with `parseTaskNumberRef`; `#${task.number}` is wrong for a task a machine
   numbered.

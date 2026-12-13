@@ -85,7 +85,7 @@ says how to plan: the built-in **aboard-plan** skill's text (`BUILTIN_PLAN_SKILL
 Planning or, per project, under Settings → Projects → This project's overrides (`planSkill`, the same shape as the review skill; the project's wins).
 The skill has the agent research each task, print the draft plan before asking anything, approve simple tasks as a
 set and complex ones one at a time, then save each (`set_plan` with a tier, labels, `move_task` to planned) and ask
-about the Autopilot flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
+about the Sail flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
 finished turn but the last.
 
 - **T3 Code**: the launch dialog, without **Plan with me** and starting in the project's checkout (planning writes no
@@ -156,11 +156,11 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
 - **Custom models.** Under the tiers, **Custom models** (`modelProfiles`, `services/settings.ts` stores the whole
   list; `modelProfiles.logic.ts` builds each edit on the one still saving) are named models with a tier's fields
   plus task labels. A task carrying one of a model's labels runs on it instead of its tier everywhere a model is
-  picked (`resolveTaskModel`, under any choice an operation's settings make, see [Models](autopilot.md#models); the first model in the list wins a label several claim): the copied prompt names it
+  picked (`resolveTaskModel`, under any choice an operation's settings make, see [Models](sail.md#models); the first model in the list wins a label several claim): the copied prompt names it
   (`Model: Codex 6.1 (…), picked by the task's label codex61.`), the T3 dialog starts on its T3 model, the session
   dialog fills in its CLI model, the task panel's Details says "Runs on …", and `get_task` / `epic_overview` show
-  **Runs on**. Autopilot uses the same rule, under an automation's own Model setting
-  ([autopilot.md](autopilot.md#models)).
+  **Runs on**. Sail uses the same rule, under an automation's own Model setting
+  ([sail.md](sail.md#models)).
 - **Copied work prompts** get one line: `Suggested model: standard (Sonnet 5.5, medium effort): <reason>.
   Switch your session's model if it differs.` The tier is named by its description, else its T3 label, else
   just the tier (`suggestedModelLine`).
@@ -226,7 +226,7 @@ catch T3 mid-start. So anything that acts on T3 (launch options, a launch, the m
 thread) that finds it not detected looks again first (`ensureDetected` in `integrations/t3.ts`), and a launch whose
 shell request gets no answer looks again once in case T3 moved. Only then does it fail, with "T3 Code is not running"
 or the shell's error, tagged `details.t3 = "unreachable"` (`isT3Unavailable`) so a caller can tell a T3 that isn't
-there yet from one that refused. Autopilot waits on those ([Runners](autopilot.md#runners)). Settings → Agents →
+there yet from one that refused. Sail waits on those ([Runners](sail.md#runners)). Settings → Agents →
 Providers does the same: **Re-check** runs a full T3 check, and the open page follows the minute timer by patching
 the cached detection on `integrations.changed` ([Providers and detection](agent-sessions.md#providers-and-detection)).
 
@@ -255,22 +255,22 @@ The thread is titled `#<number> <task title>`. Ctrl+Enter in the prompt sends it
 **Where the task runs.** The strip under the composer (`HandoffWhereStrip`, shared by the T3 window and the Claude Code /
 Codex / Copilot session dialog) reads left to right as one statement of where the work runs: machine › folder › branch.
 Once a machine is connected it starts with the task's machine (**This machine**, or the machine's name), the same
-choice as the task panel's chip, saved onto the task ([remote-machines.md](remote-machines.md#choosing-the-machine)).
+choice as the task panel's chip, saved onto the task ([fleet.md](fleet.md#choosing-the-machine)).
 Unlike the panel's, a pick here hands nothing over until the launch ([ADR 0023](../decisions/0023-picking-a-machine-hands-the-task-over.md)).
 That chip is outlined because it is saved; the folder and branch pickers after it are plain because they are for this
 launch only. A task a machine holds shows that machine as a fixed chip, since its thread or session starts there
-([remote-machines.md](remote-machines.md#interactive-work)). No machine chip for an epic, a PR fix's branch, or a project.
+([fleet.md](fleet.md#interactive-work)). No machine chip for an epic, a PR fix's branch, or a project.
 
 A line under the chips shows only for a warning or an error, never a hint, and the machine chip takes its colour
 (`launchElsewhere` in `components/task/runOn.logic.ts`, [ADR 0020](../decisions/0020-code-location-and-session-location.md)):
 
 - **Warning, a Backlog task**: any thread or session hands the task to its machine first and runs there
-  ([hand-over at launch](remote-machines.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
+  ([hand-over at launch](fleet.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
   The session runs on engine, and the task stays there until you pull it back." For this task the machine menu's header
   reads "This session runs on" (whichever machine is picked), since the pick is where the session runs (`runOnMenuLabel`). A Planned or started task
-  keeps the header "Run on" and the two lines below, because for it the pick is where Autopilot starts the task.
+  keeps the header "Run on" and the two lines below, because for it the pick is where Sail starts the task.
 - **Error, a Planned task**: its work can't start in a thread or session from here, which would run on this machine;
-  Autopilot's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it
+  Sail's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it
   with Plan with me.
 - **Warning, a Planned task being planned**: Plan with me (a planning session) doesn't start it, so it runs on this
   machine; the line says "This runs on this machine, not engine."
@@ -339,13 +339,13 @@ own web client uses:
 #### On a machine
 
 For a task a connected machine holds, the dialog, the launch and every message to the thread go to that machine's own
-T3 Code, through the machine ([remote machines](remote-machines.md#t3-code-on-the-machine)): the options are its T3's
+T3 Code, through the machine ([Fleet](fleet.md#t3-code-on-the-machine)): the options are its T3's
 providers, models and branches, and the thread's link carries its T3's environment id and `ref.machine`. The board
 never reaches that T3 Code itself. Its token is set on the machine.
 
 For a Backlog task set to run on a machine, the dialog's options come from that machine's T3 Code before the task is
 handed over (`projectOptions`, by the project rather than a held task; a runner says it can with `launchHandOver`), and
-Send hands the task over, then starts the thread there ([remote machines](remote-machines.md#choosing-the-machine)).
+Send hands the task over, then starts the thread there ([Fleet](fleet.md#choosing-the-machine)).
 Changing the strip's machine loads the options again.
 
 ### Follow-up threads
@@ -473,9 +473,9 @@ hand-off as `preset`) with the rendered prompt, and a badge beside the title nam
 **Without the dialog** (`POST /api/tasks/:id/custom-handoffs/:handoffId`, `integrations/customHandoff.ts`): the server
 renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch).
 
-- **T3 Code** goes through `launchTaskThread`, the launch Autopilot and `start_task_thread` use, so the access is never
+- **T3 Code** goes through `launchTaskThread`, the launch Sail and `start_task_thread` use, so the access is never
   above T3's default. The hand-off's workspace is passed as `AutoLaunchChoice.workspace` (the project's checkout, or
-  the task's worktree from `git worktree list`); only a custom hand-off passes one, so agents' and Autopilot's tasks
+  the task's worktree from `git worktree list`); only a custom hand-off passes one, so agents' and Sail's tasks
   keep a worktree each. Like the card's own dialog, a thread started on a task in Review or Done is a follow-up.
 - **A CLI** goes through the session launch (`sessionLaunch.start`) with the model and effort the hand-off's choice
   gives that CLI (`customHandoffModel`).

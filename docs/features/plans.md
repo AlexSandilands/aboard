@@ -51,7 +51,7 @@ Computed from the steps, never stored (`packages/contracts/src/derive.ts`):
   trips the guard. The guard is the service's `protectStarted` option; REST, the panel editor and
   `create_task` don't pass it, because there someone is deliberately writing the whole plan.
 - **What was deleted.** A `set_plan` result that deleted steps says so (`Deleted 2 step(s): 1.1 a, 1.2 b.`),
-  and the `plan_set` activity entry records the deleted `label title` strings, so a plan wiped by mistake
+  and the `plan_set` Logbook entry records the deleted `label title` strings, so a plan wiped by mistake
   can be rebuilt from the log.
 - Smaller edits:
   - `update_plan` changes many steps and phases in one call without deleting anything:
@@ -108,7 +108,7 @@ is attached to the task:
   styles, layout, or the `ui` label), with the states to capture in its notes. The agent judges what is UI work;
   the board only has the label to go on. `set_plan` and `update_plan` results hint when a `ui` task's plan has no
   such step.
-- **Implementing** does it: the work prompt (`taskHandoffPrompt`, also what Autopilot and subagents are sent) and
+- **Implementing** does it: the work prompt (`taskHandoffPrompt`, also what Sail and subagents are sent) and
   the board skill say the step is required. The agent opens the surface in a real browser in each state the change
   introduced, saves JPEG or WebP screenshots, looks at every one, fixes what is wrong and captures again, then
   calls `update_step(step, status: "done", images: [...])`. The images show as thumbnails under the step.
@@ -121,7 +121,7 @@ step can be skipped like any other.
 
 ### Steps only the user can do
 
-An unattended Autopilot run stops at a step only the user can do (opening a desktop app window, installing or
+An unattended Sail run stops at a step only the user can do (opening a desktop app window, installing or
 signing in to a tool, trying something by hand). The planning skill therefore tells the agent to settle such a step
 while planning if it can, and otherwise to put it last, after the PR step, as a check for the user. A step left
 open at Review only produces a hint (`progressHints`), so it doesn't block the run. A Screen capture step isn't one:

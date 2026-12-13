@@ -84,7 +84,7 @@ A task can link to:
   works anywhere.
 - **Any URL.**
 
-In the task panel, sessions (T3 threads, CLI sessions, Autopilot's runs) have a
+In the task panel, sessions (T3 threads, CLI sessions, Sail's runs) have a
 **Sessions** section of their own, above **Links**, which holds everything else: PRs first, then issues, tickets
 and other URLs. Like the other sections, each can be collapsed, moved or hidden from **Customize sections**. Past
 three sessions, **Show N more** reveals the rest. When the task has one T3 thread, its Claude Code sessions are in
@@ -115,9 +115,9 @@ new worktree that starts from it. It is told to push its commits to the PR's bra
 than a rebase, and never to force-push, push to the default branch or merge. The session is linked to the task like any
 other. While something needs fixing, **Merge** moves into the row's ⌄ menu.
 
-With [Fix PRs](autopilot.md#fix-prs) on for the task, the row shows **Autopilot is fixing** while it works on the PR, and
-**Autopilot gave up** once it has used its attempts; **Fix in** is in the ⌄ menu then, so you can still step in. PRs from
-forks, merged and closed PRs and tasks in Done have no **Fix in**, as Autopilot skips them too.
+With [Fix PRs](sail.md#fix-prs) on for the task, the row shows **Sail is fixing** while it works on the PR, and
+**Sail gave up** once it has used its attempts; **Fix in** is in the ⌄ menu then, so you can still step in. PRs from
+forks, merged and closed PRs and tasks in Done have no **Fix in**, as Sail skips them too.
 
 ## Labels
 
@@ -144,26 +144,26 @@ start a blocked task.
 The agent that plans a task suggests a model tier (light, standard or deep) for implementing it. Say what
 each tier means in **Settings → Agents → Models**; copied prompts name it, and new T3 Code threads start on it. For
 Claude Code, Codex and Antigravity you choose the model from the list the CLI gives (or type one the list doesn't have) and
-how hard it thinks (its effort); new sessions and Autopilot's headless runs on that tier use both. **Rescan models**
+how hard it thinks (its effort); new sessions and Sail's headless runs on that tier use both. **Rescan models**
 asks the CLIs again after you update them.
 
 The task panel's Details section shows the tier, the model you mapped to it and the planner's reason. Change
 or clear the tier from the dropdown there; picking one drops the planner's reason.
 
-## Autopilot flag
+## Sail flag
 
-Each task has **Autopilot may** chips in the panel's Autopilot section: **start it** and **merge it**. Whether a
+Each task has **Sail may** chips in the panel's Sail section: **start it** and **merge it**. Whether a
 local review opens when it moves to Review is the **Auto-review** switch in its Local review section.
-Autopilot only starts tasks you turn **start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
+Sail only starts tasks you turn **start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
-flag tasks but never change Autopilot's own settings.
+flag tasks but never change Sail's own settings.
 
 ## Priority
 
 Star a task on its card (the star shows when you hover it), choose **Mark as priority** in the panel's More menu, or turn on **Priority** in the panel's Details section, and
 it moves to a **Priority** lane at the top of the board, above every project, whatever you are filtering. The lane
 shows priority tasks from all projects in their usual columns, each with its project's name; drag a card between
-columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Autopilot starts priority
+columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Sail starts priority
 tasks first. Turn the lane off in Settings → Board → Appearance; priority tasks then stay in their own lanes.
 
 The pin button in the lane's header keeps it under the column headers while you scroll. Once you have scrolled
@@ -179,8 +179,8 @@ To see only what is in progress, tick **In progress, all projects** in the filte
 Some work isn't code: asking for access, getting a sign-off, a call to make. Turn on **For a person** in the task
 panel's Details section, or with the switch under the description when you create a task from the command
 palette, and the card gets a **Manual** badge. A manual task needs no plan, so you can drag it to any column, and
-agents and Autopilot leave it alone: no hand-off menu, no review round, no Autopilot or auto-merge flag. It can
-still sit in an epic and block a code task, and Autopilot still tells you when finishing it unblocks one. Agents
+agents and Sail leave it alone: no hand-off menu, no review round, no Sail or auto-merge flag. It can
+still sit in an epic and block a code task, and Sail still tells you when finishing it unblocks one. Agents
 can add one too, say for something only you can do that their work waits on.
 
 ## Due dates
@@ -205,7 +205,7 @@ are), or it is archived and **Show archived** is off.
 
 ## Filters and saved views
 
-The filter button in the board's top bar narrows the board by status, model tier, Autopilot flag, epic and labels
+The filter button in the board's top bar narrows the board by status, model tier, Sail flag, epic and labels
 (each "any of" what you pick), and by switches for needs attention, has a PR, blocked, priority and archived. The
 search box in the sidebar filters by title, `#number`, ticket key or label. While anything is filtered, a pill beside the
 title says so, and its ✕ clears every filter.
@@ -232,7 +232,7 @@ Every open task has a hand-off menu. **Copy prompt** copies a ready-to-paste pro
 For a prompt you send often, save it as a [custom hand-off](#custom-hand-offs): it then sits in the same menu.
 
 A task of an epic delivered through an integration branch (the branch button in the epic's panel; see
-[Merge ready PRs](autopilot.md#merge-ready-prs)) is handed off to start from that branch: the prompt
+[Merge ready PRs](sail.md#merge-ready-prs)) is handed off to start from that branch: the prompt
 says to open its pull request against it, and the T3 dialog opens on a new worktree from it.
 
 When Claude Code, Codex or Antigravity is installed and added in **Settings → Agents → Providers** (on your PATH, or at the path
@@ -278,12 +278,12 @@ provider added, switched on and shown in the hand-off menus. Epics don't offer t
 ## The card menu
 
 Right-click a card or an epic's header (or press the Menu key or Shift+F10 on it) for its menu: **Move to** a column,
-**Turn Autopilot on**, **Turn auto-merge on** and **Turn auto-review on** (or off, whichever would change something; not
+**Turn Sail on**, **Turn auto-merge on** and **Turn auto-review on** (or off, whichever would change something; not
 for epics or manual tasks), and everything in the task panel's **More actions** menu, so you don't have to open the
 panel first.
 
 To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
-picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Autopilot, auto-merge and auto-review switches, **Close as** (Won't do, or done
+picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Sail, auto-merge and auto-review switches, **Close as** (Won't do, or done
 by one other task), **Archive**, **Labels**, **Copy references** and **Plan with an agent**. Each applies to the picked
 cards it fits and only shows when it fits one of them (pick a priority and a non-priority task and you get both Mark
 and Remove priority), and tells you in one message what it did and what it skipped (a task without a plan can't leave Backlog).
@@ -307,7 +307,7 @@ or for one project under **Settings → Projects → This project's overrides**.
 A task with a long description or a big plan reads better larger. Open it in a window over the board: double-click
 its card, Alt+click it, choose **Open in window** from its right-click menu or the panel's **⋯** menu, use the expand
 button at the end of the panel's top bar, or press `F` with the task open. The window shows everything the panel does,
-with the plan, details and activity in a wide column and the labels, sessions, links, relations, review and Autopilot
+with the plan, details and Logbook in a wide column and the labels, sessions, links, relations, review and Sail
 beside them (one column when the window is narrow, full screen on a phone). The description and plan context read at
 document size: real headings, pasted images in place, and highlighted code.
 

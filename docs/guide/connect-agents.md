@@ -29,14 +29,14 @@ runs and an entry with the board's address is registered, under any name.
 
 ## On a machine that runs tasks for your board
 
-Agents on a [connected machine](remote-machines.md) talk to the server on that machine, so the address depends on what
+Agents on a [connected machine](fleet.md) talk to the server on that machine, so the address depends on what
 runs there:
 
 | The machine | Address its agents use |
 | --- | --- |
 | The computer running the board | `http://127.0.0.1:4317/mcp` |
 | Only the runner, installed over SSH or with the pairing-code command | `http://127.0.0.1:4318/mcp` |
-| A computer with its own board and [**Let other machines run tasks here**](remote-machines.md#let-this-machine-run-another-boards-tasks) on | `http://127.0.0.1:4317/mcp`, for both boards' tasks |
+| A computer with its own board and [**Let other machines run tasks here**](fleet.md#let-this-machine-run-another-boards-tasks) on | `http://127.0.0.1:4317/mcp`, for both boards' tasks |
 
 A computer with its own board needs that switch, not a separately installed runner. Its board passes calls about the
 other board's tasks to the runner, so agents there keep the address they have.
@@ -48,7 +48,7 @@ claude mcp add --scope user --transport http aboard http://127.0.0.1:4318/mcp   
 ```
 
 T3 Code threads, Antigravity sessions and sessions you start yourself on the machine need this, since they use that
-machine's own MCP config. Autopilot's headless runs, and Claude Code and Codex sessions opened from the board, are given
+machine's own MCP config. Sail's headless runs, and Claude Code and Codex sessions opened from the board, are given
 the runner's address by themselves.
 
 If you moved the runner with `ABOARD_PORT` or the installer's `--port`, use that port. To see what answers on a port,
@@ -92,8 +92,8 @@ server is registered: add it with the `agy mcp add` line above.
 **New Antigravity session…** in a task's hand-off menu opens `agy` in a terminal with the task's prompt. agy picks its
 own conversation id, so the session links itself to the task once it starts (with `$ANTIGRAVITY_CONVERSATION_ID`), and
 **Open in terminal** on the card reopens it with `agy --conversation <id>`. On Linux the card shows whether it is still
-running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. Autopilot can
-run task runs, PR fixes and custom automations on a task with it ([Autopilot](autopilot.md)). The board can't count its
+running; elsewhere its status is unknown. An Antigravity thread inside T3 Code links only its T3 thread. Sail can
+run task runs, PR fixes and custom automations on a task with it ([Sail](sail.md)). The board can't count its
 tokens yet.
 
 **The Antigravity app** reads the same `~/.gemini` settings as `agy`, so the `agy mcp add` line connects its agents to

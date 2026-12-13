@@ -3,7 +3,7 @@
 Status: Accepted
 
 Narrows the "Start planned is the one way a task starts on a machine" rule of the first remote-machines epic (#178),
-written only in [remote machines](../features/remote-machines.md#choosing-the-machine), and keeps its "once started,
+written only in [remote machines](../features/fleet.md#choosing-the-machine), and keeps its "once started,
 it stays where it started" rule for now. Builds on [0016](0016-held-tasks-single-writer.md) (one writer per held task)
 and [0019](0019-user-chosen-checkout-per-machine.md) (a checkout the user chose on each machine).
 

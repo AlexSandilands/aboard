@@ -22,7 +22,7 @@ path out never defaults to it, and work in a repo belongs in the repo's project.
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
 machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
-<name>\` once it has (when the user picks the machine under Run on in the task's panel, when Autopilot starts it, or
+<name>\` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
 for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
 machine can read it but not change it; if that stops you, ask the user to pick the machine there.
 Only the user chooses or changes that, pulls a task back, or moves a started task to another machine (by
@@ -35,7 +35,7 @@ do or archived) comes back to the board by itself once nothing works on it there
 1. **Orient.** At the start of meaningful work call \`board_overview\` (with \`workspacePath\`) or
    \`list_tasks\`. If the user's request matches an existing task, that's the one you're working on.
    To look back over a period instead (how did the week go, what keeps failing or stalling), call
-   \`board_activity(since: "7d")\`: it lists what finished, review findings, Autopilot runs and failures,
+   \`board_logbook(since: "7d")\`: it lists what finished, review findings, Sail runs and failures,
    stalls and notes, each section capped, with task numbers to open with \`get_task\`.
 2. **Resume.** Before continuing an existing task, call \`get_task\`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
@@ -99,18 +99,18 @@ do or archived) comes back to the board by itself once nothing works on it there
    Change it later with \`update_task\` (\`null\` clears it). A suggestion is advice to the user: keep working on
    whatever model you are on.
 
-   Autopilot can start Planned tasks by itself, but only the ones flagged for it. When Start planned tasks is
-   on for the task (its epic, its project or the board), the \`set_plan\` / \`create_task\` result says **Autopilot flag not set**: ask the
-   user whether to flag the task, and once they answer call \`update_task\` with \`autopilot: "on"\` or \`"off"\`
+   Sail, the board's own automation, can start Planned tasks by itself, but only the ones flagged for it. When Start planned tasks is
+   on for the task (its epic, its project or the board), the \`set_plan\` / \`create_task\` result says **Sail flag not set**: ask the
+   user whether to flag the task, and once they answer call \`update_task\` with \`sail: "on"\` or \`"off"\`
    (\`"default"\` clears it). Never set the flag on your own, since it lets an agent start on the task unattended.
-   You can flag tasks, but you can't change Autopilot's own settings: only the user can.
+   You can flag tasks, but you can't change Sail's own settings: only the user can.
 
    A task can also be marked **priority** (\`priority: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`; \`false\` clears
-   it): it shows in a lane above every project and Autopilot starts it before other planned tasks. Set it only when the user asks.
+   it): it shows in a lane above every project and Sail starts it before other planned tasks. Set it only when the user asks.
 
    A task can be a **manual task** (\`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`): a to-do
    for a person rather than code, such as an access request or a sign-off. It needs no plan, can't be flagged for
-   Autopilot or auto-merge, and agents and Autopilot leave it alone: never work on one, hand it off or link a
+   Sail or auto-merge, and agents and Sail leave it alone: never work on one, hand it off or link a
    session or thread to it (\`get_task\` shows **Manual task: yes**, \`list_tasks\` tags it \`[manual]\`). When your work waits on
    something only a person can do, add it as a manual task and pass it as \`blockedBy\` on your task.
 
@@ -120,14 +120,14 @@ do or archived) comes back to the board by itself once nothing works on it there
    And it can be allowed **auto-merge** (\`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`;
    \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
-   Review, its local review and Autopilot's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
+   Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly. Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged
-   tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Autopilot's
-   **Merge ready PRs** with **Into main**, Autopilot merges flagged tasks by itself once they pass that same check,
+   tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
+   **Merge ready PRs** with **Into main**, Sail merges flagged tasks by itself once they pass that same check,
    so you needn't call it.
 
-   When an Autopilot run on a task failed or was cut short (a review or a start a board restart interrupted),
-   \`retry_autopilot_run(task)\` hands it back to Autopilot, which acts again on its next pass if there is still
+   When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
+   \`retry_sail_run(task)\` hands it back to Sail, which acts again on its next pass if there is still
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
@@ -249,7 +249,7 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   start. Draft plans for Backlog tasks, get the user's approval, then \`set_plan\` and move them to \`planned\` before starting them.
 - **Delivery**: an epic's tasks are delivered through **pull requests to main** (the default: each task's PR
   goes to the default branch and the user merges it) or an **integration branch** (\`epic/<number>-<slug>\`:
-  the tasks start from it and open their PRs against it, Autopilot merges each one there once it is reviewed
+  the tasks start from it and open their PRs against it, Sail merges each one there once it is reviewed
   and green, and the user merges the epic's single PR into the default branch). An integration epic stays in
   **Review** after its tasks are all Done, until its branch has merged into the default branch: the board sees
   that from the epic's PR linked on it, and \`epic_overview\` says what it waits for. Only when the user says it
@@ -258,7 +258,7 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   never choose unasked. Going back to main is refused once a task has started.
 - **Working a task of an integration epic**: \`get_task\` shows a \`Delivery:\` line. Branch from
   \`origin/<epic branch>\`, open your PR against it (\`gh pr create --base <epic branch>\`) and don't merge it:
-  Autopilot does, and never into the default branch.
+  Sail does, and never into the default branch.
 - **Suggesting epics**: when asked to group a project's tasks into epics, propose the groups first and only
   \`create_epic\` / \`update_task(epic)\` the ones the user agrees to. Don't plan or start the tasks.
 - **If you are a subagent** working one of an epic's tasks: you can't ask the user anything, so mark the step
@@ -315,7 +315,7 @@ opens review round 1, and the \`move_task\` result tells you what to do. In shor
 3. If the round raised blocking or major findings, the board opens the next round itself when you resolve
    the last of them; \`start_review\` returns its brief. Repeat with a new reviewer. Stop when a round comes
    back clean or the round limit is reached (the board refuses further rounds).
-4. **Never open the PR before the loop ends**: Autopilot's PR review waits for the loop, and a PR opened
+4. **Never open the PR before the loop ends**: Sail's PR review waits for the loop, and a PR opened
    early is reviewed on GitHub while you are still fixing. **Always open the PR and link it** once it ends, unless the user said not to: also at the
    round limit, with any findings still open listed in the PR description. If the task already has a PR
    (a re-review after feedback), push to it instead of opening another. A review that ends without a
@@ -403,11 +403,11 @@ ${BOARD_SKILL_BODY}`;
 }
 
 /** The automations skill's frontmatter description; `skills/aboard-automations/SKILL.md` ships the same text. */
-export const AUTOMATIONS_SKILL_DESCRIPTION = `Write a custom Autopilot automation for the user of the ${BRAND.name} task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.`;
+export const AUTOMATIONS_SKILL_DESCRIPTION = `Write a custom Sail automation for the user of the ${BRAND.name} task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.`;
 
 export const AUTOMATIONS_SKILL_BODY = `# Writing custom automations for ${BRAND.name}
 
-A custom automation is an Autopilot automation the user defines: a **trigger** (when), optional filters, and an **action**
+A custom automation is a Sail automation the user defines: a **trigger** (when), optional filters, and an **action**
 (what): an agent, a shell command or a script. You can't save or switch one on. You write it as a draft with
 \`draft_automation(automation, note)\`, which keeps it for 14 days and returns a link to its import page. The user reads
 it there (every script, command and prompt), confirms any script, fills in inputs and tool slots, and imports it. It
@@ -432,7 +432,7 @@ its own. Built-in automations can't be replaced; say which of their settings to 
    | ---------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
    | \`script\`               | The work is deterministic: call an API, parse, filter, post, clean up   | Node.js, Python, PowerShell or sh, in the project's folder      |
    | \`shell\`                | One short command and nothing to parse                                  | \`sh\`, or Windows PowerShell on Windows, in the project's folder |
-   | \`agent\`                | It needs judgement: triage, review, summarise, write, decide what to do | An Autopilot agent, with your prompt                            |
+   | \`agent\`                | It needs judgement: triage, review, summarise, write, decide what to do | A Sail agent, with your prompt                                  |
    | \`agent\` with a \`check\` | A schedule where most runs find nothing to do                           | The check script first; one agent for each item it prints       |
 
    A check script in front of a scheduled agent is almost always better than an agent that starts every slot to find
@@ -498,7 +498,7 @@ A value that doesn't exist (a schedule has no task) is empty in a prompt and the
 These keep an automation reusable, so it needn't be edited for each project or person.
 
 - **Variables** (\`{{vars.jira_key}}\`) are values the **user** sets per project, or for the whole board, under Settings →
-  Autopilot → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
+  Sail → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
   the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
   your \`note\` which variables to set; the draft's result also lists the projects that have none. Only some reads
   count as optional (so they never block a project): \`.get("team", "")\` in Python and a destructure with a default in
@@ -809,7 +809,7 @@ print(f'Task #{task["number"]}: ticket key found')
 }
 \`\`\`
 
-Note to the user: "Set the \`jira_key\` variable (Settings → Autopilot → Limits & safety → Variables, or per project);
+Note to the user: "Set the \`jira_key\` variable (Settings → Sail → Limits & safety → Variables, or per project);
 projects without it are skipped. Only reads the task's title; changes nothing."
 
 ### A check script that starts one agent per item
@@ -901,26 +901,26 @@ export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 
 Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
-- **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_activity(since: "7d")\` looks back over a period: tasks finished, review findings, Autopilot failures, stalls, notes.
+- **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).
 - **Backlog:** something worth doing comes up mid-task (an idea, a follow-up, a ticket for later)? \`add_to_backlog\` once, then carry on.
 - **Plan first:** tasks can't leave Backlog without a plan. \`set_plan\` (or \`create_task\` with a plan): phases with 3–8 concrete, verifiable steps, approach in \`context\`. Markdown checklists (\`## Phase\` / \`- [ ] step\`) are accepted. Set \`suggestedModel: {tier: "light" | "standard" | "deep", reason}\` by how much reasoning implementing it needs. Then \`move_task\` → \`in_progress\`.
 - **Showing a plan:** print the draft plan in full as its own message first, then ask your questions (never only inside a question dialog). Once saved, end the turn restating what was saved: some apps collapse all but a turn's last message.
 - **Planning several tasks:** a session the board starts from a lane's **Plan tasks** plans each task it lists with the user; \`get_handoff_prompt(tasks: ["#3", "#4"])\` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; \`set_plan\` each, then \`move_task\` → \`planned\`.
 - **Labels:** tag tasks with the kind of work (\`labels: ["ui"]\`, \`["backend", "bug"]\`) on \`create_task\` / \`add_to_backlog\` or \`update_task\` (replaces the list). Reuse the labels \`board_overview\` lists. If a task you plan has none (**Missing labels** in the result), suggest 1–3 to the user and apply them once they agree.
-- **Autopilot:** when a planning result says **Autopilot flag not set**, ask the user whether to flag the task, then \`update_task(autopilot: "on" | "off")\`; never set it unasked. You can flag tasks but never change Autopilot's own settings.
+- **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then \`update_task(sail: "on" | "off")\`; never set it unasked. You can flag tasks but never change Sail's own settings.
 - **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` keeps it as a draft and returns a link to its import page. Only the user can import it and switch it on: give them the link and never say it is set up. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
-- **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Autopilot leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
+- **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.
-- **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Autopilot starts it first. Set it only when the user asks.
-- **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into the default branch once it's reviewed, green and mergeable (the board refuses, with the reason, until then); with Autopilot's Merge ready PRs (Into main) on, Autopilot merges it by itself. Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Autopilot run on a task: \`retry_autopilot_run(task)\`, never an empty commit.
+- **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.
+- **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into the default branch once it's reviewed, green and mergeable (the board refuses, with the reason, until then); with Sail's Merge ready PRs (Into main) on, Sail merges it by itself. Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
 - **Templates:** the user keeps task templates (Bug, Spike, Feature, their own). \`list_templates\` shows them; \`template: "Bug"\` on \`add_to_backlog\` / \`create_task\` starts from one: description, labels and plan fill in what you leave out (a \`labels\` you pass replaces the template's), \`create_task\` needs no plan when the template has one. \`add_to_backlog\` keeps it in Backlog. You can't create or edit templates.
 - **Keep steps current:** \`update_step\` → \`in_progress\` when starting, \`done\` when finished, one call per step the moment it changes, never saved up for the end of a phase (if steps can only be verified together, still mark each \`in_progress\` as you start it and \`done\` once written, with testing as its own step); \`blocked\` + \`appendNotes\` when stuck or before asking the user a question and waiting (say what you need; back to \`in_progress\` once answered). \`add_steps\` for new work, \`update_plan\` to change many steps at once (notes, moves, phase renames), not to catch up on statuses. \`set_plan\` REPLACES the whole plan (steps not passed back with their id are deleted, status and notes too): only for writing or rewriting a plan, never to update a few steps.
 - **UI changes need a screen capture:** a task that changes what the user sees (components, styles, layout, \`ui\` label) has a Screen capture step in its plan (\`add_steps\` one if it doesn't, then \`update_plan\` it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save JPEG/WebP screenshots (each under 5 MB), look at every one, fix what's wrong, then attach them with \`update_step(step, status: "done", images: [absolute paths])\` before moving to \`review\`.
 - **Links:** link the task's ticket when the task is created (\`links\` on \`create_task\` / \`add_to_backlog\`, or \`link\`); keys in the title may be linked automatically, and \`unlink\` removes a wrong link. \`link\` PRs once they're open (with auto-review on, only after the review loop ends, see Local review).
 - **Status:** \`review\` when the work is done, \`done\` when merged/verified. On \`PLAN_REQUIRED\`, call \`set_plan\` first.
 - **Local review:** if moving to \`review\` says a review round is open, run the loop it describes before opening the PR: a fresh reviewer subagent per round, on the model the instructions name if they do (\`submit_review\`), fix and \`resolve_finding\` each blocking/major finding (the board then opens the next round: \`start_review\` returns its brief), until clean or the limit, and only then always open and link the PR (at the limit too, listing open findings in it), or push to the one already linked. Without auto-review, open and link the PR before moving to \`review\`.
-- **Epics:** a large feature split into several tasks in one project. \`create_epic\` (with \`tasks: ["#4", "#5"]\` to group existing ones), then \`epic: "#N"\` on \`create_task\` / \`add_to_backlog\`, or \`update_task(epic: "#N" | null)\`. An epic has no plan or column of its own; its status follows its tasks, so plan, move and review the tasks. \`close_task\` closes an epic that won't be finished, and its open tasks with it as \`wont_do\`: ask the user first. \`epic_overview\` (or \`get_task\` on the epic) shows each task's progress, current step, last note and thread. To start an epic's tasks, \`start_task_thread(task)\` when \`epic_overview\` says T3 Code is available (\`message_task_thread\` talks to the thread), else \`get_handoff_prompt(task, subagent: true)\` gives each subagent its prompt; a subagent stops at an open review round and the orchestrator runs the loop. When a result says **Epic delivery not chosen**, ask the user whether to deliver the epic through pull requests to main or an integration branch, then \`update_task(epic, delivery)\`; never choose unasked. In an integration epic, branch from its branch and open your PR against it (\`get_task\`'s Delivery line); Autopilot merges it there, and the epic stays in Review after its tasks are Done until its branch has merged into the default branch.
+- **Epics:** a large feature split into several tasks in one project. \`create_epic\` (with \`tasks: ["#4", "#5"]\` to group existing ones), then \`epic: "#N"\` on \`create_task\` / \`add_to_backlog\`, or \`update_task(epic: "#N" | null)\`. An epic has no plan or column of its own; its status follows its tasks, so plan, move and review the tasks. \`close_task\` closes an epic that won't be finished, and its open tasks with it as \`wont_do\`: ask the user first. \`epic_overview\` (or \`get_task\` on the epic) shows each task's progress, current step, last note and thread. To start an epic's tasks, \`start_task_thread(task)\` when \`epic_overview\` says T3 Code is available (\`message_task_thread\` talks to the thread), else \`get_handoff_prompt(task, subagent: true)\` gives each subagent its prompt; a subagent stops at an open review round and the orchestrator runs the loop. When a result says **Epic delivery not chosen**, ask the user whether to deliver the epic through pull requests to main or an integration branch, then \`update_task(epic, delivery)\`; never choose unasked. In an integration epic, branch from its branch and open your PR against it (\`get_task\`'s Delivery line); Sail merges it there, and the epic stays in Review after its tasks are Done until its branch has merged into the default branch.
 - **Blocking:** \`blockedBy: ["#4"]\` on \`create_task\` / \`add_to_backlog\`, or \`update_task(addBlockedBy / removeBlockedBy)\`, when a task can't start until others are Done (across projects too; cycles are refused). \`get_task\` lists **Blocked by** / **Blocks**; \`list_tasks\` shows "blocked by #N". Don't start a blocked task: tell the user what it waits on, or work a blocker.
 - **Suggested changes:** with evidence that one of the prompts or skills the board runs agents with misleads them, \`list_editable_prompts\`, \`get_editable_prompt(target)\` (text and hash), then \`suggest_change(target, baseHash, proposed, rationale, evidence)\` with the whole new text. The user accepts or rejects it in Settings; don't edit those files yourself.
 - **Already handled:** \`close_task\` with \`completed\`/\`duplicate\` + \`byTask: "#N"\`, or \`wont_do\`. No plan needed; don't archive these.

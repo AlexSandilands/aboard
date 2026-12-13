@@ -6,11 +6,11 @@ REST API and a live event stream for the web app, and an MCP endpoint for agents
 same services, so an agent's change reaches open browsers within a second.
 
 ```
- browser (apps/web) ──REST /api/*──┐                     ┌── task_events row
+ browser (apps/web) ──REST /api/*──┐                     ┌── logbook_entries row
         ▲                          ├─► services/* ─► SQLite transaction ─┤
         └──SSE /events◄── bus ◄────┤                     └── commit ─► BoardEvents ─► bus
  agents ──MCP POST /mcp────────────┘
- pollers (git hosts, T3 Code, review watchdog, Autopilot) ──► services/*
+ pollers (git hosts, T3 Code, review watchdog, Sail) ──► services/*
  headless runs ──MCP POST /mcp/run (run token) ──► run tools ──► GitHost (read-only)
 ```
 
@@ -50,7 +50,7 @@ A board may also run tasks for another board: with Settings' "Let other machines
 starts a second server in the runner role in the same process (`hostedRunner.ts`), on `brandEnv("RUNNER_PORT")`
 with its own data dir under the board's, and the board's `/mcp` hands it the calls about the tasks it holds
 ([ADR 0017](decisions/0017-board-hosts-a-runner.md),
-[remote machines](features/remote-machines.md#a-board-that-is-also-a-runner)).
+[Fleet](features/fleet.md#a-board-that-is-also-a-runner)).
 
 ## Configuration
 
@@ -59,19 +59,19 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 
 | Variable                  | Default                     | Meaning                                                            |
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/remote-machines.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Autopilot's headless runs, on a runner `repos/`, its clones of the board's projects (features/remote-machines.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
+| `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/fleet.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Sail's headless runs, on a runner `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
 | `brandEnv("PORT")`        | `4317` (`4318` for a runner) | Listen port. Also read by Vite's proxy and the desktop shell       |
 | `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. The guard allows it as an Origin                      |
 | `brandEnv("TOKEN")`       | none                        | Optional bearer token for `/api/*`, `/mcp` and `/events`           |
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
-| `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/remote-machines.md) |
-| `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/remote-machines.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
-| `brandEnv("BIND")`        | `loopback`                  | Runner only: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/remote-machines.md). A board refuses it |
-| `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/remote-machines.md) |
-| `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/remote-machines.md) |
-| `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/remote-machines.md) |
-| `brandEnv("DEMO")`        | off                         | `1` registers `/api/demo` (`http/routes/demo.ts`), which sets PR checks and pretend Autopilot runs for recording the README demo. Only the isolated sandbox sets it |
+| `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md) |
+| `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
+| `brandEnv("BIND")`        | `loopback`                  | Runner only: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). A board refuses it |
+| `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
+| `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
+| `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
+| `brandEnv("DEMO")`        | off                         | `1` registers `/api/demo` (`http/routes/demo.ts`), which sets PR checks and pretend Sail runs for recording the README demo. Only the isolated sandbox sets it |
 | `brandEnv("DEV_URL")`     | none                        | Desktop only: load this URL (Vite) and attach instead of spawning  |
 | `brandEnv("USER_HOME")`   | the OS home folder          | Where global skills are read and installed (`.claude/skills`, …). The sandbox points it at its own folder, and then the board skills ignore `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and `CODEX_HOME` |
 | `T3CODE_HOME`             | `~/.t3`                     | Where to find T3 Code's runtime file                               |
@@ -82,7 +82,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 Settings changed in the UI (T3 token, polling, review options) live in the `settings` table, not in env
 vars. See `apps/server/src/services/settings.ts`. Backups and restore: [features/backup.md](features/backup.md).
 Which model each operation runs on is one of them, `operationModels` (`ModelChoice` per `OperationId`, resolved by
-`resolveOperationModel` in `packages/contracts/src/operations.ts`; see [Models](features/autopilot.md#models) and
+`resolveOperationModel` in `packages/contracts/src/operations.ts`; see [Models](features/sail.md#models) and
 [ADR 0012](decisions/0012-provider-neutral-operation-models.md)).
 
 ## The guard
@@ -96,7 +96,7 @@ everything but a runner's machine API:
 - **Token**, when configured: `/api/*` (except `/api/health`), `/mcp` and `/events` need
   `Authorization: Bearer <token>` or a `token` query parameter (EventSource can't send headers). Static
   files don't.
-- **Run tools:** `/mcp/run` isn't behind the board's token. Its credential is a run token, minted by the Autopilot
+- **Run tools:** `/mcp/run` isn't behind the board's token. Its credential is a run token, minted by the Sail
   runner for one headless run and sent as `Authorization: Bearer`; it opens only that run's tool set, bound to its
   target, and is revoked when the run ends ([ADR 0013](decisions/0013-board-served-run-tools.md)). The Host and
   Origin checks apply as everywhere.
@@ -108,13 +108,13 @@ On a board that hosts a runner, a request the guard let through that names a tas
 `/mcp`, or `/api/tasks/:ref` without an Origin) is sent on to the runner over loopback, where its own guard checks
 it again (`http/hostedForward.ts`, [ADR 0017](decisions/0017-board-hosts-a-runner.md)).
 
-A runner's machine API, `/machine/*`, is what a board on another machine calls
-([ADR 0015](decisions/0015-machine-api-auth.md), [remote machines](features/remote-machines.md#the-machine-api)):
+A runner's machine API, `/fleet/*` and the three routes kept under `/machine/*`, is what a board on another machine calls
+([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)):
 
 - **Origin** must be absent: a browser is never a client.
 - **Host** must be an IP address, a local name or a `*.ts.net` name.
 - **Token:** everything but `GET /machine/descriptor` and `POST /machine/pair` needs a paired board's token as
-  `Authorization: Bearer`, from loopback too. It opens nothing outside `/machine/`.
+  `Authorization: Bearer`, from loopback too. It opens nothing outside the machine API.
 
 ## How a change flows
 
@@ -125,7 +125,7 @@ Every mutation, whoever makes it, takes the same path ([ADR 0001](decisions/0001
 2. **Service.** `services/*.ts` holds the rules and calls `core.write(fn)` (`services/core.ts`).
 3. **Transaction.** `write` runs `fn` in `BEGIN IMMEDIATE … COMMIT` (`transaction` in
    `db/database.ts`). Nested writes join the outer one. `fn` gets `Effects`: `fx.log(taskId, actor,
-type, payload)` appends a `task_events` row (the activity log), and `fx.task(id)` / `fx.project(id)`
+type, payload)` appends a `logbook_entries` row (the Logbook), and `fx.task(id)` / `fx.project(id)`
    / `fx.detail(id)` mark what changed.
 4. **Publish.** After COMMIT, `flush` turns the marks into `BoardEvent`s and publishes them on the
    in-process `EventBus` (`bus.ts`). A failed transaction publishes nothing.
@@ -138,12 +138,12 @@ Errors are `AppError`s (`errors.ts`) with a code: `NOT_FOUND` 404, `VALIDATION` 
 
 A task a connected machine holds takes one more step: the change is made on that machine, logged there, and
 applied on the board in a write of its own, which publishes as above; an edit made on the board is applied here at
-once and queued for the machine ([remote machines](features/remote-machines.md#held-tasks)). Both go through
+once and queued for the machine ([Fleet](features/fleet.md#held-tasks)). Both go through
 `core.write`, so nothing downstream tells them from a local change.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `autopilot.changed`, `notification.created`, `notifications.changed`, `suggestions.changed` and `providers.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed` and `providers.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -168,24 +168,24 @@ ORM.
 | `plan_steps`      | Ordered steps: status, notes, `started_at`, `completed_at`                                                                    |
 | `task_links`      | PR, ticket ([ticket systems](features/ticket-systems.md)), GitHub issue, T3 thread, agent session or URL links, with a parsed `ref_json` and a poller-written `snapshot_json`. Unique per task, kind and URL |
 | `task_imports`    | A task created from a ticket or a GitHub issue: source, `pending`/`failed`/`done`, error, attempts ([issue import](features/issue-import.md)) |
-| `task_events`     | The activity log: actor, type, JSON payload                                                                                   |
+| `logbook_entries`     | The Logbook: actor, type, JSON payload                                                                                   |
 | `task_templates`  | Starting points for new tasks, board-wide or per project; `tasks.template_id` records which one a task came from ([templates](features/templates.md)) |
 | `task_relations`  | "Blocker blocks blocked" pairs, across projects; cascade on delete ([relations](features/relations.md))                       |
 | `task_labels`     | A task's labels, normalized; one row per task and label ([labels](features/labels.md))                                        |
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
-| `machines` | The machines a board is connected to: instance id, name, prefix, ordered routes and what each last said of itself ([remote machines](features/remote-machines.md#connecting-a-machine)). Not part of a backup; the token for each is in `machine-tokens.json` |
-| `task_holds`, `machine_sync`, `held_edits` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, and the edits made here that a machine hasn't taken ([remote machines](features/remote-machines.md#held-tasks)). Not part of a backup |
+| `machines` | The machines a board is connected to: instance id, name, prefix, ordered routes and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; the token for each is in `machine-tokens.json` |
+| `task_holds`, `fleet_sync`, `held_edits` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, and the edits made here that a machine hasn't taken ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
 | `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
-| `machine_pairing_codes`, `machine_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([remote machines](features/remote-machines.md#pairing)). Not part of a backup |
+| `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
 | `task_reviews`    | Local review rounds: round, cycle, status, reviewer, summary                                                                  |
 | `review_findings` | A round's findings: severity, location, status, resolution note                                                               |
 | `counters`        | `task_number`, the high-water mark for task numbers, and `machine_task_number:<prefix>`, the same for each connected machine's prefixed numbers |
-| `autopilot_settings` | An Autopilot automation's mode and config at one scope (board, project) ([autopilot](features/autopilot.md))               |
-| `autopilot_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([autopilot](features/autopilot.md)) |
-| `autopilot_custom` | Custom automations: name, trigger, filters, action and when it was armed ([autopilot](features/autopilot.md#custom-automations)) |
-| `autopilot_runs`  | What Autopilot did or would do: automation, task, dedupe key, status, runner details, cost, error, needs attention             |
-| `autopilot_digests` | Digests of what changed: period, mode, Markdown body, cost, read state. The newest 30; not backed up ([autopilot](features/autopilot.md)) |
+| `sail_settings` | A Sail automation's mode and config at one scope (board, project) ([sail](features/sail.md))               |
+| `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
+| `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
+| `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, cost, error, needs attention             |
+| `sail_digests` | Digests of what changed: period, mode, Markdown body, cost, read state. The newest 30; not backed up ([sail](features/sail.md)) |
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
 | `settings`        | Key/value JSON for app settings                                                                                               |
@@ -213,7 +213,7 @@ on independent timers:
   (`githubHost.ts`) uses GraphQL and REST with the token `gh` holds
   ([ADR 0006](decisions/0006-github-graphql-via-gh-token.md)). See [github-prs.md](features/github-prs.md). What
   headless runs read goes through the same `GitHost`, served to the run as its
-  [run tools](features/autopilot.md#run-tools). Nothing outside `integrations/github*.ts` imports `gh.ts`,
+  [run tools](features/sail.md#run-tools). Nothing outside `integrations/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
 - **T3 Code:** discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
   every 20 seconds while a browser is connected and a token is set, project import, and thread launches
@@ -231,9 +231,9 @@ on independent timers:
   [agent-sessions.md](features/agent-sessions.md).
 - **Review watchdog:** every 30 seconds, for review rounds nobody ran. See
   [local-review.md](features/local-review.md).
-- **Autopilot:** a rule engine in `apps/server/src/autopilot/`, passing over the board after board events and
+- **Sail:** a rule engine in `apps/server/src/sail/`, passing over the board after board events and
   every 60 seconds, and acting where an automation is switched on ([ADR 0008](decisions/0008-autopilot-engine.md),
-  [autopilot.md](features/autopilot.md)). Runs a restart left going are failed and retried once at startup, pollers or not.
+  [sail.md](features/sail.md)). Runs a restart left going are failed and retried once at startup, pollers or not.
 
 ## Event-loop stalls
 

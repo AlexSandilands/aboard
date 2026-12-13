@@ -1,8 +1,9 @@
-# Connecting another machine
+# Your Fleet
 
-The board can connect to another computer, such as a server or a second desktop, and keep a small background
-program on it called the **runner**. The runner is what runs a task's agents on that machine. You manage machines in
-**Settings → Integrations → Machines**.
+The board can connect to other computers, such as a server or a second desktop, and run tasks on them. Together they
+are your **Fleet**. On each machine in it the board keeps a small background program called the **runner**, which is
+what runs a task's agents there. You manage them in
+**Settings → Integrations → Fleet**.
 
 The other machine needs Linux (x64 or arm64) or macOS (Apple silicon), with `curl` and `tar`. Nothing else has to
 be installed first: the runner brings its own Node.
@@ -82,7 +83,7 @@ A machine's card has a **Ready for** part: a tile for each kind of work the boar
 and saying what's missing when it can't, then a list of just what needs you, each with the command that fixes it and a
 button to copy it. **Show all checks** lists everything that was checked.
 
-- **Headless runs** (Autopilot and automations) need the machine's own logins, not this one's: `claude` and `codex`,
+- **Headless runs** (Sail and automations) need the machine's own logins, not this one's: `claude` and `codex`,
   `gh` for pull requests, and `git push`. Once the machine has a project, `git push` is checked for each project with a
   dry run to the URL its checkout pushes to: an `https` remote needs a credential helper there (`gh auth setup-git`)
   even when an SSH key works.
@@ -178,7 +179,7 @@ the project's default, or the machine couldn't be reached), pick the machine in 
 over now. If that fails, a message says why, and the choice is kept for another try. **Pull back** is the way back
 ([below](#pulling-a-task-back)).
 
-A Planned task flagged for Autopilot may start on the machine as soon as it is there, and the tasks it blocks that are
+A Planned task flagged for Sail may start on the machine as soon as it is there, and the tasks it blocks that are
 set to the same machine go along.
 
 The menu sorts the machines under **Ready** (the project's folder there is shown), **Needs setting up** and **Can't
@@ -194,16 +195,16 @@ machine whose prefix is E.
 **A Backlog task goes there with its first session.** Start a thread or a session on a Backlog task from the
 hand-off window (Plan with me, say) with a machine picked, and the board hands the task to that machine first, then
 starts the session there. The line under the strip says so before you send. The task then stays on that machine, in
-Backlog or Planned, until you pull it back, and its Autopilot starts it there. The window checks first that the
+Backlog or Planned, until you pull it back, and its Sail starts it there. The window checks first that the
 machine can take it: connected, the project [set up](#projects) there, an SSH route for a terminal session, and its
 T3 Code connected for a T3 Code thread. If the session still can't start once the task is there, the board takes the
 task back and tells you why.
 
-**Autopilot starts a Planned task there.** When Start planned tasks starts the task, it hands it to the machine first,
+**Sail starts a Planned task there.** When Start planned tasks starts the task, it hands it to the machine first,
 and the work happens there. A thread or a session from the hand-off window on a Planned task would run on this machine,
 so the window won't start its work: pick **This machine** in its strip to start it here instead. Planning it from the
 window (Plan with me) is fine, since that doesn't start the task, and runs on this machine. If the machine can't be
-reached, or the project isn't set up there, when Autopilot starts the task, the run fails with the reason and nothing
+reached, or the project isn't set up there, when Sail starts the task, the run fails with the reason and nothing
 starts here.
 
 **Once a task has started it stays where it started**, until it is finished, you pull it back, or you move it for a
@@ -215,7 +216,7 @@ chip then reads **Engine → Devbox**, and the line under it says the task moves
 checks the machine with the task's code:
 
 - Commits there that aren't pushed, or changes that aren't committed: push them first, then start again.
-- An agent or an Autopilot run still at work on the task there: wait for it to finish, or stop it.
+- An agent or a Sail run still at work on the task there: wait for it to finish, or stop it.
 - The machine can't be reached: the line offers **Take back without Engine…**, which brings the task here without
   asking it. What it hasn't sent is lost; commits it pushed are kept.
 
@@ -235,10 +236,10 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   after the task comes back.
 - **You can still change the task on the board.** The change shows at once and is passed to the machine. While the
   machine can't be reached the panel counts what is waiting, **On devbox · 2 waiting**, marks the step you changed
-  with a clock and the activity line with "waiting for devbox", and the card's letter gets an amber dot. Those changes
+  with a clock and the Logbook line with "waiting for devbox", and the card's letter gets an amber dot. Those changes
   are applied when it is back, after whatever happened there meanwhile. A change the machine can't apply any more (you
-  checked off a step the agent had deleted) is taken back, and the task's activity says so.
-- **Autopilot runs on the machine, by itself.** The machine runs your Autopilot automations for the tasks it holds,
+  checked off a step the agent had deleted) is taken back, and the task's Logbook says so.
+- **Sail runs on the machine, by itself.** The machine runs your Sail automations for the tasks it holds,
   with the switches you set on the board, even while this computer is off: it starts a flagged task once its
   blockers are done, then reviews, fixes and merges its PR. Its runs show here with **on devbox** once the board hears
   from it, and so do its notifications. The agent works in a worktree there, from what is on GitHub, with the
@@ -251,11 +252,11 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   task. Until then the run goes headless, and its detail says why.
 - **To keep a chain going while this computer is off**, hand over the tasks of the chain that should run there. A
   task the board keeps waits for the board.
-- **Each machine has its own limits.** In **Settings → Autopilot → Limits & safety**, pick the machine under
+- **Each machine has its own limits.** In **Settings → Sail → Limits & safety**, pick the machine under
   **Limits for** to set how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes
-  by this board's. **Pause all** reaches every machine; while one can't be reached, the Autopilot page and the
+  by this board's. **Pause Sail** reaches every machine; while one can't be reached, the Sail page and the
   header say it hasn't got it yet.
-- **A scheduled automation can run on a machine** too: open it in Settings → Autopilot and pick the machine under
+- **A scheduled automation can run on a machine** too: open it in Settings → Sail and pick the machine under
   **Runs on**. It then runs there whether or not this computer is on.
 - **Reviews happen there too.** Review rounds open and the board's reviewer runs on the machine, by your review
   settings; the findings show in the task's panel as usual, and Run review or resolving a finding on the board
@@ -265,7 +266,7 @@ letter (**D**182), and its panel says where it is: **On devbox**.
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on
   devbox" in Usage) and, for agents, its transcript.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu run on the machine, and so does **Open in
-  terminal** for a session there, Autopilot's included. Your terminal connects with `ssh` and the session runs in
+  terminal** for a session there, Sail's included. Your terminal connects with `ssh` and the session runs in
   `tmux` on the machine, so it keeps going when you close the terminal; opening it again picks it up where it is. This
   needs an SSH route to the machine (or Tailscale, where `ssh <its tailnet name>` works for you), key login without
   a password prompt, and `tmux` and the CLI installed there. The hand-off menu shows a session that can't open there
@@ -274,7 +275,7 @@ letter (**D**182), and its panel says where it is: **On devbox**.
   takes you to connect it). Pasted images can't go with such a session yet.
 - **T3 Code threads** for the task start in the machine's own T3 Code, and open in your T3 Code app when that
   machine is connected to it. Run T3 Code on the machine (the desktop app's SSH environment for it counts), then
-  connect it from **Settings → Integrations → Machines**: open the machine, and under **T3 Code on the machine** paste
+  connect it from **Settings → Integrations → Fleet**: open the machine, and under **T3 Code on the machine** paste
   a pairing link. The info icon there has the steps: in the T3 Code desktop app, switch to the machine's
   environment, open Settings → Connections there and create a link that allows "Operate tasks" (or threads can't be
   started), then paste it and press **Connect**. On the machine itself, `t3 auth pairing create --ttl 10m` prints a
@@ -304,15 +305,15 @@ through, and the panel says since when, with **Try now**. The agent on the machi
 ### When the task is finished
 
 A task the machine holds comes back to the board **by itself** once it is Done (its PR merged, or it was closed) or
-Won't do, and nothing is working on it there any more: no Autopilot run, no job and no busy session. There is
+Won't do, and nothing is working on it there any more: no Sail run, no job and no busy session. There is
 nothing to click. If the machine can't be reached at that moment, the task comes back once it can.
 
 - **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 in a softer colour,
   with no pill. The panel says **Ran on devbox**.
-- **The activity says so in one line**: "devbox handed this back: done".
+- **The Logbook says so in one line**: "devbox handed this back: done".
 - **The machine tidies up after it.** It removes the task's worktrees and branches that have nothing to lose (a
   session still open there keeps its folder). A
-  worktree with uncommitted changes, or with commits that aren't on GitHub, is kept, and the activity line names it:
+  worktree with uncommitted changes, or with commits that aren't on GitHub, is kept, and the Logbook line names it:
   "Kept 1 worktree there with work not pushed: …". Push your work before you finish a task on a machine.
 - **Reopening it** follows the usual rules: it starts where the task, or its project, is set to run.
 
@@ -320,7 +321,7 @@ nothing to click. If the machine can't be reached at that moment, the task comes
 
 Click **On devbox** in the task's panel and choose **Pull back to this machine…**, then **Pull back**. The machine gives
 the task back with everything it did, this machine fetches the task's branch, and its runs, reviews and sessions
-happen here from then on. While Autopilot is running something for the task on the machine, Pull back waits: the
+happen here from then on. While Sail is running something for the task on the machine, Pull back waits: the
 popover says so.
 
 Pulling back needs the machine, so its last changes come with the task. While it can't be reached the popover also
@@ -332,7 +333,7 @@ board last heard from it (commits it pushed are kept).
 A computer with its own board, a laptop say, can also be a machine another board runs tasks on, without installing
 anything else. Its own board and the other board's tasks stay apart: they never appear on its board.
 
-1. On this computer, open **Settings → Integrations → Machines** and switch on **Let other machines run tasks here**
+1. On this computer, open **Settings → Integrations → Fleet** and switch on **Let other machines run tasks here**
    under **This machine**. In the desktop app, the tray's **Run tasks for another board…** opens it.
 2. If the other board reaches this computer over Tailscale, also switch on **Reachable over Tailscale**. Over SSH,
    leave it off.
@@ -365,4 +366,4 @@ aboard-server service uninstall
 - A board run from source (not an installed release) can't install over SSH, because there is no release of its
   version to download. Pair with a runner you started yourself instead.
 
-How it works underneath is in [the feature doc](../features/remote-machines.md).
+How it works underneath is in [the feature doc](../features/fleet.md).

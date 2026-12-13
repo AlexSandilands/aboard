@@ -53,7 +53,7 @@ end.
   say third-party products must use API keys, not a Claude subscription login.
 - **A claim about a CLI is checked on the real CLI** before a table cell changes: by hand, in temp folders, with a
   scratch home for the CLI (`CODEX_HOME`) and never the real data dir. Tests use fake CLIs only (`noRealClis`). The
-  commands and results are recorded in [autopilot.md](../features/autopilot.md#headless-drivers).
+  commands and results are recorded in [sail.md](../features/sail.md#headless-drivers).
 - **The Copilot CLI is hidden until it has been tested.** One flag on its entry in `PROVIDERS` takes it out of the
   Add provider dialog, the Providers list and every list of harnesses the board offers, and a stored setting for it
   reads as off. Its driver, usage reader and session links stay, so a session someone links by hand still opens and
@@ -91,4 +91,4 @@ end.
   task that would need a provider to run without its permissions (bypass mode) for work that isn't an edit stops and
   asks first.
 - Supersedes the "only when chosen" rule for warned providers in
-  [autopilot.md](../features/autopilot.md#lockdown-notes); ADR 0012's resolver otherwise stands.
+  [sail.md](../features/sail.md#lockdown-notes); ADR 0012's resolver otherwise stands.

@@ -3,7 +3,7 @@
 Status: Accepted
 
 Replaces the "projects map by git remote, cloned on demand" rule of the first remote-machines epic (#178), which was
-written only in [remote machines](../features/remote-machines.md#projects-on-a-machine). The hosted runner
+written only in [remote machines](../features/fleet.md#projects-on-a-machine). The hosted runner
 ([0017](0017-board-hosts-a-runner.md)) keeps that rule.
 
 ## Context
@@ -34,7 +34,7 @@ A runner cloned each project the first time it was handed one of its tasks, into
   or whose folder is gone, with a sentence pointing at Set up. A project with no repository still needs none.
 - **No migration.** A runner that already has `repos/*` clones reports those projects as not set up; tasks it holds
   keep the folder they have and finish there. Clearing the old clones is a one-time step the user takes by hand (the
-  [guide](../guide/remote-machines.md) says how).
+  [guide](../guide/fleet.md) says how).
 - **Choosing another folder is refused while the machine holds a task of the project or runs anything for it**, so
   no worktree is left pointing at a folder the project no longer uses.
 - **Both sides say when the other is too old.** A runner advertises the `checkouts` capability; a board refuses to

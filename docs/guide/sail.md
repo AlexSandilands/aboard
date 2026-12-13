@@ -1,7 +1,7 @@
-# Autopilot
+# Sail
 
-Autopilot lets the board act on its own. It is a list of **automations**, each of which watches the board and
-does something when it's needed. Everything is off until you switch it on, and Autopilot never closes or deletes a
+Sail lets the board act on its own. It is a list of **automations**, each of which watches the board and
+does something when it's needed. Everything is off until you switch it on, and Sail never closes or deletes a
 task, force-pushes, or pushes to the default branch. It merges in two cases only, both through
 [Merge ready PRs](#merge-ready-prs): a task's pull request into its epic's integration branch, for an epic you set to
 deliver that way, and, if you switch on **Into main**, a task's pull request into the default branch when you turned
@@ -9,7 +9,7 @@ auto-merge on for that task.
 
 ## Switching automations on
 
-**Quick setup** is the fastest start. With nothing on, **Settings → Autopilot** opens on it (it's also behind **+ Add
+**Quick setup** is the fastest start. With nothing on, **Settings → Sail** opens on it under **Enable Sail** (it's also behind **+ Add
 automation → Quick setup**). Pick a level and read the list, which says exactly what it would switch on for the whole
 board:
 
@@ -25,13 +25,13 @@ Automations that start an agent or act on GitHub start in [Preview](#trying-one-
 stays off there. **Apply** switches them on once and remembers nothing: they are ordinary switches afterwards, so
 change any of them as usual.
 
-Each project's lane has an **Autopilot** pill. It's dim when nothing is on for the project, a calm ring when
+Each project's lane has a **Sail** pill. It's dim when nothing is on for the project, a calm ring when
 something is on, and animated while a run is going. Click it to see every automation with an on/off switch for the
 project and a line saying where it runs overall ("On everywhere except storefront"). Flipping a switch makes this
 project an exception to the rest, or takes the exception away again when it matches the rest. The cog at the top opens
-**Settings → Autopilot**, where the same thing is edited for every project at once (see below).
+**Settings → Sail**, where the same thing is edited for every project at once (see below).
 
-An **epic** has the same switch, in a small round **Autopilot** button on its band and in its panel's top bar. It
+An **epic** has the same switch, in a small round **Sail** button on its band and in its panel's top bar. It
 covers only the tasks in that epic, and its switches follow the project until you set one. So you can
 switch an automation on for one epic in a project that has it off, or off for one epic in a project that has it
 on. The button looks like the pill: dim, a ring, or animated while one of the epic's tasks is being worked on.
@@ -44,10 +44,10 @@ the epic's own switch and days decide.
 [Manual tasks](using-the-board.md#manual-tasks) are yours: no automation starts, reviews, fixes or reminds you
 about one. Notifications still tell you when finishing one unblocks a task.
 
-**Settings → Autopilot** has three tabs: **Automations**, **Runs** and **Limits & safety**.
+**Settings → Sail** has three tabs: **Automations**, **Runs** and **Limits & safety**.
 
-**Automations** opens on a strip saying whether Autopilot is running or paused, how many agent runs it started today
-and what they cost, and your limits in one line, with **Pause all** beside it. Under it, **Needs you** lists what only
+**Automations** opens on a strip saying whether Sail is running or paused, how many agent runs it started today
+and what they cost, and your limits in one line, with **Pause Sail** beside it. Under it, **Needs you** lists what only
 you can sort out, and is hidden when there's nothing: a run that failed on a task (**Retry** or **Dismiss**; a
 run with no task, such as the digest's, shows as a red dot on its automation instead), someone else's pull request
 Review PRs found clean but left for you to approve (**Open PR**), an automation an agent drafted for you (**Review**
@@ -100,7 +100,7 @@ automation's **check script**: it still runs for real, so it can tell what it wo
 
 An automation in Preview has an amber **Preview** badge in the list. Its page says how many times it would have run this
 week, with **See them** (its runs) and **Turn on**. Turning it on doesn't go back over what Preview saw: it acts on what
-happens from then. A project or an epic can be in Preview on its own too, from its Autopilot pill or settings.
+happens from then. A project or an epic can be in Preview on its own too, from its Sail pill or settings.
 
 Automations you make, import or accept from an agent's draft start in Preview. The switch in the list remembers the
 mode an automation was last on in, so switching it off and on again brings back Preview or On; one that has never run
@@ -109,7 +109,7 @@ comes back in Preview.
 ## Reminders
 
 Two automations used to remind you: **Remind me about stuck tasks** and **Unblock dependents**. They need no agent, so
-they moved to **Settings → Board → Notifications** as three switches, which work in every project with no Autopilot
+they moved to **Settings → Board → Notifications** as three switches, which work in every project with no Sail
 switch: **A thread has waited on me for 30 min**, **In Progress work is quiet for 24 h** and **A task's last blocker
 finished**. See [notifications](notifications.md). Getting stalled work moving again is [Orchestrate](#orchestrate)'s
 job. Their old runs stay in the run history under their old names.
@@ -117,9 +117,9 @@ job. Their old runs stay in the run history under their old names.
 ## Review PRs
 
 When a task has a pull request linked, **Review PRs** has an agent review it and post the review on GitHub as
-comments, from your own `gh` account. The review starts with a line naming this app's Autopilot, and each inline
+comments, from your own `gh` account. The review starts with a line naming this app's Sail, and each inline
 comment carries a short mark. It only ever comments: it never approves or requests changes, and it never merges. The
-agent itself only reads the pull request and reports its findings; Autopilot posts them.
+agent itself only reads the pull request and reports its findings; Sail posts them.
 
 - It waits until the task has started (In Progress or Review). A pull request you link to a task still in Backlog or
   Planned, say one the task is about fixing before it merges, is left alone until then. Fix PRs waits the same way.
@@ -130,11 +130,11 @@ agent itself only reads the pull request and reports its findings; Autopilot pos
 - From the second round it looks for regressions and for points still not fixed, and keeps new small points in an
   "FYI (no action needed)" section. On the last round only major and blocking points count.
 - The findings stay on GitHub, not on the board, so they don't mix with local review findings. The task gets a
-  note "Autopilot reviewed PR #N at …" linking the review. **All runs** on an automation (and in a scheduled custom automation's editor) opens the same list for that
+  note "Sail reviewed PR #N at …" linking the review. **All runs** on an automation (and in a scheduled custom automation's editor) opens the same list for that
 automation alone.
 - Points at or above the **fix threshold** (Fix PRs' **Fix findings at or above**, major by default) are the ones a
   fix would address. When the last
-  round still has some, the card says "Autopilot gave up" under Needs attention and you get a notification.
+  round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
   and the model, budget and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
   needs `gh` signed in to the PR's host and the PR's branch on `origin`, so a PR from a fork isn't reviewed.
@@ -145,7 +145,7 @@ automation alone.
 
 Review PRs can have more than one agent review each pull request, each on its own model, since different models catch
 different things. Each reviewer reviews on its own and posts its own review, named after its provider and model
-("… Autopilot review · Claude Code · opus"), and keeps its own rounds.
+("… Sail review · Claude Code · opus"), and keeps its own rounds.
 
 - **Reviewers** is a table of them, in order: each row's model, its rounds (Review PRs' own, or 1 to review each PR
   once and then leave the loop), and whether it reviews **Every PR** or only **On request**. Drag a row's grip to
@@ -153,7 +153,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   **Model** setting, as before. A model whose
   provider can't run a PR review can't review: that reviewer's run fails and says why, and the others go on.
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
-- A task can ask for its own, under **PR reviewers** in its panel's Autopilot section: **Follow Review PRs**, **A
+- A task can ask for its own, under **PR reviewers** in its panel's Sail section: **Follow Review PRs**, **A
   number of them** (more or fewer of the list, top first), or **Pick models** (exactly the models it names, on Review
   PRs' rounds). An agent can set the same with `update_task`. Each pick opens the model picker beside the menu.
 - Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
@@ -162,7 +162,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
 - **Tell the task's thread** (on by default) sends the reviews to the task's T3 thread too: it is told to leave the
   points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
 - Other people's PRs are reviewed by the first reviewer only.
-- Review PRs' run rows (in its This week list, the Runs page and the task's Autopilot section) show which provider and
+- Review PRs' run rows (in its This week list, the Runs page and the task's Sail section) show which provider and
   model each review ran on, and the hand-off run how many reviewers it gathered: "1 of 2 reviewers" when one
   failed or stopped, with who and why in its summary.
 
@@ -197,8 +197,8 @@ reads what it posted (its hidden `autopilot-review` markers), so rounds, approva
 - **Afterwards.** It reviews again when the author pushes: only what changed after an approval, whether the reason
   is gone after a hand-off. Merges of the base branch alone (or a rebase of the same change) don't count. It resolves
   its own threads once fixed, answers authors who reply on them, and closes its hand-off task when it approves later.
-- **Stopping it.** Comment `/autopilot stop` on a PR (from your account) to keep it off that PR, and
-  `/autopilot resume` to start afresh.
+- **Stopping it.** Comment `/sail stop` on a PR (from your account) to keep it off that PR, and
+  `/sail resume` to start afresh.
 
 ## Fix PRs
 
@@ -218,10 +218,10 @@ reads what it posted (its hidden `autopilot-review` markers), so rounds, approva
 - **Review summaries and PR comments**: what someone asks for outside a review thread: a reviewer's summary on the
   latest commit (some review bots only comment there), comments on the PR's conversation since the last push, and
   the points of a request for changes that aren't in any of its threads. **Your own comments count too**, in threads
-  as well. Autopilot posts as your own `gh` account, so it starts everything it writes with its mark ("📋 … Autopilot
+  as well. Sail posts as your own `gh` account, so it starts everything it writes with its mark ("📋 … Sail
   …"), and a session you start with **Fix in** marks its replies "📋 … · fix session"; anything of yours without a
   mark is read as yours.
-- **Autopilot's review**: when **Review PRs** found points at or above the **fix threshold**. The agent fixes only
+- **Sail's review**: when **Review PRs** found points at or above the **fix threshold**. The agent fixes only
   those and leaves the rest, and the FYI section, alone.
 
 The agent doesn't assume a comment is right. For each one it fixes it, declines it with its reason, asks you a
@@ -229,30 +229,30 @@ question when it can't tell what is wanted (your answer sends it back), or leave
 
 If the task's T3 Code thread is still there, it gets the fix as a message. Otherwise a new session starts on the
 PR's branch, using the runner you chose. Reasons that come up together go into one attempt. The agent pushes to
-the PR's branch and replies on each thread, starting with Autopilot's mark and "fixed in <commit>", "declined:
+the PR's branch and replies on each thread, starting with Sail's mark and "fixed in <commit>", "declined:
 <reason>" or "question". Summaries and PR comments have no thread, so it answers them in one PR comment.
 
-- **Resolve threads it fixed** (on by default): Autopilot resolves each thread it replied it fixed once that commit is
+- **Resolve threads it fixed** (on by default): Sail resolves each thread it replied it fixed once that commit is
   on the PR, so a repository that requires every conversation resolved can merge. Threads it declined stay open for
-  the reviewer, except a trusted bot reviewer's: bots rarely come back to resolve, so Autopilot resolves those once it
+  the reviewer, except a trusted bot reviewer's: bots rarely come back to resolve, so Sail resolves those once it
   has replied why it declined, and the reason stays on the thread. If a person joined the thread, it stays open for
   them. It also catches up on threads it fixed before. From its second round, **Review PRs** resolves its own
   earlier threads once it confirms the point is fixed.
 
 - Each reason is acted on once. A new failure on a new commit, or a newer comment, is a new reason.
-- It makes at most 2 attempts on one head commit. Per PR, fixes for Autopilot's review and failing checks get **Attempts
+- It makes at most 2 attempts on one head commit. Per PR, fixes for Sail's review and failing checks get **Attempts
   on checks and reviews** (3 by default), and fixes for people's comments, summaries and requests for changes get
-  **Attempts on comments** (10 by default, up to 20), so a colleague's review bot can't use up the attempts Autopilot's own review needs. A
-  thread Autopilot answered last doesn't send it back. A run that changed nothing and posted nothing (it judged the
+  **Attempts on comments** (10 by default, up to 20), so a colleague's review bot can't use up the attempts Sail's own review needs. A
+  thread Sail answered last doesn't send it back. A run that changed nothing and posted nothing (it judged the
   comments discussion) uses no attempt; after 20 of those on one PR it gives up all the same. When
-  one runs out the card says "Autopilot gave up" under Needs attention and you get a notification; the other still
+  one runs out the card says "Sail gave up" under Needs attention and you get a notification; the other still
   goes on. **Retry** on that run gives it a fresh set of attempts, up to twice per PR for each; after that, the PR is
   yours to finish.
 - It never force-pushes, pushes to the default branch or merges. PRs from forks are skipped, since their branch
   isn't on `origin`.
 - To fix a PR yourself, use **Fix in** on its row ([Fixing a PR](using-the-board.md#fixing-a-pr)). While Fix PRs is on for
-  the task, the row says **Autopilot is fixing** or **Autopilot gave up** instead, with **Fix in** in its menu.
-- Its settings: the six switches (**Autopilot's review** with its **Fix findings at or above** severity beside it), the
+  the task, the row says **Sail is fixing** or **Sail gave up** instead, with **Fix in** in its menu.
+- Its settings: the six switches (**Sail's review** with its **Fix findings at or above** severity beside it), the
   two attempt limits, then under Advanced
   **Resolve threads it fixed**, a **Fix skill** to follow on top of the fix prompt, the model, the runner, the budget,
   the timeout and **T3 Code access**.
@@ -263,25 +263,25 @@ You can add your own automations too: a trigger you pick and an agent prompt or 
 ## How agents run
 
 Where an agent runs, its budget, its timeout and its T3 Code access are set once for every automation, under
-**Defaults for agent runs** in Settings → Autopilot → Limits & safety; an automation can override any of them under
+**Defaults for agent runs** in Settings → Sail → Limits & safety; an automation can override any of them under
 its Advanced settings. The **runner**:
 
 - **Auto** (the default): a new T3 Code thread when T3 Code is connected, otherwise a headless Claude Code run.
 - **T3 Code only**: the thread gets the task's model (below), and never more access than T3 Code's
   own default. You can lower it further.
 - **Headless only**: a CLI in a git worktree of its own under the board's data folder, never your checkout, on
-  a new `autopilot/…` branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and
+  a new `sail/…` branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and
   on Claude Code a budget. Its session is linked on the card, so **Open in terminal** picks it up where it stopped.
 - **In a terminal**: the CLI's interactive session, opened in your terminal the way the hand-off menu's **New
   session** opens one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
   T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
   or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
-  **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Autopilot reads whether the agent is still at work
+  **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Sail reads whether the agent is still at work
   from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until you close its
-  terminal, and until then it takes one of Autopilot's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
+  terminal, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
   agent with tools) still run headless, and so does a run on a task another machine holds.
 
-A task can pick its own model and place for each run Autopilot starts on it, in its panel's Autopilot section:
+A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section:
 **Start task**, **Fix PR** and **Automations** (your custom automations). Each is the same model picker. **Inherit**
 uses the automation's model and runner, and says what that comes down to. A provider's model adds **Runs: Headless |
 In a terminal** under its effort; a tier or custom model keeps the automation's runner. The **T3 Code** tab opens T3
@@ -332,7 +332,7 @@ kept.
 ## Start planned tasks
 
 The one that does the work: it starts an agent on a task you've planned. Switch it on per project or for the
-board, then flag the tasks you want it to take: turn on **start it** under **Autopilot may** in the task panel's Autopilot section. A task flagged
+board, then flag the tasks you want it to take: turn on **start it** under **Sail may** in the task panel's Sail section. A task flagged
 Default or Off is never started.
 
 A task is picked up when it's in **Planned**, flagged On, has a plan and nothing unfinished blocks it, and the
@@ -349,14 +349,14 @@ picks, else the one you mapped to its suggested tier. Its settings:
   delivered through an integration branch always starts from that branch, and opens its pull request against it.
 - **Start grace period** (15 minutes): the agent moves the task to In Progress itself.
 
-**Agent runs at once** limits how many agent runs Autopilot has open, not what your machine runs: threads you start
-yourself never count. A T3 Code thread Autopilot started counts only against Start planned: it keeps its place until it goes
+**Agent runs at once** limits how many agent runs Sail has open, not what your machine runs: threads you start
+yourself never count. A T3 Code thread Sail started counts only against Start planned: it keeps its place until it goes
 idle or finishes, is archived or settled, or its task is Done or moves back to Backlog. A thread waiting
 for your answer still holds its place, so answer it, or the next task won't start. A thread the board can no longer
 see (T3 Code closed, the thread deleted) stops holding it after ten minutes.
 
 It tries a task once each time it enters Planned. If the run fails, or the task is still in Planned when the
-grace period ends, the card goes under **Needs attention** with "Autopilot couldn't start this task" and you get
+grace period ends, the card goes under **Needs attention** with "Sail couldn't start this task" and you get
 a notification; nothing retries. Move the task out of Planned and back in to try again. Try it first in
 **Preview** to see which tasks it would start.
 
@@ -382,13 +382,13 @@ It has two targets:
 - **Into epic branches** is on whenever the automation is on. A task in an epic with its own branch merges into that
   branch, never into main. Example: #12 Card vault is in epic #5, which delivers through `epic/5-one-page-checkout`;
   when #12's pull request is ready it merges there, and the epic's own pull request into main stays yours.
-- **Into main** is off unless you switch it on. Only tasks you flagged **merge it** (under **Autopilot may** in the task panel's
-  Autopilot section) merge into main, through the same check the `merge_task_pr` tool uses. It merges one pull
+- **Into main** is off unless you switch it on. Only tasks you flagged **merge it** (under **Sail may** in the task panel's
+  Sail section) merge into main, through the same check the `merge_task_pr` tool uses. It merges one pull
   request at a time per repository and reads the others again after each merge, so a pull request that conflicts
   with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is flagged
   Auto-merge; once its pull request is ready it merges into main and #4 goes to Done.
 
-Switch it on for the board, a project or an epic in **Settings → Autopilot → Merge ready PRs**, and **Into main** there
+Switch it on for the board, a project or an epic in **Settings → Sail → Merge ready PRs**, and **Into main** there
 too.
 
 ### Integration branches
@@ -396,12 +396,12 @@ too.
 For an epic whose tasks build on each other, waiting for you to merge each pull request before the next task can
 start means the epic stops every time a task is done. An epic can instead deliver through an **integration branch**:
 
-- Set it with the branch button next to the epic's Autopilot button in its panel, or at the bottom of the epic's
-  Autopilot popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
+- Set it with the branch button next to the epic's Sail button in its panel, or at the bottom of the epic's
+  Sail popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
   the branch `epic/<number>-<title>` on origin from your default branch. Agents ask you about this when they plan
   an epic whose tasks depend on each other; they never choose for you.
 - The epic isn't Done until that branch has merged into main. With every task done it waits in **Review**, with a
-  **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Autopilot
+  **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Sail
   keeps, or one you link on the epic). If the branch merged some other way, or there's no pull request to watch, open the
   badge and press **Mark merged into main**.
 - The epic's tasks start from that branch and open their pull requests against it: Start planned tasks, the
@@ -429,7 +429,7 @@ Switch **Merge ready PRs** on for the epic (or its project).
 ## Auto-merge into the default branch
 
 A task's pull request reaches the default branch without you only when you've allowed it on that task: set
-**merge it** under **Autopilot may** in the task panel's Autopilot section, or tell an agent to turn it on (`update_task` with
+**merge it** under **Sail may** in the task panel's Sail section, or tell an agent to turn it on (`update_task` with
 `autoMerge: "on"`). The board can't tell an agent from you, so any agent with the board's tools could set it; agents
 are told to only when you ask. Then two things may merge it, both through the same check (ready, above), and only at
 the commit it checked:
@@ -446,7 +446,7 @@ Without the flag both refuse and the merge stays yours.
 its work moving, like a T3 Code thread you'd leave watching the board:
 
 - it nudges a task's thread that has gone quiet, or starts one when the task has none working;
-- it retries an Autopilot run that failed or was cut short (a review lost to a board restart, say);
+- it retries a Sail run that failed or was cut short (a review lost to a board restart, say);
 - it tells a thread to fix failing checks or conflicts, and re-runs a flaky CI job once;
 - it picks up a pull request that is green but not approved and has review threads nobody answered, flagged for
   auto-merge or not: it reads the threads, then retries Fix PRs (with a fresh set of attempts when the points look
@@ -467,24 +467,24 @@ every half hour while you're away. A task that just sits there is looked at agai
 8 hours of quiet; after a day, Orchestrate asks you to look at it under **Needs attention** and leaves it alone until
 you answer.
 
-Orchestrate is in **Settings → Autopilot** like the others, under Ship work: its switch, **Every** and **Extra
+Orchestrate is in **Settings → Sail** like the others, under Ship work: its switch, **Every** and **Extra
 instructions**, and **All runs**, which opens its [run history](#run-history). What is per project is set in the
 lane's popover, or under **Where it runs** in its detail; its next check and **Run now** are in the lane's
 popover (below).
 
-Orchestrate sits at the top of the lane's Autopilot popover, in a card of its own. It shows when the next check
+Orchestrate sits at the top of the lane's Sail popover, in a card of its own. It shows when the next check
 is ("Next check in 12:34"). A check is a look, not a promise of a run: when the next one won't
 run, the section says why instead (idle with nothing to check, nothing changed since the last check, paused, quiet
 hours, today's cap reached). **▶ Run
-now** runs it for the project straight away, even when it's idle, unless it is already running, Autopilot is paused,
+now** runs it for the project straight away, even when it's idle, unless it is already running, Sail is paused,
 it's quiet hours or a daily cap is reached; then a message says so. While it's on, the lane's pill shows the time to
-the next check too (`Autopilot · 12m`). Switch that off under **Settings → Appearance → Autopilot countdown on
+the next check too (`Sail · 12m`). Switch that off under **Settings → Appearance → Sail countdown on
 lanes**. **History** in the popover's card opens the run history filtered to that project.
 
-A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Autopilot section.
+A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
 
-When Autopilot has flagged a task under Needs attention and you have dealt with it yourself, click **Dismiss** in the
-same section. It clears the flag and nothing else: the run stays as it was and Autopilot doesn't try it again, so
+When Sail has flagged a task under Needs attention and you have dealt with it yourself, click **Dismiss** in the
+same section. It clears the flag and nothing else: the run stays as it was and Sail doesn't try it again, so
 unlike Retry it can't repeat something that already took effect (such as posting a second review). A new problem on
 the task flags it again.
 
@@ -493,7 +493,7 @@ the task flags it again.
 **Improve automations** audits how agents did and suggests changes to the text they run with. It is off until you
 switch it on, and it runs once a week (**Day** and **Time**, Monday 07:00 by default) in each project it is on in.
 It reads what happened over the last **Look back** days (7): review rounds and findings, failed or retried
-Autopilot runs, blocked steps, stalls and agents' notes. It looks closer at the few tasks that went worst, and at
+Sail runs, blocked steps, stalls and agents' notes. It looks closer at the few tasks that went worst, and at
 their session transcripts only when the notes don't say why. Then it suggests at most **Most suggestions per run**
 (3) rewrites of your review and planning skills, your custom automations' prompts and the skills they name
 (**May suggest changes to** narrows that to skills or prompts). You decide each one under
@@ -525,14 +525,14 @@ Other automations have their own guides: [Recurring tasks](recurring-tasks.md) a
 
 ## Run history
 
-The **Runs** tab of Settings → Autopilot lists every run, newest first, with more loading as you scroll. Each run shows its
+The **Runs** tab of Settings → Sail lists every run, newest first, with more loading as you scroll. Each run shows its
 status, automation, project and task, when it ran, what it said it did or why it failed, and what it cost. Click a run
 to open the rest: its full output (the error output for a failure), the handover a scheduled agent left, the model,
 and links to open its thread and its session. A failed run has its actions on its row, open or closed: **Retry** when
 it can be tried again, and **Ask an agent**, which hands the error and output to an agent session.
 
 A run that stopped because the pull request moved on while it worked shows as **Deferred: head moved**: nothing went
-wrong, and Autopilot acts on the new commit next.
+wrong, and Sail acts on the new commit next.
 
 Narrow the list by automation, outcome (failed, succeeded, deferred, skipped, dry run or running), project and time
 (the last 24 hours, 7 or 30 days, or a range of days), and search by run id, project name, a task as `#12`, or any word
@@ -542,9 +542,9 @@ page's address, so you can bookmark a view.
 You can clear out old runs from **Clean up…** under the list. **Select runs to delete** lets you tick runs and choose
 **Delete selected**; **Delete all matching…** deletes everything the filters match: set a custom range ending on a
 date, say, then delete. The box tells you how many will go before you confirm, and that runs aren't in backups, so a
-delete can't be undone. Autopilot never deletes runs by itself.
+delete can't be undone. Sail never deletes runs by itself.
 
-Some runs stay even when you ask, because Autopilot still reads them. The box says how many it kept and why:
+Some runs stay even when you ask, because Sail still reads them. The box says how many it kept and why:
 
 - runs that are queued or running, or whose worktree is still on disk;
 - runs on a task that isn't Done yet (they decide how many review rounds and fix attempts are left);
@@ -554,15 +554,15 @@ Some runs stay even when you ask, because Autopilot still reads them. The box sa
 
 ## How each automation is doing
 
-Pick an automation that is on in Settings → Autopilot to see its **This week**: how many runs it made, how many failed,
+Pick an automation that is on in Settings → Sail to see its **This week**: how many runs it made, how many failed,
 what it spent, a bar for each day and its last few runs.
 
-Autopilot also reads those numbers for **hints**, simple rules with a one-click fix. They show on the automation and
+Sail also reads those numbers for **hints**, simple rules with a one-click fix. They show on the automation and
 under **Needs you**:
 
 - Fix PRs gave up on several PRs at its attempt limit: **Raise** the limit by one.
 - An automation failed 3 of its last 5 runs: **Ask an agent to fix** copies a prompt with the errors.
-- Start planned tasks is on, but none of your Planned tasks is flagged for Autopilot: **Flag** them.
+- Start planned tasks is on, but none of your Planned tasks is flagged for Sail: **Flag** them.
 - Orchestrate runs very often: run it less often.
 - Today's run or spend cap is reached: see your limits.
 
@@ -574,7 +574,7 @@ and Needs you show why, with **Resume**. Resuming starts the count again.
 
 ## Limits
 
-In **Settings → Autopilot → Limits & safety**:
+In **Settings → Sail → Limits & safety**:
 
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
 - **Quiet hours**: a window (local time, it may cross midnight) in which no agent runs start. Automations that
@@ -589,13 +589,13 @@ In **Settings → Autopilot → Limits & safety**:
 
 ## Pausing
 
-**Pause all** stops every new run at once, whatever the switches say. It's on the Automations tab and in the board header,
+**Pause Sail** stops every new run at once, whatever the switches say. It's on the Automations tab and in the board header,
 where it turns into a **Resume** button while it's set. Runs already going finish.
 
 ## Seeing what it did
 
-A card shows an **Autopilot** badge while a run is working on it. The task panel's **Autopilot** section lists
+A card shows a **Sail** badge while a run is working on it. The task panel's **Sail** section lists
 the task's runs: what each did, how it ran, a link to the T3 Code thread or the session, what it cost, and the
 error if it failed. A failed run puts the card under Needs attention.
 
-How it works: [docs/features/autopilot.md](../features/autopilot.md).
+How it works: [docs/features/sail.md](../features/sail.md).
