@@ -13,7 +13,7 @@ export const CORTEX_INSTRUCTIONS =
   '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
   "repository is one project here.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
-  "transcripts, local review rounds, importing a ticket by its key, an epic's integration branch, and update_step's " +
+  "transcripts, local review rounds, custom automations, importing a ticket by its key, an epic's integration branch, and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
   "it; carry on without it. Don't " +
   "link your own session or thread, even where a prompt asks you to. Moving a task to review opens no review round, " +
@@ -25,6 +25,7 @@ const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
   ["message_task_thread", "Messaging a T3 Code thread"],
   ["get_session_transcript", "Reading a session's transcript"],
   ["start_review", "Local review"],
+  ["draft_automation", "Running a custom automation"],
 ]);
 
 /**

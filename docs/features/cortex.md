@@ -32,7 +32,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, connecting a machine, an epic's integration branch, proposing a checklist |
 | Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
-| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
+| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript`, `start_review` and `draft_automation`, before their own checks, which would blame T3 Code or the task, or promise a Preview that never runs |
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
@@ -56,7 +56,8 @@ a skill file. The prompts of custom automations are, as they are stored on the b
 
 An automation that starts an agent, a command or a script is blocked, with the reason on its row. It can't be switched
 on, and it isn't listed under **Needs you**, since nothing the user can set up unblocks it. `runsWithoutComputer`
-(`sail/placement.ts`) tells the two kinds apart. The digest works without an agent, so it can be switched on; set to be
+(`sail/placement.ts`) tells the two kinds apart. A custom automation
+can still be imported over REST and comes in in Preview as on a board, but it records nothing. The digest works without an agent, so it can be switched on; set to be
 written by one, it comes out plain and its note says why.
 
 ### After a restart
@@ -85,7 +86,7 @@ The REST project routes take and return it, and the MCP tools take it as `reposi
 A project with no repository, such as General, works in both.
 
 Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
-other way round. A whole board's backup is refused if its projects have folders or share a repository
+other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
 On a board the address fills itself in: `integrations/repositoryAddresses.ts` runs `git remote get-url origin` in each

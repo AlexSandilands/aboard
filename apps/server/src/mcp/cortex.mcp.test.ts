@@ -83,6 +83,35 @@ describe("MCP on a cloud server", () => {
     expect(second.text).not.toContain("Epic delivery not chosen");
   });
 
+  it("takes a computer's task without the review round it was waiting on", async () => {
+    const board = createTestHarness();
+    const project = board.services.projects.create({ title: "App", repository });
+    const task = board.services.tasks.create({ title: "First", projectId: project.id });
+    const round = () => board.services.reviews.openRound(task.id, { trigger: "manual", actor: "agent", force: true });
+    round();
+    const finding = { severity: "major" as const, title: "Off by one" };
+    board.services.reviews.submit(task.id, { summary: "One bug", findings: [finding] }, "reviewer");
+    round();
+
+    const target = h.services.projects.create({ repository });
+    const [imported] = h.services.backup.importTasks(board.services.backup.dump(), [task.id], {
+      mode: "copy",
+      projectMap: { [project.id]: target.id },
+      source: { folder: "laptop", instanceId: "laptop-id" },
+      machineName: "cloud",
+      info: { remotes: {}, busyTaskIds: [] },
+      remotes: new Map(),
+      attachmentsFrom: null,
+      actor: "user",
+    });
+    expect(imported).toMatchObject({ ok: true });
+    expect(h.services.reviews.list(task.id).map((r) => r.status)).toEqual(["submitted"]);
+    expect((await call("get_task", { task: "#1" })).text).not.toContain("start_review");
+    const resolved = await call("resolve_finding", { task: "#1", finding: "R1.1", status: "fixed" });
+    expect(resolved.text).toContain("No blocking or major findings are open.");
+    expect(resolved.text).not.toContain("start_review");
+  });
+
   it("refuses a folder alone, saying to pass the repository", async () => {
     const added = await call("add_to_backlog", { workspacePath: "/home/me/app", title: "T" });
     expect(added.text).toContain("NEEDS_RUNNER");
@@ -95,6 +124,7 @@ describe("MCP on a cloud server", () => {
     ["message_task_thread", { task: "#1", text: "hi" }],
     ["get_session_transcript", { task: "#1" }],
     ["start_review", { task: "#1" }],
+    ["draft_automation", { automation: {} }],
     ["link", { task: "#1", agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/x" } }],
   ])("%s answers NEEDS_RUNNER", async (name, args) => {
     await call("add_to_backlog", { repository, title: "First" });
