@@ -97,10 +97,11 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
         });
       }
     });
-  // `private` listens on every interface, IPv6 too (a tailnet name resolves to both); `runtime.host` stays the
-  // address local clients are told (server.json). A machine with IPv6 switched off gets IPv4 alone.
+  // `private` and `public` listen on every interface, IPv6 too (a tailnet name, or a host's private network, uses
+  // both); `runtime.host` stays the address local clients are told (server.json). A machine with IPv6 switched off gets
+  // IPv4 alone.
   const server = await (
-    runtime.bind === "private"
+    runtime.bind !== "loopback"
       ? listen("::").catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "EAFNOSUPPORT" && error.code !== "EADDRNOTAVAIL") throw error;
           return listen("0.0.0.0");

@@ -15,6 +15,7 @@
  * Prints one `SANDBOX_READY {json}` line once the board answers; agents wait for it before opening the URL.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
@@ -556,8 +557,12 @@ async function start(argv: string[]): Promise<void> {
         ...env,
         [brandEnv("PORT")]: String(cortexPort),
         [brandEnv("HOME")]: join(cortexHome, "data"),
+        // A page with a button for the owner, in place of WorkOS. Its cookies outlive a reload of the server.
+        [brandEnv("SIGN_IN")]: "stand-in",
+        [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("base64url"),
       };
-      for (const name of ["DEMO", "WEB_DIST", "WEB_PORT", "USER_HOME", "RUNNER_PORT"]) delete cortexEnv[brandEnv(name)];
+      const unset = ["DEMO", "WEB_DIST", "WEB_PORT", "USER_HOME", "RUNNER_PORT", "BIND", "PROXY"];
+      for (const name of unset) delete cortexEnv[brandEnv(name)];
       children.push(
         run(
           "cortex",
@@ -629,7 +634,8 @@ async function start(argv: string[]): Promise<void> {
   console.log(`${READY_PREFIX} ${JSON.stringify(state)}`);
   console.log(`[sandbox] open ${url}  ·  stop with \`pnpm sandbox stop\` (or Ctrl+C)`);
   if (state.runner) console.log(`[sandbox] runner at ${state.runner.url} (data in ${state.runner.home})`);
-  if (state.cortex) console.log(`[sandbox] cloud server at ${state.cortex.url} (data in ${state.cortex.home})`);
+  if (state.cortex)
+    console.log(`[sandbox] cloud server: open ${state.cortex.url} to sign in (data in ${state.cortex.home})`);
   // The board itself is fine without the shell, so a failed launch is reported but doesn't stop it.
   if (desktop) await openDesktop(state).catch((error: Error) => console.error(`[sandbox] ${error.message}`));
 }

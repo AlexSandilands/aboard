@@ -3,7 +3,7 @@
  *
  *   pnpm backup export [--dir <folder> | --file <file>]       default: <data dir>/backup
  *   pnpm backup import <folder|file> [--machine <name>] [--force]                 replaces the whole board; the server must be stopped
- *   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]  puts one task back; works while the server runs
+ *   pnpm backup restore-task <folder|file> <number> [--machine <name>] [--force]  puts one task back; works while the server runs, except a cloud server
  *
  * A folder is a dump (a machine folder, or a flat backup from before machine folders) or a git backup repo, whose
  * machine `--machine` picks (not needed when it holds one).
@@ -106,6 +106,14 @@ async function restoreTask(
   const attachmentsFrom = from.folder;
   const running = await runningServerUrl(config.homeDir);
   let result: { taskId: string; number: TaskNumberValue };
+  if (running && config.role === "cortex") {
+    // It takes a device's credential at its public address only, and this command has neither.
+    throw new AppError(
+      "CONFLICT",
+      `A cloud server is running on ${config.homeDir}. Stop it, then restore the task, or send the backup to it ` +
+        "with a device's credential (docs/features/cortex.md).",
+    );
+  }
   if (running) {
     // Through the server, so open boards update and its database connection isn't bypassed.
     const res = await fetch(`${running}/api/backup/restore-task`, {
