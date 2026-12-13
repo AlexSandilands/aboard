@@ -62,6 +62,8 @@ export interface RunningServer {
 export interface ServiceParts {
   runner: () => RunningServer | null;
   server: () => RunningServer | null;
+  /** Set while the runner is switched on, whether or not it runs yet; `problem` says why it can't start. */
+  runnerOn: () => { problem: string | null } | null;
 }
 
 /**
@@ -85,7 +87,7 @@ export async function startServer(
       // A hosted runner gets the same fakes, so a test's board and its runner reach nothing real.
       start: (runner) => startServer(runner, overrides),
       changed: () => ctx.bus.publish({ type: "runner.changed" }),
-      ...(service ? { serviceRunner: service.runner } : {}),
+      ...(service ? { serviceRunner: service.runner, serviceRunnerOn: service.runnerOn } : {}),
       otherRunner: async () => {
         const found = runtime.otherRunnerHome ? await runningServer(runtime.otherRunnerHome) : null;
         return found?.health.role === "runner" ? found.url : null;

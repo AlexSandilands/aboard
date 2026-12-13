@@ -1,5 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVICE_SWITCHES_FILE, ServiceSwitches, type HostedRunnerStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
@@ -23,9 +25,13 @@ function config(overrides: Partial<Config> = {}): Config {
   return made;
 }
 
-function service(switches: Partial<ServiceSwitches> | null, overrides: Partial<SupervisorDeps> = {}) {
-  const runner = config({ role: "runner" });
-  const server = config();
+function service(
+  switches: Partial<ServiceSwitches> | null,
+  overrides: Partial<SupervisorDeps> = {},
+  configs: { runner?: Partial<Config>; server?: Partial<Config> } = {},
+) {
+  const runner = config({ role: "runner", ...configs.runner });
+  const server = config(configs.server);
   if (switches) writeSwitches(runner.homeDir, ServiceSwitches.parse(switches));
   const lines: string[] = [];
   const supervisor = createSupervisor({
@@ -50,6 +56,22 @@ function service(switches: Partial<ServiceSwitches> | null, overrides: Partial<S
 
 const healthOf = async (server: RunningServer | null) =>
   server ? (((await (await fetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
+
+/** A port nothing listens on, held until `free` is called. */
+async function takenPort(): Promise<{ port: number; free: () => Promise<void> }> {
+  const holder = createServer();
+  await new Promise<void>((resolve) => void holder.listen(0, "127.0.0.1", resolve));
+  const free = () => new Promise<void>((resolve) => void holder.close(() => resolve()));
+  cleanups.push(free);
+  return { port: (holder.address() as AddressInfo).port, free };
+}
+
+const letOthersRunHere = (board: RunningServer) =>
+  fetch(`${board.url}/api/runner`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  });
 
 const hosted = async (board: RunningServer | null): Promise<HostedRunnerStatus> =>
   (await (await fetch(`${board!.url}/api/runner`)).json()) as HostedRunnerStatus;
@@ -78,11 +100,7 @@ describe("the background service", { timeout: 30_000 }, () => {
     const status = await hosted(board);
     expect(status).toMatchObject({ service: true, state: "running", url: supervisor.runner()!.url, board: null });
 
-    const refused = await fetch(`${board.url}/api/runner`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ enabled: true }),
-    });
+    const refused = await letOthersRunHere(board);
     expect(refused.status).toBe(409);
     expect(await refused.text()).toContain("service runner off");
 
@@ -141,6 +159,92 @@ describe("the background service", { timeout: 30_000 }, () => {
     set({ runner: false, now: true });
     await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), 10_000);
     runs.mockRestore();
+  });
+
+  it("takes over from a runner the local server hosts on the same port, once that one's runs have ended", async () => {
+    const { port, free } = await takenPort();
+    await free();
+    const { supervisor, set, lines } = service(
+      { runner: false, server: true },
+      {},
+      { runner: { port }, server: { hostedRunnerPort: port } },
+    );
+    await supervisor.start();
+    const board = supervisor.server()!;
+    await letOthersRunHere(board);
+    const own = await hosted(board);
+    expect(own).toMatchObject({ service: false, state: "running", port });
+
+    const hostedRunner = board.ctx.hostedRunner!;
+    const runs = vi.spyOn(hostedRunner, "own").mockReturnValue({ running: true, runs: 1 });
+    set({ runner: true, server: true });
+    await vi.waitFor(() => expect(lines.at(-1)).toContain("when the runs of the one the local server hosts"), 10_000);
+    expect((await hosted(board)).instanceId).toBe(own.instanceId);
+    runs.mockRestore();
+
+    await vi.waitFor(() => expect(supervisor.runner()).not.toBeNull(), 10_000);
+    const status = await hosted(board);
+    expect(status).toMatchObject({ service: true, state: "running", port });
+    expect(status.instanceId).toBe(supervisor.runner()!.ctx.instanceId);
+
+    // The setting is still on, so the board hosts its own again when the service's is switched off.
+    set({ runner: false, server: true });
+    await vi.waitFor(async () => {
+      expect(await hosted(board)).toMatchObject({ service: false, state: "running", instanceId: own.instanceId });
+    }, 10_000);
+  });
+
+  it("leaves the port to its own runner while that can't start, and says why", async () => {
+    const { port, free } = await takenPort();
+    const { supervisor } = service({ server: true }, {}, { runner: { port }, server: { hostedRunnerPort: port } });
+    await supervisor.start();
+    const board = supervisor.server()!;
+    board.ctx.services.settings.setHostedRunner({ enabled: true, bind: "loopback" });
+    await board.ctx.hostedRunner!.start();
+    const status = await hosted(board);
+    expect(status).toMatchObject({ service: true, state: "failed" });
+    expect(status.error).toMatch(/^The runner can't start yet: .*EADDRINUSE/);
+    expect((await letOthersRunHere(board)).status).toBe(409);
+    expect(board.ctx.hostedRunner!.own().running).toBe(false);
+
+    await free();
+    await vi.waitFor(async () => expect(await hosted(board)).toMatchObject({ state: "running", error: null }), 10_000);
+    expect(await healthOf(supervisor.runner())).toBe("runner");
+  });
+
+  it("waits for the runs of a runner the local server hosts before it stops that server", async () => {
+    const { supervisor, set, lines } = service(
+      { runner: false, server: true },
+      {},
+      { server: { hostedRunnerPort: 0 } },
+    );
+    await supervisor.start();
+    const hostedRunner = supervisor.server()!.ctx.hostedRunner!;
+    const runs = vi.spyOn(hostedRunner, "own").mockReturnValue({ running: true, runs: 1 });
+    set({ runner: false, server: false });
+    await vi.waitFor(() => expect(lines.at(-1)).toContain("stops when its runs have ended"), 10_000);
+    expect(await healthOf(supervisor.server())).toBe("board");
+    runs.mockRestore();
+    await vi.waitFor(() => expect(supervisor.server()).toBeNull(), 10_000);
+  });
+
+  it("doesn't start the local server on data a newer version has used", async () => {
+    const { supervisor, server, lines } = service({ server: true });
+    const app = await startServer(server, withoutProcesses());
+    await app.close();
+    const change = (sql: string) => {
+      const db = new DatabaseSync(server.dbPath);
+      db.exec(sql);
+      db.close();
+    };
+    change("INSERT INTO migrations (name, applied_at) VALUES ('9999_from_the_future.sql', '2030-01-01')");
+    await supervisor.start();
+    expect(await healthOf(supervisor.runner())).toBe("runner");
+    expect(supervisor.server()).toBeNull();
+    expect(lines.filter((line) => line.includes("used by a newer version"))).toHaveLength(1);
+
+    change("DELETE FROM migrations WHERE name = '9999_from_the_future.sql'");
+    await vi.waitFor(async () => expect(await healthOf(supervisor.server())).toBe("board"), 10_000);
   });
 
   it("tells the runner of the local server, whose runs an update waits for too", async () => {

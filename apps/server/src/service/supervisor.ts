@@ -1,5 +1,6 @@
 import type { ServicePart, ServiceSwitches } from "@repo/contracts";
 import type { Config } from "../config.ts";
+import { unknownMigrations } from "../db/database.ts";
 import { messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { RunningServer, ServiceParts } from "../server.ts";
@@ -36,11 +37,11 @@ const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local se
 // The runner first: the local server asks which runner it runs beside as it starts.
 const PARTS: readonly ServicePart[] = ["runner", "server"];
 
-/** The runs stopping it would cut short. */
+/** The runs stopping it would cut short: a board's own, and those of a runner it hosts. */
 const runsOf = ({ ctx }: RunningServer): number =>
   ctx.config.role === "runner"
     ? ctx.integrations.runnerHost.workInFlight()
-    : ctx.integrations.asLocalBoard().workInFlight();
+    : ctx.integrations.asLocalBoard().workInFlight() + (ctx.hostedRunner?.own().runs ?? 0);
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const log = deps.log ?? console;
@@ -54,7 +55,15 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   // One check at a time: starting or stopping a server takes longer than the interval.
   let queue: Promise<void> = Promise.resolve();
 
-  const parts: ServiceParts = { runner: () => running.runner, server: () => running.server };
+  const parts: ServiceParts = {
+    runner: () => running.runner,
+    server: () => running.server,
+    runnerOn: () => {
+      if (!switches?.runner) return null;
+      const problem = running.runner ? null : said.runner;
+      return { problem: problem && problem[0]!.toUpperCase() + problem.slice(1) };
+    },
+  };
 
   const say = (part: ServicePart, message: string) => {
     if (said[part] === message) return;
@@ -71,14 +80,39 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
+  const hostedRuns = () => running.server?.ctx.hostedRunner?.own().runs ?? 0;
+
+  /**
+   * Makes way for the service's runner: the local server may be hosting one of its own, from while this one was off, and
+   * a machine has one. False while that one still has runs going.
+   */
+  async function hostedRunnerGone(): Promise<boolean> {
+    const hosted = running.server?.ctx.hostedRunner;
+    if (!hosted?.own().running) return true;
+    if (hostedRuns() > 0) {
+      say("runner", "the runner starts when the runs of the one the local server hosts have ended");
+      return false;
+    }
+    await hosted.start();
+    return true;
+  }
+
   async function startPart(part: ServicePart): Promise<void> {
     if (Date.now() < retryAt[part]) return;
+    if (part === "runner" && !(await hostedRunnerGone())) return;
     try {
       const config = part === "runner" ? deps.runner : deps.server();
       // Two servers on one database would fight. The desktop app may be running its own here: this one takes over when
       // it ends.
       const other = await runningServer(config.homeDir);
       if (other) throw new Error(`another one is running on its data dir, at ${other.url}`);
+      // The app updates by itself and this service by its runner, so the app may have left the data at a newer version.
+      if (part === "server" && unknownMigrations(config.dbPath).length > 0) {
+        throw new Error(
+          "its data was last used by a newer version, which this one could damage. Update the service: run the " +
+            "install command again",
+        );
+      }
       const started = await withLogPrefix(`[${part}]`, () => deps.start(config, parts));
       running[part] = started;
       said[part] = null;
@@ -105,7 +139,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function check(): Promise<void> {
     if (closed) return;
-    const before = running.runner;
+    const runnerNow = () => [running.runner, switches?.runner, said.runner];
+    const before = runnerNow();
+    const was = switches;
     switches = readFile();
     for (const part of PARTS) {
       if (closed) return;
@@ -113,9 +149,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       else if (!switches[part] && running[part]) await stopPart(part, switches.now);
       // Switched off before it could start: the next time starts at once.
       if (!switches[part]) retryAt[part] = 0;
+      if (was?.[part] && !switches[part] && !running[part]) said[part] = null;
     }
-    // The local server shows the runner beside it, and hosts one of its own only while there is none.
-    if (running.runner !== before) await running.server?.ctx.hostedRunner?.start();
+    // The local server shows the runner beside it, and hosts one of its own only while that is switched off. One with runs
+    // still going is left to finish them.
+    const finishing = switches.runner && hostedRuns() > 0;
+    if (!finishing && runnerNow().some((value, i) => value !== before[i])) {
+      await running.server?.ctx.hostedRunner?.start();
+    }
   }
 
   const enqueue = (work: () => Promise<void>): Promise<void> => {

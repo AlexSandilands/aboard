@@ -10,8 +10,11 @@ import { FLEET_DESCRIPTOR_PATH, FLEET_UPDATE_PATH, PairedBoard } from "./fleet.t
  */
 export const FLEET_CONNECT_PATH = "/fleet/connect";
 
-/** The most one message (the head's length, the head as JSON, the body) may hold: a task's commits or chat with room to spare, and a bound on what a peer can buffer. */
-export const MAX_FLEET_FRAME_BYTES = 128 * 1024 * 1024;
+/** The most the body of one call or answer may hold: a task's commits or chat with room to spare, and a bound on what a peer can buffer. */
+export const MAX_FLEET_BODY_BYTES = 128 * 1024 * 1024;
+
+/** The most one message may hold: a body, and room for the head before it. */
+export const MAX_FLEET_FRAME_BYTES = MAX_FLEET_BODY_BYTES + 1024 * 1024;
 
 /** `GET /fleet/connect` without an upgrade: whose board this is, and the name its credential was made under. */
 export const FleetConnectInfo = z.object({

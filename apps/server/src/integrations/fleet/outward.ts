@@ -5,6 +5,7 @@ import {
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
+  MAX_FLEET_BODY_BYTES,
   MAX_FLEET_FRAME_BYTES,
   machineProtocolCompatible,
   servedOverConnection,
@@ -145,7 +146,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     }
     let bytes = new Uint8Array(await res.arrayBuffer());
     let { status } = res;
-    if (bytes.length > MAX_FLEET_FRAME_BYTES / 2) {
+    if (bytes.length > MAX_FLEET_BODY_BYTES) {
       status = 500;
       bytes = new Uint8Array(
         await errorAnswer(status, "INTERNAL", "The answer is too large to send over the connection").arrayBuffer(),

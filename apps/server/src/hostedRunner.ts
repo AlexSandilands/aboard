@@ -47,6 +47,11 @@ export interface HostedRunnerDeps {
   changed(): void;
   /** The runner of the background service this board is part of; null when that is switched off. */
   serviceRunner?: () => HostedServer | null;
+  /**
+   * Set while the service has its runner switched on, started or not. This board hosts none then: both listen on the same
+   * port unless told otherwise, and the service's would never start.
+   */
+  serviceRunnerOn?: () => { problem: string | null } | null;
   /** The address of a runner this machine already has in another process, so there is never a second. */
   otherRunner?: () => Promise<string | null>;
   log?: Pick<Console, "info" | "warn">;
@@ -74,8 +79,8 @@ export interface HostedRunner {
   /** Gives the running runner the board's T3 token again, after the board's changed: both use the one T3 Code. */
   syncT3Token(): void;
   /**
-   * Starts the runner when the setting is on: at the board's start, and again when the service's runner started or
-   * stopped. A failure is kept in the status, not thrown.
+   * Starts the runner when the setting is on, or stops it when the service has one: at the board's start, and again
+   * when the service's runner is switched, starts or stops. A failure is kept in the status, not thrown.
    */
   start(): Promise<void>;
   /** A one-time code for another board. CONFLICT unless the runner is running. */
@@ -84,6 +89,8 @@ export interface HostedRunner {
   unpair(): HostedRunnerStatus;
   /** Which store a call on this board's MCP or API belongs to. */
   route(names: CallNames): HostedRoute;
+  /** The runner this board started itself: whether it runs, and the runs that stopping it would end. */
+  own(): { running: boolean; runs: number };
   /** Whether the runner runs now, so the board can tell its agents. */
   running(): boolean;
   close(): Promise<void>;
@@ -118,6 +125,9 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
   let queue: Promise<void> = Promise.resolve();
   const port = () => deps.board.hostedRunnerPort ?? 0;
   const serviceRunner = () => deps.serviceRunner?.() ?? null;
+  /** Whether the service sees to the runner here: switched on, or still finishing its runs. */
+  const byService = () => serviceRunner() !== null || (deps.serviceRunnerOn?.() ?? null) !== null;
+  const ownRuns = () => server?.ctx.integrations.runnerHost.workInFlight() ?? 0;
   /** The runner running here, whoever started it. */
   const active = () => serviceRunner() ?? server;
   const runnerHome = () => active()?.homeDir ?? hostedRunnerHome(deps.board);
@@ -131,7 +141,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
 
   async function apply(): Promise<void> {
     const setting = deps.boardServices().settings.hostedRunner();
-    if (closed || !setting.enabled || serviceRunner()) {
+    if (closed || !setting.enabled || byService()) {
       await stop();
       state = "off";
       error = null;
@@ -154,8 +164,10 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       const config = hostedRunnerConfig(deps.board, deps.boardInstanceId, setting.bind);
       // Its lines go to the board's log, so they carry a prefix: everything the runner starts inherits it.
       const started = await withLogPrefix("[runner]", () => deps.start(config));
-      if (closed) {
+      if (closed || byService()) {
         await started.close();
+        state = "off";
+        deps.changed();
         return;
       }
       server = started;
@@ -228,6 +240,8 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
     status() {
       const setting = deps.boardServices().settings.hostedRunner();
       const fromService = serviceRunner();
+      const service = byService();
+      const problem = fromService ? null : (deps.serviceRunnerOn?.()?.problem ?? null);
       const runner = fromService ?? server;
       const bind: HostedRunnerSetting["bind"] = fromService
         ? fromService.ctx.config.bind === "private"
@@ -239,11 +253,11 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       const connection = runner?.ctx.outward?.status() ?? null;
       const tailnet = runner && (fromService ? bind : runningBind) === "private" ? tailnetAddress() : null;
       return {
-        service: fromService !== null,
-        enabled: fromService !== null || setting.enabled,
+        service,
+        enabled: service || setting.enabled,
         bind,
-        state: fromService ? "running" : state,
-        error: fromService ? null : error,
+        state: service ? (runner ? "running" : problem ? "failed" : "starting") : state,
+        error: service ? (runner ? null : problem) : error,
         port: runner?.port ?? port(),
         url: runner?.url ?? null,
         tailscaleUrl: tailnet && runner ? `http://${tailnet}:${runner.port}` : null,
@@ -261,7 +275,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
     },
 
     async configure({ force, ...input }) {
-      if (serviceRunner()) {
+      if (byService()) {
         throw new AppError(
           "CONFLICT",
           `This machine's background service runs the runner. Switch it on the machine: ` +
@@ -270,7 +284,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       }
       const current = deps.boardServices().settings.hostedRunner();
       const next = { ...current, ...input };
-      const runs = server?.ctx.integrations.runnerHost.workInFlight() ?? 0;
+      const runs = ownRuns();
       const stops = server !== null && (!next.enabled || next.bind !== runningBind);
       if (stops && runs > 0 && !force) {
         const owner = server!.ctx.services.fleetAuth.pairings()[0]?.board.name ?? "another board";
@@ -360,6 +374,8 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       });
       return runnerProject ? runner : { to: "board" };
     },
+
+    own: () => ({ running: server !== null, runs: ownRuns() }),
 
     running: () => active() !== null,
 

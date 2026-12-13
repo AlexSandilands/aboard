@@ -81,7 +81,6 @@ import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
-/** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
 /** What a runner asks of the board that runs beside it in the machine's background service. */
 export interface LocalBoard {
   instanceId: string;
@@ -125,6 +124,7 @@ export interface RunnerHost {
   release: RunnerRelease;
 }
 
+/** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
 export interface Integrations {
   /** What a runner beside this board asks of it. */
   asLocalBoard(): Pick<LocalBoard, "workInFlight" | "agentMcp">;

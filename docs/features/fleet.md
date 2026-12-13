@@ -150,9 +150,12 @@ A runner has to outlive the SSH session or terminal that started it, and the boa
 - **A part that can't start** is tried again every 15 seconds and leaves the other alone. One never starts on a data dir
   another server answers on (its `server.json`): while the desktop app runs its own server, the service's waits, and
   takes over when the app quits. From then on the app uses the service's ([desktop](desktop.md#attach-or-spawn)).
-- **The local server hosts no runner.** The service's runner takes that place: the board's Settings show it, agents'
-  calls about its tasks go to it ([one address for agents](#a-board-that-is-also-a-runner)), and the switch there is off
-  limits. It keeps what a normal runner has: folders the user chose, its own T3 Code token, its own updates. A call that
+- **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
+  the data migrated further than the service knows. The local server then doesn't start until the service is updated,
+  and its log says so (`unknownMigrations`).
+- **The local server hosts no runner** while the service's is switched on, started or not. One it hosted before finishes
+  its runs first, then makes way. The service's takes that place: the board's Settings show it, agents' calls about its
+  tasks go to it ([one address for agents](#a-board-that-is-also-a-runner)), and the switch there is off limits. It keeps what a normal runner has: folders the user chose, its own T3 Code token, its own updates. A call that
   names only a folder goes to the runner when the folder is in its data dir (its runs' worktrees), else to the local
   server, as both may have the project's checkout.
 - **The runner won't work for the local server beside it** (`RunnerHost.localBoard`): the tasks are on this machine
@@ -515,7 +518,8 @@ the tailnet. A board at a LAN address therefore needs https in front of it.
 
 **On the wire** (`packages/contracts/src/fleetConnection.ts`, `integrations/fleet/socket.ts`). `GET /fleet/connect`
 upgraded to a WebSocket, with the credential in `Authorization: Bearer`. A message is a head in JSON, its length
-before it, and the raw body after it, at most 128 MiB:
+before it, and the raw body after it. A body over 128 MiB is refused and the call fails, where ssh and a direct address
+have no such limit: a task whose unpushed commits are larger than that can't move over this route.
 
 ```text
  machine                                              board

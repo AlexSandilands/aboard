@@ -2,7 +2,7 @@ import type { WebSocket } from "ws";
 import {
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
-  MAX_FLEET_FRAME_BYTES,
+  MAX_FLEET_BODY_BYTES,
   MachineFrame,
   type BoardFrame,
   type Device,
@@ -100,7 +100,7 @@ function createConnection(socket: WebSocket): Connection {
       // The connection is the credential; a token for another way in has no business on it.
       headers.delete("authorization");
       const body = init.body == null ? undefined : new Uint8Array(await new Response(init.body).arrayBuffer());
-      if (body && body.length > MAX_FLEET_FRAME_BYTES / 2) throw new Error("That is too large to send to a machine");
+      if (body && body.length > MAX_FLEET_BODY_BYTES) throw new Error("That is too large to send to a machine");
       if (socket.readyState !== socket.OPEN) throw new Error("The connection is closed");
       const id = ++lastId;
       return new Promise<Response>((resolve, reject) => {
