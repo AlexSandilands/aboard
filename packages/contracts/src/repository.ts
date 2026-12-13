@@ -15,6 +15,12 @@ export function remoteRepo(url: string): { host: string; repo: string } | null {
 /** `host/owner/repo` without a scheme. The dot in the host is what tells it from a relative path. */
 const BARE_ADDRESS = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i;
 
+/** `host:owner/repo`: git's short form with no user, which needs the dot in the host for the same reason. */
+const BARE_SCP = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+):(?!\d+\/)([^/].*?)(?:\.git)?\/?$/i;
+
+/** Other names GitHub answers to: its website's, and the host of its SSH over the HTTPS port. */
+const GITHUB_HOSTS = new Set(["www.github.com", "ssh.github.com"]);
+
 /**
  * The address a git remote, a repository's web page or an address itself names: `host/owner/repo`, lower case, the same
  * for a repository's SSH and HTTPS forms. Null for anything else, a path on disk above all.
@@ -22,13 +28,16 @@ const BARE_ADDRESS = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?\/(.+?)(?:\.git)?\/
 export function repositoryAddressOf(value: string): string | null {
   const text = value.trim();
   if (/[\s?#\\]/.test(text)) return null;
-  const bare = BARE_ADDRESS.exec(text);
+  const bare = BARE_SCP.exec(text) ?? BARE_ADDRESS.exec(text);
   const found = remoteRepo(text) ?? (bare && { host: bare[1]!.toLowerCase(), repo: bare[2]!.toLowerCase() });
   if (!found) return null;
+  const host = GITHUB_HOSTS.has(found.host) ? "github.com" : found.host;
   // GitHub has no nested groups, so the rest of a pasted link is a page of the repository (`/pull/3`, `/tree/main`).
-  const parts = found.host === "github.com" ? found.repo.split("/").slice(0, 2) : found.repo.split("/");
+  // GitLab's groups nest, and it puts `/-/` before a page instead.
+  const path = found.repo.split("/-/", 1)[0]!.replace(/\.git$/, "");
+  const parts = host === "github.com" ? path.split("/").slice(0, 2) : path.split("/");
   if (parts.length < 2 || parts.some((part) => part === "" || part === "." || part === "..")) return null;
-  return `${found.host}/${parts.join("/")}`;
+  return `${host}/${parts.join("/")}`;
 }
 
 /** The repository's own name, the end of its address: a new project's title. */

@@ -483,10 +483,12 @@ function startPlannedOn(services: Services, projectId: string, epicId: string | 
 
 /**
  * The question to put to the user about an epic's delivery (deliveryHint), when deliveryHintApplies to it: nobody chose
- * one yet and its tasks look like they build on each other. Null otherwise, and for a task with no epic.
+ * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and in the cloud,
+ * which can't make the integration branch the question offers.
  */
-export function epicDeliveryHint(services: Services, epicId: string | null): string | null {
-  if (!epicId) return null;
+export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string | null {
+  if (!epicId || inCloud(ctx)) return null;
+  const { services } = ctx;
   const epic = services.tasks.summary(epicId);
   if (epic.kind !== "epic") return null;
   const children = services.tasks.summaries({ projectId: epic.projectId }).filter((t) => t.parent?.id === epic.id);
@@ -523,7 +525,7 @@ export function taskResult(
   // Planning one of an epic's tasks is when its shape shows, so set_plan and create_task ask about the epic too.
   const delivery =
     opts.deliveryHint || opts.planningHints
-      ? epicDeliveryHint(services, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
+      ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
   const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
   const body = opts.planningHints
@@ -531,7 +533,7 @@ export function taskResult(
         ...selfLink,
         labelsInUse: services.labels.usage(),
         modelHint: true,
-        captureHint: true,
+        captureHint: !inCloud(ctx),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -546,7 +548,7 @@ export function taskResult(
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
-        ...(opts.captureHint ? { captureHint: true } : {}),
+        ...(opts.captureHint && !inCloud(ctx) ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }

@@ -124,9 +124,9 @@ export interface ServiceDeps {
 /** Builds the service layer over one database. */
 export function createServices(deps: ServiceDeps): Services {
   const core = createCore({ ...deps, repos: createRepos(deps.db) });
-  const attachments = createAttachmentsService(core, deps.attachmentsDir);
-  const builtIn = deps.automations ?? AUTOMATIONS;
   const inCloud = deps.role === "cortex";
+  const attachments = createAttachmentsService(core, deps.attachmentsDir, { agentPaths: !inCloud });
+  const builtIn = deps.automations ?? AUTOMATIONS;
   const settings = createSettingsService(core);
   // A runner passes what it raises and resolves to its board; bound once the working copies, which log it, exist.
   let raised: ((input: NotifyInput) => void) | null = null;
@@ -292,6 +292,7 @@ export function createServices(deps: ServiceDeps): Services {
     backup: createBackupService(core, deps.attachmentsDir, {
       instanceId: deps.instanceId ?? randomUUID(),
       notifications: () => notifications,
+      byRepository: inCloud,
     }),
     templates,
     notifications,

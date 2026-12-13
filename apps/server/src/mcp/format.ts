@@ -927,7 +927,9 @@ export function renderTaskDetail(
     /** For an epic: each child's newest activity, shown in its overview. */
     childLogbook?: ChildLogbook;
     /** Images pasted into the task's text, with where they are on disk. */
-    images?: ReadonlyArray<{ path: string; filename: string; size: number }>;
+    images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
+    /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
+    imagesUrl?: string;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' "Trusted bot reviewers" for the task, parsed: the PR line doesn't call them authors without access. */
@@ -1081,8 +1083,12 @@ export function renderTaskDetail(
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    lines.push("", "Images (pasted into the text as ![..](attachment:id); open them as files):");
-    for (const image of opts.images) lines.push(`- ${image.path} (${image.filename}, ${formatBytes(image.size)})`);
+    const how = opts.imagesUrl ? "download them to look at them" : "open them as files";
+    lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
+    for (const image of opts.images) {
+      const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
+      lines.push(`- ${where} (${image.filename}, ${formatBytes(image.size)})`);
+    }
   }
 
   lines.push("");

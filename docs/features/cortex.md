@@ -30,20 +30,24 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, connecting a machine, an epic's integration branch, proposing a checklist |
-| Services | Local review rounds, ticket imports, giving a project a folder, automations that start an agent, a command or a script |
+| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
 
 `CLOUD_STANDS` lists every method of `Integrations`, so a new one doesn't compile until it says whether it works in the
 cloud. Below it, `withoutComputer` replaces everything that starts a process for a project (agents, shells, scripts,
-terminals, git) with the same refusal, so a path the table misses finds nothing to run.
+terminals, git) with the same refusal, so a path the table misses finds nothing to run. The backup alone keeps a git,
+for its clone in the data dir.
 
 What only changes the board or asks a git host keeps working: PR state and merging, GitHub issue and milestone
 imports, recurring tasks, auto-archive, digests, notifications and backups. Those read GitHub through a `gh` on the
 host, so they need one that is logged in.
 
 Some things are quietly off rather than refused, since nobody asked for them: auto-review opens no round when a task
-moves to Review, and results don't ask an agent to link its own session.
+moves to Review, and results don't ask an agent to link its own session, to attach screenshots (the instructions
+say to put them in the PR) or to have the user choose an epic's delivery, since an integration branch can't be made.
+
+`get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open.
 
 ### Sail
 
@@ -75,6 +79,10 @@ The REST project routes take and return it, and the MCP tools take it as `reposi
 | Neither matches, on a write that may create | A project with the folder, and the address if given | A project named after the repository |
 
 A project with no repository, such as General, works in both.
+
+Backups match projects between boards by the same address, so a machine's tasks can be imported into Cortex and the
+other way round. A whole board's backup is refused if its projects have folders or share a repository
+(`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
 On a board the address fills itself in: `integrations/repositoryAddresses.ts` runs `git remote get-url origin` in each
 project folder that has none, when the board starts and when a project is added, moved or cleared. It never replaces an
@@ -114,5 +122,6 @@ The web app doesn't show the address yet.
 | `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |
 | `apps/server/src/errors.ts` | `needsRunner` |
 | `apps/server/src/services/projects.ts` | Finding a project by folder or repository |
+| `apps/server/src/services/backup/restore.ts` | `assertCloudDump`: which backups Cortex restores |
 | `apps/server/src/integrations/repositoryAddresses.ts` | Reads each folder's `origin` |
 | `packages/contracts/src/repository.ts` | `repositoryAddressOf`, `repositoryName`, `remoteRepo` |

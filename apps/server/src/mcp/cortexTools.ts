@@ -13,7 +13,9 @@ export const CORTEX_INSTRUCTIONS =
   '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
   "repository is one project here.\n" +
   "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
-  "transcripts, local review rounds and importing a ticket by its key. Don't retry it; carry on without it. Don't " +
+  "transcripts, local review rounds, importing a ticket by its key, an epic's integration branch, and update_step's " +
+  "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
+  "it; carry on without it. Don't " +
   "link your own session or thread, even where a prompt asks you to. Moving a task to review opens no review round, " +
   "so link the PR first.";
 

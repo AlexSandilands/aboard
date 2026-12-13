@@ -21,8 +21,8 @@ path out never defaults to it, and work in a repo belongs in the repo's project.
 
 A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
 pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. What needs the
-user's computer (threads, session transcripts, local review rounds) answers \`NEEDS_RUNNER\` there: don't retry it, and
-don't link your own session or thread.
+user's computer (threads, session transcripts, local review rounds, \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\`
+there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
 machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A task

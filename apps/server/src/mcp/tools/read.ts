@@ -330,6 +330,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           progress: { now: Date.now() },
           autoReview: services.reviews.effectiveAutoReview(task.id),
           images: services.attachments.forTask(task.id),
+          ...(inCloud(ctx) ? { imagesUrl: `${boardUrl(ctx)}/api/attachments` } : {}),
           ticketSystems: services.settings.get().ticketSystems,
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),
@@ -373,7 +374,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           ? `T3 Code: not available (${blocker}). Start tasks as subagents or with prompts for the user.`
           : `T3 Code: available. start_task_thread starts a task in a new thread${epic.integrationBranch ? ` from ${epic.integrationBranch}` : ""}; message_task_thread talks to it.`;
         const delivery = deliveryLine(epic) ?? "Delivery: pull requests to the default branch, which the user merges.";
-        const hint = epicDeliveryHint(services, epic.id);
+        const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(
           `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic), services.settings.get())}${ask}`,

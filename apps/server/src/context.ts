@@ -117,11 +117,7 @@ export function createContext(
     ...(overrides.automations ? { automations: overrides.automations } : {}),
     ...(overrides.runShell ? { runShell: overrides.runShell } : {}),
     ...(overrides.runScript ? { runScript: overrides.runScript } : {}),
-    ...(config.role === "cortex"
-      ? { runGit: overrides.sailGit! }
-      : overrides.runGit
-        ? { runGit: overrides.runGit }
-        : {}),
+    ...(overrides.runGit ? { runGit: overrides.runGit } : {}),
   });
   return { db, bus, services, integrations, config, instanceId };
 }

@@ -78,6 +78,14 @@ const historyOf = (repo: string, path: string) =>
 
 // Real git processes are slow on a loaded Windows machine.
 describe("git backup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  it("records a project's repository address where there is no checkout to read it from", async () => {
+    const { backup, remote, services } = setup();
+    const cloud = services.projects.create({ title: "Beta", repository: "git@github.com:Acme/Beta.git" });
+    expect((await backup.run()).lastError).toBeNull();
+    const info = JSON.parse(git(remote, "show", "HEAD:laptop/machine.json")) as { remotes: Record<string, string> };
+    expect(info.remotes).toEqual({ [cloud.id]: "github.com/acme/beta" });
+  });
+
   it("clones the remote, commits and pushes, and makes no commit when nothing changed", async () => {
     const { backup, remote, services, task } = setup();
     const first = await backup.run();

@@ -94,7 +94,10 @@ The role, `NEEDS_RUNNER`, the repository address and Cortex's key are built with
   connection from the runner, carrying the same Fleet calls. Until it is accepted the rule holds, and no machine can
   connect to a Cortex.
 - **[0003](0003-localhost-guard.md), localhost only.** #341 adds a guard for the cortex role, where every route needs
-  a signed-in session or a device credential. A local board keeps 0003.
+  a signed-in session or a device credential. A local board keeps 0003 as it is until the user can open it to the tailnet
+  or LAN ([One server, one protocol](#one-server-one-protocol)). That opt-in has no task yet. It needs an ADR of its own
+  that amends 0003 and says how callers are authenticated: `config.ts` refuses to listen wider on a board because
+  nothing would.
 
 ## Consequences
 
@@ -104,8 +107,8 @@ The role, `NEEDS_RUNNER`, the repository address and Cortex's key are built with
   role. Reading `project.workspaceRoot` is not enough: it is null there.
 - Until runners connect, a Cortex holds and plans work but starts none. Sail's automations that start agents
   or commands don't run there; those that only change the board do.
-- A board copied to Cortex from a computer brings projects that share a repository, which Cortex doesn't allow.
-  Copying (#349) has to settle those.
+- A board copied to Cortex from a computer brings folders, and projects that share a repository or have none recorded,
+  which Cortex can't hold. Copying (#349) has to settle those. Until then Cortex refuses to restore such a backup.
 
 ## Alternatives considered
 

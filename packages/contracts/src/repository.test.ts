@@ -26,12 +26,17 @@ describe("repositoryAddressOf", () => {
     [" GitHub.com/Acme/App.git "],
     // A page of the repository, as copied from a browser.
     ["https://github.com/acme/app/pull/12"],
+    ["https://www.github.com/acme/app"],
+    ["ssh://git@ssh.github.com:443/acme/app.git"],
+    ["github.com:acme/app.git"],
   ])("reads %s as one address", (value) => {
     expect(repositoryAddressOf(value)).toBe("github.com/acme/app");
   });
 
   it("keeps nested groups, and a host with no dot when the form says it is a remote", () => {
     expect(repositoryAddressOf("https://gitlab.com/group/sub/app")).toBe("gitlab.com/group/sub/app");
+    expect(repositoryAddressOf("https://gitlab.com/group/sub/app/-/merge_requests/3")).toBe("gitlab.com/group/sub/app");
+    expect(repositoryAddressOf("forge.example.com:8443/team/app")).toBe("forge.example.com/team/app");
     expect(repositoryAddressOf("git@forge:team/app.git")).toBe("forge/team/app");
   });
 

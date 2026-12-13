@@ -154,6 +154,8 @@ export interface IntegrationOverrides {
   listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
   /** Git for reading project folders: session launch, and the stats' commits (read by the services, see createContext). */
   runGit?: RunGit;
+  /** The git the backup runs in its own clone, where that differs from `runGit` (the cortex role, cortex.ts). */
+  backupGit?: RunGit;
   /** What provider detection runs: the CLIs and the MCP config files. */
   providerProbes?: Partial<ProviderProbes>;
   agentModelProbes?: Partial<AgentModelProbes>;
@@ -332,17 +334,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     executor: headless,
   });
+  const backupGit = overrides.backupGit ?? overrides.runGit;
   const backup = createBackupIntegration({
     services: deps.services,
     attachmentsDir: deps.config.attachmentsDir,
     instanceId: deps.config.instanceId,
-    ...(overrides.runGit ? { runGit: overrides.runGit } : {}),
+    ...(backupGit ? { runGit: backupGit } : {}),
+    ...(overrides.runGit ? { projectGit: overrides.runGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const backupSetup = createBackupSetup({
     services: deps.services,
     host: github,
-    runGit: overrides.runGit ?? defaultRunGit,
+    runGit: backupGit ?? defaultRunGit,
     defaultDir: deps.config.backupDefaultDir,
     instanceId: deps.config.instanceId,
   });

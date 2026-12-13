@@ -1,5 +1,6 @@
 import { isT3ThreadId, type TaskLink } from "@repo/contracts";
 import { needsRunner } from "../errors.ts";
+import { defaultRunGit } from "./backup.ts";
 import { headlessDriverFor } from "./headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
 import type { Integrations } from "./types.ts";
@@ -162,10 +163,11 @@ export function inTheCloud(all: Integrations, linkKind: (linkId: string) => Task
 
 /**
  * The overrides of the cortex role, over a test's: everything that starts an agent, a shell, a terminal or git in a
- * project's folder refuses. The backup's own git stays: it works in the data dir.
+ * project's folder refuses. Only the backup keeps a git, for its own clone.
  */
 export function withoutComputer(overrides: IntegrationOverrides): IntegrationOverrides {
   const agent = rejecting("Running an agent");
+  const projectGit = rejecting("Running git in a project's folder");
   return {
     ...overrides,
     headlessExecutor: { driverFor: headlessDriverFor, run: agent, realProcess: false },
@@ -173,7 +175,10 @@ export function withoutComputer(overrides: IntegrationOverrides): IntegrationOve
     runHeadless: agent,
     runImport: agent,
     sailRunner: { start: agent },
-    sailGit: rejecting("Running git in a project's folder"),
+    runGit: projectGit,
+    sailGit: projectGit,
+    // Its clone of the backup repository is the server's own, in the data dir.
+    backupGit: overrides.runGit ?? defaultRunGit,
     runShell: rejecting("Running a shell command"),
     runScript: rejecting("Running a script"),
     spawnTerminal: rejecting("Opening a terminal"),

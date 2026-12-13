@@ -55,6 +55,34 @@ describe("MCP on a cloud server", () => {
     expect((await call("list_tasks", { repository })).text).toContain("#2");
   });
 
+  it("reads no image by path, and lists a task's images by URL", async () => {
+    await call("add_to_backlog", { repository, title: "First", labels: ["ui"] });
+    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
+    const planned = await call("set_plan", { task: "#1", phases });
+    expect(planned.text).not.toContain("Missing screen capture step");
+    // A file this host has, which an agent elsewhere can't mean.
+    const attached = await call("update_step", { task: "#1", step: "1.1", images: [import.meta.filename] });
+    expect(attached.text).toContain("NEEDS_RUNNER");
+
+    const taskId = h.services.tasks.resolveId("#1");
+    const bytes = Buffer.from("iVBORw0KGgo=", "base64");
+    const image = h.services.attachments.upload({ taskId, filename: "bug.png", mime: "image/png", bytes });
+    const { text } = await call("get_task", { task: "#1" });
+    expect(text).toContain(`http://127.0.0.1:4317/api/attachments/${image.id} (bug.png`);
+    expect((await h.request(`/api/attachments/${image.id}`)).status).toBe(200);
+    expect((await call("move_task", { task: "#1", status: "review" })).text).not.toContain("screenshot");
+  });
+
+  it("doesn't have the user choose an integration branch it can't make", async () => {
+    const epic = await call("create_epic", { repository, title: "Epic" });
+    expect(epic.isError).toBe(false);
+    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
+    await call("create_task", { repository, title: "One", epic: "#1", phases });
+    const second = await call("create_task", { repository, title: "Two", epic: "#1", blockedBy: ["#2"], phases });
+    expect(second.isError).toBe(false);
+    expect(second.text).not.toContain("Epic delivery not chosen");
+  });
+
   it("refuses a folder alone, saying to pass the repository", async () => {
     const added = await call("add_to_backlog", { workspacePath: "/home/me/app", title: "T" });
     expect(added.text).toContain("NEEDS_RUNNER");

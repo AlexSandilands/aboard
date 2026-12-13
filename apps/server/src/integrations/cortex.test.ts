@@ -63,7 +63,15 @@ describe("a cloud server's integrations", () => {
 
   it("can start no process, even by a way its table misses", async () => {
     const ran = vi.fn<() => Promise<never>>(() => Promise.reject(new Error("ran")));
-    const given = { runAgent: ran, runImport: ran, sailGit: ran, runShell: ran, runScript: ran, spawnTerminal: ran };
+    const given = {
+      runGit: ran,
+      runAgent: ran,
+      runImport: ran,
+      sailGit: ran,
+      runShell: ran,
+      runScript: ran,
+      spawnTerminal: ran,
+    };
     const without = withoutComputer(given) as unknown as Record<string, () => Promise<unknown>>;
     const codes = await Promise.all(Object.keys(given).map((name) => codeOf(() => without[name]!())));
     expect(new Set(codes)).toEqual(new Set(["NEEDS_RUNNER"]));
@@ -108,6 +116,36 @@ describe("a cloud server's services", () => {
     const overview = services.sail.overview();
     expect(overview.automations.find((a) => a.key === SAIL_FIX_PRS)?.blocked).toContain("needs a runner");
     expect(overview.needsYou).toEqual([]);
+  });
+});
+
+describe("a cloud server's backups", () => {
+  const dumpOf = (projects: Array<{ workspaceRoot?: string; repository?: string }>) => {
+    const board = createTestHarness();
+    for (const project of projects) board.services.projects.create({ title: "App", ...project });
+    return board.services.backup.dump();
+  };
+  const restore = (dump: ReturnType<typeof dumpOf>) => {
+    const h = cloud();
+    h.services.backup.restoreBoard(dump, { attachmentsFrom: null });
+    return h.services;
+  };
+
+  it("restores a board without folders, whose projects are found by repository", () => {
+    const services = restore(dumpOf([{ repository: "github.com/acme/app" }, {}]));
+    const found = services.projects.resolveOrCreate({ repository: "git@github.com:acme/app.git" });
+    expect(found.created).toBe(false);
+  });
+
+  it("refuses a computer's board, and keeps its own", async () => {
+    const h = cloud();
+    const mine = h.services.projects.create({ repository: "github.com/acme/mine" });
+    const shared = { repository: "github.com/acme/app" };
+    for (const dump of [dumpOf([{ workspaceRoot: "/home/me/app" }]), dumpOf([shared, shared])]) {
+      const code = await codeOf(() => h.services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+      expect(code).toBe("VALIDATION");
+    }
+    expect(h.services.projects.list().map((p) => p.id)).toEqual([mine.id]);
   });
 });
 

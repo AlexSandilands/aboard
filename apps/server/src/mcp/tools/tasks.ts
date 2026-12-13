@@ -36,6 +36,7 @@ import {
   findProject,
   generalField,
   hasProjectRef,
+  inCloud,
   labelsField,
   suggestedModelField,
   templateField,
@@ -422,9 +423,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             review && summary.links.some((l) => l.kind === "pr")
               ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Sail holds off its own review of the PR."
               : null;
-          // Only the move into Review: the capture is checked before the PR, not on every later move.
+          // Only the move into Review: the capture is checked before the PR, not on every later move. A cloud server
+          // can't read the files, so there they go in the PR.
           const screenshots =
-            summary.status === "review" && args.status === "review"
+            summary.status === "review" && args.status === "review" && !inCloud(ctx)
               ? missingScreenshotsWarning(services.tasks.detail(id))
               : null;
           return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
