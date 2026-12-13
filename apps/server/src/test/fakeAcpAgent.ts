@@ -22,8 +22,12 @@ export type FakeAcpAction =
   | { say: string }
   /** A permission request for a tool call, as agy sends one (`rawInput`: a command's `CommandLine`, say). */
   | { ask: { name: string; kind: string; path?: string; rawInput?: Record<string, unknown> } }
-  /** A tool call on the run's MCP server (the one session/new named), with the run's own headers. */
-  | { mcp: { tool: string; args: Record<string, unknown> } }
+  /**
+   * A tool call on the run's MCP server (the one session/new named), with the run's own headers. `proxied`: as agy
+   * 1.5.27 calls a server it loaded lazily, through `call_mcp_tool`, the hook, the permission request and the updates
+   * included (fixture acp-run-tools-lazy.jsonl).
+   */
+  | { mcp: { tool: string; args: Record<string, unknown>; proxied?: boolean } }
   /** The hook in <gemini-dir>/config/hooks.json, run with a PreToolUse input for this call. */
   | { hook: { name: string; args: Record<string, unknown> } }
   /** A `session/update` as agy sends one (a tool call's status, say), sent as given. */
@@ -99,10 +103,20 @@ async function runTurn(actions) {
       // agy ends its turn when a call is refused (fixture acp-permission-deny-ends-turn.jsonl).
       if (!allowed) return "end_turn";
     } else if ("mcp" in a) {
-      const toolName = "mcp_" + server.name + "_" + a.mcp.tool;
-      const answer = await ask({ toolCallId: "call_" + nextId, name: toolName, kind: "other", title: "Run " + toolName, status: "pending", rawInput: a.mcp.args });
+      const proxied = a.mcp.proxied === true;
+      const toolName = proxied ? "call_mcp_tool" : "mcp_" + server.name + "_" + a.mcp.tool;
+      const rawInput = proxied ? { ServerName: server.name, ToolName: a.mcp.tool, Arguments: a.mcp.args } : a.mcp.args;
+      const call = { toolCallId: "call_" + nextId, name: toolName, kind: proxied ? "execute" : "other", title: "Run " + toolName, rawInput };
+      if (proxied) {
+        const decision = hook(toolName, rawInput);
+        log({ event: "hook", name: toolName, decision });
+        // A call the hook refuses fails, and the turn carries on.
+        if (decision?.decision === "deny") { update({ sessionUpdate: "tool_call_update", ...call, status: "failed", rawOutput: "tool call denied by pre-tool hook: " + decision.reason }); continue; }
+      }
+      const answer = await ask({ ...call, status: "pending" });
       if (answer?.outcome?.optionId !== "allow") { log({ event: "permission", name: toolName, allowed: false }); return "end_turn"; }
       log({ event: "mcp", tool: a.mcp.tool, ...(await mcp(a.mcp.tool, a.mcp.args)) });
+      if (proxied) update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
     } else if ("hook" in a) log({ event: "hook", name: a.hook.name, decision: hook(a.hook.name, a.hook.args) });
     else if ("update" in a) update(a.update);
     else if ("refreshLogin" in a) {
