@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
-import { loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
+import { PROXIES, loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
 
 export type ServerBind = "loopback" | "private" | "public";
 
@@ -169,7 +169,7 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
   // It speaks plain http, so on a public address something before it has to hold the certificate.
   if (bind === "public" && !proxy) {
     throw new Error(
-      `${brandEnv("BIND")}=public needs ${brandEnv("PROXY")}=railway: the proxy that serves it over https`,
+      `${brandEnv("BIND")}=public needs ${brandEnv("PROXY")}: the proxy that serves it over https (${PROXIES.join(", ")})`,
     );
   }
   return { signIn: loadSignIn(env, { exposed: bind === "public" || proxy !== null }), proxy };

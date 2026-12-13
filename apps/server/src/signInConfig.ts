@@ -18,11 +18,11 @@ export interface SignInConfig {
   cookieSecret: string;
 }
 
-/**
- * The proxy whose headers are believed (http/proxy.ts), or null for none: then a request that carries any is refused.
- * Railway's is the one there is.
- */
-export type TrustedProxy = "railway" | null;
+/** The proxies whose headers the server knows how to check (http/proxy.ts). */
+export const PROXIES = ["railway", "caddy", "tailscale"] as const;
+
+/** The proxy whose headers are believed, or null for none: then a request that carries any is refused. */
+export type TrustedProxy = (typeof PROXIES)[number] | null;
 
 export const STAND_IN_OWNER = "owner@example.com";
 
@@ -103,8 +103,10 @@ export function loadSignIn(env: NodeJS.ProcessEnv, { exposed }: { exposed: boole
 
 export function loadProxy(env: NodeJS.ProcessEnv): TrustedProxy {
   const value = env[brandEnv("PROXY")]?.trim() || null;
-  if (value !== null && value !== "railway") throw new Error(`${brandEnv("PROXY")} must be railway, not "${value}"`);
-  return value;
+  if (value === null) return null;
+  const proxy = PROXIES.find((name) => name === value);
+  if (!proxy) throw new Error(`${brandEnv("PROXY")} must be ${PROXIES.join(", ")}, not "${value}"`);
+  return proxy;
 }
 
 /** The address browsers reach a cloud server at, with no trailing slash. `port`: the one it listens on now. */

@@ -274,6 +274,36 @@ describe("a cloud server behind Railway's proxy", () => {
   });
 });
 
+describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (proxy) => {
+  // What each sets on a request it forwards, from its source.
+  const sent = { "x-forwarded-for": "192.168.1.20", "x-forwarded-proto": "https", "x-forwarded-host": HOST };
+  const status = async (headers: Record<string, string | undefined> = {}) => {
+    const h = createTestHarness({ role: "cortex", bind: "public", proxy, signIn: PUBLIC_SIGN_IN });
+    const all = { host: HOST, authorization: `Bearer ${h.credential}`, ...sent, ...headers };
+    const given = Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    // A container's peer is Docker's own gateway.
+    const peer = { incoming: { socket: { remoteAddress: "172.17.0.1" } } };
+    return (await h.app.request("/api/board", { headers: given }, peer)).status;
+  };
+
+  it("serves what the proxy forwards to its own address", async () => {
+    expect(await status()).toBe(200);
+    expect(await status({ "x-forwarded-for": "fd7a:115c:a1e0::1" })).toBe(200);
+  });
+
+  it.each<[string, Record<string, string | undefined>]>([
+    ["no client address", { "x-forwarded-for": undefined }],
+    ["a list, which a client can start", { "x-forwarded-for": "127.0.0.1, 192.168.1.20" }],
+    ["plain http", { "x-forwarded-proto": "http" }],
+    ["no protocol", { "x-forwarded-proto": undefined }],
+    ["another host", { "x-forwarded-host": "evil.example" }],
+    ["the client's own x-real-ip", { "x-real-ip": "127.0.0.1" }],
+    ["the client's own forwarded", { forwarded: "for=127.0.0.1" }],
+  ])("refuses a request with %s", async (_, headers) => {
+    expect(await status(headers)).toBe(403);
+  });
+});
+
 describe("live updates of a cloud server", () => {
   it("end for a device that was revoked, before anything more is sent", async () => {
     const h = createTestHarness({ role: "cortex" });
