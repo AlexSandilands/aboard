@@ -22,11 +22,7 @@ const H2 = "2222222222222222222222222222222222222222";
 let nextId = 100;
 
 /** A finished review by `slot` at `head`, as Review PRs leaves it on its run. */
-function review(
-  slot: string,
-  head: string,
-  over: Partial<PrReviewRunOutput> = {},
-): { automation: string; status: "succeeded"; dryRun: boolean; dedupeKey: string; output: PrReviewRunOutput } {
+function review(slot: string, head: string, over: Partial<PrReviewRunOutput> = {}) {
   const id = nextId++;
   const output: PrReviewRunOutput = {
     kind: "pr_review",
@@ -49,10 +45,13 @@ function review(
   };
   return {
     automation: AUTOPILOT_REVIEW_PRS,
-    status: "succeeded",
+    status: "succeeded" as const,
     dryRun: false,
     dedupeKey: prReviewDedupeKey(LINK, head, slot),
     output,
+    model: null,
+    error: null,
+    summary: "",
   };
 }
 
@@ -68,6 +67,9 @@ const failed = (slot: string, head: string) => ({
   dryRun: false,
   dedupeKey: prReviewDedupeKey(LINK, head, slot),
   output: null,
+  model: null,
+  error: null,
+  summary: "",
 });
 
 const slots = (...list: Array<[string, number]>): ResolvedReviewer[] =>
@@ -238,6 +240,36 @@ describe("prReviewsAtHead", () => {
     const at = prReviewsAtHead([failed("b", H1), a], LINK, H1, slots(["a", 3], ["b", 3]));
     expect(at.stopped.map((r) => r.slot.id)).toEqual(["b"]);
     expect(at.combined?.toFix).toEqual([a.output]);
+  });
+
+  it("says what a failed reviewer ran on and why, on one short line", () => {
+    const model = { provider: "antigravity", model: "gemini-3", effort: null, source: "automation" };
+    const stopOf = (over: { error?: string | null; model?: typeof model | null }) =>
+      prReviewsAtHead([{ ...failed("b", H1), ...over }, review("a", H1)], LINK, H1, slots(["a", 3], ["b", 3]))
+        .reviewers;
+    const [done, stopped] = stopOf({ model, error: "\nAuthentication required.\n    at session/new" });
+    expect(done!.stop).toBeNull();
+    expect(stopped!.stop).toEqual({ failed: true, reviewer: model, reason: "Authentication required" });
+    expect(stopOf({ error: "x".repeat(500) })[1]!.stop!.reason).toBe(`${"x".repeat(160)}…`);
+    expect(stopOf({})[1]!.stop).toEqual({ failed: true, reviewer: null, reason: null });
+  });
+
+  it("says why a reviewer stopped for the user, named by its last review when the run ran nothing", () => {
+    const notice = {
+      ...failed("b", H2),
+      status: "skipped" as const,
+      summary: "PR #7 changed after its last round",
+      output: { [REVIEW_ROUNDS_USED_UP]: true, linkId: LINK },
+    };
+    const runs = [notice, review("a", H2), review("b", H1, fix())];
+    const at = prReviewsAtHead(runs, LINK, H2, slots(["a", 3], ["b", 1]));
+    expect(at.stopped.map((r) => r.stop)).toEqual([
+      {
+        failed: false,
+        reviewer: { slotId: "b", provider: "claude-code", model: "opus" },
+        reason: "PR #7 changed after its last round",
+      },
+    ]);
   });
 
   it("counts a carried verdict at the new head, without using a round", () => {

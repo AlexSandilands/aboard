@@ -10,6 +10,7 @@ import {
   type AutopilotEngineSettings,
   type PrReviewIssue,
   type PrSnapshot,
+  type ReviewerAtHead,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
@@ -1574,8 +1575,10 @@ describe("review PRs: several reviewers", () => {
     await pass();
     const handoff = runs().filter((r) => r.dedupeKey.startsWith("review:handoff:"));
     expect(handoff).toHaveLength(1);
-    expect(handoff[0]!.summary).toContain("1 to fix");
+    expect(handoff[0]!.summary).toBe("Handed over 2 reviews of PR #7 at a1b2c3d: 1 to fix");
+    expect(handoff[0]!.output).toMatchObject({ reviewers: 2, finished: 2 });
     const note = notes().at(-1)!;
+    expect(note).toContain("They reviewed independently and may disagree.");
     expect(note).toContain("Autopilot's 2 reviewers reviewed PR #7");
     expect(note).toContain("Claude Code · opus");
     expect(note).toContain("Codex · gpt-5.5");
@@ -1616,10 +1619,61 @@ describe("review PRs: several reviewers", () => {
     const failed = runs().find((r) => r.status === "failed")!;
     expect(failed.error).toContain("No provider can run a PR review");
     await pass();
-    expect(notes().at(-1)).toContain("stopped at this commit");
+    const handoff = runs().find((r) => r.dedupeKey.startsWith("review:handoff:"))!;
+    expect(handoff.summary).toBe(
+      "Handed over 1 of 2 reviews of PR #7 at a1b2c3d: nothing to fix; Codex · gpt-5.5 failed: No provider can run a PR review on Codex here",
+    );
+    expect(handoff.output).toMatchObject({ reviewers: 2, finished: 1 });
+    const note = notes().at(-1)!;
+    expect(note).toContain("1 of Autopilot's 2 reviewers reviewed PR #7 at `a1b2c3d`: nothing to fix.");
+    expect(note).not.toContain("may disagree");
+    expect(note).toContain(
+      "- Codex · gpt-5.5: no review at this commit, its run failed: No provider can run a PR review on Codex here",
+    );
     // The failed reviewer isn't tried again at this head until its run is retried.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("says who failed when the reviews that finished give up", async () => {
+    const { setPr, pass, turnOn, runs, answerWith, engineSettings } = setup();
+    engineSettings({ maxConcurrent: 4 });
+    turnOn({ ...twoReviewers(), rounds: 1 });
+    answerWith((request) => {
+      if (isCodex(request)) throw new Error("Authentication required");
+      return { summary: "ok", issues: [issue("major")] };
+    });
+    setPr();
+    await pass();
+    await pass();
+    const handoff = runs().find((r) => r.dedupeKey.startsWith("review:handoff:"))!;
+    expect(handoff.summary).toBe(
+      "Autopilot gave up on PR #7 after 1 of 2 reviews: no reviewer has a round left and 1 point is still open; Codex · gpt-5.5 failed: Authentication required",
+    );
+    expect(handoff.needsAttention).toBe(true);
+  });
+
+  it("says a reviewer stopped when it has no round left for a change", async () => {
+    const { setPr, pass, turnOn, runs, notes, answerWith, engineSettings } = setup();
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers(1));
+    // Codex's open question keeps it expected at the next head, where it has no round left.
+    answerWith((request) => ({
+      summary: "ok",
+      issues: isCodex(request) ? [issue("major", { title: "Needs a person: sign-off" })] : [],
+    }));
+    setPr();
+    await pass();
+    await pass();
+    setPr({ headOid: SHA_B });
+    await pass();
+    await pass();
+    const handoff = runs().find((r) => r.dedupeKey.startsWith("review:handoff:") && r.dedupeKey.includes(SHA_B))!;
+    expect(handoff.summary).toContain("Handed over 1 of 2 reviews of PR #7 at b2c3d4e: nothing to fix");
+    expect(handoff.summary).toContain(
+      "; Codex · gpt-5.5 stopped: PR #7 changed after Review PRs' last round (round 1, at a1b2c3d)",
+    );
+    expect(notes().at(-1)).toContain("- Codex · gpt-5.5: no review at this commit, its run stopped: PR #7 changed");
   });
 
   it("starts Fix PRs once, after both reviewers finish, with both reviews labelled", async () => {
@@ -1692,12 +1746,31 @@ describe("review PRs: several reviewers", () => {
       toFix: [review("a"), review("b")],
       key: "review@1,2",
     };
-    const input = { number: 7, headOid: SHA_A, reviewers: 2, combined };
+    const at = (id: string, stop: ReviewerAtHead["stop"] = null): ReviewerAtHead => ({
+      slot: { id, model: "inherit", rounds: 3 },
+      state: stop ? "stopped" : "done",
+      review: stop ? null : review(id),
+      rounds: { used: 1, maxRounds: 3, conflictReviews: 0, grantedConflict: 0 },
+      stop,
+    });
+    const input = { number: 7, headOid: SHA_A, reviewers: [at("a"), at("b")], combined };
+    expect(reviewThreadMessage({ ...input, fixPrs: null })).toContain(": 2 independent reviewers finished reviewing");
     expect(reviewThreadMessage({ ...input, fixPrs: "own" })).toContain("leave those points to it");
     expect(reviewThreadMessage({ ...input, fixPrs: null })).toContain("may disagree");
     expect(reviewThreadMessage({ ...input, fixPrs: null })).toContain(
       "Codex · a: https://github.com/acme/app/pull/7#a",
     );
+    // Only the ones that finished count, and the message names the one that didn't.
+    const stop = { failed: true, reviewer: { provider: "codex", model: "b" }, reason: "Authentication required" };
+    const partial = reviewThreadMessage({
+      ...input,
+      reviewers: [at("a"), at("b", stop)],
+      combined: { ...combined, reviews: [review("a")], toFix: [review("a")] },
+      fixPrs: null,
+    });
+    expect(partial).toContain(": 1 of 2 independent reviewers finished reviewing PR #7");
+    expect(partial).toContain("- Codex · b: no review, its run failed: Authentication required.");
+    expect(partial).not.toContain("may disagree");
     // Fix PRs nudges that thread itself: one message is enough.
     expect(reviewThreadMessage({ ...input, fixPrs: "thread" })).toBeNull();
     expect(reviewThreadMessage({ ...input, fixPrs: null, combined: { ...combined, handoff: "clean" } })).toBeNull();

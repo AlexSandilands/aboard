@@ -482,6 +482,13 @@ describe("runReviewer", () => {
     expect(runReviewer({ automation: "review_prs", output: handoff, model: null })).toEqual({
       kind: "handoff",
       reviewers: 2,
+      finished: 2,
+    });
+    const partial = { ...handoff, finished: 1 };
+    expect(runReviewer({ automation: "review_prs", output: partial, model: null })).toEqual({
+      kind: "handoff",
+      reviewers: 2,
+      finished: 1,
     });
     expect(runReviewer({ automation: "fix_prs", output: null, model })).toBeNull();
     expect(runReviewer({ automation: "review_prs", output: null, model: null })).toBeNull();

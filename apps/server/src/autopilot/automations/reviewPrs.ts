@@ -47,6 +47,7 @@ import {
   type TaskSummary,
   implementingThread,
   type ReviewerAtHead,
+  type ReviewerStop,
   type PrRef,
   type ResolvedReviewer,
   type SeverityCounts,
@@ -811,7 +812,7 @@ function taskPrCandidates({ services, projects, now }: CheckContext<ReviewPrsCon
 }
 
 /**
- * Once every reviewer has finished at a head: what the reviews add up to, handed over once (`review:handoff:<link>:
+ * Once no reviewer is still to finish at a head: what the reviews add up to, handed over once (`review:handoff:<link>:
  * <head>:<reviews>`). With several reviewers it writes the task's one note and raises one flag; with one, its review
  * run did both, as it always has.
  */
@@ -830,6 +831,18 @@ const isHandoffData = (data: unknown): data is HandoffData =>
 export const reviewHandoffKey = (linkId: string, headOid: string, key: string): string =>
   `review:handoff:${linkId}:${headOid}:${key}`;
 
+/** "2" when they all finished, "1 of 2" when some failed or stopped. */
+const countOf = (finished: number, reviewers: number): string =>
+  finished < reviewers ? `${finished} of ${reviewers}` : String(reviewers);
+
+/** Who a reviewer is, for the texts: what its review (or the run that stopped) ran on, else its slot. */
+const reviewerName = (at: ReviewerAtHead): string =>
+  reviewerLabel(at.review?.reviewer ?? at.stop?.reviewer) ?? `Reviewer ${at.slot.id}`;
+
+/** "failed: Authentication required", or "stopped: …" for a reviewer that stopped for the user. */
+const stopText = (stop: ReviewerStop | null): string =>
+  `${stop?.failed ? "failed" : "stopped"}${stop?.reason ? `: ${stop.reason}` : ""}`;
+
 function handoffCandidate(
   taskId: string,
   linkId: string,
@@ -844,7 +857,7 @@ function handoffCandidate(
   return [
     {
       dedupeKey: reviewHandoffKey(linkId, headOid, combined.key),
-      summary: `hand over ${at.reviewers.length} reviews of PR #${number} at ${shortSha(headOid)}`,
+      summary: `hand over ${countOf(combined.reviews.length, at.reviewers.length)} reviews of PR #${number} at ${shortSha(headOid)}`,
       taskId,
       startsNoAgent: true,
       data,
@@ -881,29 +894,36 @@ function fixPrsTakes(
 }
 
 /**
- * The message for the task's implementing T3 thread once every reviewer has finished at a head, or null when there is
+ * The message for the task's implementing T3 thread once no reviewer is still to finish at a head, or null when there is
  * nothing to tell it: a clean verdict, or Fix PRs nudging that thread with the reviews itself (two messages would have
  * two agents pushing fixes). Its wording says whether Fix PRs is taking the fixes, so the thread leaves them alone.
  */
 export function reviewThreadMessage(input: {
   number: number;
   headOid: string;
-  reviewers: number;
+  reviewers: readonly ReviewerAtHead[];
   combined: CombinedPrReview;
   fixPrs: "thread" | "own" | null;
 }): string | null {
   const { combined, fixPrs } = input;
   if (combined.handoff === "clean" || fixPrs === "thread") return null;
-  const who = input.reviewers > 1 ? `${input.reviewers} independent reviewers` : `Autopilot's reviewer`;
+  const finished = combined.reviews.length;
+  const who =
+    input.reviewers.length > 1
+      ? `${countOf(finished, input.reviewers.length)} independent reviewers`
+      : `Autopilot's reviewer`;
   const reviews = combined.reviews.map(
     (r) =>
       `- ${reviewerLabel(r.reviewer) ?? "Autopilot's review"}: ${r.reviewUrl} (${describeCounts(r.counts)}; ${r.actionable} at or above ${r.threshold})`,
   );
+  const stopped = input.reviewers
+    .filter((r) => r.state === "stopped")
+    .map((r) => `- ${reviewerName(r)}: no review, its run ${stopText(r.stop)}. Retrying it is up to the user.`);
   const what: Record<Exclude<PrReviewHandoff, "clean">, string> = {
     fix:
       fixPrs === "own"
         ? "Autopilot's Fix PRs takes their points in a run of its own and pushes to the PR's branch: leave those points to it, and don't push fixes for them yourself. If it gives up on them, the user is told."
-        : `Read each review and its inline comments, and deal with every point at or above its threshold: fix it, or reply on its thread declining it with your reason.${input.reviewers > 1 ? " The reviewers worked independently and may disagree or repeat each other: judge each point on its merits." : ""}`,
+        : `Read each review and its inline comments, and deal with every point at or above its threshold: fix it, or reply on its thread declining it with your reason.${finished > 1 ? " The reviewers worked independently and may disagree or repeat each other: judge each point on its merits." : ""}`,
     needs_person: `Their only open points ask the user to decide something (${combined.needsPerson.join("; ")}). That isn't yours to settle: leave them for the user.`,
     gave_up:
       "No reviewer will review again and points are still open, so the PR waits for the user. If you are still working on the task, fix the points you agree with and say what you did on the task.",
@@ -912,6 +932,7 @@ export function reviewThreadMessage(input: {
     `From ${BRAND.name} Autopilot (sent through the board): ${who} finished reviewing PR #${input.number} at ${shortSha(input.headOid)}.`,
     "",
     ...reviews,
+    ...stopped,
     "",
     what[combined.handoff],
   ].join("\n");
@@ -952,9 +973,9 @@ export function handoffLeftToFixPrs(runs: readonly AutopilotRun[], linkId: strin
 /** One reviewer's line in the combined note: who, its verdict, and its review. */
 function reviewerLine(at: ReviewerAtHead, hostLabel: string): string {
   const review = at.review;
-  const name = reviewerLabel(review?.reviewer) ?? `Reviewer ${at.slot.id}`;
+  const name = reviewerName(at);
   if (!review) {
-    return `- ${name}: stopped at this commit (see its run under Needs attention); the PR can't merge until it reviews`;
+    return `- ${name}: no review at this commit, its run ${stopText(at.stop)} (see it under Needs attention). The PR can't merge until it reviews`;
   }
   const round =
     review.basis === "carried"
@@ -1002,7 +1023,7 @@ async function actHandoff(
     ? reviewThreadMessage({
         number: data.number,
         headOid: data.headOid,
-        reviewers: at.reviewers.length,
+        reviewers: at.reviewers,
         combined,
         fixPrs,
       })
@@ -1030,6 +1051,7 @@ async function actHandoff(
     headOid: data.headOid,
     handoff: combined.handoff,
     reviewers: at.reviewers.length,
+    finished: combined.reviews.length,
     ...(fixPrs ? { fixPrs } : {}),
   };
   // One reviewer's run wrote its own note and raised its own flags, as it always has.
@@ -1040,11 +1062,14 @@ async function actHandoff(
     };
   }
   const host = gitHosts.definitionFor(link.ref.host).label;
+  const finished = combined.reviews.length;
+  const count = countOf(finished, at.reviewers.length);
+  const partial = finished < at.reviewers.length;
   const points = combined.toFix.reduce((sum, r) => sum + r.actionable - (r.needsPerson?.length ?? 0), 0);
   services.tasks.addNote(
     task.id,
     [
-      `Autopilot's ${at.reviewers.length} reviewers reviewed PR #${data.number} at \`${shortSha(data.headOid)}\`: ${HANDOFF_TEXT[combined.handoff]}${points > 0 ? ` (${points} point${points === 1 ? "" : "s"} across ${combined.toFix.length} review${combined.toFix.length === 1 ? "" : "s"})` : ""}. They reviewed independently and may disagree.`,
+      `${partial ? `${finished} of Autopilot's ${at.reviewers.length}` : `Autopilot's ${at.reviewers.length}`} reviewers reviewed PR #${data.number} at \`${shortSha(data.headOid)}\`: ${HANDOFF_TEXT[combined.handoff]}${points > 0 ? ` (${points} point${points === 1 ? "" : "s"} across ${combined.toFix.length} review${combined.toFix.length === 1 ? "" : "s"})` : ""}.${finished > 1 ? " They reviewed independently and may disagree." : ""}`,
       "",
       ...at.reviewers.map((r) => reviewerLine(r, host)),
     ].join("\n"),
@@ -1055,21 +1080,22 @@ async function actHandoff(
     waiting.length > 0
       ? `; waiting on your decision (answer it in the task, which the next review reads, or merge the PR yourself): ${waiting.join("; ")}`
       : "";
-  const head = `Handed over ${at.reviewers.length} reviews of PR #${data.number} at ${shortSha(data.headOid)}`;
+  const stopped = at.stopped.map((r) => `; ${reviewerName(r)} ${stopText(r.stop)}`).join("");
+  const head = `Handed over ${count} reviews of PR #${data.number} at ${shortSha(data.headOid)}`;
   switch (combined.handoff) {
     case "clean":
-      return { summary: `${head}: nothing to fix${told}`, output };
+      return { summary: `${head}: nothing to fix${stopped}${told}`, output };
     case "fix":
       return {
-        summary: `${head}: ${points} to fix${told}${forUser}`,
+        summary: `${head}: ${points} to fix${stopped}${told}${forUser}`,
         output,
         ...(waiting.length > 0 ? { needsAttention: true } : {}),
       };
     case "needs_person":
-      return { summary: `${head}${told}${forUser}`, output, needsAttention: true };
+      return { summary: `${head}${stopped}${told}${forUser}`, output, needsAttention: true };
     case "gave_up":
       return {
-        summary: `Autopilot gave up on PR #${data.number}: no reviewer has a round left and ${points} point${points === 1 ? " is" : "s are"} still open${told}${forUser}`,
+        summary: `Autopilot gave up on PR #${data.number}${partial ? ` after ${count} reviews` : ""}: no reviewer has a round left and ${points} point${points === 1 ? " is" : "s are"} still open${stopped}${told}${forUser}`,
         output,
         needsAttention: true,
       };

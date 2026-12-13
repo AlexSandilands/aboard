@@ -424,7 +424,7 @@ export function runsSummary(runs: ReadonlyArray<Pick<AutopilotRun, "status" | "n
 /** Who a Review PRs run is: one reviewer (its provider and "Claude Code · opus"), or the hand-off of several. */
 export type RunReviewer =
   | { kind: "reviewer"; provider: ProviderId | null; label: string }
-  | { kind: "handoff"; reviewers: number };
+  | { kind: "handoff"; reviewers: number; finished: number };
 
 /**
  * The reviewer a Review PRs run names on its row: the one its review records, else the model the run recorded (a run
@@ -433,7 +433,10 @@ export type RunReviewer =
 export function runReviewer(run: Pick<AutopilotRun, "automation" | "output" | "model">): RunReviewer | null {
   if (run.automation !== AUTOPILOT_REVIEW_PRS) return null;
   const handoff = ReviewHandoffOutput.safeParse(run.output);
-  if (handoff.success) return { kind: "handoff", reviewers: handoff.data.reviewers };
+  if (handoff.success) {
+    const { reviewers, finished } = handoff.data;
+    return { kind: "handoff", reviewers, finished: finished ?? reviewers };
+  }
   const review = PrReviewRunOutput.safeParse(run.output);
   const who = review.success && review.data.reviewer ? review.data.reviewer : run.model;
   const label = reviewerLabel(who);

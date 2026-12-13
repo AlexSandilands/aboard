@@ -799,8 +799,10 @@ applies to each.
 - **The hand-off run.** Once there is a combined verdict, Review PRs makes one more run with no agent
   (`review:handoff:<linkId>:<headOid>:<key>`, output `ReviewHandoffOutput`). With several reviewers it writes the
   task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was carried
-  or a conflict resolution review, its counts and a link to its review; a stopped one says it stopped and the PR
-  can't merge until it reviews). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
+  or a conflict resolution review, its counts and a link to its review; a stopped one says whether its run failed or
+  stopped, why, and that the PR can't merge until it reviews). When not every reviewer finished, the run's summary, the
+  note and the thread message say how many did ("1 of 2 reviews") and name each that didn't with its run's reason
+  (`ReviewerAtHead.stop`), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
   review runs then write no note and flag nothing, and one of several on its last round with points open isn't a
   give-up. With one reviewer everything is as before (the review run writes its note and flags), and a hand-off run
   is only made when it might message the task's thread (Tell the task's thread on, a thread on the task, a verdict
@@ -836,7 +838,8 @@ applies to each.
   reviewer**), reading Review PRs' config where the server does: the task's epic, else its project. It is a popover,
   not a menu, so the stepper and the pickers inside it work. Switching starts from who reviews now. Review PRs' run rows (This week,
   the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
-  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
+  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered ("1 of 2 reviewers" when some failed or stopped; runs
+  from before `finished` was kept show only the total). The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
 
 #### Other people's PRs
