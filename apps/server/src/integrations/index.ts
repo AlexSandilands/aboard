@@ -34,6 +34,7 @@ import type { RunShell } from "./shellCommand.ts";
 import type { RunScript } from "./scriptRunner.ts";
 import type { EventBus } from "../bus.ts";
 import { boardUrlOf, type Config } from "../config.ts";
+import type { SignInProvider } from "./signIn/types.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
@@ -121,7 +122,7 @@ export interface IntegrationDeps {
     Config,
     "t3Home" | "pollers" | "sessionDirs" | "userHome" | "worktreesDir" | "attachmentsDir" | "port" | "webPort"
   > &
-    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy">> & {
+    Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy" | "signIn">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
       fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
@@ -208,6 +209,8 @@ export interface IntegrationOverrides {
   machineFor?: (taskId: string) => string | null;
   /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
+  /** A cloud server's sign-in service (read by the app, see createContext). */
+  signInProvider?: SignInProvider;
   log?: Logger;
   /** Where startServer sweeps the folders dead processes' ACP runs left behind: the temp folder unless set; null skips it. */
   acpTempDir?: string | null;

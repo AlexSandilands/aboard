@@ -41,6 +41,7 @@ import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
+import { createDevicesService } from "./devices.ts";
 import { createFleetAuthService } from "./fleetAuth.ts";
 import { createFleetService } from "./fleet.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
@@ -299,6 +300,7 @@ export function createServices(deps: ServiceDeps): Services {
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,
     fleetAuth: createFleetAuthService(core),
+    devices: createDevicesService(core),
     fleet: createFleetService(core),
     holds: createHoldsService(core, {
       projects,

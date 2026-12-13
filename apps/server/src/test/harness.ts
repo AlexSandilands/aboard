@@ -9,6 +9,7 @@ import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SpawnSsh } from "../integrations/fleet/ssh.ts";
 import type { Config } from "../config.ts";
+import { STAND_IN_OWNER, type SignInConfig } from "../signInConfig.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
 /** Nothing in a test may reach `gh`, GitHub or Claude Code; an import started by a route fails at once instead. */
@@ -65,6 +66,14 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
   };
 }
 
+/** A cloud server's sign-in in tests: the stand-in, at the address the harness asks for. */
+const TEST_SIGN_IN: SignInConfig = {
+  provider: { kind: "stand-in" },
+  ownerEmail: STAND_IN_OWNER,
+  redirectUrl: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
+
 export function createTestHarness(
   overrides: {
     webPort?: number;
@@ -88,6 +97,9 @@ export function createTestHarness(
     /** A runner a board hosts: the board's instance id. */
     hostedBy?: Config["hostedBy"];
     bind?: Config["bind"];
+    /** A cloud server's sign-in, instead of the stand-in. */
+    signIn?: SignInConfig;
+    proxy?: Config["proxy"];
     /** Where release files are: with it, a board from source (version 0.0.0) can install and update machines. */
     releaseUrl?: string;
   } = {},
@@ -112,6 +124,7 @@ export function createTestHarness(
       // An in-memory database has no folder to put worktrees next to.
       worktreesDir: join(tmpdir(), `${BRAND.id}-test-worktrees`),
       attachmentsDir: mkdtempSync(join(tmpdir(), `${BRAND.id}-test-attachments-`)),
+      ...(config.role === "cortex" ? { signIn: TEST_SIGN_IN } : {}),
       ...config,
     },
     withoutProcesses(integrations),
@@ -119,10 +132,14 @@ export function createTestHarness(
   const app = createApp(ctx);
   const events: BoardEvent[] = [];
   ctx.bus.subscribe((e) => events.push(e));
+  // On a cloud server `request` is an app the owner added, unless the test sends credentials of its own or none.
+  const credential =
+    overrides.role === "cortex" ? ctx.services.devices.add({ kind: "client", name: "tests" }).token : null;
   const request = (path: string, init?: RequestInit & { json?: unknown }) => {
     const { json, ...rest } = init ?? {};
     const headers = new Headers(rest.headers);
     if (!headers.has("host")) headers.set("host", "127.0.0.1:4317");
+    if (credential && !headers.has("authorization")) headers.set("authorization", `Bearer ${credential}`);
     if (json !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
     return app.request(path, {
       ...rest,
@@ -130,5 +147,5 @@ export function createTestHarness(
       ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
     });
   };
-  return { ...ctx, app, events, request };
+  return { ...ctx, app, events, request, credential };
 }

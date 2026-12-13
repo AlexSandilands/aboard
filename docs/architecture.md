@@ -72,12 +72,15 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner, `~/.<id>-cortex` for Cortex) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/fleet.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Sail's headless runs, on a runner `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
 | `brandEnv("PORT")`        | `4317` (`4318` for a runner, `4319` for Cortex) | Listen port. Also read by Vite's proxy and the desktop shell       |
 | `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. The guard allows it as an Origin                      |
-| `brandEnv("TOKEN")`       | none                        | Optional bearer token for `/api/*`, `/mcp` and `/events`           |
+| `brandEnv("TOKEN")`       | none                        | Optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
 | `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
 | `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
-| `brandEnv("BIND")`        | `loopback`                  | Runner only: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). A board refuses it, and so does Cortex |
+| `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Cortex only: `public` listens on every interface behind `brandEnv("PROXY")`. A board refuses both |
+| `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
+| `brandEnv("SIGN_IN")`     | `workos`                    | Cortex only: `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
+| `brandEnv("WORKOS_API_KEY")`, `brandEnv("WORKOS_CLIENT_ID")`, `brandEnv("WORKOS_REDIRECT_URL")`, `brandEnv("COOKIE_SECRET")`, `brandEnv("OWNER_EMAIL")` | none | Cortex only, and required there: [setting up sign-in](features/cortex.md#setting-up-sign-in) |
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
 | `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
 | `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
@@ -96,6 +99,10 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 [ADR 0012](decisions/0012-provider-neutral-operation-models.md)).
 
 ## The guard
+
+A cloud server has a guard of its own, `http/publicGuard.ts`: every path needs a signed-in browser or a device's
+credential, except the health check and the sign-in pages ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md),
+[Cortex](features/cortex.md#the-guard)). The rest of this section is about a board and a runner.
 
 `apps/server/src/http/guard.ts` runs before every route ([ADR 0003](decisions/0003-localhost-guard.md)). For
 everything but a runner's machine API:
@@ -187,6 +194,7 @@ ORM.
 | `task_holds`, `fleet_sync`, `held_edits` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, and the edits made here that a machine hasn't taken ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
 | `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
 | `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
+| `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
 | `task_reviews`    | Local review rounds: round, cycle, status, reviewer, summary                                                                  |
 | `review_findings` | A round's findings: severity, location, status, resolution note                                                               |

@@ -29,6 +29,7 @@ it("starts the server in the cortex role, whatever role the environment names", 
       [brandEnv("HOME")]: join(home, "data"),
       [brandEnv("PORT")]: "0",
       [brandEnv("POLLERS")]: "0",
+      [brandEnv("SIGN_IN")]: "stand-in",
     },
     stdio: "pipe",
   });

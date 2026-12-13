@@ -1,24 +1,19 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt } from "node:crypto";
 import type { PairMachineInput, PairedBoard } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
+import { TOUCH_INTERVAL_MS, newCredential, recordFor, sha256 } from "./credentials.ts";
+import { createFailureLimit } from "./failureLimit.ts";
 
 // A runner's side of pairing (docs/features/fleet.md#pairing, ADR 0015): one-time codes made on the
 // runner itself, exchanged once for a token the board keeps. Only hashes are stored.
 
 /** How long a pairing code works. Long enough to type it into the board, short enough that a leaked one is stale. */
 export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
-/** Wrong codes one address may send per minute before its exchanges are refused for the rest of it. */
-const MAX_FAILURES_PER_MINUTE = 10;
-const FAILURE_WINDOW_MS = 60 * 1000;
-/** `last_used_at` is for the user to read, so it is written at most this often. */
-const TOUCH_INTERVAL_MS = 60 * 1000;
 
 // No 0/O or 1/I/L, so a code read aloud or retyped can't be got wrong. 12 of 31 symbols is 59 bits.
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTH = 12;
-
-const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 /** A code as typed: any case, with or without the dashes. */
 const normalizeCode = (code: string): string => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -63,11 +58,7 @@ export interface FleetAuthService {
 
 export function createFleetAuthService(core: Pick<Core, "repos" | "now" | "write">): FleetAuthService {
   const repo = core.repos.fleetAuth;
-  /**
-   * When each address last sent wrong codes, so one that guesses can't shut out the board with the right code.
-   * Everyone behind a tunnel or proxy is one address. In memory: a restart forgives them all.
-   */
-  const failures = new Map<string, number[]>();
+  const wrongCodes = createFailureLimit(() => core.now());
 
   const pairingOf = (t: {
     id: string;
@@ -96,18 +87,12 @@ export function createFleetAuthService(core: Pick<Core, "repos" | "now" | "write
 
     pair({ code, board }, peer) {
       const now = core.now();
-      for (const [address, times] of failures) {
-        const recent = times.filter((at) => at > now.getTime() - FAILURE_WINDOW_MS);
-        if (recent.length > 0) failures.set(address, recent);
-        else failures.delete(address);
-      }
-      const from = peer ?? "";
-      if ((failures.get(from)?.length ?? 0) >= MAX_FAILURES_PER_MINUTE) {
+      if (wrongCodes.exceeded(peer)) {
         throw new AppError("VALIDATION", "Too many wrong pairing codes. Wait a minute and try again.");
       }
       return core.write(() => {
         if (!repo.takeCode(sha256(normalizeCode(code)), now.toISOString())) {
-          failures.set(from, [...(failures.get(from) ?? []), now.getTime()]);
+          wrongCodes.failed(peer);
           throw new AppError("VALIDATION", "That pairing code is wrong, already used or expired.");
         }
         const other = repo.tokens().find((t) => t.boardInstanceId !== board.instanceId);
@@ -119,28 +104,22 @@ export function createFleetAuthService(core: Pick<Core, "repos" | "now" | "write
           );
         }
         repo.deleteTokensOfBoard(board.instanceId);
-        const id = randomBytes(9).toString("base64url");
-        const secret = randomBytes(32).toString("base64url");
+        const { id, token, secretHash } = newCredential();
         repo.addToken({
           id,
-          secretHash: sha256(secret),
+          secretHash,
           boardInstanceId: board.instanceId,
           boardName: board.name,
           createdAt: now.toISOString(),
           lastUsedAt: null,
         });
-        return { token: `${id}.${secret}`, tokenId: id };
+        return { token, tokenId: id };
       });
     },
 
     verify(token) {
-      const dot = token.indexOf(".");
-      if (dot <= 0) return null;
-      const record = repo.token(token.slice(0, dot));
+      const record = recordFor(token, (id) => repo.token(id));
       if (!record) return null;
-      const given = Buffer.from(sha256(token.slice(dot + 1)), "hex");
-      const stored = Buffer.from(record.secretHash, "hex");
-      if (given.length !== stored.length || !timingSafeEqual(given, stored)) return null;
       const now = core.now();
       if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
         record.lastUsedAt = now.toISOString();
