@@ -299,13 +299,12 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(fleet.update(id, { routes: [direct, ...routes] }).routes).toEqual([direct, ...routes]);
   });
 
-  it("keeps the credential in a file only the user can read", async () => {
+  // Windows has no mode bits: the file is as private as the user's profile folder.
+  it.skipIf(process.platform === "win32")("keeps the credential in a file only the user can read", async () => {
     const board = await start({});
     const runner = await start({ role: "runner" });
     connectTo(runner, board, (await credential(board)).token);
-    // Windows has no mode bits: the file is as private as the user's profile folder.
-    const mode = statSync(join(homeOf(runner), "connection.json")).mode & 0o777;
-    expect(mode).toBe(process.platform === "win32" ? mode : 0o600);
+    expect(statSync(join(homeOf(runner), "connection.json")).mode & 0o777).toBe(0o600);
     await connected(board);
     const settings = await fetch(`${runner.url}/api/settings`);
     expect(await settings.text()).not.toContain("connection");

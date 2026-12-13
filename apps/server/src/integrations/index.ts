@@ -112,7 +112,7 @@ import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
-import type { Integrations, RunnerHost } from "./types.ts";
+import type { Integrations, LocalBoard, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
 
@@ -553,7 +553,16 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     status: () => runnerHost.interactive.t3Status(),
     hosted: Boolean(deps.config.hostedBy),
     // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
-    ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.current()) }),
+    ...(deps.config.hostedBy
+      ? {}
+      : {
+          agentMcp: async () => {
+            // Beside a board, the machine's agents have one address for both: the board passes their calls on too.
+            const own = await agentMcpBlocker(() => providers.current());
+            const board = own === null ? null : runnerHost.localBoard();
+            return board ? board.agentMcp() : own;
+          },
+        }),
   });
   // On a runner, every run goes through this, whoever started it (fleet.md#work-on-the-machine).
   const machineRunner = createMachineRunner({
@@ -806,7 +815,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     overrides.runnerHost?.readiness,
   );
+  let localBoard: () => LocalBoard | null = () => null;
   const runnerHost: RunnerHost = {
+    localBoard: () => localBoard(),
+    besideBoard: (board) => {
+      localBoard = board;
+    },
     folders,
     jobs,
     release: createRunnerRelease({
@@ -849,7 +863,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     logins: runnerLogins,
     readiness: runnerReadiness,
     updater: createSelfUpdater({
-      runsInFlight: workInFlight,
+      // The restart takes the board beside it down too.
+      runsInFlight: () => workInFlight() + (localBoard()?.workInFlight() ?? 0),
       ...(deps.config.hostedBy ? { withApp: true } : {}),
       restart: () => restartRunner?.(),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1096,6 +1111,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     resumeCommand: (linkId, mode) => sessions.resumeCommand(linkId, mode),
     resumeSession: (linkId, input) => sessions.resume(linkId, input),
     terminalInfo: () => sessions.terminalInfo(),
+    asLocalBoard: () => ({
+      // Those a machine's own Sail has going are only shown here.
+      workInFlight: () =>
+        deps
+          .services()
+          .sail.status()
+          .active.filter((run) => !run.machine).length,
+      agentMcp: () => agentMcpBlocker(() => providers.current()),
+    }),
     providers: (refresh, parts) => providers.status(refresh, parts),
     repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),

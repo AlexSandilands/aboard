@@ -725,6 +725,8 @@ export type HostedRunnerSetting = z.infer<typeof HostedRunnerSetting>;
 
 /** `GET /api/runner`: the runner this board hosts for another board, and who it works for. */
 export const HostedRunnerStatus = z.object({
+  /** The machine's background service runs it (ADR 0027), which switches it on and off instead of this board. */
+  service: z.boolean(),
   enabled: z.boolean(),
   bind: HostedRunnerBind,
   /** `failed`: it was on and couldn't start (its port taken, say); `error` says why. */
@@ -738,8 +740,10 @@ export const HostedRunnerStatus = z.object({
   /** The runner's identity, which another board pairs with; null until it has started once. */
   instanceId: z.uuid().nullable(),
   name: z.string().nullable(),
-  /** The board it works for; null until one has paired. */
-  board: PairedBoard.extend({ pairedAt: z.string(), lastUsedAt: z.string().nullable() }).nullable(),
+  /** The board it works for; null until one has paired, or the runner connects to one. */
+  board: PairedBoard.extend({ pairedAt: z.string().nullable(), lastUsedAt: z.string().nullable() }).nullable(),
+  /** Why the connection it opens to that board is down; null when it is up, or the board calls the runner instead. */
+  notConnected: z.string().nullable(),
   /** Tasks it holds for that board, which never appear on this one. */
   heldTasks: z.number().int().nonnegative(),
   runsInFlight: z.number().int().nonnegative(),

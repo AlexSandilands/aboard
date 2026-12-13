@@ -82,8 +82,21 @@ import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
+/** What a runner asks of the board that runs beside it in the machine's background service. */
+export interface LocalBoard {
+  instanceId: string;
+  /** Runs going here that a restart of the service would cut short. */
+  workInFlight(): number;
+  /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */
+  agentMcp(): Promise<string | null>;
+}
+
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
+  /** The board the machine's background service runs beside this runner; null when there is none now. */
+  localBoard(): LocalBoard | null;
+  /** Tells the runner of it, when a service runs both (service/supervisor.ts). */
+  besideBoard(board: () => LocalBoard | null): void;
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
@@ -113,6 +126,8 @@ export interface RunnerHost {
 }
 
 export interface Integrations {
+  /** What a runner beside this board asks of it. */
+  asLocalBoard(): Pick<LocalBoard, "workInFlight" | "agentMcp">;
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];

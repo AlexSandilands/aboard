@@ -1,4 +1,5 @@
-import type { HostedRunnerStatus, UpdateHostedRunnerInput } from "@repo/contracts";
+import { BRAND, SERVER_LAUNCHER_NAME, type HostedRunnerStatus, type UpdateHostedRunnerInput } from "@repo/contracts";
+import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import type { StatusTone } from "../settingsLayout";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -14,9 +15,40 @@ export function hostedRunnerLine(status: HostedRunnerStatus): { tone: StatusTone
   }
   const where = `Listening on port ${status.port}${status.tailscaleUrl ? " and on the tailnet" : ""}`;
   if (!status.board) return { tone: "warning", label: "Not paired", text: `${where}. No board is paired yet.` };
+  if (status.notConnected) {
+    return {
+      tone: "warning",
+      label: "Not connected",
+      text: `Not connected to ${status.board.name}: ${status.notConnected}`,
+    };
+  }
   const held = status.heldTasks > 0 ? `, holding ${plural(status.heldTasks, "task")}` : "";
   const runs = status.runsInFlight > 0 ? `, ${plural(status.runsInFlight, "run")} going` : "";
   return { tone: "success", label: "Running", text: `${where}. Runs tasks for ${status.board.name}${held}${runs}.` };
+}
+
+/** What the row says of the runner: whose it is, and so where it is switched. */
+export function hostedRunnerDescription(status: HostedRunnerStatus): string {
+  if (status.service) {
+    return (
+      "This machine's background service runs tasks for another board here, beside this board's own. Its tasks never " +
+      `appear on this board. To switch it, run ${SERVER_LAUNCHER_NAME} service runner off in a terminal.`
+    );
+  }
+  return (
+    "Another board pairs with this machine and runs its tasks here, beside this board's own. Its tasks never appear on " +
+    `this board. The runner updates with ${BRAND.name}, and its T3 Code threads use this board's T3 Code connection.`
+  );
+}
+
+/** How the runner came to work for its board, under the board's name. */
+export function hostedRunnerPairing(board: NonNullable<HostedRunnerStatus["board"]>): string {
+  const how = board.pairedAt
+    ? `Paired ${formatRelativeTimeLabel(board.pairedAt)}${
+        board.lastUsedAt ? `, last heard from ${formatRelativeTimeLabel(board.lastUsedAt)}` : ""
+      }.`
+    : "This machine opens the connection to it.";
+  return `${how} A machine works for one board; unpair it to pair another. What it holds stays here until that board takes it back.`;
 }
 
 /** The addresses to give the other board with a code: the tailnet's when there is one, then this machine's own. */

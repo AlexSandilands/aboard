@@ -73,6 +73,7 @@ export * from "./devices.ts";
 export * from "./fleet.ts";
 export * from "./fleetConnection.ts";
 export * from "./machineReadiness.ts";
+export * from "./machineService.ts";
 export * from "./machineFixes.ts";
 export * from "./machineJobs.ts";
 export * from "./machineSail.ts";

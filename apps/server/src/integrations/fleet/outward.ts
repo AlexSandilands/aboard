@@ -39,6 +39,8 @@ export interface Outward {
   board(): PairedBoard | null;
   /** The board ended it: connects to no board from here on. */
   forget(): void;
+  /** Ended on this machine: forgets the board and hangs up at once. */
+  disconnect(): void;
   start(): void;
   close(): void;
 }
@@ -300,6 +302,10 @@ export function createOutward(deps: OutwardDeps): Outward {
     forget() {
       deps.file.remove();
       forgotten = true;
+    },
+    disconnect() {
+      deps.file.remove();
+      checkFile();
     },
     start() {
       checkFile();

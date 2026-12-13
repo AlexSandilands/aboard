@@ -18,7 +18,7 @@ import { createOutward } from "./integrations/fleet/outward.ts";
 import { createHostedRunner } from "./hostedRunner.ts";
 import { asConnected } from "./http/guard.ts";
 import { acceptsPeer } from "./http/addresses.ts";
-import { removeServerFile, writeServerFile } from "./serverFile.ts";
+import { removeServerFile, runningServer, writeServerFile } from "./serverFile.ts";
 
 const TRASH_PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -36,8 +36,8 @@ function staticCacheControl(root: string) {
 }
 
 /** Why a runner may not connect to `board`: it serves one board, and never the one it runs beside. */
-function refusalOf(board: PairedBoard, paired: PairedBoard | null, config: Config): string | null {
-  if (board.instanceId === config.hostedBy) return "This is the board's own machine: its tasks already run here.";
+function refusalOf(board: PairedBoard, paired: PairedBoard | null, own: string | null): string | null {
+  if (board.instanceId === own) return "This is the board's own machine: its tasks already run here.";
   if (!paired || paired.instanceId === board.instanceId) return null;
   return `This machine is paired with another board (${paired.name}). Unpair it first: ${BRAND.id}-server pair revoke --all`;
 }
@@ -53,15 +53,26 @@ export interface RunningServer {
    * and exits so that its service restarts it (integrations/fleet/selfUpdate.ts).
    */
   onRestart(restart: () => void): void;
+  homeDir: string;
   /** What it runs on, for a board hosting a runner in its own process (hostedRunner.ts). */
   ctx: AppContext;
+}
+
+/** The two servers of a machine's background service (service/supervisor.ts), each null while it doesn't run. */
+export interface ServiceParts {
+  runner: () => RunningServer | null;
+  server: () => RunningServer | null;
 }
 
 /**
  * Starts the full server: API, SSE, MCP, pollers and the built web app. Shared by the CLI (main.ts) and
  * the desktop shell, which runs the bundled server in a child process.
  */
-export async function startServer(config: Config, overrides?: IntegrationOverrides): Promise<RunningServer> {
+export async function startServer(
+  config: Config,
+  overrides?: IntegrationOverrides,
+  service?: ServiceParts,
+): Promise<RunningServer> {
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
   const ctx: ReturnType<typeof createContext> = createContext(runtime, overrides);
@@ -74,6 +85,11 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
       // A hosted runner gets the same fakes, so a test's board and its runner reach nothing real.
       start: (runner) => startServer(runner, overrides),
       changed: () => ctx.bus.publish({ type: "runner.changed" }),
+      ...(service ? { serviceRunner: service.runner } : {}),
+      otherRunner: async () => {
+        const found = runtime.otherRunnerHome ? await runningServer(runtime.otherRunnerHome) : null;
+        return found?.health.role === "runner" ? found.url : null;
+      },
     });
     // Nothing is published when a setting changes; the runner's copy of the T3 token follows the board's from here.
     const update = ctx.services.settings.update.bind(ctx.services.settings);
@@ -91,11 +107,22 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   }
   if (runtime.role === "runner") {
     const { fleetAuth } = ctx.services;
+    if (service) {
+      ctx.integrations.runnerHost.besideBoard(() => {
+        const board = service.server()?.ctx;
+        return board ? { instanceId: board.instanceId, ...board.integrations.asLocalBoard() } : null;
+      });
+    }
     ctx.outward = createOutward({
       file: createConnectionFile(runtime.homeDir),
       // Read when a call arrives, by when the app exists.
       serve: async (request, pairing) => app.fetch(asConnected(request, pairing)),
-      refuse: (board) => refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, runtime),
+      refuse: (board) =>
+        refusalOf(
+          board,
+          fleetAuth.pairings()[0]?.board ?? null,
+          runtime.hostedBy ?? ctx.integrations.runnerHost.localBoard()?.instanceId ?? null,
+        ),
       ...overrides?.runnerHost?.outward,
       ...(overrides?.log ? { log: overrides.log } : {}),
     });
@@ -191,6 +218,7 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   return {
     port: runtime.port,
     url,
+    homeDir: runtime.homeDir,
     onRestart: (restart) => ctx.integrations.runnerHost.onRestart(restart),
     ctx,
     close() {

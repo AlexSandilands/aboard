@@ -1,7 +1,8 @@
 import { createWriteStream } from "node:fs";
 import { join } from "node:path";
-import { BRAND, brandEnv } from "@repo/contracts";
+import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, brandEnv } from "@repo/contracts";
 import { app, utilityProcess } from "electron";
+import { serviceRuns, startService } from "./service.ts";
 import { LogTail, isOwnHealth } from "./shell.logic.ts";
 
 export interface BoardServer {
@@ -9,6 +10,8 @@ export interface BoardServer {
   url: string;
   /** False when we attached to a server someone else started (e.g. `pnpm dev`); we never stop that one. */
   owned: boolean;
+  /** Not ours because the machine's background service runs it, as the user chose. */
+  fromService: boolean;
   stop(): Promise<void>;
 }
 
@@ -49,11 +52,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Connects to the board server: reuses one already answering on the port (two servers on one SQLite
- * file would fight), otherwise runs the bundled server in an Electron utilityProcess.
+ * file would fight), or the background service's when that runs one, otherwise runs the bundled server in an Electron utilityProcess.
  */
 export async function connectServer(options: ServerOptions): Promise<BoardServer> {
   const url = `http://127.0.0.1:${options.port}`;
-  const attached: BoardServer = { url, owned: false, stop: async () => {} };
+  const fromService = !options.attachOnly && serviceRuns("server");
+  const attached: BoardServer = { url, owned: false, fromService, stop: async () => {} };
 
   const found = await probe(url);
   if (found === "ours") return attached;
@@ -63,7 +67,29 @@ export async function connectServer(options: ServerOptions): Promise<BoardServer
   if (options.attachOnly) {
     throw new ServerStartError(`No ${BRAND.name} dev server on ${url}. Start the app with \`pnpm desktop\`.`, "");
   }
+  if (fromService) {
+    await waitForService(url);
+    return attached;
+  }
   return spawnServer(url, options);
+}
+
+/** Starts the service if it doesn't run, and waits for its local server. One of ours would be a second on its data. */
+async function waitForService(url: string): Promise<void> {
+  const error = await startService();
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  if (error === null) {
+    while (Date.now() < deadline) {
+      if ((await probe(url)) === "ours") return;
+      await sleep(250);
+    }
+  }
+  throw new ServerStartError(
+    `This machine's background service runs the local server, which ${
+      error === null ? `isn't answering on ${url}` : "couldn't be started"
+    }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service server off`,
+    error ?? `journalctl --user -u ${SYSTEMD_UNIT}`,
+  );
 }
 
 function spawnServer(url: string, options: ServerOptions): Promise<BoardServer> {
@@ -109,6 +135,7 @@ Full log: ${logPath}`;
   const server: BoardServer = {
     url,
     owned: true,
+    fromService: false,
     async stop() {
       if (stopping) return;
       stopping = true;

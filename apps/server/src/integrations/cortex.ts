@@ -37,6 +37,7 @@ const REOPEN = "Reopening an agent session";
 /** Every method of `Integrations`: a new one doesn't compile until it says where it stands. */
 export const CLOUD_STANDS = {
   t3Status: HERE,
+  asLocalBoard: HERE,
   gitHostStatuses: HERE,
   prHostHoldsTasks: HERE,
   prAgentHints: HERE,

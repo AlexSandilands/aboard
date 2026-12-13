@@ -137,7 +137,8 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const input = await parseBody(c, PairMachineInput);
       // A runner a board hosts works for other boards: the one it runs inside has the tasks already.
-      if (config.hostedBy && input.board.instanceId === config.hostedBy) {
+      const own = config.hostedBy ?? integrations.runnerHost.localBoard()?.instanceId;
+      if (input.board.instanceId === own) {
         throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
       }
       const connected = outward?.board();
