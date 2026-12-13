@@ -743,13 +743,22 @@ function sailNames(db: Db): void {
   });
 
   // The prompts the user keeps tell agents which tools to call, and these two are gone under their old names: custom
-  // automations, the drafts still waiting to be imported as one, and the hand-offs of their own.
-  const withTools = (text: string): string =>
-    // On their own, or as a client names them: mcp__<server>__board_activity.
-    text
-      .replace(/(?<=\b|__)retry_autopilot_run\b/g, "retry_sail_run")
-      .replace(/(?<=\b|__)board_activity\b/g, "board_logbook");
-  rewrite("sail_custom", "action_json", withTools);
-  rewrite("sail_drafts", "bundle_json", withTools);
-  setting("customHandoffs", (value) => JSON.parse(withTools(JSON.stringify(value))));
+  // automations, the drafts still waiting to be imported as one, and the hand-offs of their own. Each string is read
+  // out of its JSON first, where a line break before a name would be a letter. A client's prefix may come before one:
+  // mcp__<server>__board_activity.
+  const withTools = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner: unknown) =>
+      typeof inner === "string"
+        ? inner
+            .replace(/(?<=\b|__)retry_autopilot_run\b/g, "retry_sail_run")
+            .replace(/(?<=\b|__)board_activity\b/g, "board_logbook")
+        : inner,
+    );
+  const prompts = (text: string): string => {
+    const value = json(text);
+    return value === undefined ? text : withTools(value);
+  };
+  rewrite("sail_custom", "action_json", prompts);
+  rewrite("sail_drafts", "bundle_json", prompts);
+  setting("customHandoffs", (value) => JSON.parse(withTools(value)));
 }

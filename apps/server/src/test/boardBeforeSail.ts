@@ -122,7 +122,10 @@ export function seedBoardBeforeSail(db: Db, workspaceRoot: string | null = null)
     trigger_json: json({ kind: "schedule" }),
     armed_at: AT,
     ...times,
-    action_json: json({ kind: "agent", prompt: "Call board_activity, then retry_autopilot_run where it failed." }),
+    action_json: json({
+      kind: "agent",
+      prompt: "Look back:\nboard_activity, then retry_autopilot_run where it failed.",
+    }),
   });
   insert("autopilot_recurring", {
     id: "rec1",

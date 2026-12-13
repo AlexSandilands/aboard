@@ -107,7 +107,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
     expect(settings.savedViews).toEqual([{ id: "v1", name: "Flagged", filters: { sail: "on", labels: "autopilot" } }]);
     expect(Object.keys(settings).filter((key) => /autopilot/i.test(key))).toEqual([]);
     expect(JSON.parse(String(all(db, "SELECT action_json FROM sail_custom")[0]!.action_json))).toMatchObject({
-      prompt: "Call board_logbook, then retry_sail_run where it failed.",
+      prompt: "Look back:\nboard_logbook, then retry_sail_run where it failed.",
     });
     expect(all(db, "SELECT bundle_json FROM sail_drafts")).toEqual([
       { bundle_json: '{"automations":[{"action":{"kind":"agent","prompt":"Read board_logbook first."}}]}' },
