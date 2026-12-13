@@ -1,0 +1,11 @@
+# What the build doesn't need, above all this computer's own node_modules and data.
+.git
+**/node_modules
+**/dist
+**/release
+**/coverage
+**/*.log
+**/.env*
+**/.dev-data
+.claude
+docs

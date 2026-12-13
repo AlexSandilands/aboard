@@ -51,7 +51,8 @@ Aboard moves it onto a board, and the agents keep the board up to date themselve
 - **Ideas don't get lost.** Anything worth doing later goes into the Backlog in one call, and the agent
   carries on with what it was doing.
 
-Everything runs on your machine: a local server and a SQLite file, with no account and no cloud.
+Everything runs on your machine: a local server and a SQLite file, with no account and no cloud unless you
+[want one](#host-it).
 
 ## Install
 
@@ -105,6 +106,15 @@ pnpm desktop:package    # the Windows app: apps/desktop/release/Aboard-Setup-<ve
 
 The desktop app keeps the board running in the tray, so agents can reach it with no terminal open.
 
+## Host it
+
+To keep a board in reach while your computer is off, run it as a server: on Railway, or on any machine with Docker. It is
+optional, and does [less than the app](docs/guide/hosting.md) so far.
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)
+
+The [hosting guide](docs/guide/hosting.md) covers sign-in, backups, Docker Compose, Tailscale and Caddy.
+
 ## Connect an agent
 
 Add the MCP server once for your user (Claude Code shown; [other agents](docs/guide/connect-agents.md)):
@@ -136,6 +146,7 @@ per repo.
 | [Local review](docs/guide/local-review.md)             | Have agents' work reviewed on the board before they open a PR          |
 | [Sail](docs/guide/sail.md)                             | Let the board act on its own: switch automations on, set limits, pause |
 | [Fleet](docs/guide/fleet.md)                           | Add a server or second computer over SSH or by a pairing code          |
+| [Hosting](docs/guide/hosting.md)                       | The board as a server: Railway or Docker, backups, upgrading           |
 | [T3 Code](docs/guide/t3-code.md)                       | Thread links, live thread status, starting threads from a task         |
 | [Configuration](docs/guide/configuration.md)           | Data folder, ports, access token, the desktop app's tray               |
 | [Notifications](docs/guide/notifications.md)           | The inbox, pop-ups, the taskbar badge and what you're told about       |

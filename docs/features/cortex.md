@@ -1,14 +1,14 @@
 # Cortex
 
-Board tasks: #339, #341 (epic #357).
+Board tasks: #339, #341, #346 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same REST, SSE and
 MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the
 whole design.
 
-The role and its sign-in are built, so it can be reached at a public address. It serves no web app yet, has no image to
-host it from, and no runner can connect to it.
+The role, its sign-in and its [image](#the-image) are built, so it can be hosted at a public address: how is in the
+[hosting guide](../guide/hosting.md). It serves no web app yet, and no runner can connect to it.
 
 ## How it works
 
@@ -43,29 +43,24 @@ one still waiting for WorkOS's answer counts as failed until it succeeds.
 
 #### Setting up sign-in
 
-Cortex reads these from its environment when it starts and names every one that is missing. On Railway they are the
-service's **Variables**.
+Cortex reads these from its environment when it starts and names every one that is missing. The
+[hosting guide](../guide/hosting.md#sign-in) says where to get them and what to set up in the WorkOS dashboard.
 
 | Variable | What goes in it |
 | -------- | --------------- |
 | `ABOARD_WORKOS_API_KEY` | The WorkOS API key (`sk_…`) |
 | `ABOARD_WORKOS_CLIENT_ID` | The WorkOS client ID (`client_…`) |
-| `ABOARD_WORKOS_REDIRECT_URL` | `https://<railway address>/auth/callback`. Its address is also the only one Cortex answers to |
+| `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Its address is also the only one Cortex answers to |
 | `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
 | `ABOARD_OWNER_EMAIL` | The owner's email address, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
-| `ABOARD_BIND` | `public` on Railway, to listen beyond the container |
-| `ABOARD_PROXY` | `railway` on Railway ([below](#behind-a-proxy)) |
-| `ABOARD_PORT` | The port Railway sends the public address to (its **target port**); 4319 unless set |
+| `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
+| `ABOARD_PROXY` | The proxy before it ([below](#behind-a-proxy)) |
+| `ABOARD_PORT` | 4319 unless set |
 
-The prefix is `brandEnv`'s. In the WorkOS dashboard:
+The prefix is `brandEnv`'s. Cortex refuses any account but the owner's whatever WorkOS is set to; switching sign-up off
+there keeps strangers from making one.
 
-1. **Authentication:** switch on Passkey and Magic Auth (the code by email), and switch the other methods off.
-2. Switch sign-up off and add the owner under **Users**, with the address in `ABOARD_OWNER_EMAIL`. Cortex refuses any
-   other account either way; this keeps strangers from making one.
-3. **Applications** → the application → **Redirects:** add the value of `ABOARD_WORKOS_REDIRECT_URL` as a redirect URI,
-   and `https://<railway address>/auth/sign-in` as the initiate login URI.
-
-To try the real service from a computer, use `http://127.0.0.1:4319/auth/callback` in both places, leave out `ABOARD_BIND`
+To try the real service from a computer, use `http://127.0.0.1:4319/auth/callback` here and in WorkOS, leave out `ABOARD_BIND`
 and `ABOARD_PROXY`, and open `http://127.0.0.1:4319`. `ABOARD_SIGN_IN=stand-in` needs none of the keys: a page with a
 button signs anyone in, so it is refused with `ABOARD_BIND=public` or `ABOARD_PROXY`.
 
@@ -126,15 +121,75 @@ A 401 means there is no valid credential, a 403 that this one, or this caller, m
 
 #### Behind a proxy
 
-Anyone can send the headers a proxy adds. With `ABOARD_PROXY` unset, a request with any of them is refused. With
-`railway`, they have to be what [Railway sets](https://docs.railway.com/networking/public-networking/specs-and-limits):
-one address in `X-Real-IP`, `https` in `X-Forwarded-Proto` and, when it is there, the server's own address in
-`X-Forwarded-Host`. `Forwarded`, which Railway doesn't set, is refused. `X-Forwarded-For` is never read, since a client
-can start the list. Another proxy needs its own rules in `http/proxy.ts`.
+Anyone can send the headers a proxy adds. With `ABOARD_PROXY` unset, a request with any of them is refused. With a proxy
+named, they have to be what that proxy sets, which it sets anew whatever the client sent: one address for the client,
+`https` in `X-Forwarded-Proto` and, when it is there, the server's own address in `X-Forwarded-Host`. `Forwarded`, which
+none of them sets, is refused.
+
+| `ABOARD_PROXY` | The client's address is in | |
+| -------------- | -------------------------- | - |
+| `railway` | `X-Real-IP` ([Railway](https://docs.railway.com/networking/public-networking/specs-and-limits)) | `X-Forwarded-For` is never read, since a client can start the list |
+| `caddy` (`reverse_proxy`), `tailscale` (`tailscale serve`) | `X-Forwarded-For` | A list is refused, and so is `X-Real-IP`, which only the client can have sent |
+
+Another proxy needs its own entry in `http/proxy.ts`, and its name in `PROXIES` (`signInConfig.ts`).
 
 A refusal for the peer, a header or the `Host` answers only `Forbidden …`; the server's log says why
 (`[guard] refused a request: x-real-ip is missing`), at most once a minute for each reason. Look there first when a new
 deployment answers 403 to everything.
+
+### The image
+
+`apps/cortex/Dockerfile` makes the image that [a release](releases.md#the-cloud-servers-image) publishes: Node on Alpine,
+the server as one bundled file with its migrations, and [Litestream](https://litestream.io). It is built from the repo root:
+
+```sh
+docker buildx build -f apps/cortex/Dockerfile -t cortex .
+.github/scripts/cortex-image-test.sh cortex
+```
+
+The second line runs it the way a host does, with throwaway volumes and an S3 server beside it: starting without a bucket,
+taking over root's volume, copying to the bucket, coming back on an empty volume, and going back to an earlier time.
+`.github/workflows/cortex-image.yml` does both on a PR that touches the image.
+
+The container starts `src/entrypoint.ts`, which
+
+1. fills in the environment (`src/hosting.ts`): data in `/data`, `BIND=public`, and on Railway the proxy, the port in
+   `PORT`, the volume's path and the redirect URL from `RAILWAY_PUBLIC_DOMAIN`. What is set by hand wins, and a blank
+   variable counts as unset;
+2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
+3. with a bucket set, writes Litestream's config outside the volume and asks it for the board if the volume has none. A
+   bucket that can't be read, or half its variables, stops the start;
+4. becomes `litestream replicate` with the server as its child, or the server itself without a bucket, after a
+   warning. It also warns when nothing is mounted at the data dir.
+
+It becomes them with `execve`, so nothing stands between the host and the process: the host's stop signal goes to
+Litestream, which passes it on, waits for the server to close its database and sends the last changes. That takes a moment,
+which Railway only gives when asked (`drainingSeconds`).
+
+`node /app/entrypoint.mjs health` is the image's health check. Railway asks `/api/health` itself, which needs no
+credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config.
+
+| Variable | What it is |
+| -------- | ---------- |
+| `ABOARD_BUCKET`, `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | The bucket and its key. All three or none |
+| `ABOARD_BUCKET_ENDPOINT`, `ABOARD_BUCKET_REGION` | Where it is, for anything but AWS |
+| `ABOARD_BUCKET_PATH` | The folder in it, `cortex` by default |
+| `ABOARD_BUCKET_PATH_STYLE` | Whether the bucket goes in the path. By default with any endpoint but Railway's |
+
+Litestream copies the database only. Pasted images stay on the volume. The image has no `git` and no `gh`, so the
+[git backup](backup.md) and everything that reads GitHub don't work in it.
+
+#### On Railway
+
+`.railway/railway.ts` describes the project in Railway's own format (Infrastructure as Code): the service, its volume, its
+bucket and the variables. It leaves the three that only the owner knows alone (`variables.ignore`), and can't make the public
+address. It isn't `railway.json`, which Railway closed to new services and stops reading on 2027-01-01.
+
+The **Deploy on Railway** button in the guide and the README opens a Railway template, which lives in the maintainer's
+Railway account and not in the repo. To make it: apply the file to a project, generate a domain for port 4319, check that it
+works, then **Project Settings → Generate Template from Project**. In the template, the three variables of the owner are
+required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume and the
+bucket came along: Railway's docs don't say that a bucket does. Publish it, and put its address behind both buttons.
 
 ### What needs a runner
 
@@ -225,10 +280,17 @@ The web app doesn't show the address yet.
 - **A workspace path isn't turned into a repository.** The server can't read the folder, and the agent can: one
   command gives it the address.
 
+- **An unreadable bucket stops the start.** Starting anyway would make an empty board on a new volume and copy it over the
+  one in the bucket. A host that keeps restarting the container is louder than that.
+- **The server runs under Litestream, not beside it.** One stop signal then ends both in the right order, and if either
+  dies the container does, so the host starts both again.
+
 ## Alternatives considered
 
 | Option | Why not chosen |
 | ------ | -------------- |
+| A Litestream container beside the server's | Railway's volumes attach to one service, and everyone would have to set up a second one |
+| Trust any proxy's `X-Forwarded-For` | A client can start the list wherever the proxy adds to it. A short list of proxies known to replace it can be checked |
 | Check the role in each route and tool | Every new route would have to remember to, and a timer has no route |
 | Leave the local features in and let them fail | "git: not found" doesn't say what to do, and a script would run on the cloud host |
 | Match two checkouts by folder name | Forks and generic names (`app`, `web`) would merge projects that have nothing to do with each other |
@@ -238,6 +300,11 @@ The web app doesn't show the address yet.
 | File | What it does |
 | ---- | ------------ |
 | `apps/cortex/src/main.ts` | Starts the server in the role |
+| `apps/cortex/Dockerfile`, `scripts/bundle.ts` | The image and what is bundled into it |
+| `apps/cortex/src/entrypoint.ts`, `hosting.ts` | What the image runs, and what it makes of the host's environment |
+| `.railway/railway.ts` | The project on Railway |
+| `scripts/cortex-image.ts` | The image's name and the tags a release gives it |
+| `.github/scripts/cortex-image-test.sh` | Runs the image with a volume and a bucket |
 | `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
 | `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes` |
 | `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
