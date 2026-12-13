@@ -821,6 +821,40 @@ describe("other people's PRs: what is left alone", () => {
   });
 });
 
+describe("other people's PRs: retrying", () => {
+  it("retries a failed review after another PR was reviewed, but not once its own PR was", async () => {
+    const t = setup();
+    t.turnOn();
+    t.failPosts("HTTP 422: no");
+    await t.pass();
+    const failed = t.runs()[0]!;
+    expect(failed).toMatchObject({ status: "failed", taskId: null });
+    t.setPr({ number: 43 });
+    await t.pass();
+    expect(t.runs()[0]).toMatchObject({ status: "succeeded" });
+    expect(t.runs()[0]!.dedupeKey).toContain("#43:");
+
+    t.s.sail.retry(failed.id, "user");
+    t.setPr({ number: 42 });
+    await t.pass();
+    const again = t.runs()[0]!;
+    expect(again).toMatchObject({ status: "succeeded", dedupeKey: failed.dedupeKey });
+    expect(t.requests).toHaveLength(3);
+  });
+
+  it("calls a failed review history once a later head of its PR was reviewed", async () => {
+    const t = setup();
+    t.turnOn();
+    t.failPosts("HTTP 422: no");
+    await t.pass();
+    const failed = t.runs()[0]!;
+    t.setPr({ headOid: B, commits: [{ oid: B, committedDate: hourAgo(), parents: 1 }] });
+    await t.pass();
+    expect(t.runs()[0]).toMatchObject({ status: "succeeded" });
+    expect(() => t.s.sail.retry(failed.id, "user")).toThrow("history");
+  });
+});
+
 describe("renderHandoff", () => {
   it("puts every point in the body and tells the author it looks again by itself", () => {
     const body = renderHandoff({

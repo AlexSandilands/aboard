@@ -4,6 +4,9 @@ import {
   AUTOMATION_DRAFT_TTL_DAYS,
   automationDraftPath,
   SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
+  CONFLICT_REVIEWS_USED_UP,
+  REVIEW_ROUNDS_USED_UP,
   canRetryRun,
   FIX_GAVE_UP_KEY_PREFIX,
   effectiveVariables,
@@ -63,7 +66,7 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
           .min(1)
           .optional()
           .describe(
-            "Which automation's run, by key or title (e.g. review_prs or Review PRs). Default: the task's newest run that can be retried.",
+            "Which automation's run, by key or title (e.g. review_prs or Review PRs). Default: any. Takes the newest run that can be retried, and Review PRs' notice that a PR's reviews are used up only when there is no other.",
           ),
         freshBudget: z
           .boolean()
@@ -98,10 +101,14 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
           return /^[0-9a-f]{40}$/.test(what) && !heads.has(what);
         };
         const retryable = runs.filter((r) => canRetryRun(r, all) && (args.freshBudget ? !staleHead(r) : !isNotice(r)));
+        // Retrying one of these allows the PR one more review, which is the user's call: only when nothing else is left.
+        const grantsReview = (r: (typeof all)[number]) =>
+          r.automation === SAIL_REVIEW_PRS &&
+          (r.output?.[REVIEW_ROUNDS_USED_UP] === true || r.output?.[CONFLICT_REVIEWS_USED_UP] === true);
         // The newest notice whose budget still has a fresh start to give; with none, the newest one's refusal says why.
         const target = args.freshBudget
           ? (retryable.find((r) => freshBudgetRefusal(r, all) === null) ?? null)
-          : (retryable[0] ?? null);
+          : (retryable.find((r) => !grantsReview(r)) ?? retryable[0] ?? null);
         if (!target && args.freshBudget && retryable[0]) {
           throw new AppError("CONFLICT", freshBudgetRefusal(retryable[0], all)!);
         }

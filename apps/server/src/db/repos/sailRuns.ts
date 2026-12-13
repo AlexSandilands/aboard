@@ -11,6 +11,7 @@ import {
   FIX_RESOLVE_KEY_PREFIX,
   HANDOVER_KEY_PREFIX,
   RETRIED_PREFIX,
+  reviewRunAnswers,
   SailRunDeferral,
   RunModelRecord,
   type SailRun,
@@ -195,8 +196,47 @@ function filterClause(filter: SailRunFilter): { where: string; params: SQLInputV
   return { where: where.length > 0 ? `WHERE ${where.join(" AND ")}` : "", params };
 }
 
+/**
+ * That no later run has succeeded at what the flagged run `r` was about, so its flag still stands: no later success of
+ * the same automation on the task. Review PRs makes several runs on a task that don't answer each other, which only
+ * their keys tell apart, so its runs all pass here (the one binding is its key) and `unanswered` checks them.
+ */
+const NOT_ANSWERED = `(r.automation = ? OR NOT EXISTS (
+  SELECT 1 FROM sail_runs s
+  WHERE s.task_id = r.task_id AND s.automation = r.automation AND s.status = 'succeeded' AND s.dry_run = 0
+    AND s.finished_at > r.updated_at
+))`;
+
 /** Typed access to sail_runs, the engine's history. */
 export function createSailRunsRepo(sql: Sql) {
+  /** Of flagged runs that passed `NOT_ANSWERED`, those no later Review PRs success answers (`reviewRunAnswers`). */
+  const unanswered = <T extends Pick<RunRow, "automation" | "dedupe_key" | "updated_at"> & { task_id: string | null }>(
+    rows: T[],
+  ): T[] => {
+    const reviewed = new Set(rows.flatMap((r) => (r.automation === SAIL_REVIEW_PRS && r.task_id ? [r.task_id] : [])));
+    // Asked for every board summary: most boards have no flagged review, and then nothing more is read.
+    if (reviewed.size === 0) return rows;
+    const successes = new Map<string, { dedupe_key: string; finished_at: string }[]>();
+    for (const s of sql.all<{ task_id: string; dedupe_key: string; finished_at: string }>(
+      `SELECT task_id, dedupe_key, finished_at FROM sail_runs
+       WHERE task_id IN (SELECT value FROM json_each(?)) AND automation = ? AND status = 'succeeded' AND dry_run = 0
+         AND finished_at IS NOT NULL`,
+      jsonList([...reviewed]),
+      SAIL_REVIEW_PRS,
+    )) {
+      const ofTask = successes.get(s.task_id);
+      if (ofTask) ofTask.push(s);
+      else successes.set(s.task_id, [s]);
+    }
+    return rows.filter(
+      (r) =>
+        r.automation !== SAIL_REVIEW_PRS ||
+        !(successes.get(r.task_id ?? "") ?? []).some(
+          (s) => s.finished_at > r.updated_at && reviewRunAnswers(s.dedupe_key, r.dedupe_key),
+        ),
+    );
+  };
+
   return {
     /**
      * One page of the history page's list: runs matching the filter, newest first, `limit` of them after the cursor.
@@ -530,24 +570,19 @@ export function createSailRunsRepo(sql: Sql) {
     },
     /**
      * Real failed runs whose needs-attention flag still stands on their task, by the rules `attentionFor` uses for each
-     * run (not dismissed, written since the task last changed status, no later success of the same automation on it),
-     * newest first. Unstick never fails, so its activity exception doesn't arise.
+     * run (not dismissed, written since the task last changed status, not answered by a later success), newest first.
+     * Unstick never fails, so its activity exception doesn't arise.
      */
     standingFailures(limit: number): SailRun[] {
-      return sql
-        .all<RunRow>(
-          `SELECT r.* FROM sail_runs r JOIN tasks t ON t.id = r.task_id
-           WHERE r.dry_run = 0 AND r.status = 'failed' AND r.needs_attention = 1 AND r.dismissed_at IS NULL
-             AND r.updated_at >= t.status_changed_at
-             AND NOT EXISTS (
-               SELECT 1 FROM sail_runs s
-               WHERE s.task_id = r.task_id AND s.automation = r.automation AND s.status = 'succeeded' AND s.dry_run = 0
-                 AND s.finished_at > r.updated_at
-             )
-           ORDER BY r.updated_at DESC, r.rowid DESC LIMIT ?`,
-          limit,
-        )
-        .map(toRun);
+      // The limit comes after `unanswered`, which may drop some.
+      const rows = sql.all<RunRow>(
+        `SELECT r.* FROM sail_runs r JOIN tasks t ON t.id = r.task_id
+         WHERE r.dry_run = 0 AND r.status = 'failed' AND r.needs_attention = 1 AND r.dismissed_at IS NULL
+           AND r.updated_at >= t.status_changed_at AND ${NOT_ANSWERED}
+         ORDER BY r.updated_at DESC, r.rowid DESC`,
+        SAIL_REVIEW_PRS,
+      );
+      return unanswered(rows).slice(0, limit).map(toRun);
     },
     /** When the task's latest run flagged needs_attention (and not dismissed) was last written, if it has one. */
     latestFlaggedAt(taskId: string): string | null {
@@ -592,29 +627,30 @@ export function createSailRunsRepo(sql: Sql) {
     },
     /**
      * Per task, the message of its latest run flagged needs_attention, while it stands: the user hasn't dismissed it,
-     * no real run of the same automation on the task has succeeded since, and the task hasn't changed status since.
+     * no real run of the same automation on the task has succeeded since (for a Review PRs run, one that answers it:
+     * `reviewRunAnswers`), and the task hasn't changed status since.
      * A flagged Unstick run also clears when anyone but Sail has logged activity on the task since.
      */
     attentionFor(taskIds: readonly string[]): Map<string, string> {
-      const rows = sql.all<{ task_id: string; message: string }>(
-        `SELECT r.task_id, COALESCE(r.error, r.summary) AS message
+      const rows = sql.all<
+        Pick<RunRow, "automation" | "dedupe_key" | "updated_at"> & { task_id: string; message: string }
+      >(
+        `SELECT r.task_id, r.automation, r.dedupe_key, r.updated_at, COALESCE(r.error, r.summary) AS message
          FROM sail_runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.task_id IN (SELECT value FROM json_each(?)) AND r.needs_attention = 1
            AND r.dismissed_at IS NULL AND r.updated_at >= t.status_changed_at
            AND NOT (r.automation = ? AND EXISTS (
              SELECT 1 FROM logbook_entries e WHERE e.task_id = r.task_id AND e.actor <> ? AND e.at > r.updated_at
            ))
-           AND NOT EXISTS (
-             SELECT 1 FROM sail_runs s
-             WHERE s.task_id = r.task_id AND s.automation = r.automation AND s.status = 'succeeded' AND s.dry_run = 0 AND s.finished_at > r.updated_at
-           )
+           AND ${NOT_ANSWERED}
          ORDER BY r.updated_at, r.id`,
         jsonList(taskIds),
         SAIL_UNSTICK,
         SAIL_ACTOR,
+        SAIL_REVIEW_PRS,
       );
       // Ordered oldest first, so the latest flagged run's message wins.
-      return new Map(rows.map((r) => [r.task_id, r.message]));
+      return new Map(unanswered(rows).map((r) => [r.task_id, r.message]));
     },
   };
 }

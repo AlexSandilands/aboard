@@ -290,14 +290,21 @@ export function parseControlCommand(body: string): "stop" | "resume" | null {
   return match ? (match[1]!.toLowerCase() as "stop" | "resume") : null;
 }
 
+/** What every dedupe key of a review of this PR starts with. */
+export const repoPrKeyPrefix = (pr: { host: string; repo: string; number: number }): string =>
+  `review:repo:${pr.host}/${pr.repo}#${pr.number}:`;
+
+/** The `repoPrKeyPrefix` a dedupe key starts with, which says whose PR it reviewed; null when it is no such review. */
+export const repoPrKeyPrefixOf = (dedupeKey: string): string | null =>
+  /^review:repo:[^#]+#\d+:/.exec(dedupeKey)?.[0] ?? null;
+
 /** The dedupe key of one review of another person's PR: per head commit, resume and author reply. */
 export const repoPrDedupeKey = (
   pr: { host: string; repo: string; number: number },
   headOid: string,
   resumeId: number,
   replyId: number,
-): string =>
-  `review:repo:${pr.host}/${pr.repo}#${pr.number}:${headOid.slice(0, 12)}:r${resumeId}${replyId ? `:c${replyId}` : ""}`;
+): string => `${repoPrKeyPrefix(pr)}${headOid.slice(0, 12)}:r${resumeId}${replyId ? `:c${replyId}` : ""}`;
 
 /** Whether a dedupe key is a review of another person's PR. */
 export const isRepoPrReviewKey = (dedupeKey: string): boolean => dedupeKey.startsWith("review:repo:");

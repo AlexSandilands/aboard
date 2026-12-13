@@ -1776,6 +1776,154 @@ describe("review PRs: several reviewers", () => {
     );
   });
 
+  /**
+   * The case a retry is for: Claude's review is in, Codex's run failed and the reviews were handed over without it.
+   * `codex.fails` is what its next runs do.
+   */
+  const handedOverWithoutCodex = async (issues: { claude?: PrReviewIssue[]; codex?: PrReviewIssue[] } = {}) => {
+    const h = setup();
+    const codex = { fails: true };
+    h.engineSettings({ maxConcurrent: 4 });
+    h.turnOn(twoReviewers());
+    h.answerWith((request) => {
+      if (request.operation !== "prReview") return { summary: "fixed" };
+      if (isCodex(request) && codex.fails) throw new Error("Authentication required");
+      return { summary: "ok", issues: (isCodex(request) ? issues.codex : issues.claude) ?? [] };
+    });
+    h.setPr({ baseRef: "main" });
+    h.s.tasks.move(h.task.id, { status: "review" }, "agent");
+    /** A pass a moment after the last one, so its runs finish later than the last one's did. */
+    const nextPass = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await h.pass();
+    };
+    await h.pass();
+    const failed = h.runs().find((r) => r.status === "failed")!;
+    expect(failed).toMatchObject({ needsAttention: true });
+    const handoffs = () => h.runs().filter((r) => r.dedupeKey.startsWith("review:handoff:"));
+    expect(handoffs()).toHaveLength(0);
+    await nextPass();
+    expect(handoffs().map((r) => r.status)).toEqual(["succeeded"]);
+    const handoverNotes = () => h.notes().filter((n) => n.includes("reviewed PR #7"));
+    expect(handoverNotes()).toHaveLength(1);
+    /** What the board says needs the user on the task: its card's flag, and the Needs you list's failed runs. */
+    const flagged = () => ({
+      card: h.s.tasks.summary(h.task.id).attention.flatMap((a) => (a.kind === "sail" ? [a.message] : [])),
+      needsYou: h.s.sail.overview().needsYou.flatMap((n) => (n.kind === "failed_run" ? [n.run.id] : [])),
+    });
+    return { ...h, h, codex, failed, nextPass, handoffs, handoverNotes, flagged };
+  };
+
+  it("keeps a failed reviewer's flag once the reviews are handed over, until it is retried, dismissed or the task moves", async () => {
+    const stands = (failed: { id: string; error: string | null }) => ({ card: [failed.error], needsYou: [failed.id] });
+    const gone = { card: [], needsYou: [] };
+    const retried = await handedOverWithoutCodex();
+    expect(retried.flagged()).toEqual(stands(retried.failed));
+    retried.s.sail.retry(retried.failed.id, "user");
+    expect(retried.flagged()).toEqual(gone);
+
+    const dismissed = await handedOverWithoutCodex();
+    dismissed.s.sail.dismiss(dismissed.failed.id, "user");
+    expect(dismissed.flagged()).toEqual(gone);
+
+    const moved = await handedOverWithoutCodex();
+    moved.s.tasks.move(moved.task.id, { status: "in_progress" }, "user");
+    expect(moved.flagged()).toEqual(gone);
+  });
+
+  it("clears a failed reviewer's flag once a review of a new head succeeds", async () => {
+    const t = await handedOverWithoutCodex();
+    t.codex.fails = false;
+    t.setPr({ baseRef: "main", headOid: SHA_B });
+    await t.nextPass();
+    expect(t.flagged()).toEqual({ card: [], needsYou: [] });
+    // The failure at the old head is history: only the new head is reviewed.
+    expect(() => t.s.sail.retry(t.failed.id, "user")).toThrow("history");
+  });
+
+  it("keeps the other reviewer's later success from clearing a failed reviewer's flag", async () => {
+    const { setPr, turnOn, answerWith, engineSettings, pass, s, task } = setup();
+    // One at a time, so Codex, first here, has failed before Claude starts.
+    engineSettings({ maxConcurrent: 1 });
+    turnOn({ ...twoReviewers(), reviewers: [...twoReviewers().reviewers].reverse() });
+    answerWith((request) => {
+      if (isCodex(request)) throw new Error("Authentication required");
+      return { summary: "ok", issues: [] };
+    });
+    setPr();
+    await pass();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await pass();
+    expect(s.sail.runsForTask(task.id).map((r) => r.status)).toEqual(["succeeded", "failed"]);
+    expect(s.tasks.summary(task.id).attention).toContainEqual(
+      expect.objectContaining({ kind: "sail", message: "Authentication required" }),
+    );
+  });
+
+  it("retries a failed reviewer after the hand-off, hands over again once it has reviewed, and opens the merge", async () => {
+    const t = await handedOverWithoutCodex();
+    expect(gateOn(t.h)).toContain("stopped at PR #7's head");
+    t.codex.fails = false;
+    t.s.sail.retry(t.failed.id, "user");
+    expect(gateOn(t.h)).toBe("Review PRs hasn't reviewed PR #7 at its head yet (waiting on Codex · gpt-5.5)");
+    await t.nextPass();
+    // Only Codex ran again, under the key the retry freed; nothing is handed over while it runs.
+    expect(t.requests).toHaveLength(3);
+    expect(isCodex(t.requests[2]!)).toBe(true);
+    expect(t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)).toMatchObject({ status: "succeeded" });
+    await t.nextPass();
+    expect(t.handoffs().map((r) => r.summary)).toEqual([
+      "Handed over 2 reviews of PR #7 at a1b2c3d: nothing to fix",
+      expect.stringContaining("Handed over 1 of 2 reviews"),
+    ]);
+    expect(t.handoverNotes()).toHaveLength(2);
+    expect(t.flagged()).toEqual({ card: [], needsYou: [] });
+    expect(gateOn(t.h)).toBeNull();
+    // Nothing more at this head.
+    await t.nextPass();
+    expect(t.requests).toHaveLength(3);
+    expect(t.handoffs()).toHaveLength(2);
+  });
+
+  it("flags a retried reviewer that fails again, without a second hand-off, and lets it be retried again", async () => {
+    const t = await handedOverWithoutCodex();
+    t.s.sail.retry(t.failed.id, "user");
+    await t.nextPass();
+    await t.nextPass();
+    expect(t.requests).toHaveLength(3);
+    expect(t.handoffs()).toHaveLength(1);
+    expect(t.handoverNotes()).toHaveLength(1);
+    const again = t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)!;
+    expect(again).toMatchObject({ status: "failed", needsAttention: true });
+    expect(again.id).not.toBe(t.failed.id);
+    expect(t.flagged()).toEqual({ card: ["Authentication required"], needsYou: [again.id] });
+    expect(gateOn(t.h)).toContain("stopped at PR #7's head");
+    expect(isRetried(t.s.sail.retry(again.id, "user").dedupeKey)).toBe(true);
+  });
+
+  it("holds Fix PRs for a retried review, then gives it both reviews", async () => {
+    const t = await handedOverWithoutCodex({ claude: [issue("major")], codex: [issue("major")] });
+    const fixes = () => t.s.sail.runsForTask(t.task.id).filter((r) => r.automation === SAIL_FIX_PRS);
+    t.codex.fails = false;
+    t.s.sail.retry(t.failed.id, "user");
+    // Switched on only now, so the lone review's points are still open when the retry is asked for.
+    t.s.sail.setScope("project", t.project.id, SAIL_FIX_PRS, { mode: "on", config: { runner: "headless" } });
+    let release = () => {};
+    t.holdRunner(new Promise((resolve) => (release = resolve)));
+    await t.engine.pass();
+    await t.engine.pass();
+    expect(t.runs().find((r) => r.dedupeKey === t.failed.dedupeKey)).toMatchObject({ status: "running" });
+    expect(fixes()).toHaveLength(0);
+    release();
+    t.holdRunner(null);
+    await t.engine.idle();
+    await t.nextPass();
+    await t.nextPass();
+    expect(fixes()).toHaveLength(1);
+    expect(fixes()[0]!.dedupeKey).toMatch(/:review@101,102$/);
+    expect(t.handoffs()).toHaveLength(2);
+  });
+
   it("tells the task's thread what the reviews add up to, and whether Fix PRs is on them", () => {
     const review = (label: string, over = {}) => ({
       kind: "pr_review" as const,
@@ -1875,6 +2023,22 @@ describe("review PRs: telling the task's thread", () => {
     expect(handoffs(runs())[0]!.summary).toContain("told the task's T3 thread");
     await pass();
     expect(nudges(requests, "prReview")).toHaveLength(1);
+  });
+
+  it("keeps a lone reviewer's gave-up flag once its hand-off has told the thread", async () => {
+    const { s, task, setPr, pass, turnOn, runs, setIssues, withThread, prSettings } = setup();
+    prSettings({ rounds: 1 });
+    withThread(true);
+    setIssues([issue("major")]);
+    turnOn();
+    setPr();
+    await pass();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await pass();
+    expect(handoffs(runs()).map((r) => [r.status, r.needsAttention])).toEqual([["succeeded", false]]);
+    expect(s.tasks.summary(task.id).attention).toContainEqual(
+      expect.objectContaining({ kind: "sail", message: expect.stringContaining("gave up") }),
+    );
   });
 
   it("tells the thread nothing when Tell the task's thread is off, the task has no thread, or the review is clean", async () => {

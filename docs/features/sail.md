@@ -200,9 +200,12 @@ key that should act again changes (`review:pr:<headSha>`, `start:<taskId>:<statu
 **Retrying by hand.** A real run that ended `failed` or `skipped` can be handed back to the engine
 (`SailService.retry`): the Sail section's **Retry** on the run, `POST /api/sail/runs/:id/retry`, or
 the MCP tool `retry_sail_run(task, automation?)` (the task's newest such run, optionally of one automation by key
-or title). A run the same automation has made a real run since (on the same task, or for a task-less run in the
+or title, leaving Review PRs' notices that a PR's rounds or conflict reviews are used up until nothing else can be
+retried, since retrying one grants a review). A run the same automation has made a real run since (on the same task, or for a task-less run in the
 same project) is superseded (`isSupersededRun`): the service refuses it with a `CONFLICT` and the panel shows no Retry on
-it, since retrying would redo nothing yet drop it from the rounds and attempts. The run stays as history, but its dedupe key is retired to `retried:<runId>:<old key>` (`RETRIED_PREFIX`,
+it, since retrying would redo nothing yet drop it from the rounds and attempts. Review PRs makes several runs on a task
+that aren't about the same work, so there only a run that answers this one supersedes it
+([What answers a review run](#what-answers-a-review-run)). The run stays as history, but its dedupe key is retired to `retried:<runId>:<old key>` (`RETRIED_PREFIX`,
 `canRetryRun` in contracts) and its attention flag is lifted, and the task logs a `sail_run` entry with status
 `retried` under the caller. The old key is free, so the next pass acts on it again if `check` still finds the work,
 under the switches, pause, quiet hours and caps as usual: retrying lifts no limit, which is why agents may call it.
@@ -390,7 +393,8 @@ How each automation is doing, on its detail in Settings → Sail and in Needs yo
 
 A flagged run puts a `sail` attention reason on its task, with the run's error. It isn't cleared by a
 write: `sailRuns.attentionFor` stops reporting it once the task changes status after the run, or a later
-real run of the same automation on the task succeeds.
+real run of the same automation on the task succeeds (for a Review PRs run, one that
+[answers it](#what-answers-a-review-run)). `standingFailures`, the Needs you list's failed runs, goes by the same rules.
 
 **Dismissing.** The user can also lift a flag they have dealt with, with **Dismiss** in the Sail section of the
 task panel (a notice with the flag's message, shown while the task carries the `sail` reason; `dismissableRun` in
@@ -841,6 +845,27 @@ applies to each.
   `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered ("1 of 2 reviewers" when some failed or stopped; runs
   from before `finished` was kept show only the total). The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
+
+- **Retrying a stopped reviewer after the hand-off.** The reviewer is pending again, so the merge gate and Fix PRs wait
+  for it, while the others' reviews stand. When its review is in, the combined key has one more review id, so there is a
+  second hand-off run and a second note; the first ones stay as history. When it fails again the key is the same, so
+  nothing is handed over again: only the new failure is flagged, and it can be retried too.
+
+#### What answers a review run
+
+A later run makes an earlier one history (no Retry: `isSupersededRun`) and, once it succeeded, clears its flag only when
+it is about the same work. `reviewRunAnswers` (contracts, `sail.ts`) reads that from the two dedupe keys, as they were
+before any retry:
+
+| Earlier run | Answered by a later run |
+| --- | --- |
+| A reviewer's review of a task's PR, or its notice that its rounds are used up | on the same PR link, by the same reviewer, or at another head (a review or a hand-off) |
+| A hand-off | on the same PR link, whatever it is |
+| A review of another person's PR | reviewing the same PR |
+| A failed read of other people's PRs | any run of Review PRs |
+
+So neither the hand-off nor another reviewer's review at the same head hides a reviewer that failed: the PR still waits
+for it.
 
 #### Other people's PRs
 

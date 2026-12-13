@@ -2,7 +2,8 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { OperationId, OperationNeed, RunModelRecord } from "./operations.ts";
 import { T3RuntimeMode } from "./t3Launch.ts";
-import { SAIL_FIX_PRS, FIX_GAVE_UP_KEY_PREFIX } from "./prReview.ts";
+import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, FIX_GAVE_UP_KEY_PREFIX, parseTaskPrRunKey } from "./prReview.ts";
+import { repoPrKeyPrefixOf } from "./repoPrReview.ts";
 import { isLegacySailSessionName } from "./legacyNames.ts";
 import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
@@ -855,15 +856,38 @@ export { RETRIED_PREFIX, isRetried, unretiredKey };
 export const HANDOVER_KEY_PREFIX = "handover:";
 
 /**
+ * Whether a later Review PRs run answers an earlier one, by their dedupe keys (retired or not): the rule for both
+ * retrying a run (`isSupersededRun`) and its needs-attention flag. Review PRs makes several runs on one task, so a
+ * later one needn't be about the same work:
+ * - a reviewer's run is answered by the same reviewer's next one on that PR, or by any run on it at another head, but
+ *   never by another reviewer's, nor the hand-off, at its own head: the PR still waits for that reviewer;
+ * - a hand-off, by any later run on that PR;
+ * - a review of another person's PR, by a later review of that PR;
+ * - anything else (a failed read of other people's PRs), by any later run.
+ */
+export function reviewRunAnswers(laterKey: string, earlierKey: string): boolean {
+  const earlier = unretiredKey(earlierKey);
+  const later = unretiredKey(laterKey);
+  const repoPr = repoPrKeyPrefixOf(earlier);
+  if (repoPr !== null) return repoPrKeyPrefixOf(later) === repoPr;
+  const run = parseTaskPrRunKey(earlier);
+  if (!run) return true;
+  const next = parseTaskPrRunKey(later);
+  if (next?.linkId !== run.linkId) return false;
+  if (run.kind === "handoff" || next.headOid !== run.headOid) return true;
+  return next.kind === "review" && next.slotId === run.slotId;
+}
+
+/**
  * Whether the same automation has made a real run on the same task (or, for a task-less run, in the same project)
- * since this one. A superseded run's work is history: retrying it would redo nothing, yet drop it from the rounds and
+ * since this one; for Review PRs, one that answers it (`reviewRunAnswers`). A superseded run's work is history: retrying it would redo nothing, yet drop it from the rounds and
  * attempts its automation counts. `others` is newest first, as the board lists runs: when it holds the run, the runs
  * before it are the later ones, since two runs made in one millisecond share a `createdAt` and only the list's order
  * (rowid) tells them apart. A run not in the list is compared by time.
  */
 export function isSupersededRun(
   run: Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dedupeKey">,
-  others: readonly Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "dryRun" | "createdAt">[],
+  others: readonly Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "dryRun" | "createdAt" | "dedupeKey">[],
 ): boolean {
   // Fix PRs' notice that it gave up stands until retried, which grants its budget a fresh start: Fix PRs' other runs
   // on the task (another budget's attempt, a read of its threads) don't answer it.
@@ -874,13 +898,15 @@ export function isSupersededRun(
     (o) =>
       !o.dryRun &&
       o.automation === run.automation &&
+      (run.automation !== SAIL_REVIEW_PRS || reviewRunAnswers(o.dedupeKey, run.dedupeKey)) &&
       (run.taskId ? o.taskId === run.taskId : o.taskId === null && o.projectId === run.projectId),
   );
 }
 
 /**
  * Whether a run can be retried: a real run that ended failed or skipped (but not a skipped task session or a hand-over
- * to a machine), hasn't been retried already and, given the runs around it, hasn't been superseded by a later run of its automation.
+ * to a machine), hasn't been retried already and, given the runs around it, hasn't been superseded by a later run
+ * of its automation (`isSupersededRun`).
  */
 export const canRetryRun = (
   run: Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dryRun" | "status" | "dedupeKey">,
