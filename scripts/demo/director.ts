@@ -39,7 +39,7 @@ const flag = (name: string) => {
 const out = flag("out") ?? join(root, ".github/assets/demo.gif");
 const panelOut = flag("panel") ?? join(root, ".github/assets/task-panel.png");
 const takeDir = flag("take") ?? join(tmpdir(), "demo-take");
-/** Saves a screenshot after each beat, for checking the beats without encoding. */
+/** Saves a screenshot after each beat, for checking the beats. Each one holds the take up, so leave it off for the real one. */
 const shots = args.includes("--shots");
 const keepSandbox = args.includes("--keep-sandbox");
 
@@ -292,17 +292,11 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await sleep(300);
 
   // Beat 2: dependencies. Back out to the epic and onto the task: green lines fan out to the three tasks it frees,
-  // red to the one it waited on; Shift draws the chain beyond them.
+  // red to the one it waited on.
   zoomTo(await rectOf(band), 800);
   await glide(page, await pointOf(card(page, ids.blocker), 0.45, 0.4), 500);
-  await sleep(1300);
+  await sleep(800);
   await snap("lines");
-  await showKeys(page, "Shift");
-  await page.keyboard.down("Shift");
-  await sleep(1400);
-  await snap("chain");
-  await page.keyboard.up("Shift");
-  await sleep(200);
 
   // Beat 3: the chain moves. The task is dragged to Done, the locks drop off all three, and Sail starts each,
   // sliding them into In Progress.
