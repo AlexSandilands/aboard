@@ -34,6 +34,9 @@ export const renamedSettingKey = renamedFrom({
   autopilotDismissedHints: "sailDismissedHints",
 });
 
+/** A setting of one automation: Fix PRs' switch for the reviews Sail posts. */
+export const renamedConfigKey = renamedFrom({ onAutopilotReview: "onSailReview" });
+
 /** A notification's dedupe key, or the start of one: `autopilot:<run>` and `autopilot-paused:<automation>:…`. */
 export const renamedNotificationKey = (key: string): string => key.replace(/^autopilot(?=:|-paused:)/, "sail");
 

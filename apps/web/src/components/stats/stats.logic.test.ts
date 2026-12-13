@@ -132,10 +132,9 @@ describe("chart series", () => {
     expect(legacyChartId("stats.sail.cost")).toBe("stats.autopilot.cost");
     expect(legacyChartId("stats.pr-flow.sail-rounds")).toBe("stats.pr-flow.autopilot-rounds");
     expect(legacyChartId("stats.pr-flow.gave-up")).toBe("stats.pr-flow.gave-up");
-    expect(parseChartPrefs('{"hidden":["autopilot.fix_attempts_per_pr","merged"]}').hidden).toEqual([
-      "sail.fix_attempts_per_pr",
-      "merged",
-    ]);
+    expect(
+      parseChartPrefs('{"hidden":["autopilot.fix_attempts_per_pr","friction.autopilot_flags","merged"]}').hidden,
+    ).toEqual(["sail.fix_attempts_per_pr", "friction.sail_flags", "merged"]);
   });
 });
 

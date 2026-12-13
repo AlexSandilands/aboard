@@ -2296,7 +2296,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/web/src/components/settings/ProjectRunOnRow.tsx` | Project settings › Runs on                               |
 | `apps/server/src/test/boardAndRunner.ts` | A paired board and runner for tests, with a link that can be cut    |
 | `apps/web/src/components/settings/fleet/` | The Fleet section (with its T3 Code part, `t3Line`), the add dialog and their logic |
-| `apps/web/src/state/machines.ts`        | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view |
+| `apps/web/src/state/fleet.ts`           | The machines query and its mutations, connecting a machine's T3 Code, the machine to bring into view |
 | `apps/web/src/components/sessions/t3Offer.logic.ts`, `useT3OfferToast.ts` | A session error's offer: a T3 Code thread on the machine, or connecting its T3 Code |
 | `apps/server/scripts/bundle.ts`         | The bundle, then the tarballs with `--tarballs`                       |
 | `apps/server/scripts/tarball.ts`        | The pinned Node, the launcher, the tarballs and their checksums       |

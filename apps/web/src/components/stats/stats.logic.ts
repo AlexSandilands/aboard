@@ -164,7 +164,9 @@ export function parseChartPrefs(raw: string | null): ChartPrefs {
   return {
     // Series were renamed with their charts, and hidden ones are stored by name.
     hidden: Array.isArray(hidden)
-      ? hidden.filter((k): k is string => typeof k === "string").map((k) => k.replace(/^autopilot\./, "sail."))
+      ? hidden
+          .filter((k): k is string => typeof k === "string")
+          .map((k) => k.replace(/(?<=^|\.)autopilot(?=[._]|$)/, "sail"))
       : [],
     scale: scale === "log" ? "log" : "linear",
   };

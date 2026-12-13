@@ -523,7 +523,7 @@ const ConfigSchema = z.object({
   runner: z.enum(["auto", "headless"]),
   skill: ReviewSkillRef,
   reviewDrafts: z.boolean(),
-  /** Reviews per PR. An engine setting (prReviewRounds) before 044_sail_agent_defaults. */
+  /** Reviews per PR. An engine setting (prReviewRounds) before 044_autopilot_agent_defaults. */
   rounds: z.number().int().min(1).max(10),
   /** Review task PRs here. Off where only other people's PRs are wanted; a project switched off has neither. */
   ownPrs: z.boolean(),

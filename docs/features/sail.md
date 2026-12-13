@@ -160,7 +160,7 @@ task (the digest, a scheduled custom automation) and a custom agent given extra 
 the board's runner, so a board default of T3 Code can't make them fail.
 
 Review rounds, comment rounds and the fix threshold were engine settings (`prReviewRounds`, `prCommentRounds`,
-`prFixThreshold`) until `044_sail_agent_defaults`, a code migration, moved them into
+`prFixThreshold`) until `044_autopilot_agent_defaults`, a code migration, moved them into
 Review PRs (`rounds`) and Fix PRs (`attempts`, `commentAttempts`, `fixThreshold`; see [Automations](#automations)): a value
 the user had changed goes into those automations' board-scope config (unless that scope sets the key already), and
 the engine keys are dropped. Review PRs, Fix PRs, Orchestrate and the digest had budgets and timeouts of their own
@@ -1536,7 +1536,7 @@ Needs no agent unless the mode asks for one, and is off until switched on.
   board's settings. A plain digest is done when the request returns; a summarised one goes on in the background
   (202), and the run in the Sail status (`active`, automation `digest`) is what the UI shows while it
   waits. A second request meanwhile is a 409.
-- **Storage.** `sail_digests` (`020_sail_digests.sql`): the period, mode, trigger, Markdown body, cost,
+- **Storage.** `sail_digests` (`020_autopilot_digests.sql`): the period, mode, trigger, Markdown body, cost,
   the fallback `note` and `read_at` for the header's unread dot. The newest 30 are kept. History only: not backed up.
   A new digest sends one `sail_notice` notification (task-less, dedupe key `digest:<id>`) with the counts.
 
@@ -3297,16 +3297,17 @@ while the key is set at that scope) removes the key so it inherits.
 | File | What it does |
 | ---- | ------------ |
 | `packages/contracts/src/sail.ts` | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`, `inQuietHours` |
-| `apps/server/src/db/migrations/010_sail.sql` | `sail_settings`, `sail_runs`, the scope clean-up triggers |
-| `apps/server/src/db/migrations/013_task_sail.sql` | `tasks.sail`, the per-task flag |
-| `apps/server/src/db/migrations/016_sail_recurring.sql` | `sail_recurring`, the recurring-task rules |
-| `apps/server/src/db/migrations/021_sail_custom.sql` | `sail_custom`, and the runs' `detail` and `exit_code` |
-| `apps/server/src/db/migrations/020_sail_digests.sql` | `sail_digests`, the digests |
+| `apps/server/src/db/migrations/010_autopilot.sql` | `sail_settings`, `sail_runs`, the scope clean-up triggers |
+| `apps/server/src/db/migrations/013_task_autopilot.sql` | `tasks.sail`, the per-task flag |
+| `apps/server/src/db/migrations/016_autopilot_recurring.sql` | `sail_recurring`, the recurring-task rules |
+| `apps/server/src/db/migrations/021_autopilot_custom.sql` | `sail_custom`, and the runs' `detail` and `exit_code` |
+| `apps/server/src/db/migrations/020_autopilot_digests.sql` | `sail_digests`, the digests |
 | `apps/server/src/mcp/format.ts` | `sailFlagHint`, the planning-time nudge to flag a task |
 | `apps/server/src/db/repos/sailSettings.ts`, `sailRuns.ts` | Their SQL, and `attentionFor` |
-| `apps/server/src/db/migrations/057_machine_sail.sql` | A run's machine, a machine's own limits, a scheduled automation's machine pin |
+| `apps/server/src/db/migrations/057_machine_autopilot.sql` | A run's machine, a machine's own limits, a scheduled automation's machine pin |
+| `apps/server/src/db/migrations/069_sail_fleet_logbook.sql` | The names the tables above have now: the files before it say `autopilot_*` |
 | `apps/server/src/sail/placement.ts` | Which engine (the board's or a connected machine's) acts on a candidate |
-| `apps/web/src/components/sail/machines.logic.ts`, `RunsOnSection.tsx` | Limits for a machine, Pause Sail not yet delivered, Runs on |
+| `apps/web/src/components/sail/fleet.logic.ts`, `RunsOnSection.tsx` | Limits for a machine, Pause Sail not yet delivered, Runs on |
 | `apps/server/src/services/sail.ts` | Settings, pause, scopes, the run lifecycle and restart recovery |
 | `apps/server/src/sail/types.ts` | `Automation`, `Candidate`, `Runner`, `RunnerRequest` |
 | `apps/server/src/sail/runner.ts` | The T3, nudge and headless runners and the runner choice |
@@ -3329,7 +3330,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/sail/engine.ts` | The pass, the event and tick wiring |
 | `apps/server/src/sail/limits.ts` | `agentHold`: quiet hours, concurrency and the daily caps, for the engine and Orchestrate's state |
 | `apps/server/src/sail/automations/index.ts` | The catalogue |
-| `apps/server/src/db/migrations/022_sail_run_output.sql` | `sail_runs.output_json`, an action's structured result |
+| `apps/server/src/db/migrations/022_autopilot_run_output.sql` | `sail_runs.output_json`, an action's structured result |
 | `apps/server/src/sail/automations/autoArchive.ts` | Auto-archive Done |
 | `apps/server/src/sail/automations/startPlanned.ts` | Start planned tasks |
 | `apps/server/src/sail/automations/orchestrate.ts` | Orchestrate: the schedule, Run now, its state, the tools it gets and `orchestratePrompt` |
@@ -3378,7 +3379,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/recurring/` | The rule rows in Settings → Sail (with their project picker), editor and examples |
 | `apps/server/src/http/routes/sail.ts` | The REST routes |
 | `packages/contracts/src/sailRunHistory.ts` | The run history's filter, query and page, and the delete's input, result and kept reasons |
-| `apps/server/src/db/migrations/034_sail_runs_automation_index.sql` | The index the history page's filter and paging read |
+| `apps/server/src/db/migrations/034_autopilot_runs_automation_index.sql` | The index the history page's filter and paging read |
 | `apps/web/src/components/sail/RunHistory.tsx`, `RunHistoryRow.tsx`, `runHistory.logic.ts` | The run history page, a run's row, and the URL-to-filter logic |
 | `apps/web/src/components/sail/SailPage.tsx` | Settings → Sail's tabs, the status strip and Needs you |
 | `apps/web/src/components/sail/AutomationsSplit.tsx`, `automationList.logic.ts` | The list and detail: groups, rows, dimming, the Advanced section, its override pattern and change count |

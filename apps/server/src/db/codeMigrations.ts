@@ -14,6 +14,7 @@ import {
   type OperationModels,
   readLegacyModelChoice,
   renamedActor,
+  renamedConfigKey,
   renamedEntryPayload,
   renamedEntryType,
   renamedNotificationKey,
@@ -735,10 +736,19 @@ function sailNames(db: Db): void {
     if (renamed !== undefined) setEdit.run(op, JSON.stringify(renamed), edit.seq);
   }
 
+  // An automation's settings keep what the user switched off by its name, which would otherwise read as the default, on.
+  rewrite("sail_settings", "config_json", (text) => {
+    const config = json(text);
+    return isObject(config) ? JSON.stringify(renameKeys(config, renamedConfigKey)) : text;
+  });
+
   // The prompts the user keeps tell agents which tools to call, and these two are gone under their old names: custom
   // automations, the drafts still waiting to be imported as one, and the hand-offs of their own.
   const withTools = (text: string): string =>
-    text.replace(/\bretry_autopilot_run\b/g, "retry_sail_run").replace(/\bboard_activity\b/g, "board_logbook");
+    // On their own, or as a client names them: mcp__<server>__board_activity.
+    text
+      .replace(/(?<=\b|__)retry_autopilot_run\b/g, "retry_sail_run")
+      .replace(/(?<=\b|__)board_activity\b/g, "board_logbook");
   rewrite("sail_custom", "action_json", withTools);
   rewrite("sail_drafts", "bundle_json", withTools);
   setting("customHandoffs", (value) => JSON.parse(withTools(JSON.stringify(value))));

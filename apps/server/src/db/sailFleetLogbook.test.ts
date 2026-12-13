@@ -89,7 +89,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
       { name: "engine", sail_limits_json: '{"maxRuns":2}' },
     ]);
     expect(all(db, "SELECT mode, config_json FROM sail_settings WHERE automation = 'fix_prs'")).toEqual([
-      { mode: "on", config_json: '{"rounds":2}' },
+      { mode: "on", config_json: '{"rounds":2,"onSailReview":false}' },
     ]);
     const settings = Object.fromEntries(
       all(db, "SELECT key, value_json FROM settings").map((row) => [row.key, JSON.parse(String(row.value_json))]),
@@ -112,7 +112,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
     expect(all(db, "SELECT bundle_json FROM sail_drafts")).toEqual([
       { bundle_json: '{"automations":[{"action":{"kind":"agent","prompt":"Read board_logbook first."}}]}' },
     ]);
-    expect(settings.customHandoffs).toEqual([{ id: "h1", prompt: "Look at board_logbook for {{task}}." }]);
+    expect(settings.customHandoffs).toEqual([{ id: "h1", prompt: "Look at mcp__aboard__board_logbook for {{task}}." }]);
   });
 
   it("renames what the history says happened, and nothing people wrote", () => {
