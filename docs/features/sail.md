@@ -260,7 +260,8 @@ leave them out.
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
   in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run), and
-  its `summary`, `createdAt` and `startedAt`, for [what the board says Sail is doing](board-layout.md#what-sail-is-doing).
+  its `summary`, `createdAt`, `startedAt`, `runner` and `checksOnly` (it only looks at a PR, read from its dedupe key),
+  for [what the board says Sail is doing](board-layout.md#what-sail-is-doing).
 - An action that throws fails its run and flags it **needs attention**. The server ends runs a restart left
   `queued` or `running` as failed ("The board restarted while this run was going") at startup, whether or not the
   pollers run (`recover`). A **Review PRs or Fix PRs** run is **retried once**: it is retired like a hand retry (key
