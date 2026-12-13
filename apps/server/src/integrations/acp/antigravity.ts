@@ -12,9 +12,9 @@ import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 // Antigravity over ACP (`agy acp`), checked on agy 1.5.21 and 1.5.24 (docs/features/autopilot.md#headless-drivers; the
 // recorded sessions are integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
 // read-only or no-tools run's is fresh, so none of the user's MCP servers, settings or conversations load; only their
-// login is linked in, where agy keeps it in a file rather than the system keyring (linkLogin). An edit's links the user's own (prepareEdit), so their skills and servers load and the
-// conversation is kept where `agy --conversation` finds it, but for their registration of the board, which the run's
-// own takes the place of. Either way:
+// login is linked in, where agy keeps it in a file rather than the system keyring (linkLogin). An edit's links the
+// user's own (prepareEdit), so their skills and servers load and the conversation is kept where `agy --conversation`
+// finds it, but for their registration of the board, which the run's own takes the place of. Either way:
 // - `{"toolPermission": "strict", "agentMode": ""}` in its settings: every file read and write, command and MCP call
 //   asks the client first.
 // - A `PreToolUse` hook in its `config/hooks.json`, matching every tool, that asks the board about the call before it

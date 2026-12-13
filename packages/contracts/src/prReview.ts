@@ -541,7 +541,10 @@ function stopReason(text: string | null): string | null {
     .map((l) => l.trim())
     .find(Boolean);
   if (!line) return null;
-  return line.length > STOP_REASON_CHARS ? `${line.slice(0, STOP_REASON_CHARS).trimEnd()}…` : line.replace(/\.$/, "");
+  if (line.length <= STOP_REASON_CHARS) return line.replace(/\.$/, "");
+  // Between words, unless the line is one long one.
+  const cut = line.lastIndexOf(" ", STOP_REASON_CHARS);
+  return `${line.slice(0, cut > 0 ? cut : STOP_REASON_CHARS)}…`;
 }
 
 /** The reviewers' verdicts at one head, read as one. */

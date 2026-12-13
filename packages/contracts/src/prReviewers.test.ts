@@ -251,6 +251,7 @@ describe("prReviewsAtHead", () => {
     expect(done!.stop).toBeNull();
     expect(stopped!.stop).toEqual({ failed: true, reviewer: model, reason: "Authentication required" });
     expect(stopOf({ error: "x".repeat(500) })[1]!.stop!.reason).toBe(`${"x".repeat(160)}…`);
+    expect(stopOf({ error: `${"x".repeat(150)} and the rest` })[1]!.stop!.reason).toBe(`${"x".repeat(150)} and the…`);
     expect(stopOf({})[1]!.stop).toEqual({ failed: true, reviewer: null, reason: null });
   });
 

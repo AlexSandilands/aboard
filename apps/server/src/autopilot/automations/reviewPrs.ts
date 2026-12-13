@@ -916,9 +916,13 @@ export function reviewThreadMessage(input: {
     (r) =>
       `- ${reviewerLabel(r.reviewer) ?? "Autopilot's review"}: ${r.reviewUrl} (${describeCounts(r.counts)}; ${r.actionable} at or above ${r.threshold})`,
   );
+  // A run that stopped for the user says in its summary what they can do, merging the PR included: not for an agent.
   const stopped = input.reviewers
     .filter((r) => r.state === "stopped")
-    .map((r) => `- ${reviewerName(r)}: no review, its run ${stopText(r.stop)}. Retrying it is up to the user.`);
+    .map(
+      (r) =>
+        `- ${reviewerName(r)}: no review, its run ${r.stop?.failed ? stopText(r.stop) : "stopped for the user to decide"}. Retrying it is up to the user.`,
+    );
   const what: Record<Exclude<PrReviewHandoff, "clean">, string> = {
     fix:
       fixPrs === "own"

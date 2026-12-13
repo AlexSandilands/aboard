@@ -1771,6 +1771,15 @@ describe("review PRs: several reviewers", () => {
     expect(partial).toContain(": 1 of 2 independent reviewers finished reviewing PR #7");
     expect(partial).toContain("- Codex · b: no review, its run failed: Authentication required.");
     expect(partial).not.toContain("may disagree");
+    // One that stopped for the user: its run's words are for them, not for an agent.
+    const held = reviewThreadMessage({
+      ...input,
+      reviewers: [at("a"), at("b", { ...stop, failed: false, reason: "Review and merge it yourself" })],
+      combined: { ...combined, reviews: [review("a")], toFix: [review("a")] },
+      fixPrs: null,
+    });
+    expect(held).toContain("- Codex · b: no review, its run stopped for the user to decide.");
+    expect(held).not.toContain("merge it yourself");
     // Fix PRs nudges that thread itself: one message is enough.
     expect(reviewThreadMessage({ ...input, fixPrs: "thread" })).toBeNull();
     expect(reviewThreadMessage({ ...input, fixPrs: null, combined: { ...combined, handoff: "clean" } })).toBeNull();

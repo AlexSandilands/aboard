@@ -802,7 +802,7 @@ applies to each.
   or a conflict resolution review, its counts and a link to its review; a stopped one says whether its run failed or
   stopped, why, and that the PR can't merge until it reviews). When not every reviewer finished, the run's summary, the
   note and the thread message say how many did ("1 of 2 reviews") and name each that didn't with its run's reason
-  (`ReviewerAtHead.stop`), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
+  (`ReviewerAtHead.stop`; the thread message leaves out a stopped run's, which tells the user what they can do), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
   review runs then write no note and flag nothing, and one of several on its last round with points open isn't a
   give-up. With one reviewer everything is as before (the review run writes its note and flags), and a hand-off run
   is only made when it might message the task's thread (Tell the task's thread on, a thread on the task, a verdict
