@@ -69,6 +69,7 @@ export * from "./suggestions.ts";
 export * from "./usage.ts";
 export * from "./modelPricing.ts";
 export * from "./providerLimits.ts";
+export * from "./devices.ts";
 export * from "./fleet.ts";
 export * from "./machineReadiness.ts";
 export * from "./machineFixes.ts";

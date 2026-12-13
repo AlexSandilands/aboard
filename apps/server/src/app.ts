@@ -9,6 +9,11 @@ import { registerApiRoutes } from "./http/routes.ts";
 import { createMachineToolCaller, registerMcp } from "./mcp/server.ts";
 import { registerRunMcp } from "./mcp/runTools.ts";
 import { guard } from "./http/guard.ts";
+import { deviceOf, publicGuard } from "./http/publicGuard.ts";
+import { registerAuthRoutes } from "./http/routes/auth.ts";
+import { registerDeviceRoutes } from "./http/routes/devices.ts";
+import { createSignInProvider } from "./integrations/signIn/index.ts";
+import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
@@ -16,7 +21,7 @@ import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
   config: Pick<Config, "port" | "webPort" | "token" | "userHome"> &
-    Partial<Pick<Config, "webDist" | "demo" | "role" | "bind" | "hostedBy">>;
+    Partial<Pick<Config, "webDist" | "demo" | "role" | "bind" | "hostedBy" | "signIn" | "proxy">>;
   /** This server's identity (instance.ts), which the machine descriptor reports. */
   instanceId: string;
   bus: EventBus;
@@ -24,12 +29,21 @@ export interface AppContext {
   integrations: Integrations;
   /** A board's: the runner it hosts for another board when the user lets other machines run tasks here. */
   hostedRunner?: HostedRunner;
+  /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
+  signInProvider?: SignInProvider;
 }
 
 /** Composes the HTTP app. Exported separately from main.ts so tests can drive it via app.request(). */
 export function createApp(ctx: AppContext): Hono {
   const app = new Hono();
-  app.use("*", guard({ config: ctx.config, verifyFleetToken: (token) => ctx.services.fleetAuth.verify(token) }));
+  const { signIn } = ctx.config;
+  if (ctx.config.role === "cortex") {
+    // It is made to be reached from anywhere, so it never runs on the localhost guard.
+    if (!signIn) throw new Error("A cloud server needs sign-in");
+    app.use("*", publicGuard({ config: ctx.config, signIn, devices: ctx.services.devices }));
+  } else {
+    app.use("*", guard({ config: ctx.config, verifyFleetToken: (token) => ctx.services.fleetAuth.verify(token) }));
+  }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
     const label = requestLabel(c.req.method, c.req.path);
@@ -40,7 +54,15 @@ export function createApp(ctx: AppContext): Hono {
   );
   // Before the routes: a task the hosted runner holds is the runner's to answer for.
   if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner);
-  registerSse(app, ctx.bus);
+  if (signIn) {
+    registerAuthRoutes(app, ctx, { signIn, provider: ctx.signInProvider ?? createSignInProvider(signIn) });
+    registerDeviceRoutes(app, ctx);
+  }
+  // A stream outlives the check at its start, so it asks again before it sends.
+  registerSse(app, ctx.bus, (c) => {
+    const device = deviceOf(c);
+    return device === null || ctx.services.devices.active(device.id);
+  });
   registerFleetApiRoutes(app, ctx);
   registerApiRoutes(app, ctx);
   registerMcp(app, ctx);

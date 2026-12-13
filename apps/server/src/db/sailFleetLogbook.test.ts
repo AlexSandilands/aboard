@@ -3,6 +3,8 @@ import { SCHEMA_BEFORE_SAIL, seedBoardBeforeSail } from "../test/boardBeforeSail
 import { migrate, openDatabase, type Db } from "./database.ts";
 
 // Migration 069 (069_sail_fleet_logbook.sql and its code half) on a board from before it.
+/** Its code half, which runs last. Later migrations are left out: they add tables of their own. */
+const THIS_MIGRATION = "069_sail_fleet_logbook_values";
 
 const RENAMED_TABLES: Record<string, string> = {
   autopilot_auto_pauses: "sail_auto_pauses",
@@ -42,7 +44,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
     const was = new Map(tables(db).map((table) => [RENAMED_TABLES[table] ?? table, count(table)]));
     for (const table of Object.values(RENAMED_TABLES)) expect(was.get(table), `${table} is seeded`).toBeGreaterThan(0);
 
-    migrate(db);
+    migrate(db, THIS_MIGRATION);
     expect(tables(db).toSorted()).toEqual([...was.keys()].toSorted());
     expect(Object.fromEntries(tables(db).map((table) => [table, count(table)]))).toEqual(Object.fromEntries(was));
     expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
@@ -53,7 +55,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
     before();
     const kinds = (type: string) => all(db, `SELECT name FROM sqlite_master WHERE type = '${type}'`).length;
     const was = [kinds("index"), kinds("trigger")];
-    migrate(db);
+    migrate(db, THIS_MIGRATION);
     expect([kinds("index"), kinds("trigger")]).toEqual(was);
 
     // A column's comment may still say Autopilot; nothing that is run does.
@@ -77,7 +79,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
 
   it("keeps each task's flag and the rest of what was configured", () => {
     before();
-    migrate(db);
+    migrate(db, THIS_MIGRATION);
     expect(all(db, "SELECT id, sail FROM tasks ORDER BY number")).toEqual([
       { id: "epic", sail: null },
       { id: "flagged", sail: 1 },
@@ -117,7 +119,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
 
   it("renames what the history says happened, and nothing people wrote", () => {
     before();
-    migrate(db);
+    migrate(db, THIS_MIGRATION);
     expect(all(db, "SELECT actor, type, payload_json FROM logbook_entries ORDER BY id")).toEqual([
       { actor: "claude-code", type: "created", payload_json: '{"status":"planned"}' },
       { actor: "claude-code", type: "updated", payload_json: '{"fields":["title","sail"]}' },
@@ -150,7 +152,7 @@ describe("069: Sail, Fleet and the Logbook", () => {
 
   it("renames the edits waiting for a machine, and leaves a machine's own log in its format", () => {
     before();
-    migrate(db);
+    migrate(db, THIS_MIGRATION);
     expect(all(db, "SELECT op, args_json FROM held_edits ORDER BY seq")).toEqual([
       { op: "tasks.update", args_json: '["plain",{"title":"New","sail":true},"user"]' },
       { op: "sail.retry", args_json: '["run1","sail"]' },

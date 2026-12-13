@@ -1,6 +1,6 @@
 # 0003 Localhost only, with an Origin check
 
-Status: Accepted, amended by [0015](0015-machine-api-auth.md) for a runner's machine API
+Status: Accepted, amended by [0015](0015-machine-api-auth.md) for a runner's machine API and by [0026](0026-cortex-sign-in-and-devices.md) for a cloud server
 
 ## Context
 

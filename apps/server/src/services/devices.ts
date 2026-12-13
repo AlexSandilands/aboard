@@ -1,0 +1,86 @@
+import type { Device, DeviceKind } from "@repo/contracts";
+import { notFound } from "../errors.ts";
+import type { DeviceRecord } from "../db/repos/devices.ts";
+import type { Core } from "./core.ts";
+import { TOUCH_INTERVAL_MS, newCredential, recordFor } from "./credentials.ts";
+
+// The credentials of a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026). This server issues
+// them itself: the sign-in service only says who is at the browser, and a credential works without it from then on.
+
+/** How long a browser stays signed in. Fixed from the sign-in, so a stolen cookie stops working too. */
+export const BROWSER_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
+
+export interface DevicesService {
+  /** Issues a credential. `token` is returned this once. A browser's expires; the others last until revoked. */
+  add(input: { kind: DeviceKind; name: string }): { device: Device; token: string };
+  /** The device a credential belongs to, or null for one that is malformed, unknown, expired or revoked. */
+  verify(token: string): Device | null;
+  /** Whether a device let in earlier still is: what a long-lived connection asks before it sends more. */
+  active(id: string): boolean;
+  list(): Device[];
+  rename(id: string, name: string): Device;
+  /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
+  revoke(id: string): void;
+}
+
+/** Field by field, so a column added later isn't sent to the browser by itself. */
+const deviceOf = ({ id, kind, name, createdAt, lastUsedAt, expiresAt }: DeviceRecord): Device => ({
+  id,
+  kind,
+  name,
+  createdAt,
+  lastUsedAt,
+  expiresAt,
+});
+
+export function createDevicesService(core: Pick<Core, "repos" | "now" | "write">): DevicesService {
+  const repo = core.repos.devices;
+  const current = (record: DeviceRecord | null): record is DeviceRecord =>
+    record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
+
+  return {
+    add({ kind, name }) {
+      const now = core.now();
+      const { id, token, secretHash } = newCredential();
+      const record: DeviceRecord = {
+        id,
+        kind,
+        name,
+        secretHash,
+        createdAt: now.toISOString(),
+        lastUsedAt: null,
+        expiresAt: kind === "browser" ? new Date(now.getTime() + BROWSER_SESSION_MS).toISOString() : null,
+      };
+      core.write(() => {
+        repo.deleteExpired(now.toISOString());
+        repo.add(record);
+      });
+      return { device: deviceOf(record), token };
+    },
+
+    verify(token) {
+      const record = recordFor(token, (id) => repo.get(id));
+      if (!current(record)) return null;
+      const now = core.now();
+      if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
+        record.lastUsedAt = now.toISOString();
+        core.write(() => repo.touch(record.id, now.toISOString()));
+      }
+      return deviceOf(record);
+    },
+
+    active: (id) => current(repo.get(id)),
+    list: () => repo.list().filter(current).map(deviceOf),
+
+    rename(id, name) {
+      const record = repo.get(id);
+      if (!current(record)) throw notFound("Device", id);
+      core.write(() => repo.rename(id, name));
+      return deviceOf({ ...record, name });
+    },
+
+    revoke(id) {
+      if (core.write(() => repo.delete(id)) === 0) throw notFound("Device", id);
+    },
+  };
+}

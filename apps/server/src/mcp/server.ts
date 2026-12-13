@@ -13,6 +13,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { AppContext } from "../app.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { routeMcpCall } from "../http/hostedForward.ts";
+import { asInternal } from "../http/publicGuard.ts";
 import { HOSTED_RUNNER_INSTRUCTIONS, RUNNER_INSTRUCTIONS, RUNNER_READ_TOOLS, guardRunnerTools } from "./runnerTools.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import type { ToolContext } from "./shared.ts";
@@ -140,7 +141,7 @@ const methodNotAllowed = () =>
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
   return async ({ name, arguments: args, actor }) => {
     if (!RUNNER_READ_TOOLS.has(name)) return { text: `CONFLICT: ${name} can't be run for a machine`, isError: true };
-    const res = await app.request("/mcp", {
+    const request = new Request(`http://127.0.0.1:${ctx.config.port}/mcp`, {
       method: "POST",
       headers: {
         host: `127.0.0.1:${ctx.config.port}`,
@@ -151,6 +152,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
+    const res = await app.request(asInternal(request));
     const body = (await res.json().catch(() => null)) as {
       result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean };
       error?: { message?: string };

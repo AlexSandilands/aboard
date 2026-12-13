@@ -26,8 +26,8 @@ function isAllowedOrigin(origin: string, config: Pick<Config, "port" | "webPort"
   return originPort === config.port || originPort === config.webPort;
 }
 
-const forbidden = (c: Context, message: string) => c.json({ error: { code: "VALIDATION", message } }, 403);
-const unauthorized = (c: Context) => c.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, 401);
+export const forbidden = (c: Context, message: string) => c.json({ error: { code: "VALIDATION", message } }, 403);
+export const unauthorized = (c: Context) => c.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, 401);
 
 /** The address of the socket a request came in on, or null where there is none (`app.request` in tests). */
 export function peerAddress(c: Context): string | null {
@@ -69,7 +69,7 @@ export interface GuardOptions {
 }
 
 /**
- * The guard every request passes (ADRs 0003 and 0015).
+ * The guard every request passes (ADRs 0003 and 0015), except on a cloud server, which has its own (publicGuard.ts).
  *
  * Everything but a runner's machine API is local only: it rejects non-local Host headers (DNS rebinding), browser
  * requests from any origin other than this server or the Vite dev server, and, on a runner, any peer that isn't

@@ -25,6 +25,7 @@ describe("MCP on a cloud server", () => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         const headers = new Headers(init?.headers);
         headers.set("host", "127.0.0.1:4317");
+        headers.set("authorization", `Bearer ${h.credential}`);
         return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
       },
     });

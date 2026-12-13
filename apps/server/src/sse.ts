@@ -1,9 +1,12 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { EventBus } from "./bus.ts";
 
-/** GET /events — streams every BoardEvent as an SSE `message` with a JSON body. */
-export function registerSse(app: Hono, bus: EventBus): void {
+/**
+ * GET /events — streams every BoardEvent as an SSE `message` with a JSON body. The stream ends once `allowed` says no,
+ * which is asked before anything is sent.
+ */
+export function registerSse(app: Hono, bus: EventBus, allowed: (c: Context) => boolean = () => true): void {
   app.get("/events", (c) =>
     streamSSE(c, async (stream) => {
       const queue: string[] = [];
@@ -27,9 +30,11 @@ export function registerSse(app: Hono, bus: EventBus): void {
           ]);
           clearTimeout(heartbeat);
           wake = null;
+          if (!allowed(c)) break;
           if (queue.length === 0 && !stream.aborted) await stream.writeSSE({ event: "ping", data: "{}" });
           continue;
         }
+        if (!allowed(c)) break;
         const data = queue.shift()!;
         await stream.writeSSE({ data });
       }

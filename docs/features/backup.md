@@ -112,7 +112,7 @@ loaded into an in-memory database, migrated and dumped again, so its rows fit th
 Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
 [ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI
 sends it to the running server (`POST /api/backup/restore-task`) so open boards update, or writes the
-database directly when no server is running.
+database directly when no server is running. Beside a running [Cortex](cortex.md#projects-by-repository) it refuses.
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 

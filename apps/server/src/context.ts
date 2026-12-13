@@ -42,6 +42,8 @@ export function createContext(
         | "bind"
         | "releaseUrl"
         | "hostedBy"
+        | "signIn"
+        | "proxy"
       >
     > & {
       /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
@@ -119,5 +121,6 @@ export function createContext(
     ...(overrides.runScript ? { runScript: overrides.runScript } : {}),
     ...(overrides.runGit ? { runGit: overrides.runGit } : {}),
   });
-  return { db, bus, services, integrations, config, instanceId };
+  const { signInProvider } = overrides;
+  return { db, bus, services, integrations, config, instanceId, ...(signInProvider ? { signInProvider } : {}) };
 }
