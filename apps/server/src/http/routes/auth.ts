@@ -25,14 +25,18 @@ const same = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** A cookie holds 4 KB; a longer way back is dropped rather than making the sign-in fail. */
-const MAX_RETURN_TO = 1000;
+/**
+ * The longest way back, as the cookie holds it: encoded, where one character can take fifteen. A browser drops a
+ * cookie over 4 KB, and the sign-in with it, so a longer way back is left out instead.
+ */
+const MAX_RETURN_TO = 3000;
 
 /** `returnTo` as a page of this server, or its start page: never a way to send someone to another site. */
 export function safeReturnTo(returnTo: string | undefined, origin: string): string {
-  if (!returnTo?.startsWith("/") || returnTo.length > MAX_RETURN_TO || !URL.canParse(returnTo, origin)) return "/";
+  if (!returnTo?.startsWith("/") || !URL.canParse(returnTo, origin)) return "/";
   const url = new URL(returnTo, origin);
-  return url.origin === origin ? url.pathname + url.search + url.hash : "/";
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === origin && encodeURIComponent(path).length <= MAX_RETURN_TO ? path : "/";
 }
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);

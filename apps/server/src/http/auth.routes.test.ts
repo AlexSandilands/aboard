@@ -195,7 +195,21 @@ describe("signing in to a cloud server", () => {
     }
     // Sent after the origin, so it stays a path of ours.
     expect(safeReturnTo("/.//evil.example", origin)).toBe("//evil.example");
-    expect(safeReturnTo(`/${"a".repeat(2000)}`, origin)).toBe("/");
+  });
+
+  it("drops a way back that would make the cookie too long for a browser", async () => {
+    const browser = testBrowser(cloud());
+    const cookieLength = async (returnTo: string) => {
+      const res = await browser.request(`${SIGN_IN_PATH}?${new URLSearchParams({ returnTo }).toString()}`);
+      return res.headers.getSetCookie()[0]!.length;
+    };
+    const origin = "https://board.example.com";
+    for (const character of ["a", "é", "試", "%"]) {
+      const lengths = Array.from({ length: 40 }, (_, i) => `/?q=${character.repeat((i + 1) * 100)}`);
+      for (const returnTo of lengths) expect(await cookieLength(returnTo)).toBeLessThan(4096);
+      expect(safeReturnTo(lengths[0], origin)).not.toBe("/");
+      expect(safeReturnTo(lengths.at(-1), origin)).toBe("/");
+    }
   });
 
   it("keeps that path on its own address when it sends the browser back", async () => {
