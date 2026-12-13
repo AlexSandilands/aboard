@@ -1,6 +1,8 @@
 # Connecting agents
 
-The board's MCP endpoint is `http://127.0.0.1:4317/mcp`. Any agent that speaks MCP over HTTP can use it.
+On the computer running the board, its MCP endpoint is `http://127.0.0.1:4317/mcp`. Any agent that speaks MCP over
+HTTP can use it. A machine that only runs tasks for your board uses port 4318 instead: see
+[On a machine that runs tasks for your board](#on-a-machine-that-runs-tasks-for-your-board).
 
 ## Add the server
 
@@ -24,6 +26,34 @@ token.
 
 **Settings → Agents → Providers** shows whether each agent you added has the server (add it first with **Add provider**): a green dot means the CLI
 runs and an entry with the board's address is registered, under any name.
+
+## On a machine that runs tasks for your board
+
+Agents on a [connected machine](remote-machines.md) talk to the server on that machine, so the address depends on what
+runs there:
+
+| The machine | Address its agents use |
+| --- | --- |
+| The computer running the board | `http://127.0.0.1:4317/mcp` |
+| Only the runner, installed over SSH or with the pairing-code command | `http://127.0.0.1:4318/mcp` |
+| A computer with its own board and [**Let other machines run tasks here**](remote-machines.md#let-this-machine-run-another-boards-tasks) on | `http://127.0.0.1:4317/mcp`, for both boards' tasks |
+
+A computer with its own board needs that switch, not a separately installed runner. Its board passes calls about the
+other board's tasks to the runner, so agents there keep the address they have.
+
+On a machine with only the runner, run the [command for your agent](#add-the-server) there with 4318 in place of 4317:
+
+```sh
+claude mcp add --scope user --transport http aboard http://127.0.0.1:4318/mcp   # Claude Code
+```
+
+T3 Code threads, Antigravity sessions and sessions you start yourself on the machine need this, since they use that
+machine's own MCP config. Autopilot's headless runs, and Claude Code and Codex sessions opened from the board, are given
+the runner's address by themselves.
+
+If you moved the runner with `ABOARD_PORT` or the installer's `--port`, use that port. To see what answers on a port,
+run `curl http://127.0.0.1:4318/api/health` on the machine: a runner reports `"role":"runner"`, a board
+`"role":"board"`.
 
 ## Teach it the workflow
 
