@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixPlan, fixTitle, fixVerifyCommand, MachineFixId } from "./machineFixes.ts";
 import { fixOffer, machineReadiness, type ReadinessRow } from "./machineReadiness.ts";
-import type { Machine, MachineOs, MachineReadinessItem } from "./machines.ts";
+import type { Machine, MachineOs, MachineReadinessItem } from "./fleet.ts";
 
 const os = (packageManager: MachineOs["packageManager"], id = "linux"): MachineOs => ({
   id,

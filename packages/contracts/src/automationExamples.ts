@@ -6,7 +6,7 @@ import {
 } from "./automationBundle.ts";
 import { BRAND } from "./brand.ts";
 
-// Automations shipped as files anyone can import (docs/features/autopilot.md#sharing-automations). They are ordinary bundles: the
+// Automations shipped as files anyone can import (docs/features/sail.md#sharing-automations). They are ordinary bundles: the
 // import screen reads them like a file from someone else, and the importer fills in their inputs and tool slots.
 
 export interface AutomationExample {
@@ -22,7 +22,7 @@ export interface AutomationExample {
 export const AUTOMATION_EXAMPLES: readonly AutomationExample[] = [];
 
 // ── Recipes ──────────────────────────────────────────────────────────────
-// Small, ready-made automations for the Add gallery (docs/features/autopilot.md#the-add-gallery). Each opens on the
+// Small, ready-made automations for the Add gallery (docs/features/sail.md#the-add-gallery). Each opens on the
 // import page like a file someone shared, so the user reads it, fills in anything it asks for and imports it, in Preview.
 
 export interface AutomationRecipe {

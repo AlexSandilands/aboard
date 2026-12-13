@@ -1,18 +1,18 @@
 import { describeCustomTrigger, type CustomAutomation } from "./customAutomations.ts";
-import type { AutopilotAutomation, AutopilotRun } from "./autopilot.ts";
+import type { SailAutomation, SailRun } from "./sail.ts";
 import { automationBundle } from "./automationBundle.ts";
 import { BRAND } from "./brand.ts";
 
-// The "Ask an agent" hand-offs on Settings → Autopilot: a prompt to paste into the user's own agent, or to start a
+// The "Ask an agent" hand-offs on Settings → Sail: a prompt to paste into the user's own agent, or to start a
 // T3 Code thread with. There is no chat box: the agent already has the board's MCP tools, so each prompt points it at
 // the skill and the one tool that fits, and holds it to what it can do. An agent can't switch an automation on or
-// change Autopilot's settings; `draft_automation` only saves a draft the user imports and turns on.
+// change Sail's settings; `draft_automation` only saves a draft the user imports and turns on.
 
 const SKILL = `${BRAND.id}-automations`;
 const OUTPUT_TAIL_CHARS = 1500;
 const DEFINITION_MAX_CHARS = 6000;
 
-const boardLine = (boardUrl: string) => `Board: ${boardUrl.replace(/\/+$/, "")}/settings/autopilot`;
+const boardLine = (boardUrl: string) => `Board: ${boardUrl.replace(/\/+$/, "")}/settings/sail`;
 
 const HANDOVER_LINE =
   "A draft is not set up: it comes in in Preview, and I have to import it and turn it on. Give me the link to it and say so; never tell me it is active.";
@@ -25,14 +25,14 @@ const READ_SKILL_LINE = `If the ${SKILL} skill is installed, read it first: it c
 /** "Ask an agent" beside + Add: write a new automation as a draft. */
 export function createAutomationPrompt({ boardUrl }: { boardUrl: string }): string {
   return [
-    `Let's write a custom Autopilot automation for the ${BRAND.id} task board.`,
+    `Let's write a custom Sail automation for the ${BRAND.id} task board.`,
     boardLine(boardUrl),
     "",
     `1. Ask me what should start it, what should happen and what must never happen. Ask when something is ambiguous; don't invent a Jira key, a channel or a repository (those are variables or inputs).`,
     `2. ${READ_SKILL_LINE}`,
     "3. Pick the lightest action that does the job: a script or command when a program can decide it, an agent only for judgement.",
     `4. Save it with draft_automation(automation, note) on the ${BRAND.id} MCP server. ${HANDOVER_LINE}`,
-    "Don't change Autopilot's settings or any other automation: you can't, and a draft is all I need from you.",
+    "Don't change Sail's settings or any other automation: you can't, and a draft is all I need from you.",
   ].join("\n");
 }
 
@@ -56,14 +56,14 @@ export function changeAutomationPrompt({
   sentence,
 }: {
   boardUrl: string;
-  automation: Pick<AutopilotAutomation, "key" | "title">;
+  automation: Pick<SailAutomation, "key" | "title">;
   /** Its definition when it is a custom automation. */
   custom: CustomAutomation | null;
   /** What it does now, in a sentence (see automationSentence). */
   sentence: string;
 }): string {
   const head = [
-    `I want to change the "${automation.title}" Autopilot automation on the ${BRAND.id} task board.`,
+    `I want to change the "${automation.title}" Sail automation on the ${BRAND.id} task board.`,
     `${boardLine(boardUrl)}?automation=${encodeURIComponent(automation.key)}`,
     `Key: ${automation.key}${custom ? ` · id: ${custom.id}` : ""}`,
     `Today: ${sentence}`,
@@ -87,7 +87,7 @@ export function changeAutomationPrompt({
     ...head,
     "It is a built-in automation: you can't change its settings, and draft_automation is only for custom ones.",
     "1. Ask me what I want it to do differently.",
-    `2. Tell me exactly which of its settings to change on the board (Settings → Autopilot → ${automation.title}), or, when no setting does it, write a custom automation for it with draft_automation(automation, note) on the ${BRAND.id} MCP server. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
+    `2. Tell me exactly which of its settings to change on the board (Settings → Sail → ${automation.title}), or, when no setting does it, write a custom automation for it with draft_automation(automation, note) on the ${BRAND.id} MCP server. ${READ_SKILL_LINE} ${HANDOVER_LINE}`,
   ].join("\n");
 }
 
@@ -119,15 +119,15 @@ export function fixRunPrompt({
   task,
 }: {
   boardUrl: string;
-  run: Pick<AutopilotRun, "id" | "automation" | "summary" | "error" | "detail" | "exitCode" | "dryRun" | "taskId">;
-  automation: Pick<AutopilotAutomation, "key" | "title">;
+  run: Pick<SailRun, "id" | "automation" | "summary" | "error" | "detail" | "exitCode" | "dryRun" | "taskId">;
+  automation: Pick<SailAutomation, "key" | "title">;
   custom: CustomAutomation | null;
   /** "#12 Rewrite the cart drawer", when the run was on a task. */
   task: string | null;
 }): string {
   const printed = run.detail ? outputTail(run.detail) : null;
   const lines = [
-    `An Autopilot run failed on the ${BRAND.id} task board and I want it fixed.`,
+    `A Sail run failed on the ${BRAND.id} task board and I want it fixed.`,
     `${boardLine(boardUrl)}?automation=${encodeURIComponent(automation.key)}`,
     `Automation: ${automation.title} (key: ${automation.key}${custom ? `, id: ${custom.id}` : ""})${task ? ` · on ${task}` : ""}`,
     `Run: ${run.id}${run.exitCode !== null ? ` · exit code ${run.exitCode}` : ""}${run.dryRun ? " · a Preview run" : ""}`,
@@ -143,11 +143,11 @@ export function fixRunPrompt({
     "1. Find out why it failed: read the error and output above, then the task with get_task if it was on one, and the automation's prompt or script.",
     custom
       ? `2. If its prompt or script is at fault, save the corrected version with draft_automation(automation, note, replaces: "${custom.id}") on the ${BRAND.id} MCP server. ${READ_SKILL_LINE} ${CHANGE_HANDOVER_LINE}`
-      : `2. It is a built-in, so there is no draft to write: if a setting of mine caused it, say which one to change and where (Settings → Autopilot → ${automation.title}); if the cause is in the repo or the project's setup, fix that.`,
+      : `2. It is a built-in, so there is no draft to write: if a setting of mine caused it, say which one to change and where (Settings → Sail → ${automation.title}); if the cause is in the repo or the project's setup, fix that.`,
     run.taskId
-      ? `3. Once the cause is gone, you can let it try again with retry_autopilot_run(task, automation: "${automation.key}"). Don't push an empty commit to re-trigger it.`
+      ? `3. Once the cause is gone, you can let it try again with retry_sail_run(task, automation: "${automation.key}"). Don't push an empty commit to re-trigger it.`
       : "3. Tell me what to do next; a run without a task can't be retried from here.",
-    "Don't change Autopilot's settings or switch anything on: you can't, and I will.",
+    "Don't change Sail's settings or switch anything on: you can't, and I will.",
   ];
   return lines.join("\n");
 }

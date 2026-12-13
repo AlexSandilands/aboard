@@ -1,6 +1,6 @@
 import type { IntegrationMerge, TaskLink, TaskSummary } from "./schemas.ts";
 
-/** Where every integration branch lives, so it reads as the epic's and never as a task's or Autopilot's own. */
+/** Where every integration branch lives, so it reads as the epic's and never as a task's or Sail's own. */
 export const EPIC_BRANCH_PREFIX = "epic/";
 
 /** An epic's integration branch: `epic/<number>-<slug of the title>`, e.g. `epic/12-one-page-checkout`. */
@@ -46,10 +46,10 @@ export function deliveryHintApplies(
 }
 
 /**
- * Autopilot's "Merge ready PRs" (the key is from when it was "Merge into epic branch"): merges task PRs into an
+ * Sail's "Merge ready PRs" (the key is from when it was "Merge into epic branch"): merges task PRs into an
  * integration epic's branch and keeps its PR, and with Into main on, merges tasks flagged Auto-merge into main.
  */
-export const AUTOPILOT_MERGE_EPIC_PRS = "merge_epic_prs";
+export const SAIL_MERGE_EPIC_PRS = "merge_epic_prs";
 
 /**
  * Whether an integration epic's branch has merged into the default branch, and how the board knows: its PR from the

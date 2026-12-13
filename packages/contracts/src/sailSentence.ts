@@ -1,24 +1,24 @@
 import {
-  AUTOPILOT_IMPROVE,
-  AUTOPILOT_ORCHESTRATE,
-  AUTOPILOT_START_PLANNED,
-  type AutopilotConfig,
-  type AutopilotEngineSettings,
-} from "./autopilot.ts";
-import { AUTOPILOT_DIGEST } from "./digest.ts";
+  SAIL_IMPROVE,
+  SAIL_ORCHESTRATE,
+  SAIL_START_PLANNED,
+  type SailConfig,
+  type SailEngineSettings,
+} from "./sail.ts";
+import { SAIL_DIGEST } from "./digest.ts";
 import { describeCustomTrigger, type CustomDefinition } from "./customAutomations.ts";
-import { AUTOPILOT_MERGE_EPIC_PRS } from "./delivery.ts";
-import { AUTOPILOT_FIX_PRS, AUTOPILOT_REVIEW_PRS, resolvePrReviewers } from "./prReview.ts";
-import { AUTOPILOT_RECURRING, WEEKDAY_NAMES } from "./recurring.ts";
+import { SAIL_MERGE_EPIC_PRS } from "./delivery.ts";
+import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, resolvePrReviewers } from "./prReview.ts";
+import { SAIL_RECURRING, WEEKDAY_NAMES } from "./recurring.ts";
 
-// One sentence per automation, read from its effective config, for the top of its detail in Settings → Autopilot:
+// One sentence per automation, read from its effective config, for the top of its detail in Settings → Sail:
 // what it watches for and what it does, in the words the user would use. Pure, so the web and tests share it.
 
 const AUTO_ARCHIVE = "auto_archive";
 
-const num = (config: AutopilotConfig, key: string, fallback: number): number =>
+const num = (config: SailConfig, key: string, fallback: number): number =>
   typeof config[key] === "number" ? config[key] : fallback;
-const str = (config: AutopilotConfig, key: string, fallback: string): string =>
+const str = (config: SailConfig, key: string, fallback: string): string =>
   typeof config[key] === "string" && config[key] !== "" ? config[key] : fallback;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -67,47 +67,47 @@ function customSentence(custom: CustomDefinition): string {
  */
 export function automationSentence(
   automation: { key: string; description: string },
-  config: AutopilotConfig,
+  config: SailConfig,
   options: { custom?: CustomDefinition | null } = {},
 ): string {
   if (options.custom) return customSentence(options.custom);
   switch (automation.key) {
-    case AUTOPILOT_START_PLANNED:
-      return `When a Planned task is flagged for Autopilot, has a plan and nothing blocks it, start an agent on it following ${skillPhrase(config.skill, "the default workflow")}.`;
-    case AUTOPILOT_ORCHESTRATE:
+    case SAIL_START_PLANNED:
+      return `When a Planned task is flagged for Sail, has a plan and nothing blocks it, start an agent on it following ${skillPhrase(config.skill, "the default workflow")}.`;
+    case SAIL_ORCHESTRATE:
       return `Every ${plural(num(config, "everyMinutes", 30), "minute")}, if a project has work in flight, an agent looks it over: nudges or restarts stalled threads, retries failed runs, lists what's ready to merge and flags what needs you.`;
-    case AUTOPILOT_IMPROVE:
+    case SAIL_IMPROVE:
       return `Every ${WEEKDAY_NAMES[Number(str(config, "weekday", "1"))] ?? "Monday"} at ${str(config, "time", "07:00")}, an agent reads the last ${plural(num(config, "lookBackDays", 7), "day")} of runs, failures and review rounds and suggests up to ${plural(num(config, "maxSuggestions", 3), "change")} to the prompts and skills agents run with. Nothing changes until you accept it in Settings → Suggestions.`;
-    case AUTOPILOT_REVIEW_PRS: {
+    case SAIL_REVIEW_PRS: {
       const rounds = `, up to ${plural(num(config, "rounds", 3), "round")} per PR`;
       const drafts = config.reviewDrafts === true ? " (drafts too)" : "";
       const reviewers = resolvePrReviewers(null, config).length;
       const review = reviewers > 1 ? `have ${reviewers} independent reviewers review it` : "review it";
       return `When a task's PR${drafts} gets new commits, ${review} with ${skillPhrase(config.skill, "the built-in review skill")} and post the findings on it as comments${rounds}. Also review open PRs by the people you choose that no task links to: ask for changes or hand them to you. A clean one is approved where you allow it, and otherwise waits for you.`;
     }
-    case AUTOPILOT_FIX_PRS: {
+    case SAIL_FIX_PRS: {
       const triggers = [
         config.onChecks !== false && "failing checks",
         config.onConflicts !== false && "conflicts",
         config.onChangesRequested !== false && "a review requesting changes",
         config.onComments !== false && "new review comments",
         config.onSummaries !== false && "review summaries or PR comments asking for changes",
-        config.onAutopilotReview !== false &&
-          `findings from Autopilot's review at ${str(config, "fixThreshold", "major")} or above`,
+        config.onSailReview !== false &&
+          `findings from Sail's review at ${str(config, "fixThreshold", "major")} or above`,
       ].filter((t): t is string => typeof t === "string");
       return triggers.length === 0
         ? "Every trigger is off, so it never fixes anything."
         : `When a task's PR has ${listPhrase(triggers)}, send an agent to fix it.`;
     }
-    case AUTOPILOT_MERGE_EPIC_PRS:
+    case SAIL_MERGE_EPIC_PRS:
       return config.intoMain === true
         ? "When a task's PR is reviewed, green and mergeable, merge it: into its epic's branch if the epic has one, or into main if you flagged the task Auto-merge."
         : "When a task's PR into its epic's branch is reviewed, green and mergeable, merge it into that branch. Into main is off, so nothing merges into main.";
-    case AUTOPILOT_RECURRING:
+    case SAIL_RECURRING:
       return "Make a task from a template whenever a recurring rule, in any project, comes due.";
     case AUTO_ARCHIVE:
       return `Archive tasks that have been in Done for ${plural(num(config, "days", 14), "day")}, and finished epics with their tasks.`;
-    case AUTOPILOT_DIGEST: {
+    case SAIL_DIGEST: {
       const days = config.weekdaysOnly === true ? "Every weekday" : "Every day";
       const what = config.mode === "summarised" ? "an agent's summary" : "a plain list";
       return `${days} at ${str(config, "time", "09:00")}, write ${what} of what changed on the board.`;
@@ -121,7 +121,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** The engine's limits in one line, for the status strip: "1 at a time · no caps · quiet 22:00–07:00 (off)". */
 export function limitsSummary(
-  engine: Pick<AutopilotEngineSettings, "maxConcurrent" | "dailyRunCap" | "dailySpendCapUsd" | "quietHours" | "dryRun">,
+  engine: Pick<SailEngineSettings, "maxConcurrent" | "dailyRunCap" | "dailySpendCapUsd" | "quietHours" | "dryRun">,
 ): string {
   const caps = [
     engine.dailyRunCap !== null && `${plural(engine.dailyRunCap, "run")} a day`,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOARD_RESTARTED_ERROR, type AutopilotRun } from "./autopilot.ts";
+import { BOARD_RESTARTED_ERROR, type SailRun } from "./sail.ts";
 import {
   automationHints,
   engineHints,
@@ -8,10 +8,10 @@ import {
   ORCHESTRATE_BUSY_RUNS,
   type AutomationHintInput,
   type AutomationWeek,
-} from "./autopilotHealth.ts";
-import { automationTitleOf } from "./autopilotRunHistory.ts";
+} from "./sailHealth.ts";
+import { automationTitleOf } from "./sailRunHistory.ts";
 
-const run = (over: Partial<AutopilotRun> = {}): AutopilotRun => ({
+const run = (over: Partial<SailRun> = {}): SailRun => ({
   id: "r1",
   automation: "review_prs",
   taskId: null,
@@ -159,7 +159,7 @@ describe("automationHints", () => {
       input({ automation: { key: "start_planned", title: "Start planned tasks" }, planned }),
     );
     expect(hint).toMatchObject({
-      text: "3 Planned tasks have a plan but aren't flagged for Autopilot, so this won't start them.",
+      text: "3 Planned tasks have a plan but aren't flagged for Sail, so this won't start them.",
       action: { kind: "flag_tasks", label: "Flag #9, #10 and #11", taskIds: ["t9", "t10", "t11"] },
     });
     expect(

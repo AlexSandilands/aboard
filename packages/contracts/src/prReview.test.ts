@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOPILOT_REVIEW_PRS,
+  SAIL_REVIEW_PRS,
   PrReviewRunOutput,
   PrReviewVerdict,
   actionableCount,
@@ -20,7 +20,7 @@ import { BRAND } from "./brand.ts";
 
 describe("PR review verdict", () => {
   it("builds the header from the product's name", () => {
-    expect(prReviewHeader()).toBe(`📋 ${BRAND.name} Autopilot review`);
+    expect(prReviewHeader()).toBe(`📋 ${BRAND.name} Sail review`);
   });
 
   it("keys one review per link and head commit", () => {
@@ -86,7 +86,7 @@ describe("PR review verdict", () => {
       actionable: 1,
       handoff: "fix",
     };
-    const run = { automation: AUTOPILOT_REVIEW_PRS, status: "succeeded" as const, dryRun: false, output };
+    const run = { automation: SAIL_REVIEW_PRS, status: "succeeded" as const, dryRun: false, output };
     expect(prReviewOutput(run)?.handoff).toBe("fix");
     expect(prReviewOutput({ ...run, status: "failed" })).toBeNull();
     expect(prReviewOutput({ ...run, dryRun: true })).toBeNull();
@@ -113,7 +113,7 @@ describe("currentPrReview with verdicts that cost no round", () => {
     ...extra,
   });
   const run = (output: PrReviewRunOutput) => ({
-    automation: AUTOPILOT_REVIEW_PRS,
+    automation: SAIL_REVIEW_PRS,
     status: "succeeded" as const,
     dryRun: false,
     output,

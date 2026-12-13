@@ -1,17 +1,18 @@
 import { z } from "zod";
-import type { AutopilotRun } from "./autopilot.ts";
+import type { SailRun } from "./sail.ts";
 import { isRetried, unretiredKey } from "./runKeys.ts";
 import { BRAND } from "./brand.ts";
+import { legacyPrReviewMarker } from "./legacyNames.ts";
 import { ModelChoice, modelChoiceKey, sameModelChoice } from "./modelProfiles.ts";
 import { PROVIDERS, type ProviderId } from "./providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
 
-// Autopilot's PR review (docs/features/autopilot.md#review-prs): a read-only agent reviews a linked pull request and
+// Sail's PR review (docs/features/sail.md#review-prs): a read-only agent reviews a linked pull request and
 // answers with its findings; the server posts them on GitHub as a comment review. The board keeps only the verdict,
 // on the run, and the fix automation reads it from there.
 
 /** The automation's key, stored in settings and runs. */
-export const AUTOPILOT_REVIEW_PRS = "review_prs";
+export const SAIL_REVIEW_PRS = "review_prs";
 
 /**
  * Whether Review PRs reviews a task's PR where it resolves like this: Your PRs is on, or the task's epic set its own On
@@ -28,20 +29,20 @@ export const reviewsTaskPrs = (resolved: { source: string; config: Record<string
 export const REVIEW_ROUNDS_USED_UP = "roundsUsedUp";
 export const CONFLICT_REVIEWS_USED_UP = "conflictReviewsUsedUp";
 
-/** The fix automation's key (docs/features/autopilot.md#fix-prs), which acts on the reviews' hand-off. */
-export const AUTOPILOT_FIX_PRS = "fix_prs";
+/** The fix automation's key (docs/features/sail.md#fix-prs), which acts on the reviews' hand-off. */
+export const SAIL_FIX_PRS = "fix_prs";
 
 /** The start of the dedupe key of every run that records Fix PRs giving up (`fix:gave_up:<link>[:<head>|:conflicts]`). */
 export const FIX_GAVE_UP_KEY_PREFIX = "fix:gave_up:";
 
-/** The first line of the review's summary, and so how a reader tells Autopilot's review from the user's own. */
-export const prReviewHeader = (): string => `📋 ${BRAND.name} Autopilot review`;
+/** The first line of the review's summary, and so how a reader tells Sail's review from the user's own. */
+export const prReviewHeader = (): string => `📋 ${BRAND.name} Sail review`;
 
 /** The short mark at the start of each inline comment. */
-export const prReviewMarker = (): string => `📋 ${BRAND.name} Autopilot`;
+export const prReviewMarker = (): string => `📋 ${BRAND.name} Sail`;
 
 /**
- * The mark a session the user started with "Fix in →" puts at the start of its replies. Autopilot posts as the user, and
+ * The mark a session the user started with "Fix in →" puts at the start of its replies. Sail posts as the user, and
  * so does that session: without a mark of its own, its replies would read as the user's own requests.
  */
 export const prFixSessionMarker = (): string => `📋 ${BRAND.name} · fix session`;
@@ -59,19 +60,19 @@ export const prQuestionReply = (): string => `${prReviewMarker()} · question`;
 export const prDeclinedReply = (reason: string): string => `${prReviewMarker()} · declined: ${reason}`;
 
 /**
- * What a comment carrying Autopilot's mark says, from its first line after the mark: fixed (with the commit), declined,
+ * What a comment carrying Sail's mark says, from its first line after the mark: fixed (with the commit), declined,
  * or something else (its own review comment, say). A fix session's reply (`prFixSessionMarker`) is always something
  * else: the user watches that session and resolves its threads. Null for a comment without either mark. Lenient about
- * the separator, so replies written before the format was fixed ("📋 … Autopilot" then "Fixed in abc1234" on the next
+ * the separator, so replies written before the format was fixed ("📋 … Sail" then "Fixed in abc1234" on the next
  * line) count.
  */
-export function parseAutopilotReply(
+export function parseSailReply(
   body: string,
 ): { kind: "fixed"; sha: string } | { kind: "declined" } | { kind: "other" } | null {
   const text = body.trimStart();
   if (text.startsWith(prFixSessionMarker())) return { kind: "other" };
-  const marker = prReviewMarker();
-  if (!text.startsWith(marker)) return null;
+  const marker = [prReviewMarker(), legacyPrReviewMarker()].find((mark) => text.startsWith(mark));
+  if (marker === undefined) return null;
   const first =
     text
       .slice(marker.length)
@@ -84,10 +85,10 @@ export function parseAutopilotReply(
 }
 
 /**
- * Whether a comment or review starts with Autopilot's mark or a fix session's: posted by the board's agents, which post
+ * Whether a comment or review starts with Sail's mark or a fix session's: posted by the board's agents, which post
  * as the user, rather than written by the user.
  */
-export const isAutopilotMarked = (body: string | null | undefined): boolean => parseAutopilotReply(body ?? "") !== null;
+export const isSailMarked = (body: string | null | undefined): boolean => parseSailReply(body ?? "") !== null;
 
 // ── Reviewers ────────────────────────────────────────────────────────────
 // Review PRs can run several independent reviewers ("slots") on each PR head, each on its own model, posting its own
@@ -273,7 +274,7 @@ export const PrReviewVerdict = z.object({
   summary: z.string(),
   /** Every point in the review, the FYI ones too. */
   issues: z.array(PrReviewIssue),
-  /** Ids of earlier Autopilot inline comments whose point is now fixed: the server resolves their threads. */
+  /** Ids of earlier Sail inline comments whose point is now fixed: the server resolves their threads. */
   fixed: z.array(z.number().int()).optional(),
 });
 export type PrReviewVerdict = z.infer<typeof PrReviewVerdict>;
@@ -307,7 +308,7 @@ export const PR_REVIEW_OUTPUT_SCHEMA = {
     fixed: {
       type: "array",
       description:
-        "The comment ids of earlier Autopilot review comments whose point is now fixed at this commit. Empty when there are none.",
+        "The comment ids of earlier Sail review comments whose point is now fixed at this commit. Empty when there are none.",
       items: { type: "integer" },
     },
   },
@@ -328,7 +329,7 @@ export type PrReviewBasis = z.infer<typeof PrReviewBasis>;
 /**
  * What a finished review leaves on its run (`run.output`): the contract with the fix automation. A run with
  * `handoff: "fix"` is a review whose issues the fix automation should address, but only while it is `currentPrReview`
- * (the PR's head hasn't moved since). `reviewId`s tell it which reviews on the PR are Autopilot's own.
+ * (the PR's head hasn't moved since). `reviewId`s tell it which reviews on the PR are Sail's own.
  */
 export const PrReviewRunOutput = z.object({
   kind: z.literal("pr_review"),
@@ -357,7 +358,7 @@ export const PrReviewRunOutput = z.object({
   handoff: PrReviewHandoff,
   /** The titles of the points only the user can settle ("Needs a person: …"); counted in `actionable`, never fixed. */
   needsPerson: z.array(z.string()).optional(),
-  /** Autopilot's own earlier threads this round confirmed fixed and resolved. */
+  /** Sail's own earlier threads this round confirmed fixed and resolved. */
   resolvedThreads: z.number().int().optional(),
   /**
    * Set when this verdict didn't cost a round, because the head only moved by merging the PR's base branch in:
@@ -400,11 +401,11 @@ export const ReviewHandoffOutput = z.object({
 export type ReviewHandoffOutput = z.infer<typeof ReviewHandoffOutput>;
 
 /**
- * Whether a Review PRs run records Autopilot giving up on a PR: a lone reviewer's review that did, or the hand-off of
+ * Whether a Review PRs run records Sail giving up on a PR: a lone reviewer's review that did, or the hand-off of
  * several whose combined verdict did. One of several reviewers using its last round isn't giving up.
  */
 export function reviewRunGaveUp(run: ReviewRun): boolean {
-  if (run.automation !== AUTOPILOT_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return false;
+  if (run.automation !== SAIL_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return false;
   const review = prReviewOutput(run);
   if (review) return review.handoff === "gave_up" && review.reviewers === undefined;
   const handoff = ReviewHandoffOutput.safeParse(run.output);
@@ -415,11 +416,11 @@ export function reviewRunGaveUp(run: ReviewRun): boolean {
 export const reviewSlotOf = (output: Pick<PrReviewRunOutput, "reviewer">): string =>
   output.reviewer?.slotId ?? DEFAULT_REVIEWER_SLOT;
 
-type ReviewRun = Pick<AutopilotRun, "automation" | "status" | "dryRun" | "output">;
+type ReviewRun = Pick<SailRun, "automation" | "status" | "dryRun" | "output">;
 
 /** The review verdict a run left, or null when the run isn't a finished PR review. */
 export function prReviewOutput(run: ReviewRun): PrReviewRunOutput | null {
-  if (run.automation !== AUTOPILOT_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return null;
+  if (run.automation !== SAIL_REVIEW_PRS || run.status !== "succeeded" || run.dryRun) return null;
   const parsed = PrReviewRunOutput.safeParse(run.output);
   return parsed.success ? parsed.data : null;
 }
@@ -455,7 +456,7 @@ export function currentPrReview(
   return latest && headOid && latest.headOid === headOid ? latest : null;
 }
 
-type KeyedReviewRun = ReviewRun & Pick<AutopilotRun, "dedupeKey">;
+type KeyedReviewRun = ReviewRun & Pick<SailRun, "dedupeKey">;
 
 /** The basis a run's output names, whatever else it holds (a failed conflict review leaves only that). */
 export const reviewBasisOf = (output: Record<string, unknown> | null | undefined): PrReviewBasis | undefined =>
@@ -493,7 +494,7 @@ export function reviewerRounds(
   let granted = 0;
   let grantedConflict = 0;
   for (const run of runs) {
-    if (run.automation !== AUTOPILOT_REVIEW_PRS || run.dryRun) continue;
+    if (run.automation !== SAIL_REVIEW_PRS || run.dryRun) continue;
     if (isRetried(run.dedupeKey)) {
       if (!atHeadKey(unretiredKey(run.dedupeKey), linkId, slot.id, headOid)) continue;
       if (run.output?.[REVIEW_ROUNDS_USED_UP] === true) granted += 1;
@@ -589,14 +590,14 @@ const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
  * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
  */
 export function prReviewsAtHead(
-  runs: ReadonlyArray<KeyedReviewRun & Pick<AutopilotRun, "model" | "error" | "summary">>,
+  runs: ReadonlyArray<KeyedReviewRun & Pick<SailRun, "model" | "error" | "summary">>,
   linkId: string,
   headOid: string | null | undefined,
   slots: readonly ResolvedReviewer[],
 ): PrReviewsAtHead {
   if (!headOid || slots.length === 0) return { reviewers: [], pending: [], stopped: [], combined: null };
   const ofLink = runs.filter(
-    (r) => r.automation === AUTOPILOT_REVIEW_PRS && !r.dryRun && parseReviewKey(r.dedupeKey, linkId) !== null,
+    (r) => r.automation === SAIL_REVIEW_PRS && !r.dryRun && parseReviewKey(r.dedupeKey, linkId) !== null,
   );
   const states = slots.map((slot) => {
     const rounds = reviewerRounds(runs, linkId, slot, headOid);

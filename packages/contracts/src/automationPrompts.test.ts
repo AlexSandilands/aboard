@@ -41,7 +41,7 @@ describe("createAutomationPrompt", () => {
     expect(prompt).toContain(`${BRAND.id}-automations`);
     expect(prompt).toContain("draft_automation(automation, note)");
     expect(prompt).toContain("never tell me it is active");
-    expect(prompt).toContain("Board: http://127.0.0.1:5317/settings/autopilot");
+    expect(prompt).toContain("Board: http://127.0.0.1:5317/settings/sail");
   });
 });
 
@@ -71,7 +71,7 @@ describe("changeAutomationPrompt", () => {
       sentence: "Reviews PRs.",
     });
     expect(prompt).toContain("you can't change its settings");
-    expect(prompt).toContain("Settings → Autopilot → Review PRs");
+    expect(prompt).toContain("Settings → Sail → Review PRs");
     expect(prompt).not.toContain("```json");
   });
 });
@@ -100,7 +100,7 @@ describe("fixRunPrompt", () => {
     expect(prompt).toContain("Error: pnpm: command not found");
     expect(prompt).toContain("boom");
     expect(prompt).toContain("on #4 Rate-limit refunds");
-    expect(prompt).toContain('retry_autopilot_run(task, automation: "custom:c-1")');
+    expect(prompt).toContain('retry_sail_run(task, automation: "custom:c-1")');
     expect(prompt).toContain("draft_automation");
   });
 
@@ -113,7 +113,7 @@ describe("fixRunPrompt", () => {
       task: null,
     });
     expect(prompt).not.toContain("draft_automation");
-    expect(prompt).not.toContain("retry_autopilot_run");
+    expect(prompt).not.toContain("retry_sail_run");
     expect(prompt).not.toContain("Error:");
   });
 });

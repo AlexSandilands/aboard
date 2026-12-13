@@ -1,29 +1,29 @@
 import { z } from "zod";
-import { AutopilotEngineSettings, AutopilotRun, AutopilotSetting } from "./autopilot.ts";
+import { SailEngineSettings, SailRun, SailSetting } from "./sail.ts";
 import { AutomationVariables } from "./automationVariables.ts";
-import { MachineConnection } from "./machines.ts";
+import { MachineConnection } from "./fleet.ts";
 import { CopiedProject } from "./workingCopies.ts";
 
-// Autopilot on a connected machine (docs/features/remote-machines.md#autopilot-on-the-machine): a runner runs the same
+// Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): a runner runs the same
 // engine over the tasks it holds, by the board's automations and switches, which the board sends it. Its limits are
 // its own, set on the board per machine.
 
-/** `PUT`: what the board's Autopilot is, for the machine to run by. */
-export const MACHINE_AUTOPILOT_PATH = "/machine/autopilot";
+/** `PUT`: what the board's Sail is, for the machine to run by. */
+export const FLEET_SAIL_PATH = "/fleet/sail";
 
 /** The engine settings that are each machine's own: how much runs there, and when. */
-export const AutopilotLimits = AutopilotEngineSettings.pick({
+export const SailLimits = SailEngineSettings.pick({
   maxConcurrent: true,
   dailyRunCap: true,
   dailySpendCapUsd: true,
   quietHours: true,
 });
-export type AutopilotLimits = z.infer<typeof AutopilotLimits>;
+export type SailLimits = z.infer<typeof SailLimits>;
 
-export const AUTOPILOT_LIMIT_KEYS = ["maxConcurrent", "dailyRunCap", "dailySpendCapUsd", "quietHours"] as const;
+export const SAIL_LIMIT_KEYS = ["maxConcurrent", "dailyRunCap", "dailySpendCapUsd", "quietHours"] as const;
 
 /** The limits in a full set of engine settings. */
-export const limitsOf = (engine: AutopilotLimits): AutopilotLimits => ({
+export const limitsOf = (engine: SailLimits): SailLimits => ({
   maxConcurrent: engine.maxConcurrent,
   dailyRunCap: engine.dailyRunCap,
   dailySpendCapUsd: engine.dailySpendCapUsd,
@@ -31,15 +31,15 @@ export const limitsOf = (engine: AutopilotLimits): AutopilotLimits => ({
 });
 
 /**
- * `PUT /api/autopilot/machines/:id/limits`: a machine's limits, partially. `reset` drops them, and the machine goes
+ * `PUT /api/sail/fleet/:id/limits`: a machine's limits, partially. `reset` drops them, and the machine goes
  * back to the board's own.
  */
-export const UpdateAutopilotLimitsInput = AutopilotLimits.extend({
-  quietHours: AutopilotLimits.shape.quietHours.partial(),
+export const UpdateSailLimitsInput = SailLimits.extend({
+  quietHours: SailLimits.shape.quietHours.partial(),
 })
   .partial()
   .extend({ reset: z.literal(true).optional() });
-export type UpdateAutopilotLimitsInput = z.infer<typeof UpdateAutopilotLimitsInput>;
+export type UpdateSailLimitsInput = z.infer<typeof UpdateSailLimitsInput>;
 
 /**
  * One of the board's custom automations as a machine gets it. `machineId` is the instance id of the machine a
@@ -52,15 +52,15 @@ export const MachineCustomAutomation = z.looseObject({
 export type MachineCustomAutomation = z.infer<typeof MachineCustomAutomation>;
 
 /**
- * `PUT /machine/autopilot`. The board's switches and config by its own project ids, which the runner maps to its
+ * `PUT /fleet/sail`. The board's switches and config by its own project ids, which the runner maps to its
  * own; the engine settings with this machine's limits laid in; the custom automations; and Pause all. `revision`
  * names what was sent, and the runner answers with it once it has taken it, so the board can tell what has arrived.
  */
-export const MachineAutopilotConfig = z.object({
+export const MachineSailConfig = z.object({
   revision: z.string().min(1),
   paused: z.boolean(),
-  engine: AutopilotEngineSettings,
-  settings: z.array(AutopilotSetting),
+  engine: SailEngineSettings,
+  settings: z.array(SailSetting),
   custom: z.array(MachineCustomAutomation),
   /**
    * Projects a scheduled automation pinned to the machine runs in: the runner clones the ones it doesn't have, as it
@@ -83,7 +83,7 @@ export const MachineAutopilotConfig = z.object({
    * What the scheduled automations pinned to the machine already did on the board, so a slot or a check item done
    * there isn't done again after the pin. Dedupe keys name the board's project ids; the runner maps them to its own.
    */
-  history: z.array(AutopilotRun).default([]),
+  history: z.array(SailRun).default([]),
   /**
    * Task-less runs of the automations pinned to the machine that the board retried (the machine's own, or history it
    * was sent): the runner retires their keys too, so its engine acts on the work again. A held task's runs are
@@ -91,19 +91,19 @@ export const MachineAutopilotConfig = z.object({
    */
   retried: z.array(z.string()).default([]),
 });
-export type MachineAutopilotConfig = z.infer<typeof MachineAutopilotConfig>;
+export type MachineSailConfig = z.infer<typeof MachineSailConfig>;
 
-export const MachineAutopilotAck = z.object({ revision: z.string() });
-export type MachineAutopilotAck = z.infer<typeof MachineAutopilotAck>;
+export const MachineSailAck = z.object({ revision: z.string() });
+export type MachineSailAck = z.infer<typeof MachineSailAck>;
 
-/** A connected machine in the Autopilot settings: its limits and whether it has the board's latest word. */
-export const AutopilotMachine = z.object({
+/** A connected machine in the Sail settings: its limits and whether it has the board's latest word. */
+export const SailMachine = z.object({
   id: z.string(),
   name: z.string(),
   connection: MachineConnection,
-  /** Whether it runs Autopilot for the tasks it holds; false for a runner from before that, null until it answers. */
-  runsAutopilot: z.boolean().nullable(),
-  limits: AutopilotLimits,
+  /** Whether it runs Sail for the tasks it holds; false for a runner from before that, null until it answers. */
+  runsSail: z.boolean().nullable(),
+  limits: SailLimits,
   /** False while it goes by the board's own limits. */
   ownLimits: z.boolean(),
   /** It has taken everything the board last changed: switches, automations, limits and Pause all. */
@@ -114,4 +114,4 @@ export const AutopilotMachine = z.object({
   activeRuns: z.number().int(),
   runsToday: z.number().int(),
 });
-export type AutopilotMachine = z.infer<typeof AutopilotMachine>;
+export type SailMachine = z.infer<typeof SailMachine>;

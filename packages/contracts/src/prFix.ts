@@ -24,7 +24,7 @@ export function prProblems(snapshot: PrSnapshot | null | undefined): PrProblem[]
 }
 
 /**
- * Whether Autopilot's PR automations (Fix PRs, Review PRs) act on a task's PRs by themselves: only once the task has
+ * Whether Sail's PR automations (Fix PRs, Review PRs) act on a task's PRs by themselves: only once the task has
  * started, In Progress or Review. A Backlog or Planned task may link a PR it is about (one to fix before it merges,
  * say) without anyone having picked the work up. Fix in → (by hand) doesn't ask this.
  */
@@ -34,11 +34,15 @@ export const prAutomationsApply = (status: TaskStatus): boolean => status === "i
 export const notStartedSummary = (number: number, status: TaskStatus): string =>
   status === "done" ? `#${number} is Done` : `#${number} isn't started (${STATUS_LABELS[status]})`;
 
-/** What Autopilot's Fix PRs is doing about the PR, as far as the board can tell. */
-export type PrAutopilotState = "fixing" | "gave_up";
+/** What Sail's Fix PRs is doing about the PR, as far as the board can tell. */
+export type PrSailState = "fixing" | "gave_up";
 
 /** The start of the Needs attention message and run summary when Fix PRs gave up on PR #`number`. */
-export const fixGaveUpPrefix = (number: number): string => `Autopilot gave up on PR #${number}:`;
+export const fixGaveUpPrefix = (number: number): string => `Sail gave up on PR #${number}:`;
+
+/** Whether an attention message says Fix PRs gave up on PR #`number`. Runs from before Sail had its name count. */
+export const saysFixGaveUp = (message: string, number: number): boolean =>
+  message.startsWith(fixGaveUpPrefix(number)) || message.startsWith(`Autopilot gave up on PR #${number}:`);
 
 /** The start of the dedupe key of every Fix PRs run on the PR link `linkId` (`fix:pr:<link>:<head>:<triggers>`). */
 export const fixRunKeyPrefix = (linkId: string): string => `fix:pr:${linkId}:`;
@@ -60,11 +64,7 @@ export type PrMergeButton = Exclude<PrMergeAction, "armed">;
 
 /** What the PR row shows in its one action slot, and what moves into its ⌄ menu. */
 export interface PrRowSlot {
-  primary:
-    | { kind: "merge"; action: PrMergeButton }
-    | { kind: "fix" }
-    | { kind: "autopilot"; state: PrAutopilotState }
-    | null;
+  primary: { kind: "merge"; action: PrMergeButton } | { kind: "fix" } | { kind: "sail"; state: PrSailState } | null;
   menu: {
     /** The merge button that gave way to something else. */
     merge: PrMergeButton | null;
@@ -75,9 +75,9 @@ export interface PrRowSlot {
 
 /**
  * The one action slot of a PR row, in order: with something to fix, **Fix in →** takes the slot and Merge moves into
- * the menu; when Autopilot's Fix PRs is on for the task and says what it is doing (`autopilot`), its state takes the
+ * the menu; when Sail's Fix PRs is on for the task and says what it is doing (`sail`), its state takes the
  * slot and Fix in moves into the menu too, so the user can still step in by hand; with nothing to fix, **Merge** as
- * before. Done tasks aren't fixed, as Autopilot doesn't.
+ * before. Done tasks aren't fixed, as Sail doesn't.
  */
 export function prRowSlot(input: {
   taskStatus: TaskStatus;
@@ -85,14 +85,14 @@ export function prRowSlot(input: {
   /** The link has a repository and number, which the fix prompt is built from, and the task isn't an epic (its sessions start from its tasks). */
   canFix: boolean;
   /** Fix PRs' state for the task, or null when it is off or has nothing to say. */
-  autopilot: PrAutopilotState | null;
+  sail: PrSailState | null;
 }): PrRowSlot {
   const action = prMergeAction(input.taskStatus, input.snapshot);
   const merge: PrMergeButton | null = action === "merge" || action === "auto" ? action : null;
   const fixable = input.canFix && input.taskStatus !== "done" && prProblems(input.snapshot).length > 0;
   if (!fixable) return { primary: merge ? { kind: "merge", action: merge } : null, menu: { merge: null, fix: false } };
-  if (input.autopilot) {
-    return { primary: { kind: "autopilot", state: input.autopilot }, menu: { merge, fix: true } };
+  if (input.sail) {
+    return { primary: { kind: "sail", state: input.sail }, menu: { merge, fix: true } };
   }
   return { primary: { kind: "fix" }, menu: { merge, fix: false } };
 }

@@ -1,12 +1,12 @@
-import { AUTOPILOT_START_PLANNED, AUTOPILOT_TASK_SESSIONS, type AutopilotRun } from "./autopilot.ts";
+import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type SailRun } from "./sail.ts";
 import { customAutomationId } from "./customAutomations.ts";
-import { AUTOPILOT_FIX_PRS } from "./prReview.ts";
+import { SAIL_FIX_PRS } from "./prReview.ts";
 import { prWaitsForLocalReview } from "./reviews.ts";
 import type { TaskLink, TaskSummary } from "./schemas.ts";
 
-// What the board can tell about a T3 thread or terminal session an Autopilot run handed work to. Such a run ends once
+// What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
 // its thread has started, its nudge was sent or its terminal opened, long before the agent is done, so automations
-// (and the PR row's "Autopilot is fixing") read the thread's or session's snapshot instead.
+// (and the PR row's "Sail is fixing") read the thread's or session's snapshot instead.
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
 const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
@@ -31,7 +31,7 @@ type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
  */
 export function t3RunWorking(
   task: Pick<TaskSummary, "links">,
-  run: AutopilotRun,
+  run: SailRun,
   at: number,
   busy: ReadonlySet<string> = BUSY_THREAD,
 ): boolean {
@@ -61,7 +61,7 @@ const WORKING_SESSION: ReadonlySet<string> = new Set(["busy"]);
  * The session a terminal run opened: the link with the run's session id, or for a CLI that picks its own id (and links
  * itself) the newest session linked since the run began.
  */
-function terminalRunSession(task: Pick<TaskSummary, "links">, run: AutopilotRun): SessionLink | null {
+function terminalRunSession(task: Pick<TaskSummary, "links">, run: SailRun): SessionLink | null {
   const sessions = task.links.filter((l): l is SessionLink => l.kind === "agent_session");
   if (run.sessionId) return sessions.find((l) => l.ref.sessionId === run.sessionId) ?? null;
   const began = Date.parse(run.startedAt ?? run.createdAt);
@@ -76,7 +76,7 @@ function terminalRunSession(task: Pick<TaskSummary, "links">, run: AutopilotRun)
  */
 export function terminalRunWorking(
   task: Pick<TaskSummary, "links">,
-  run: AutopilotRun,
+  run: SailRun,
   at: number,
   busy: ReadonlySet<string> = BUSY_SESSION,
 ): boolean {
@@ -94,12 +94,7 @@ export function terminalRunWorking(
  * session (`terminalRunWorking`). `working` counts only an agent that is itself working, not one waiting on
  * subagents, monitors or the user.
  */
-export const runAgentWorking = (
-  task: Pick<TaskSummary, "links">,
-  run: AutopilotRun,
-  at: number,
-  working = false,
-): boolean =>
+export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
   t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD) ||
   terminalRunWorking(task, run, at, working ? WORKING_SESSION : BUSY_SESSION);
 
@@ -221,16 +216,16 @@ export const PR_SETTLE_MS = 2 * 60_000;
 export const AGENT_WAIT_CEILING_MS = 45 * 60_000;
 
 /** The automations whose runs put an agent to work on the task's code. Custom automations' runs count too. */
-const AGENT_RUNS: ReadonlySet<string> = new Set([AUTOPILOT_START_PLANNED, AUTOPILOT_FIX_PRS, AUTOPILOT_TASK_SESSIONS]);
+const AGENT_RUNS: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_FIX_PRS, SAIL_TASK_SESSIONS]);
 
-const isAgentRun = (run: AutopilotRun) =>
+const isAgentRun = (run: SailRun) =>
   !run.dryRun && (AGENT_RUNS.has(run.automation) || customAutomationId(run.automation) !== null);
 
 export interface PrAgentWaitInput {
   task: Pick<TaskSummary, "links" | "status" | "review">;
   autoReview: boolean;
   /** The task's runs, any automation (the newest few hundred are plenty). */
-  runs: readonly AutopilotRun[];
+  runs: readonly SailRun[];
   /** When the board first saw the PR at its current head (`headSeenSince`), ms since the epoch. */
   headSince: number;
   now: number;

@@ -209,7 +209,7 @@ export function integrationBranchLine(task: HandoffPromptInput["task"]): string 
   return (
     `This task is in ${epic}, which is delivered through the integration branch \`${branch}\`: branch from ` +
     `\`origin/${branch}\` (not the default branch) and open your pull request against \`${branch}\` ` +
-    `(\`gh pr create --base ${branch}\`). Autopilot merges it there once its review is finished and its checks pass; ` +
+    `(\`gh pr create --base ${branch}\`). Sail merges it there once its review is finished and its checks pass; ` +
     "don't merge it yourself."
   );
 }
@@ -259,7 +259,7 @@ export function taskHandoffPrompt({
           `1. ${getTask} to read the task, then explore the relevant code.`,
           "2. Ask me clarifying questions about scope, approach and anything ambiguous.",
           "3. Propose a plan: phases of 3-8 concrete, verifiable steps, plus the key decisions for the plan context. Print it in full as its own message first, and only then ask me about it (never put the plan only inside a question dialog).",
-          "4. Once I agree, save it with set_plan and move the task to planned with move_task. If the result asks about the Autopilot flag, ask me whether to flag the task and set it with update_task only once I've answered. End the turn with a message that restates the plan you saved: some apps collapse everything but a turn's last message.",
+          "4. Once I agree, save it with set_plan and move the task to planned with move_task. If the result asks about the Sail flag, ask me whether to flag the task and set it with update_task only once I've answered. End the turn with a message that restates the plan you saved: some apps collapse everything but a turn's last message.",
           "Don't implement anything yet.",
         ]
       : [
@@ -269,7 +269,7 @@ export function taskHandoffPrompt({
           `${getTask} first: it has the description, plan, current step and latest handover notes.`,
           `Then follow the ${BRAND.id} skill: write a plan with set_plan if there isn't one, pick up from the current step, keep steps current with update_step (mark each in_progress when you start it and done the moment it finishes, never all at the end of a phase), link any PR you open, and finish with an add_note handover.`,
           SCREEN_CAPTURE_LINE,
-          "If a plan result asks about the Autopilot flag, ask me whether to flag the task and set it with update_task only once I've answered. You can flag tasks but never change Autopilot's settings.",
+          "If a plan result asks about the Sail flag, ask me whether to flag the task and set it with update_task only once I've answered. You can flag tasks but never change Sail's settings.",
           ...(task.blocked
             ? [
                 `This task is blocked: get_task lists what it waits on under "Blocked by". Don't start it until those are Done; tell me what it waits on instead.`,
@@ -371,7 +371,7 @@ function subagentPrompt(task: HandoffPromptInput["task"], boardUrl: string): str
     `Then follow the ${BRAND.id} skill: pick up from the current step, keep steps current with update_step (mark each in_progress when you start it and done the moment it finishes, never all at the end of a phase) and work in the git worktree or branch you were given.`,
     ...[integrationBranchLine(task)].filter((line): line is string => line !== null),
     SCREEN_CAPTURE_LINE,
-    "You can't ask the user anything. If you need an answer, mark the step blocked with a note saying what you need, then stop and report back. Don't set the task's Autopilot flag: that is the user's call.",
+    "You can't ask the user anything. If you need an answer, mark the step blocked with a note saying what you need, then stop and report back. Don't set the task's Sail flag: that is the user's call.",
     "When the work is done, move_task to review. If the result says a review round is open, don't run the review loop and don't open a pull request, even though the result describes the loop and a self-review: stop and report back that round's number, as the orchestrator runs the review. If no round opens, open the pull request and link it.",
     "Leave an add_note handover on the task, and end your reply with a short report: what you did, the task's status and anything the orchestrator has to act on.",
     "",
@@ -384,7 +384,7 @@ function orchestrateDeliveryLines(task: HandoffPromptInput["task"]): string[] {
   const branch = task.integrationBranch;
   if (branch) {
     return [
-      `   This epic is delivered through the integration branch \`${branch}\`: each task starts from it and opens its pull request against it, and Autopilot merges the pull request there once its review is finished and its checks pass. start_task_thread starts from it by itself; give subagents worktrees from \`origin/${branch}\`. A task blocked by another starts once that one is Done, which is when its pull request merged into the branch. I merge the epic's own pull request into the default branch, and the epic stays in Review until then even when all its tasks are Done (epic_overview says what it waits for). Don't mark it merged yourself; if I tell you it merged some other way, move_task(epic, done) records that.`,
+      `   This epic is delivered through the integration branch \`${branch}\`: each task starts from it and opens its pull request against it, and Sail merges the pull request there once its review is finished and its checks pass. start_task_thread starts from it by itself; give subagents worktrees from \`origin/${branch}\`. A task blocked by another starts once that one is Done, which is when its pull request merged into the branch. I merge the epic's own pull request into the default branch, and the epic stays in Review until then even when all its tasks are Done (epic_overview says what it waits for). Don't mark it merged yourself; if I tell you it merged some other way, move_task(epic, done) records that.`,
     ];
   }
   if (task.delivery) return [];

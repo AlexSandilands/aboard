@@ -9,7 +9,7 @@ import {
 import { checkCustomDefinition, CreateCustomAutomationInput } from "./customAutomations.ts";
 import { normalizeLabels } from "./labels.ts";
 
-// Automations an agent drafted over MCP for the user to review and import (docs/features/autopilot.md#drafts). A draft
+// Automations an agent drafted over MCP for the user to review and import (docs/features/sail.md#drafts). A draft
 // is a shared file waiting on the import page: the agent writes it, only the user's import saves an automation.
 
 /** A draft not imported or dismissed by then is dropped. */
@@ -62,7 +62,7 @@ export type ApplyAutomationDraftInput = z.input<typeof ApplyAutomationDraftInput
 
 /** Where the user reviews and imports a draft, relative to the board's URL. */
 export const automationDraftPath = (id: string): string =>
-  `/settings/autopilot/custom/import?draft=${encodeURIComponent(id)}`;
+  `/settings/sail/custom/import?draft=${encodeURIComponent(id)}`;
 
 /**
  * The draft as a file the import page takes, or every problem with it, each with where it is, so an agent can fix them

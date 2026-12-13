@@ -182,9 +182,9 @@ describe("deriveAttention", () => {
     expect(isRunningSession("input")).toBe(true);
   });
 
-  it("leaves an Autopilot run's failed session to the autopilot flag", () => {
-    expect(sessionHealth(session("failed"))).toMatchObject({ state: "failed", autopilotRun: true });
-    expect(kinds({ phases: [], links: [session("failed")], autopilot: "Review failed" })).toEqual(["autopilot"]);
+  it("leaves a Sail run's failed session to the sail flag", () => {
+    expect(sessionHealth(session("failed"))).toMatchObject({ state: "failed", sailRun: true });
+    expect(kinds({ phases: [], links: [session("failed")], sail: "Review failed" })).toEqual(["sail"]);
   });
 
   it("drops a failed session once the task is Done, but not one waiting on the user", () => {

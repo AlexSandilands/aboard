@@ -7,7 +7,7 @@ import {
   type ProvidersInUseSettings,
 } from "./machineReadiness.ts";
 import { installFix } from "./machineFixes.ts";
-import type { Machine, MachineReadinessItem } from "./machines.ts";
+import type { Machine, MachineReadinessItem } from "./fleet.ts";
 import type { ModelTiers } from "./modelTiers.ts";
 import type { ProviderSetting } from "./providers.ts";
 

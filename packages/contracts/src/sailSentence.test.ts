@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_AUTOPILOT_ENGINE, fieldTier, splitFieldsByTier } from "./autopilot.ts";
-import { automationSentence, limitsSummary } from "./autopilotSentence.ts";
+import { DEFAULT_SAIL_ENGINE, fieldTier, splitFieldsByTier } from "./sail.ts";
+import { automationSentence, limitsSummary } from "./sailSentence.ts";
 import type { CustomDefinition } from "./customAutomations.ts";
 
 const say = (key: string, config: Record<string, unknown> = {}) =>
@@ -63,7 +63,7 @@ describe("automationSentence", () => {
         onChangesRequested: false,
         onComments: false,
         onSummaries: false,
-        onAutopilotReview: false,
+        onSailReview: false,
       }),
     ).toBe("When a task's PR has failing checks and conflicts, send an agent to fix it.");
     expect(
@@ -73,14 +73,14 @@ describe("automationSentence", () => {
         onChangesRequested: false,
         onComments: false,
         onSummaries: false,
-        onAutopilotReview: false,
+        onSailReview: false,
       }),
     ).toBe("Every trigger is off, so it never fixes anything.");
     expect(say("fix_prs", { onChecks: false, onConflicts: false, onChangesRequested: false })).toContain(
       "new review comments, review summaries or PR comments asking for changes",
     );
     expect(say("fix_prs", { onChecks: false, onConflicts: false, fixThreshold: "minor" })).toContain(
-      "findings from Autopilot's review at minor or above",
+      "findings from Sail's review at minor or above",
     );
   });
 
@@ -122,10 +122,10 @@ describe("automationSentence", () => {
 
 describe("the status strip's lines", () => {
   it("sums up the limits", () => {
-    expect(limitsSummary(DEFAULT_AUTOPILOT_ENGINE)).toBe("1 at a time · no caps · no quiet hours");
+    expect(limitsSummary(DEFAULT_SAIL_ENGINE)).toBe("1 at a time · no caps · no quiet hours");
     expect(
       limitsSummary({
-        ...DEFAULT_AUTOPILOT_ENGINE,
+        ...DEFAULT_SAIL_ENGINE,
         maxConcurrent: 2,
         dailyRunCap: 10,
         dailySpendCapUsd: 5,

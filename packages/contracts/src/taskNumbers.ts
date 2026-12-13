@@ -8,14 +8,14 @@ export interface NumberedTask {
   numberPrefix?: string | null | undefined;
 }
 
-/** `42` or `E7`: the number without the hash, for branch names, file names and activity payloads. */
+/** `42` or `E7`: the number without the hash, for branch names, file names and Logbook payloads. */
 export const taskNumberText = (task: NumberedTask): string => `${task.numberPrefix ?? ""}${task.number}`;
 
 /** `#42` or `#E7`. */
 export const taskLabel = (task: NumberedTask): string => `#${taskNumberText(task)}`;
 
 /**
- * What an activity entry stores for another task's number: the number itself for a task the board numbered, as it
+ * What a Logbook entry stores for another task's number: the number itself for a task the board numbered, as it
  * always was, and the text (`E7`) for a prefixed one, so `#${payload.task}` reads right for both.
  */
 export const taskNumberValue = (task: NumberedTask): number | string =>
@@ -57,7 +57,7 @@ export function readTaskNumberValue(value: unknown): { prefix: string; number: n
 }
 
 /**
- * A task's number as an activity entry stored it (see `taskNumberValue`): `42` or `E7` as text, or null for anything
+ * A task's number as a Logbook entry stored it (see `taskNumberValue`): `42` or `E7` as text, or null for anything
  * else. For rendering `#${...}` from a payload, which is untyped.
  */
 export function storedTaskNumber(value: unknown): string | null {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAutopilot, type AutopilotMode } from "./autopilot.ts";
+import { resolveSail, type SailMode } from "./sail.ts";
 import {
   applyWhereWrites,
   describeWhere,
@@ -13,14 +13,14 @@ import {
   whereOwnOn,
   whereProject,
   whereProjectPreview,
-  type AutopilotModeRow,
+  type SailModeRow,
   type WhereDescription,
   type WhereInput,
   type WhereState,
   type WhereWrite,
-} from "./autopilotWhere.ts";
+} from "./sailWhere.ts";
 
-const MODES: AutopilotMode[] = ["inherit", "on", "preview", "off"];
+const MODES: SailMode[] = ["inherit", "on", "preview", "off"];
 const PROJECTS = [
   { id: "p1", title: "storefront" },
   { id: "p2", title: "payments-api" },
@@ -33,9 +33,9 @@ const EPICS = [
 ];
 
 const input = (
-  board: AutopilotMode,
-  projects: Partial<Record<string, AutopilotMode>> = {},
-  epics: Partial<Record<string, AutopilotMode>> = {},
+  board: SailMode,
+  projects: Partial<Record<string, SailMode>> = {},
+  epics: Partial<Record<string, SailMode>> = {},
 ): WhereInput => ({
   board,
   projects: PROJECTS.map((p) => ({ ...p, mode: projects[p.id] ?? "inherit" })),
@@ -47,7 +47,7 @@ function engineState(i: WhereInput, projectId: string, epicId?: string): WhereSt
   const project = i.projects.find((p) => p.id === projectId)!;
   const epic = i.epics.find((e) => e.id === epicId);
   const config = {};
-  const resolved = resolveAutopilot([
+  const resolved = resolveSail([
     { scopeKind: "board", mode: i.board, config },
     { scopeKind: "project", mode: project.mode, config },
     epic ? { scopeKind: "epic", mode: epic.mode, config } : null,
@@ -90,8 +90,8 @@ function apply(i: WhereInput, writes: readonly WhereWrite[]): WhereInput {
 
 describe("describeWhere", () => {
   it("reads the switches table's rows", () => {
-    // Board, project, epic: every row of the table in docs/features/autopilot.md.
-    const one = (board: AutopilotMode, project: AutopilotMode, epic: AutopilotMode) =>
+    // Board, project, epic: every row of the table in docs/features/sail.md.
+    const one = (board: SailMode, project: SailMode, epic: SailMode) =>
       describeWhere({
         board,
         projects: [{ id: "p1", title: "storefront", mode: project }],
@@ -135,7 +135,7 @@ describe("describeWhere", () => {
     );
   });
 
-  it("agrees with resolveAutopilot for every combination of modes", () => {
+  it("agrees with resolveSail for every combination of modes", () => {
     for (const board of MODES) {
       for (const p1 of MODES) {
         for (const p2 of MODES) {
@@ -161,7 +161,7 @@ describe("describeWhere", () => {
 
 describe("whereInput", () => {
   it("reads one automation's modes from the stored rows, Inherit where there is none", () => {
-    const rows: AutopilotModeRow[] = [
+    const rows: SailModeRow[] = [
       { scopeKind: "board", scopeId: null, automation: "a", mode: "on" },
       { scopeKind: "project", scopeId: "p2", automation: "a", mode: "off" },
       { scopeKind: "epic", scopeId: "e5", automation: "a", mode: "off" },
@@ -345,7 +345,7 @@ describe("a project's Preview switch", () => {
 
 describe("applyWhereWrites", () => {
   it("sets, changes and drops rows of one automation and leaves the others alone", () => {
-    const rows: AutopilotModeRow[] = [
+    const rows: SailModeRow[] = [
       { scopeKind: "board", scopeId: null, automation: "a", mode: "on" },
       { scopeKind: "project", scopeId: "p1", automation: "a", mode: "off" },
       { scopeKind: "project", scopeId: "p1", automation: "other", mode: "off" },

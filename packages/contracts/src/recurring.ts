@@ -2,14 +2,14 @@ import { z } from "zod";
 import { TaskStatus } from "./schemas.ts";
 import { isoDate } from "./templates.ts";
 
-// Recurring tasks: an Autopilot automation that creates a task from a template on a schedule. A rule belongs to one
-// project; the schedule maths here is shared so the UI can show when a rule is next due (docs/features/autopilot.md).
+// Recurring tasks: a Sail automation that creates a task from a template on a schedule. A rule belongs to one
+// project; the schedule maths here is shared so the UI can show when a rule is next due (docs/features/sail.md).
 
 export const RECURRING_NAME_MAX = 80;
 export const RECURRING_EVERY_DAYS_MAX = 365;
 
 /** The automation's key. Stored in settings and runs, so never renamed. */
-export const AUTOPILOT_RECURRING = "recurring";
+export const SAIL_RECURRING = "recurring";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -55,8 +55,8 @@ export const RecurringRule = z.object({
   /** The template the tasks are made from; null once it was deleted, and the rule fails until it is changed. */
   templateId: z.string().nullable(),
   schedule: RecurringSchedule,
-  /** Whether the tasks it creates carry the Autopilot flag (On). */
-  flagAutopilot: z.boolean(),
+  /** Whether the tasks it creates carry the Sail flag (On). */
+  flagSail: z.boolean(),
   enabled: z.boolean(),
   /**
    * Slots up to here are dealt with: created, skipped or deliberately passed over. A local wall-clock stamp
@@ -92,7 +92,7 @@ export const CreateRecurringRuleInput = z.object({
   /** A template (id) board-wide or in the rule's project. */
   templateId: z.string().min(1),
   schedule: RecurringSchedule,
-  flagAutopilot: z.boolean().optional(),
+  flagSail: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
 export type CreateRecurringRuleInput = z.infer<typeof CreateRecurringRuleInput>;

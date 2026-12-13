@@ -3,16 +3,16 @@ import { defineMachineOperation } from "./machineJobs.ts";
 import { MachineProjectChecks } from "./projectChecks.ts";
 import { CopiedProject } from "./workingCopies.ts";
 
-// Each project's checkout on a machine (docs/features/remote-machines.md#projects-on-a-machine, ADR 0019): the folder
+// Each project's checkout on a machine (docs/features/fleet.md#projects-on-a-machine, ADR 0019): the folder
 // the user chose there, or a clone they asked for. A runner never clones a project on its own.
 
 /**
  * `GET`: the runner's checkouts, and folders under the machine user's home that are clones of `remote`.
- * `PUT /machine/projects/:id`: check a folder for one of the board's projects, and use it unless `dryRun`.
+ * `PUT /fleet/projects/:id`: check a folder for one of the board's projects, and use it unless `dryRun`.
  */
-export const MACHINE_PROJECTS_PATH = "/machine/projects";
-export const machineProjectPath = (projectId: string): string =>
-  `${MACHINE_PROJECTS_PATH}/${encodeURIComponent(projectId)}`;
+export const FLEET_PROJECTS_PATH = "/fleet/projects";
+export const fleetProjectPath = (projectId: string): string =>
+  `${FLEET_PROJECTS_PATH}/${encodeURIComponent(projectId)}`;
 
 /**
  * `ready`: the folder the user chose is there. `missing`: it was chosen and isn't there any more. `not-set-up`: no
@@ -32,7 +32,7 @@ export const MachineCheckout = z.object({
 });
 export type MachineCheckout = z.infer<typeof MachineCheckout>;
 
-/** `GET /machine/projects?remote=host/owner/repo`: with `remote`, the answer also suggests folders. */
+/** `GET /fleet/projects?remote=host/owner/repo`: with `remote`, the answer also suggests folders. */
 export const MachineProjectsQuery = z.object({ remote: z.string().trim().min(1).max(300).optional() });
 export type MachineProjectsQuery = z.infer<typeof MachineProjectsQuery>;
 
@@ -46,7 +46,7 @@ export type MachineProjectsResponse = z.infer<typeof MachineProjectsResponse>;
 /** A folder on the machine as the user types it: absolute, or starting with `~`. */
 export const MachineFolder = z.string().trim().min(1).max(1024);
 
-/** `PUT /machine/projects/:id`. `dryRun` checks the folder and changes nothing. */
+/** `PUT /fleet/projects/:id`. `dryRun` checks the folder and changes nothing. */
 export const SetMachineCheckoutRequest = z.object({
   project: CopiedProject,
   path: MachineFolder,
@@ -85,7 +85,7 @@ export const CLONE_PROJECT_OPERATION = defineMachineOperation({
   timeoutMs: 30 * 60_000,
 });
 
-// --- The board's API (Settings › Machines › a machine › Projects) ---
+// --- The board's API (Settings › Fleet › a machine › Projects) ---
 
 /** A URL a project can be cloned over, and whether pushes over its transport already work on the machine. */
 export const MachineCloneUrl = z.object({
@@ -132,7 +132,7 @@ export const MachineProjectView = z.object({
 });
 export type MachineProjectView = z.infer<typeof MachineProjectView>;
 
-/** `GET /api/machines/:id/projects`. */
+/** `GET /api/fleet/:id/projects`. */
 export const MachineProjectsView = z.object({
   /** Why the machine's projects can't be set up from here (too old, not connected, a board's own runner); null when they can. */
   blocked: z.string().nullable(),
@@ -140,19 +140,19 @@ export const MachineProjectsView = z.object({
 });
 export type MachineProjectsView = z.infer<typeof MachineProjectsView>;
 
-/** `POST /api/machines/:id/projects/:projectId/check` and `PUT /api/machines/:id/projects/:projectId`. */
+/** `POST /api/fleet/:id/projects/:projectId/check` and `PUT /api/fleet/:id/projects/:projectId`. */
 export const MachineCheckoutInput = z.object({ path: MachineFolder });
 export type MachineCheckoutInput = z.infer<typeof MachineCheckoutInput>;
 
-/** `POST /api/machines/:id/projects/:projectId/clone`. */
+/** `POST /api/fleet/:id/projects/:projectId/clone`. */
 export const CloneMachineProjectInput = z.object({ path: MachineFolder, url: z.string().trim().min(1).max(2_000) });
 export type CloneMachineProjectInput = z.infer<typeof CloneMachineProjectInput>;
 
-/** `GET /api/machines/:id/projects/:projectId/suggestions`. */
+/** `GET /api/fleet/:id/projects/:projectId/suggestions`. */
 export const MachineFolderSuggestions = z.object({ suggestions: z.array(z.string()) });
 export type MachineFolderSuggestions = z.infer<typeof MachineFolderSuggestions>;
 
-// --- A machine as a choice of where a project's tasks run (docs/features/remote-machines.md#choosing-the-machine) ---
+// --- A machine as a choice of where a project's tasks run (docs/features/fleet.md#choosing-the-machine) ---
 
 /**
  * `ready`: the project's folder is there. `not-set-up`: no folder was chosen there, or the chosen one is gone; Set up
@@ -190,13 +190,13 @@ export function machineOptionOf(
   }
 }
 
-// --- The project in the machine's own T3 Code (docs/features/remote-machines.md#its-project-in-t3-code) ---
+// --- The project in the machine's own T3 Code (docs/features/fleet.md#its-project-in-t3-code) ---
 
 /**
- * `GET /machine/projects/:id/t3?remote=…`: whether the machine's T3 Code has a project for the checkout there, matched
+ * `GET /fleet/projects/:id/t3?remote=…`: whether the machine's T3 Code has a project for the checkout there, matched
  * by folder, then by the project the runner stored, then by repository. `POST` adds one when it has none.
  */
-export const machineProjectT3Path = (projectId: string): string => `${machineProjectPath(projectId)}/t3`;
+export const fleetProjectT3Path = (projectId: string): string => `${fleetProjectPath(projectId)}/t3`;
 
 export const MachineProjectT3Query = z.object({
   remote: z.string().trim().min(1).max(300),
@@ -204,7 +204,7 @@ export const MachineProjectT3Query = z.object({
 });
 export type MachineProjectT3Query = z.infer<typeof MachineProjectT3Query>;
 
-/** `POST /machine/projects/:id/t3`: add the checkout to the machine's T3 Code, as the board's project is called. */
+/** `POST /fleet/projects/:id/t3`: add the checkout to the machine's T3 Code, as the board's project is called. */
 export const AddMachineProjectT3Request = z.object({
   project: CopiedProject,
   machineName: z.string().max(100).optional(),

@@ -14,7 +14,7 @@ import {
 import { CliModel } from "./sessionLaunch.ts";
 
 // Named models beyond the three tiers, and the one way to say which model something runs on (ModelChoice). Which
-// choice applies to an operation, and which provider runs it, is operations.ts. See docs/features/autopilot.md#models.
+// choice applies to an operation, and which provider runs it, is operations.ts. See docs/features/sail.md#models.
 
 export const MODEL_PROFILES_MAX = 20;
 export const MODEL_PROFILE_NAME_MAX = 60;

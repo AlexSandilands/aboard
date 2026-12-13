@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
-import { AutopilotRun } from "./autopilot.ts";
+import { renamedChangeLogPayload } from "./legacyNames.ts";
+import { SailRun } from "./sail.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { TaskPrReviewers } from "./prReview.ts";
 import { TaskOperationModels } from "./operations.ts";
@@ -18,30 +19,30 @@ import {
   TaskStatus,
 } from "./schemas.ts";
 
-// Working copies and their change log (docs/features/remote-machines.md#held-tasks): what a board (bridge) and a
+// Working copies and their change log (docs/features/fleet.md#held-tasks): what a board (bridge) and a
 // runner exchange about a task the runner holds. The board owns the task; the runner holds a copy of it, orders
 // every change to it, and records each as an entry the board applies.
 
-export const MACHINE_TASKS_PATH = "/machine/tasks";
-export const MACHINE_CHANGES_PATH = "/machine/changes";
-export const MACHINE_EDITS_PATH = "/machine/edits";
-export const MACHINE_REPLIES_PATH = "/machine/replies";
+export const FLEET_TASKS_PATH = "/fleet/tasks";
+export const FLEET_CHANGES_PATH = "/fleet/changes";
+export const FLEET_EDITS_PATH = "/fleet/edits";
+export const FLEET_REPLIES_PATH = "/fleet/replies";
 /**
  * `PUT`: the tasks the held ones point at, as the board has them now: a blocker finishing on the board is what lets
- * the machine's Autopilot start the task it blocked.
+ * the machine's Sail start the task it blocked.
  */
-export const MACHINE_REFERENCES_PATH = "/machine/references";
+export const FLEET_REFERENCES_PATH = "/fleet/references";
 /** `DELETE`: the board taking a task back. */
-export const machineTaskPath = (taskId: string): string => `${MACHINE_TASKS_PATH}/${encodeURIComponent(taskId)}`;
+export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${encodeURIComponent(taskId)}`;
 
 /**
  * The format this version writes log entries in. A runner can hold days of entries while the board updates itself,
  * so **a board reads every format ever written**: raising this needs an upgrader in `CHANGE_LOG_UPGRADERS` from the
  * format before, and the old format's test fixture stays (`workingCopies.test.ts`).
  */
-export const CHANGE_LOG_FORMAT = 2;
+export const CHANGE_LOG_FORMAT = 3;
 
-/** The task's own fields a runner orders changes to. What the board keeps to itself is in remote-machines.md. */
+/** The task's own fields a runner orders changes to. What the board keeps to itself is in fleet.md. */
 export const CopiedTaskFields = z.object({
   title: z.string(),
   description: z.string().nullable(),
@@ -57,7 +58,7 @@ export const CopiedTaskFields = z.object({
   prReviewers: TaskPrReviewers.nullable().optional(),
   /** Added after format 2 without raising it, like prReviewers. */
   operationModels: TaskOperationModels.optional(),
-  autopilot: z.boolean().nullable(),
+  sail: z.boolean().nullable(),
   autoMerge: z.boolean().nullable(),
   priority: z.boolean(),
   manual: z.boolean(),
@@ -107,7 +108,7 @@ export const CopiedLink = z.object({
 });
 export type CopiedLink = z.infer<typeof CopiedLink>;
 
-/** An activity entry without its id, which each database gives its own. */
+/** A Logbook entry without its id, which each database gives its own. */
 export const CopiedEvent = z.object({
   at: z.string(),
   actor: z.string(),
@@ -252,7 +253,7 @@ const CreatedPayload = StatePayload.extend({
 });
 
 /**
- * Why the board took a finished task back by itself (remote-machines.md#handing-a-finished-task-back): it is Done, Won't
+ * Why the board took a finished task back by itself (fleet.md#handing-a-finished-task-back): it is Done, Won't
  * do (a Done task closed as won't do) or archived.
  */
 export const HandBackReason = z.enum(["done", "wont_do", "archived"]);
@@ -275,7 +276,7 @@ const ReleasedPayload = StatePayload.extend({
 });
 
 /**
- * `DELETE /machine/tasks/:id`: the board taking the task back. A board's hand-back of a finished task
+ * `DELETE /fleet/tasks/:id`: the board taking the task back. A board's hand-back of a finished task
  * (`releaseIfIdle` capability) passes `ifIdle`, so the runner refuses (CONFLICT) while a run, job or busy session for
  * the task is going there, and `handBack`, so it removes the task's worktrees it can lose first. `mergedHeads` are
  * the head commits of the task's merged pull requests, comma-separated: a clean worktree whose tip is one of them, or
@@ -292,10 +293,10 @@ export const ReleaseQuery = z.object({
 export type ReleaseQuery = z.infer<typeof ReleaseQuery>;
 
 /**
- * A run the machine's own Autopilot made (format 2), whole as it stands after the change: the board keeps it under
+ * A run the machine's own Sail made (format 2), whole as it stands after the change: the board keeps it under
  * the same id, tagged with the machine. `projectId` is the board's id for the project.
  */
-const RunPayload = z.object({ run: AutopilotRun });
+const RunPayload = z.object({ run: SailRun });
 
 /**
  * A notification the machine raised (format 2), which the board raises in its own inbox by its own switches; or one it
@@ -318,7 +319,7 @@ const NoticePayload = z.union([
 
 /** A log entry in the current format. */
 export const ChangeLogEntry = z.discriminatedUnion("kind", [
-  /** The task as it is after a change, with the activity the change logged. */
+  /** The task as it is after a change, with the Logbook entries it wrote. */
   z.object({ kind: z.literal("state"), ...entryBase(), payload: StatePayload }),
   /** A task made on the runner: the board creates it, held by that machine. */
   z.object({ kind: z.literal("created"), ...entryBase(), payload: CreatedPayload }),
@@ -328,7 +329,7 @@ export const ChangeLogEntry = z.discriminatedUnion("kind", [
     ...entryBase(),
     payload: ReleasedPayload,
   }),
-  /** A run of the machine's Autopilot, as it now stands. `taskId` is its task's, or "" for a run with none. */
+  /** A run of the machine's Sail, as it now stands. `taskId` is its task's, or "" for a run with none. */
   z.object({ kind: z.literal("run"), ...entryBase(), payload: RunPayload }),
   /** A notification the machine raised or resolved. `taskId` as for a run. */
   z.object({
@@ -366,6 +367,8 @@ export type StoredChangeLogEntry = z.infer<typeof StoredChangeLogEntry>;
 export const CHANGE_LOG_UPGRADERS: Readonly<Record<number, (entry: StoredChangeLogEntry) => StoredChangeLogEntry>> = {
   // Format 2 added the `run` and `notice` kinds; the kinds format 1 had are unchanged.
   1: (entry) => entry,
+  // Format 3 has Sail's and the Logbook's present names.
+  2: (entry) => ({ ...entry, payload: renamedChangeLogPayload(entry.payload) }),
 };
 
 export class ChangeLogFormatError extends Error {
@@ -398,20 +401,20 @@ export function readChangeLogEntry(stored: StoredChangeLogEntry): ChangeLogEntry
   return parsed.data;
 }
 
-/** `POST /machine/tasks`: the board handing a task over. */
+/** `POST /fleet/tasks`: the board handing a task over. */
 export const HandOverRequest = z.object({
   identity: TaskIdentity,
   project: CopiedProject,
   epicId: z.string().nullable(),
   state: TaskState,
-  /** The task's recent activity, oldest first, so an agent on the runner reads the same handover notes. */
+  /** The task's recent Logbook entries, oldest first, so an agent on the runner reads the same handover notes. */
   events: z.array(CopiedEvent),
   references: z.array(TaskReference),
   /**
-   * The task's finished Autopilot runs, so the machine's engine knows what was done (a head already reviewed, the
-   * rounds and fix attempts used). Absent from a board from before Autopilot ran on machines.
+   * The task's finished Sail runs, so the machine's engine knows what was done (a head already reviewed, the
+   * rounds and fix attempts used). Absent from a board from before Sail ran on machines.
    */
-  runs: z.array(AutopilotRun).optional(),
+  runs: z.array(SailRun).optional(),
   /**
    * The board sets each project's folder on the machine (ADR 0019), so a runner may refuse a project that has none.
    * Absent from a board from before that, which a runner with `checkouts` refuses, saying to update the board.
@@ -422,7 +425,7 @@ export const HandOverRequest = z.object({
 });
 export type HandOverRequest = z.infer<typeof HandOverRequest>;
 
-/** `PUT /machine/references`. */
+/** `PUT /fleet/references`. */
 export const ReferencesUpdate = z.object({
   references: z.array(TaskReference),
 });
@@ -443,7 +446,7 @@ export const BridgeRequest = z.object({
 });
 export type BridgeRequest = z.infer<typeof BridgeRequest>;
 
-/** `POST /machine/replies`: the board's answer to a `BridgeRequest`. */
+/** `POST /fleet/replies`: the board's answer to a `BridgeRequest`. */
 export const BridgeReply = z.object({
   id: z.string(),
   ok: z.boolean(),
@@ -463,7 +466,7 @@ export type CallToolParams = z.infer<typeof CallToolParams>;
 export const CallToolReply = z.object({ text: z.string(), isError: z.boolean() });
 export type CallToolReply = z.infer<typeof CallToolReply>;
 
-/** `GET /machine/changes?after=<id>&wait=<ms>`: the query. */
+/** `GET /fleet/changes?after=<id>&wait=<ms>`: the query. */
 export const ChangesQuery = z.object({
   /** The last entry the board applied: everything up to it is dropped from the runner's log. */
   after: z.coerce.number().int().nonnegative().default(0),
@@ -486,12 +489,12 @@ export const ChangesResponse = z.object({
   /** Ids of every task the runner holds now. */
   held: z.array(z.string()),
   /**
-   * The board's Autopilot as the runner has it: the revision it last took (null when it never got one) and whether
-   * it is paused. Absent from a runner from before Autopilot ran on machines.
+   * The board's Sail as the runner has it: the revision it last took (null when it never got one) and whether
+   * it is paused. Absent from a runner from before Sail ran on machines.
    */
-  autopilot: z.object({ revision: z.string().nullable(), paused: z.boolean() }).optional(),
+  sail: z.object({ revision: z.string().nullable(), paused: z.boolean() }).optional(),
   /**
-   * The revision of the board's settings the runner last took (`PUT /machine/settings`); null when it has none. Absent
+   * The revision of the board's settings the runner last took (`PUT /fleet/settings`); null when it has none. Absent
    * from a runner from before it kept one.
    */
   settingsRevision: z.string().nullable().optional(),
@@ -521,15 +524,15 @@ export const HeldEditOp = z.enum([
   "reviews.openRound",
   "reviews.submit",
   "reviews.resolveFinding",
-  // A run the machine's own Autopilot made, retried or its flag dismissed on the board: the machine's engine owns it.
-  "autopilot.retry",
-  "autopilot.dismiss",
+  // A run the machine's own Sail made, retried or its flag dismissed on the board: the machine's engine owns it.
+  "sail.retry",
+  "sail.dismiss",
   // A session Orchestrate asked for on the board (start_task_session): the machine's own Task sessions starts it.
   "taskSessions.request",
 ]);
 export type HeldEditOp = z.infer<typeof HeldEditOp>;
 
-/** `POST /machine/edits`: one edit made on the board to a task the runner holds. */
+/** `POST /fleet/edits`: one edit made on the board to a task the runner holds. */
 export const HeldEditRequest = z.object({
   /** The board's id for the edit, so one sent twice is applied once. */
   id: z.string(),

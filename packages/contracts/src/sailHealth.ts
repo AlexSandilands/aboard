@@ -1,21 +1,21 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import {
-  AUTOPILOT_ORCHESTRATE,
-  AUTOPILOT_START_PLANNED,
-  AutopilotRun,
+  SAIL_ORCHESTRATE,
+  SAIL_START_PLANNED,
+  SailRun,
   BOARD_RESTARTED_ERROR,
-  type AutopilotHint,
-  type AutopilotAutomation,
-  type AutopilotConfig,
-  type AutopilotEngineSettings,
-} from "./autopilot.ts";
+  type SailHint,
+  type SailAutomation,
+  type SailConfig,
+  type SailEngineSettings,
+} from "./sail.ts";
 
 // How each automation is doing: its week in numbers, the tuning hints read from them, and auto-pause
-// (docs/features/autopilot.md#health-and-hints).
+// (docs/features/sail.md#health-and-hints).
 
 /** Failures in a row, in one project, after which an automation pauses itself there. */
-export const AUTOPILOT_AUTO_PAUSE_FAILURES = 3;
+export const SAIL_AUTO_PAUSE_FAILURES = 3;
 
 /** Days in an automation's week: today and the six before it, in local time. */
 export const AUTOMATION_WEEK_DAYS = 7;
@@ -23,7 +23,7 @@ export const AUTOMATION_WEEK_DAYS = 7;
 /** Real finished runs a week lists, newest first. */
 export const AUTOMATION_WEEK_LAST_RUNS = 5;
 
-/** `POST /api/autopilot/auto-pauses/resume`: runs it there again, counting failures from now. */
+/** `POST /api/sail/auto-pauses/resume`: runs it there again, counting failures from now. */
 export const ResumeAutoPauseInput = z.object({ automation: z.string().min(1), projectId: z.string().min(1) });
 export type ResumeAutoPauseInput = z.infer<typeof ResumeAutoPauseInput>;
 
@@ -32,7 +32,7 @@ export type ResumeAutoPauseInput = z.infer<typeof ResumeAutoPauseInput>;
  * runs in one project, newest first. A skipped run did nothing either way, and one the board's restart failed wasn't
  * the automation's fault, so neither counts nor breaks the streak; a success ends it.
  */
-export function failureStreak(runs: ReadonlyArray<Pick<AutopilotRun, "status" | "error" | "dryRun">>): {
+export function failureStreak(runs: ReadonlyArray<Pick<SailRun, "status" | "error" | "dryRun">>): {
   count: number;
   last: string | null;
 } {
@@ -52,7 +52,7 @@ export function failureStreak(runs: ReadonlyArray<Pick<AutopilotRun, "status" | 
 export const autoPauseReason = (count: number, lastError: string | null): string =>
   `Failed ${count} times in a row.${lastError ? ` The last: ${lastError}` : ""}`;
 
-/** `GET /api/autopilot/automations/:automation/week`: an automation's last seven days, for its This week section. */
+/** `GET /api/sail/automations/:automation/week`: an automation's last seven days, for its This week section. */
 export const AutomationWeek = z.object({
   automation: z.string(),
   /** Local midnight six days ago, where the week starts. */
@@ -72,11 +72,11 @@ export const AutomationWeek = z.object({
   /** Oldest first, one per local day ("2026-11-07"). */
   days: z.array(z.object({ date: z.string(), runs: z.number().int(), failed: z.number().int() })),
   /** Its newest real finished runs, newest first. */
-  lastRuns: z.array(AutopilotRun),
+  lastRuns: z.array(SailRun),
 });
 export type AutomationWeek = z.infer<typeof AutomationWeek>;
 
-/** `POST /api/autopilot/hints/dismiss`. */
+/** `POST /api/sail/hints/dismiss`. */
 export const DismissHintInput = z.object({ id: z.string().min(1).max(2000) });
 export type DismissHintInput = z.infer<typeof DismissHintInput>;
 
@@ -88,10 +88,10 @@ const MAX_PR_ROUNDS = { attempts: 10, commentAttempts: 20 } as const;
 const MAX_ORCHESTRATE_MINUTES = 1440;
 
 export interface AutomationHintInput {
-  automation: Pick<AutopilotAutomation, "key" | "title">;
+  automation: Pick<SailAutomation, "key" | "title">;
   week: AutomationWeek;
   /** Its effective config at the board scope. */
-  boardConfig: AutopilotConfig;
+  boardConfig: SailConfig;
   /**
    * Orchestrate only: its runs this week that acted since its board setting last changed. A changed interval starts
    * the count again, so the hint asks again only once the new interval has run often too.
@@ -100,7 +100,7 @@ export interface AutomationHintInput {
   /** Start planned only: Planned tasks with a plan that nothing blocks, in projects where it is on, by flag. */
   planned?: {
     flagged: number;
-    /** Neither flagged nor switched off for Autopilot by hand: what a flag would start. */
+    /** Neither flagged nor switched off for Sail by hand: what a flag would start. */
     unflagged: ReadonlyArray<{ id: string; number: number }>;
   };
 }
@@ -116,11 +116,11 @@ const taskList = (tasks: ReadonlyArray<{ number: number }>): string => {
 /** The prompt that hands an agent an automation's recent failures to look into. */
 export function fixAutomationPrompt(
   title: string,
-  runs: ReadonlyArray<Pick<AutopilotRun, "id" | "status" | "summary" | "error" | "detail" | "createdAt">>,
+  runs: ReadonlyArray<Pick<SailRun, "id" | "status" | "summary" | "error" | "detail" | "createdAt">>,
 ): string {
   const failed = runs.filter((r) => r.status === "failed");
   return [
-    `The Autopilot automation "${title}" keeps failing. Find out why and fix what you can: its setup, the project, or the script or prompt it runs. Tell me what you found and what you changed.`,
+    `The Sail automation "${title}" keeps failing. Find out why and fix what you can: its setup, the project, or the script or prompt it runs. Tell me what you found and what you changed.`,
     "",
     ...failed.flatMap((r) => [
       `Run ${r.id} (${r.createdAt}): ${r.error ?? r.summary}`,
@@ -136,9 +136,9 @@ export function fixAutomationPrompt(
  * The hints for one automation, from its week: Fix PRs giving up at the attempt cap (raise it), a run of failures (ask
  * an agent), Start planned on with nothing flagged (flag them), and Orchestrate running often (less often).
  */
-export function automationHints(input: AutomationHintInput): AutopilotHint[] {
+export function automationHints(input: AutomationHintInput): SailHint[] {
   const { automation, week, boardConfig, planned } = input;
-  const hints: AutopilotHint[] = [];
+  const hints: SailHint[] = [];
   const key = automation.key;
 
   const budgets = [
@@ -179,22 +179,22 @@ export function automationHints(input: AutomationHintInput): AutopilotHint[] {
     });
   }
 
-  if (key === AUTOPILOT_START_PLANNED && planned && planned.flagged === 0 && planned.unflagged.length > 0) {
+  if (key === SAIL_START_PLANNED && planned && planned.flagged === 0 && planned.unflagged.length > 0) {
     const tasks = [...planned.unflagged].sort((a, b) => a.number - b.number);
     const n = tasks.length;
     hints.push({
       id: `unflagged:${tasks.map((t) => t.id).join(",")}`,
       automation: key,
       tone: "warning",
-      text: `${plural(n, "Planned task")} ${n === 1 ? "has" : "have"} a plan but ${n === 1 ? "isn't" : "aren't"} flagged for Autopilot, so this won't start ${n === 1 ? "it" : "them"}.`,
+      text: `${plural(n, "Planned task")} ${n === 1 ? "has" : "have"} a plan but ${n === 1 ? "isn't" : "aren't"} flagged for Sail, so this won't start ${n === 1 ? "it" : "them"}.`,
       action: { kind: "flag_tasks", label: `Flag ${taskList(tasks)}`, taskIds: tasks.map((t) => t.id) },
-      done: `Flagged ${taskList(tasks)} for Autopilot`,
+      done: `Flagged ${taskList(tasks)} for Sail`,
     });
   }
 
   const every = typeof boardConfig.everyMinutes === "number" ? boardConfig.everyMinutes : null;
   const busy = input.runsSinceConfigChange ?? week.runs;
-  if (key === AUTOPILOT_ORCHESTRATE && every !== null && busy >= ORCHESTRATE_BUSY_RUNS) {
+  if (key === SAIL_ORCHESTRATE && every !== null && busy >= ORCHESTRATE_BUSY_RUNS) {
     const next = Math.min(every * 2, MAX_ORCHESTRATE_MINUTES);
     if (next > every) {
       hints.push({
@@ -210,13 +210,13 @@ export function automationHints(input: AutomationHintInput): AutopilotHint[] {
   return hints;
 }
 
-/** Autopilot-wide hints: today's run or spend cap reached, so agent runs wait until tomorrow. */
+/** Sail-wide hints: today's run or spend cap reached, so agent runs wait until tomorrow. */
 export function engineHints(input: {
-  engine: Pick<AutopilotEngineSettings, "dailyRunCap" | "dailySpendCapUsd">;
+  engine: Pick<SailEngineSettings, "dailyRunCap" | "dailySpendCapUsd">;
   today: { agentRuns: number; spendUsd: number };
   /** Today's local date, so the hint is new each day. */
   date: string;
-}): AutopilotHint[] {
+}): SailHint[] {
   const { engine, today, date } = input;
   const runs = engine.dailyRunCap !== null && today.agentRuns >= engine.dailyRunCap;
   const spend = engine.dailySpendCapUsd !== null && today.spendUsd >= engine.dailySpendCapUsd;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentHarness } from "./agentSessions.ts";
 import { GitHostStatus } from "./gitHosts.ts";
-import { AutopilotStatus } from "./autopilot.ts";
+import { SailStatus } from "./sail.ts";
 import { KeybindingOverrides } from "./keybindings.ts";
 import { LabelHue } from "./labels.ts";
 import {
@@ -66,7 +66,7 @@ export type TaskKind = z.infer<typeof TaskKind>;
 /**
  * How an epic's tasks are delivered. `main`: each task opens a pull request to the default branch, which the user
  * merges. `integration`: the epic has a branch of its own; its tasks start from it and open their pull requests
- * against it, Autopilot merges those there, and the user merges the epic's pull request into the default branch.
+ * against it, Sail merges those there, and the user merges the epic's pull request into the default branch.
  */
 export const EpicDelivery = z.enum(["main", "integration"]);
 export type EpicDelivery = z.infer<typeof EpicDelivery>;
@@ -152,7 +152,7 @@ const IsoDate = z.string();
 
 /**
  * An archive or delete of a project that waits for tasks of it a machine holds to come back
- * (remote-machines.md#archiving-or-deleting-a-project-with-held-tasks). Derived from the held tasks' waiting actions.
+ * (fleet.md#archiving-or-deleting-a-project-with-held-tasks). Derived from the held tasks' waiting actions.
  */
 export const ProjectWaiting = z.object({
   action: z.enum(["archive", "delete"]),
@@ -248,19 +248,19 @@ export type MergeMethod = z.infer<typeof MergeMethod>;
 
 /** A review on a pull request, as the poll last read it. */
 export const PrReviewInfo = z.object({
-  /** GitHub's databaseId, as Autopilot's review runs record it. */
+  /** GitHub's databaseId, as Sail's review runs record it. */
   id: z.number().int().nullable(),
   author: z.string().nullable(),
   state: z.enum(["approved", "changes_requested", "commented", "dismissed"]),
   submittedAt: IsoDate.nullable(),
-  /** Written by the signed-in `gh` account, which is also the account Autopilot posts as. */
+  /** Written by the signed-in `gh` account, which is also the account Sail posts as. */
   own: z.boolean(),
   /** The author is an owner, member or collaborator of the repository. */
   trusted: z.boolean(),
   // The three below are optional so snapshots stored before they were read still parse. The body itself is never kept.
   /** The review has a summary. A reply on a review thread is an empty commented review. */
   hasBody: z.boolean().optional(),
-  /** Its summary's first line carries Autopilot's mark (`isAutopilotMarked`): Autopilot's, or a fix session's. */
+  /** Its summary's first line carries Sail's mark (`isSailMarked`): Sail's, or a fix session's. */
   marked: z.boolean().optional(),
   /** The head commit the review was submitted on. */
   commitOid: z.string().nullable().optional(),
@@ -287,14 +287,14 @@ export const PrConversationCommentInfo = z.object({
   createdAt: IsoDate,
   own: z.boolean(),
   trusted: z.boolean(),
-  /** Its first line carries Autopilot's mark (`isAutopilotMarked`): Autopilot's, or a fix session's. */
+  /** Its first line carries Sail's mark (`isSailMarked`): Sail's, or a fix session's. */
   marked: z.boolean(),
 });
 export type PrConversationCommentInfo = z.infer<typeof PrConversationCommentInfo>;
 
 /**
  * A review thread that isn't resolved, as the poll reads it: no bodies. A thread whose newest comment is the signed-in
- * account's (Autopilot posts as the user) may be one Autopilot answered; Fix PRs reads it fresh to find out.
+ * account's (Sail posts as the user) may be one Sail answered; Fix PRs reads it fresh to find out.
  */
 export const PrReviewThreadInfo = z.object({
   /** GitHub's node id, which resolveReviewThread takes. */
@@ -305,7 +305,7 @@ export const PrReviewThreadInfo = z.object({
   lastCommentId: z.number().int().nullable(),
   /** The newest comment is the signed-in account's. */
   ownLast: z.boolean(),
-  /** The review the newest comment was posted in: one of Autopilot's own reviews is a point, not a reply. */
+  /** The review the newest comment was posted in: one of Sail's own reviews is a point, not a reply. */
   lastReviewId: z.number().int().nullable(),
   /** Who wrote the newest comment ("" for a deleted account). Optional so snapshots stored before it was read still parse. */
   lastAuthor: z.string().nullable().optional(),
@@ -382,7 +382,7 @@ export type PrSnapshot = z.infer<typeof PrSnapshot>;
 /**
  * When the board saw each pull request fact begin, from one snapshot to the next (`nextPrChanges`): the merge, the
  * checks starting to fail, a conflict appearing, and the head moving from one commit to another. Server-side only,
- * for Autopilot's PR triggers; the snapshot alone can't say when a state began.
+ * for Sail's PR triggers; the snapshot alone can't say when a state began.
  */
 export const PrChanges = z.object({
   merged: IsoDate.optional(),
@@ -508,7 +508,7 @@ export const AttentionReason = z.object({
     "review_failed",
     "review_unattended",
     "import_failed",
-    "autopilot",
+    "sail",
     "agent_request",
   ]),
   severity: z.enum(["warning", "error"]),
@@ -559,7 +559,7 @@ export const CurrentStep = z.object({
 });
 export type CurrentStep = z.infer<typeof CurrentStep>;
 
-export const TaskEvent = z.object({
+export const LogbookEntry = z.object({
   id: z.number().int(),
   taskId: z.string(),
   at: IsoDate,
@@ -567,7 +567,7 @@ export const TaskEvent = z.object({
   type: z.string(),
   payload: z.record(z.string(), z.unknown()),
 });
-export type TaskEvent = z.infer<typeof TaskEvent>;
+export type LogbookEntry = z.infer<typeof LogbookEntry>;
 
 export const ImportStatus = z.enum(["pending", "failed", "done"]);
 export type ImportStatus = z.infer<typeof ImportStatus>;
@@ -629,7 +629,7 @@ export type MovedTo = z.infer<typeof MovedTo>;
 
 /**
  * What only the board can do to a held task, so it waits for the task to come back
- * (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+ * (fleet.md#archiving-deleting-and-moving-a-held-task).
  */
 export const HeldIntentAction = z.enum(["archive", "delete", "move_project", "archive_project", "delete_project"]);
 export type HeldIntentAction = z.infer<typeof HeldIntentAction>;
@@ -667,7 +667,7 @@ export type WaitingOnHeld = z.infer<typeof WaitingOnHeld>;
 export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
 export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
 
-/** The machine holding a task (remote-machines.md#held-tasks), on the task's summary. */
+/** The machine holding a task (fleet.md#held-tasks), on the task's summary. */
 export const TaskHold = z.object({
   machineId: z.string(),
   machineName: z.string(),
@@ -676,7 +676,7 @@ export const TaskHold = z.object({
   waiting: z.number().int().nonnegative(),
   /** The steps those edits change, so the panel can mark them as waiting. */
   waitingSteps: z.array(z.string()).optional(),
-  /** The activity entries those edits wrote here, which read "waiting for <machine>" until the machine answers. */
+  /** The Logbook entries those edits wrote here, which read "waiting for <machine>" until the machine answers. */
   waitingEvents: z.array(z.number().int()).optional(),
   /** Archive, delete or move asked here, carried out once the machine gives the task back; oldest first. */
   intents: z.array(HeldIntent).optional(),
@@ -684,7 +684,7 @@ export const TaskHold = z.object({
 export type TaskHold = z.infer<typeof TaskHold>;
 
 /**
- * The last machine that held a task, kept once it is back (remote-machines.md#where-a-task-ran): the card keeps its
+ * The last machine that held a task, kept once it is back (fleet.md#where-a-task-ran): the card keeps its
  * letter as history. `machineId` is null when the machine isn't this board's (a restore from another board).
  */
 export const TaskRanOn = z.object({
@@ -754,12 +754,12 @@ export const TaskSummary = z.object({
    */
   prReviewers: TaskPrReviewers.nullable().optional(),
   /**
-   * The task's own model for the operations Autopilot runs on it (Start planned tasks, Fix PRs, custom automations),
+   * The task's own model for the operations Sail runs on it (Start planned tasks, Fix PRs, custom automations),
    * above the automation's and the board's; one left out follows them. Optional: a copy from before it existed has none.
    */
   operationModels: TaskOperationModels.optional(),
-  /** Per-task Autopilot flag: null is Default, true is On, false is Off. Start planned tasks only starts tasks flagged On. */
-  autopilot: z.boolean().nullable(),
+  /** Per-task Sail flag: null is Default, true is On, false is Off. Start planned tasks only starts tasks flagged On. */
+  sail: z.boolean().nullable(),
   /**
    * Per-task auto-merge flag: null is Default (off), true is On, false is Off. Only On lets merge_task_pr merge the
    * task's PR into the default branch.
@@ -768,8 +768,8 @@ export const TaskSummary = z.object({
   /** True shows the task in the priority lane above every project; always false for an epic. */
   priority: z.boolean(),
   /**
-   * A manual task: one for people to track, which agents and Autopilot leave alone. It needs no plan, never gets a
-   * review round or hand-off, and can't be flagged for Autopilot or auto-merge. Always false for an epic.
+   * A manual task: one for people to track, which agents and Sail leave alone. It needs no plan, never gets a
+   * review round or hand-off, and can't be flagged for Sail or auto-merge. Always false for an epic.
    */
   manual: z.boolean(),
   /** Optional due date, `YYYY-MM-DD` with no time or timezone; null for none. */
@@ -798,7 +798,7 @@ export const TaskDetail = TaskSummary.extend({
   description: z.string().nullable(),
   planContext: z.string().nullable(),
   phases: z.array(PlanPhase),
-  events: z.array(TaskEvent),
+  events: z.array(LogbookEntry),
   /** Tasks closed as done by, or duplicates of, this one. */
   resolves: z.array(TaskRef.extend({ resolution: TaskResolution })),
   /** Local review rounds, oldest first, each with its findings. */
@@ -828,7 +828,7 @@ export const BoardSnapshot = z.object({
   /** Label colour overrides by label; labels not listed take a hue hashed from their name. */
   labelColors: z.record(z.string(), LabelHue),
   integrations: z.object({ t3: T3IntegrationStatus }),
-  autopilot: AutopilotStatus,
+  sail: SailStatus,
 });
 export type BoardSnapshot = z.infer<typeof BoardSnapshot>;
 
@@ -841,8 +841,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("integrations.changed"), t3: T3IntegrationStatus }),
   /** Label colours are board-wide, so a change is sent whole rather than per task. */
   z.object({ type: z.literal("labels.colors_changed"), labelColors: z.record(z.string(), LabelHue) }),
-  /** A run started or finished, or Autopilot settings or pause changed. Sent whole: it is small and board-wide. */
-  z.object({ type: z.literal("autopilot.changed"), autopilot: AutopilotStatus }),
+  /** A run started or finished, or Sail settings or pause changed. Sent whole: it is small and board-wide. */
+  z.object({ type: z.literal("sail.changed"), sail: SailStatus }),
   /**
    * Something worth the user's attention happened. `unread` counts every unread notification; `popup` is false when
    * quiet hours keep it to the inbox. The window shows the OS notification and badge from this.
@@ -865,7 +865,7 @@ export const BoardEvent = z.discriminatedUnion("type", [
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
   /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
-  z.object({ type: z.literal("machines.changed") }),
+  z.object({ type: z.literal("fleet.changed") }),
   /** The runner this board hosts for another board started, stopped or was paired; Settings refetches it. */
   z.object({ type: z.literal("runner.changed") }),
 ]);
@@ -951,13 +951,13 @@ export const CreateTaskInput = z
     links: z.array(LinkInput).optional(),
     /** Normalised by the server; see normalizeLabels. */
     labels: z.array(z.string()).optional(),
-    /** The Autopilot flag: null or omitted is Default. */
-    autopilot: z.boolean().nullable().optional(),
+    /** The Sail flag: null or omitted is Default. */
+    sail: z.boolean().nullable().optional(),
     /** The auto-merge flag: null or omitted is Default (off). */
     autoMerge: z.boolean().nullable().optional(),
     /** True puts the task in the priority lane. Defaults to false. */
     priority: z.boolean().optional(),
-    /** True makes a manual task, which needs no plan and which agents and Autopilot leave alone. Defaults to false. */
+    /** True makes a manual task, which needs no plan and which agents and Sail leave alone. Defaults to false. */
     manual: z.boolean().optional(),
     /** Tasks that block this one (uuid, "#42" or "42"). */
     blockedBy: z.array(z.string().trim().min(1)).optional(),
@@ -1005,12 +1005,12 @@ export const UpdateTaskInput = z.object({
   /** Sets the task's model for each operation named; null (or inherit) for one clears it, null for all clears them. */
   operationModels: TaskOperationModelsInput.nullable().optional(),
   /** null is Default: Start planned tasks never starts the task. */
-  autopilot: z.boolean().nullable().optional(),
+  sail: z.boolean().nullable().optional(),
   /** null is Default: merge_task_pr refuses to merge the task's PR, as for false. */
   autoMerge: z.boolean().nullable().optional(),
   /** True puts the task in the priority lane above every project; false takes it out. */
   priority: z.boolean().optional(),
-  /** True makes it a manual task, clearing its Autopilot and auto-merge flags; false makes it a code task again. */
+  /** True makes it a manual task, clearing its Sail and auto-merge flags; false makes it a code task again. */
   manual: z.boolean().optional(),
   /** null clears it. */
   dueDate: DueDate.nullable().optional(),
@@ -1341,7 +1341,7 @@ export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 
 /**
  * What a server is for. `board` serves the board and its web app; `runner` is the headless server on another
- * machine that runs tasks for a board (docs/features/remote-machines.md) and serves no web app.
+ * machine that runs tasks for a board (docs/features/fleet.md) and serves no web app.
  */
 export const ServerRole = z.enum(["board", "runner"]);
 export type ServerRole = z.infer<typeof ServerRole>;

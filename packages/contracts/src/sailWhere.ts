@@ -1,26 +1,26 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
-import { AutopilotMode, AutopilotScopeKind } from "./autopilot.ts";
+import { SailMode, SailScopeKind } from "./sail.ts";
 
 // "Where it runs": one automation's switches at every scope, read as one sentence and edited as the project table.
-// It is only a presentation of the same `autopilot_settings` rows that `resolveAutopilot` reads: the
-// board's mode, each project's and each epic's. Nothing here stores anything new (docs/features/autopilot.md).
+// It is only a presentation of the same `sail_settings` rows that `resolveSail` reads: the
+// board's mode, each project's and each epic's. Nothing here stores anything new (docs/features/sail.md).
 
 /** One stored switch: an automation's mode at one scope. Only rows that aren't Inherit exist, so only those are listed. */
-export const AutopilotModeRow = z.object({
-  scopeKind: AutopilotScopeKind,
+export const SailModeRow = z.object({
+  scopeKind: SailScopeKind,
   /** Null for the board. */
   scopeId: z.string().nullable(),
   automation: z.string(),
-  mode: AutopilotMode,
+  mode: SailMode,
 });
-export type AutopilotModeRow = z.infer<typeof AutopilotModeRow>;
+export type SailModeRow = z.infer<typeof SailModeRow>;
 
 export interface WhereProject {
   id: string;
   title: string;
   /** The project's own mode for the automation (inherit when it has no row). */
-  mode: AutopilotMode;
+  mode: SailMode;
 }
 
 export interface WhereEpic {
@@ -28,12 +28,12 @@ export interface WhereEpic {
   number: number;
   projectId: string;
   /** The epic's own mode for the automation. */
-  mode: AutopilotMode;
+  mode: SailMode;
 }
 
 /** An automation's modes at the scopes the board has: everything `describeWhere` and the edits below read. */
 export interface WhereInput {
-  board: AutopilotMode;
+  board: SailMode;
   projects: ReadonlyArray<WhereProject>;
   epics: ReadonlyArray<WhereEpic>;
 }
@@ -42,15 +42,15 @@ export interface WhereInput {
 export type WhereState = "off" | "preview" | "on";
 
 /** A scope's state: its own mode, or the scope above's while it is Inherit. */
-export function stateOf(mode: AutopilotMode, parent: WhereState): WhereState {
+export function stateOf(mode: SailMode, parent: WhereState): WhereState {
   return mode === "inherit" ? parent : mode;
 }
 
 /** The board's state; Inherit there is Off. */
-export const boardState = (board: AutopilotMode): WhereState => stateOf(board, "off");
+export const boardState = (board: SailMode): WhereState => stateOf(board, "off");
 
 /** A project's state before any epic of it is looked at. */
-export const projectState = (board: AutopilotMode, project: Pick<WhereProject, "mode">): WhereState =>
+export const projectState = (board: SailMode, project: Pick<WhereProject, "mode">): WhereState =>
   stateOf(project.mode, boardState(board));
 
 /** Everywhere: the board is on or in Preview. Only: the board is off and some projects are on. Nowhere: neither. */
@@ -84,12 +84,12 @@ export interface WhereDescription {
 
 /** The modes of one automation, from every stored row. Scopes with no row are Inherit. */
 export function whereInput(
-  rows: ReadonlyArray<AutopilotModeRow>,
+  rows: ReadonlyArray<SailModeRow>,
   automation: string,
   projects: ReadonlyArray<{ id: string; title: string }>,
   epics: ReadonlyArray<{ id: string; number: number; projectId: string }>,
 ): WhereInput {
-  const modeAt = (kind: AutopilotScopeKind, id: string | null): AutopilotMode =>
+  const modeAt = (kind: SailScopeKind, id: string | null): SailMode =>
     rows.find((r) => r.automation === automation && r.scopeKind === kind && r.scopeId === id)?.mode ?? "inherit";
   return {
     board: modeAt("board", null),
@@ -102,7 +102,7 @@ const isOn = (state: WhereState): boolean => state !== "off";
 const stateLabel = (state: WhereState): string => (state === "on" ? "On" : state === "preview" ? "Preview" : "Off");
 
 /** Whether a project is on (in Preview too) before any epic of it is looked at. The board's Inherit is off. */
-export function projectIsOn(board: AutopilotMode, project: Pick<WhereProject, "mode">): boolean {
+export function projectIsOn(board: SailMode, project: Pick<WhereProject, "mode">): boolean {
   return isOn(projectState(board, project));
 }
 
@@ -204,7 +204,7 @@ export type WhereTarget =
 /** One mode to save at one scope. Inherit with no config removes the row (the server's rule). */
 export interface WhereWrite {
   target: WhereTarget;
-  mode: AutopilotMode;
+  mode: SailMode;
 }
 
 /**
@@ -212,7 +212,7 @@ export interface WhereWrite {
  * gives that, the scope follows it (Inherit) and holds no row of its own: that is how a toggle stays free of
  * redundant overrides. Turned on under a scope that is off it is On, not Preview.
  */
-export function modeToBe(parentOn: boolean, on: boolean): AutopilotMode {
+export function modeToBe(parentOn: boolean, on: boolean): SailMode {
   if (parentOn === on) return "inherit";
   return on ? "on" : "off";
 }
@@ -261,7 +261,7 @@ function everywhereWrites(input: WhereInput, mode: "on" | "preview", clearOff: b
 
 /** The projects and epics that set their own On or Preview: they keep running when only the board is switched off. */
 export function whereOwnOn(input: WhereInput): { projects: WhereProject[]; epics: WhereEpic[] } {
-  const ownOn = (mode: AutopilotMode) => mode === "on" || mode === "preview";
+  const ownOn = (mode: SailMode) => mode === "on" || mode === "preview";
   return { projects: input.projects.filter((p) => ownOn(p.mode)), epics: input.epics.filter((e) => ownOn(e.mode)) };
 }
 
@@ -320,10 +320,10 @@ export function whereEpic(input: WhereInput, epicId: string, on: boolean): Where
  * away, as the list only holds switches that are set.
  */
 export function applyWhereWrites(
-  rows: ReadonlyArray<AutopilotModeRow>,
+  rows: ReadonlyArray<SailModeRow>,
   automation: string,
   writes: ReadonlyArray<WhereWrite>,
-): AutopilotModeRow[] {
+): SailModeRow[] {
   let next = [...rows];
   for (const { target, mode } of writes) {
     const scopeKind = target.kind;

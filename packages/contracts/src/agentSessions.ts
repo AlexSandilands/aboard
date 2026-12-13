@@ -60,7 +60,7 @@ export type AgentSessionRef = z.infer<typeof AgentSessionRef>;
  * Whether the session's process is alive, read from the harness's own files. busy and idle are Claude Code's and
  * Antigravity's; input (a question to answer) and approval (a tool to allow) are Antigravity's alone; Copilot CLI and
  * Codex only say whether it is running. unknown: the files weren't where or what we expected. finished and failed are
- * only for sessions Autopilot ran: they come from the run, not the files.
+ * only for sessions Sail ran: they come from the run, not the files.
  */
 export const AgentSessionStatus = z.enum([
   "busy",
@@ -84,7 +84,7 @@ export const AgentSessionSnapshot = z.object({
    * label of their own. Absent when none was found, or for Copilot CLI.
    */
   title: z.string().nullish(),
-  /** When an Autopilot run's session ended (finished or failed). */
+  /** When a Sail run's session ended (finished or failed). */
   endedAt: z.string().optional(),
   /** When a waiting session (input or approval) began to wait, so each wait notifies once. */
   lastActivityAt: z.string().optional(),

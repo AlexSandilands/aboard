@@ -669,7 +669,7 @@ describe("runNeeds and the user's own MCP servers", () => {
 });
 
 describe("a task's operation models", () => {
-  it("are the operations Autopilot runs on one task, and no other", () => {
+  it("are the operations Sail runs on one task, and no other", () => {
     expect(TaskOperationId.options.filter((op) => !isTaskOperation(op))).toEqual([]);
     expect(OperationId.options.filter(isTaskOperation).toSorted()).toEqual(TaskOperationId.options.toSorted());
   });

@@ -95,7 +95,7 @@ describe("planning helpers", () => {
     // The body is hard-wrapped, so compare it with line breaks collapsed.
     const flat = BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ");
     expect(flat).toContain("A step only the user can do");
-    expect(flat).toContain("stops an unattended Autopilot run");
+    expect(flat).toContain("stops an unattended Sail run");
     expect(flat).toContain("put it last, after the PR step, as a check for the user");
     expect(flat).toContain("A Screen capture step isn't one; the agent takes it in a browser");
     expect(flat).toContain(

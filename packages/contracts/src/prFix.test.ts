@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prAutomationsApply, prProblems, prRowSlot, type PrAutopilotState, type PrSnapshot } from "./index.ts";
+import { prAutomationsApply, prProblems, prRowSlot, type PrSailState, type PrSnapshot } from "./index.ts";
 
 const snapshot = (overrides: Partial<PrSnapshot> = {}): PrSnapshot => ({
   state: "open",
@@ -48,9 +48,9 @@ describe("prRowSlot", () => {
     over: Partial<{
       taskStatus: "review" | "in_progress" | "done";
       canFix: boolean;
-      autopilot: PrAutopilotState | null;
+      sail: PrSailState | null;
     }> = {},
-  ) => prRowSlot({ taskStatus: "review", canFix: true, autopilot: null, snapshot: snap, ...over });
+  ) => prRowSlot({ taskStatus: "review", canFix: true, sail: null, snapshot: snap, ...over });
 
   it("offers Merge when there is nothing to fix, as before", () => {
     expect(slot(snapshot())).toEqual({
@@ -99,15 +99,15 @@ describe("prRowSlot", () => {
     expect(slot(snapshot({ mergeable: "conflicting" }), { canFix: false }).primary).toBeNull();
   });
 
-  it("shows Autopilot's state in the slot and moves Fix in → into the menu", () => {
+  it("shows Sail's state in the slot and moves Fix in → into the menu", () => {
     const broken = snapshot({ checks: "failing" });
-    expect(slot(broken, { autopilot: "fixing" })).toEqual({
-      primary: { kind: "autopilot", state: "fixing" },
+    expect(slot(broken, { sail: "fixing" })).toEqual({
+      primary: { kind: "sail", state: "fixing" },
       menu: { merge: "auto", fix: true },
     });
-    expect(slot(broken, { autopilot: "gave_up" }).primary).toEqual({ kind: "autopilot", state: "gave_up" });
-    // With nothing to fix there is nothing for Autopilot to be doing.
-    expect(slot(snapshot(), { autopilot: "fixing" }).primary).toEqual({ kind: "merge", action: "merge" });
+    expect(slot(broken, { sail: "gave_up" }).primary).toEqual({ kind: "sail", state: "gave_up" });
+    // With nothing to fix there is nothing for Sail to be doing.
+    expect(slot(snapshot(), { sail: "fixing" }).primary).toEqual({ kind: "merge", action: "merge" });
   });
 });
 

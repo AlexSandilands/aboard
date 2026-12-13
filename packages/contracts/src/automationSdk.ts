@@ -7,7 +7,7 @@ import {
   type CustomScriptLanguage,
 } from "./customAutomations.ts";
 
-// What a custom automation's script or command can read, and how, per language (docs/features/autopilot.md#the-script-editor).
+// What a custom automation's script or command can read, and how, per language (docs/features/sail.md#the-script-editor).
 // The editor's status line and reference sheet show it, and the authoring skill can quote the same text, so the two never disagree.
 // One convention throughout: a script parses the stdin JSON into `ctx` and reads from it; only sh (and a command) reads
 // the environment, since it can't parse JSON.

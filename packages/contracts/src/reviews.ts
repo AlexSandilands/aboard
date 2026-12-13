@@ -146,7 +146,7 @@ export const TaskReviewSummary = z.object({
   open: SeverityCounts,
   /** The latest round was reviewed by the board's own reviewer, not an agent running the loop. */
   byBoard: z.boolean(),
-  /** A clean Autopilot PR review after the last fix stood in for the re-review that no round was left to run. */
+  /** A clean Sail PR review after the last fix stood in for the re-review that no round was left to run. */
   verifiedOnPr: z.boolean(),
   /** When the latest round was submitted (or failed); absent while it is open, and from servers before it was sent. */
   completedAt: z.string().nullish(),
@@ -172,7 +172,7 @@ interface FindingLike {
 }
 
 /**
- * `cleanPrReviewAt` is when Autopilot's newest clean PR review started (`cleanPrReviewTimes` in the runs repo). Fixes the
+ * `cleanPrReviewAt` is when Sail's newest clean PR review started (`cleanPrReviewTimes` in the runs repo). Fixes the
  * latest round raised are re-reviewed by it when it came after the last of them was resolved: that's what a
  * "fixed" round waits for, and at the round limit no round is left to give it. Matched on time, not on commits,
  * so no git calls are needed.
@@ -249,9 +249,9 @@ export const reviewIsInProgress = (summary: TaskReviewSummary | null, autoReview
 export const prWaitsForLocalReview = (status: string, review: TaskReviewSummary | null, autoReview: boolean): boolean =>
   autoReview && (status !== "review" || reviewIsInProgress(review, autoReview));
 
-/** Said when a PR is linked before the loop ended: Autopilot's PR review holds off until the task is in Review and the loop is done. */
+/** Said when a PR is linked before the loop ended: Sail's PR review holds off until the task is in Review and the loop is done. */
 export const EARLY_PR_NEXT =
-  "Finish the loop first (move_task to review if you haven't, then run the rounds it describes) and push the fixes to this PR; Autopilot's PR review waits for the loop to end.";
+  "Finish the loop first (move_task to review if you haven't, then run the rounds it describes) and push the fixes to this PR; Sail's PR review waits for the loop to end.";
 
 /** A task that goes through the loop again (after PR feedback) already has its PR. */
 export const REVIEW_PR_LINKED =
@@ -272,7 +272,7 @@ export const REVIEW_LIMIT_NEXT =
 
 /** Step 4 of the loop and fix prompts, where the loop may still have rounds to run. */
 export const REVIEW_PR_STEP =
-  "Don't open the pull request while the loop is running: Autopilot's PR review waits for it, and a PR opened early gets reviewed on GitHub twice. " +
+  "Don't open the pull request while the loop is running: Sail's PR review waits for it, and a PR opened early gets reviewed on GitHub twice. " +
   "When the loop ends (a clean round, or the round limit), always open the pull request, listing any findings " +
   `still open in its description, unless the user asked you not to; then link it and carry on. ${REVIEW_PR_LINKED}`;
 

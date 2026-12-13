@@ -31,7 +31,7 @@ import { userMcpServers } from "./toolRules.ts";
 import { T3ModelBinding } from "./t3Launch.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
-// the model and the provider (docs/features/autopilot.md#models, ADR 0012). No provider or model is a default anywhere:
+// the model and the provider (docs/features/sail.md#models, ADR 0012). No provider or model is a default anywhere:
 // an operation's default is a tier or inherit, and a tier runs on whichever capable provider the user added.
 
 // ── What a headless CLI can be held to ───────────────────────────────────
@@ -96,7 +96,7 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
  * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
  * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's `agy` does everything but a budget,
  * over ACP for anything but an edit; the Copilot CLI only does work in a folder. Each claim was
- * checked against the real CLI (docs/features/autopilot.md#headless-drivers). The server's drivers read them from here.
+ * checked against the real CLI (docs/features/sail.md#headless-drivers). The server's drivers read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   "claude-code": {
@@ -121,7 +121,7 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
         "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     },
     // It can't be started with no tools: the headless executor runs such a request read-only and isolated in an empty
-    // folder of its own instead (docs/features/autopilot.md#no-tools-runs).
+    // folder of its own instead (docs/features/sail.md#no-tools-runs).
     noTools: {
       relaxed:
         "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
@@ -192,7 +192,7 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 };
 
 /**
- * What a headless run asks of its provider, as the server builds it (autopilot/runner.ts) and an automation's form
+ * What a headless run asks of its provider, as the server builds it (sail/runner.ts) and an automation's form
  * shows it. The one place a run's shape becomes needs, so the resolver, the picker and a provider check can't drift.
  */
 export interface RunShape {
@@ -385,7 +385,7 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
 };
 
 /**
- * The operations Autopilot runs on one task that the task can pick its own model for (`task.operationModels`): Start
+ * The operations Sail runs on one task that the task can pick its own model for (`task.operationModels`): Start
  * planned tasks, Fix PRs and custom automations on it. Its PR reviewers are `prReviewers`, and its reviewers'
  * `reviewModel`.
  */
@@ -393,7 +393,7 @@ export const TaskOperationId = z.enum(["taskRun", "prFix", "customTask"]);
 export type TaskOperationId = z.infer<typeof TaskOperationId>;
 
 /**
- * How a task's own pick runs one of its operations, overriding where Autopilot would run it: `headless` in the
+ * How a task's own pick runs one of its operations, overriding where Sail would run it: `headless` in the
  * background, `terminal` as an interactive session in a terminal window, the way the hand-off menu starts one.
  */
 export const TaskRunMode = z.enum(["headless", "terminal"]);
@@ -646,7 +646,7 @@ export interface ModelRefusal {
 
 export type OperationResolution = ResolvedModel | ModelRefusal;
 
-/** The record a run keeps of what it ran on (`AutopilotRun.model`). */
+/** The record a run keeps of what it ran on (`SailRun.model`). */
 export const RunModelRecord = z.object({
   provider: z.string(),
   model: z.string().nullable(),

@@ -39,22 +39,22 @@ describe("sensitive paths", () => {
 describe("markers and commands", () => {
   it("round-trips a marker, and reads the custom automation's", () => {
     const marker = reviewMarker({ head: "abc", verdict: "approve", counted: 0, round: 2 });
-    expect(marker).toBe("<!-- autopilot-review head=abc verdict=approve counted=0 round=2 -->");
+    expect(marker).toBe("<!-- sail-review head=abc verdict=approve counted=0 round=2 -->");
     expect(parseReviewMarker(`Body\n\n${marker}`)).toEqual({
       head: "abc",
       verdict: "approve",
       counted: "0",
       round: "2",
     });
-    expect(parseReviewMarker("x <!-- autopilot-review finding -->")).toEqual({ finding: "" });
+    expect(parseReviewMarker("x <!-- sail-review finding -->")).toEqual({ finding: "" });
     expect(parseReviewMarker("no marker")).toBeNull();
   });
 
-  it("reads /autopilot stop and resume at the start, in any case", () => {
-    expect(parseControlCommand("  /Autopilot STOP please")).toBe("stop");
-    expect(parseControlCommand("/autopilot resume")).toBe("resume");
-    expect(parseControlCommand("please /autopilot stop")).toBeNull();
-    expect(parseControlCommand("/autopilot stopped")).toBeNull();
+  it("reads /sail stop and resume at the start, in any case", () => {
+    expect(parseControlCommand("  /Sail STOP please")).toBe("stop");
+    expect(parseControlCommand("/sail resume")).toBe("resume");
+    expect(parseControlCommand("please /sail stop")).toBeNull();
+    expect(parseControlCommand("/sail stopped")).toBeNull();
   });
 
   it("normalizes bot logins: case, a leading @ and the REST [bot] suffix", () => {

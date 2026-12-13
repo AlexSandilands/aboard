@@ -1,68 +1,68 @@
 import { describe, expect, it } from "vitest";
 import {
-  autopilotSessionName,
+  sailSessionName,
   canRetryRun,
   describeInherited,
   inQuietHours,
-  isAutopilotSessionName,
+  isSailSessionName,
   isSupersededRun,
   orchestrateChanged,
   orchestrateEntry,
   orchestrateQuietSince,
   orchestrateSeenStuck,
   orchestrateStallBucket,
-  resolveAutopilot,
+  resolveSail,
   unretiredKey,
-  type AutopilotRun,
+  type SailRun,
   type OrchestrateFingerprintTask,
-} from "./autopilot.ts";
+} from "./sail.ts";
 
 type Mode = "inherit" | "on" | "preview" | "off";
 const board = (mode: Mode, config = {}) => ({ scopeKind: "board" as const, mode, config });
 const project = (mode: Mode, config = {}) => ({ scopeKind: "project" as const, mode, config });
 const epic = (mode: Mode, config = {}) => ({ scopeKind: "epic" as const, mode, config });
 
-describe("resolveAutopilot", () => {
+describe("resolveSail", () => {
   it("is off by default", () => {
-    expect(resolveAutopilot([])).toEqual({ enabled: false, preview: false, source: "default", config: {} });
-    expect(resolveAutopilot([undefined, null])).toEqual({
+    expect(resolveSail([])).toEqual({ enabled: false, preview: false, source: "default", config: {} });
+    expect(resolveSail([undefined, null])).toEqual({
       enabled: false,
       preview: false,
       source: "default",
       config: {},
     });
-    expect(resolveAutopilot([board("inherit"), project("inherit")])).toMatchObject({
+    expect(resolveSail([board("inherit"), project("inherit")])).toMatchObject({
       enabled: false,
       source: "default",
     });
   });
 
   it("lets the most specific scope that isn't inherit win", () => {
-    expect(resolveAutopilot([board("on"), undefined])).toMatchObject({ enabled: true, source: "board" });
-    expect(resolveAutopilot([board("on"), project("inherit")])).toMatchObject({ enabled: true, source: "board" });
-    expect(resolveAutopilot([board("on"), project("off")])).toMatchObject({ enabled: false, source: "project" });
-    expect(resolveAutopilot([board("off"), project("on")])).toMatchObject({ enabled: true, source: "project" });
-    expect(resolveAutopilot([undefined, project("on")])).toMatchObject({ enabled: true, source: "project" });
+    expect(resolveSail([board("on"), undefined])).toMatchObject({ enabled: true, source: "board" });
+    expect(resolveSail([board("on"), project("inherit")])).toMatchObject({ enabled: true, source: "board" });
+    expect(resolveSail([board("on"), project("off")])).toMatchObject({ enabled: false, source: "project" });
+    expect(resolveSail([board("off"), project("on")])).toMatchObject({ enabled: true, source: "project" });
+    expect(resolveSail([undefined, project("on")])).toMatchObject({ enabled: true, source: "project" });
   });
 
   it("resolves Preview as enabled with preview set, at whichever scope wins", () => {
-    expect(resolveAutopilot([board("preview")])).toEqual({ enabled: true, preview: true, source: "board", config: {} });
-    expect(resolveAutopilot([board("preview"), project("on")])).toMatchObject({ enabled: true, preview: false });
-    expect(resolveAutopilot([board("on"), project("preview")])).toMatchObject({
+    expect(resolveSail([board("preview")])).toEqual({ enabled: true, preview: true, source: "board", config: {} });
+    expect(resolveSail([board("preview"), project("on")])).toMatchObject({ enabled: true, preview: false });
+    expect(resolveSail([board("on"), project("preview")])).toMatchObject({
       enabled: true,
       preview: true,
       source: "project",
     });
-    expect(resolveAutopilot([board("on"), project("inherit"), epic("preview")])).toMatchObject({
+    expect(resolveSail([board("on"), project("inherit"), epic("preview")])).toMatchObject({
       preview: true,
       source: "epic",
     });
-    expect(resolveAutopilot([board("preview"), project("off")])).toMatchObject({ enabled: false, preview: false });
+    expect(resolveSail([board("preview"), project("off")])).toMatchObject({ enabled: false, preview: false });
     expect(describeInherited({ enabled: true, preview: true, source: "board" })).toBe("Inherit (Preview from board)");
   });
 
   it("merges config keys board first, whatever the modes", () => {
-    const resolved = resolveAutopilot([board("on", { days: 7, skill: "a" }), project("inherit", { days: 3 })]);
+    const resolved = resolveSail([board("on", { days: 7, skill: "a" }), project("inherit", { days: 3 })]);
     expect(resolved.config).toEqual({ days: 3, skill: "a" });
   });
 
@@ -104,46 +104,46 @@ describe("unretiredKey", () => {
   });
 });
 
-describe("Autopilot session names", () => {
+describe("Sail session names", () => {
   it("names a session by its run's label, else plainly", () => {
-    expect(autopilotSessionName("Review #7")).toBe("Autopilot · Review #7");
-    expect(autopilotSessionName("  ")).toBe("Autopilot session");
-    expect(autopilotSessionName(undefined)).toBe("Autopilot session");
+    expect(sailSessionName("Review #7")).toBe("Sail · Review #7");
+    expect(sailSessionName("  ")).toBe("Sail session");
+    expect(sailSessionName(undefined)).toBe("Sail session");
   });
 
   it("puts the task first when the run has one, and cuts a long title but never the automation", () => {
-    const task = { number: 72, title: "Better title for autopilot started tasks" };
-    expect(autopilotSessionName("Start planned", task)).toBe(
-      "#72 Better title for autopilot started tasks · Autopilot: Start planned",
+    const task = { number: 72, title: "Better title for sail started tasks" };
+    expect(sailSessionName("Start planned", task)).toBe(
+      "#72 Better title for sail started tasks · Sail: Start planned",
     );
-    expect(autopilotSessionName("Fix PRs · PR #73", task)).toBe(
-      "#72 Better title for autopilot started tasks · Autopilot: Fix PRs · PR #73",
+    expect(sailSessionName("Fix PRs · PR #73", task)).toBe(
+      "#72 Better title for sail started tasks · Sail: Fix PRs · PR #73",
     );
-    expect(autopilotSessionName(undefined, task)).toBe("#72 Better title for autopilot started tasks · Autopilot");
-    const long = autopilotSessionName("Review PRs", { number: 5, title: "x".repeat(100) });
-    expect(long).toBe(`#5 ${"x".repeat(59)}… · Autopilot: Review PRs`);
-    expect(autopilotSessionName("Review PRs", { number: 5, title: `${"x".repeat(58)}😀😀😀` })).toBe(
-      `#5 ${"x".repeat(58)}😀… · Autopilot: Review PRs`,
+    expect(sailSessionName(undefined, task)).toBe("#72 Better title for sail started tasks · Sail");
+    const long = sailSessionName("Review PRs", { number: 5, title: "x".repeat(100) });
+    expect(long).toBe(`#5 ${"x".repeat(59)}… · Sail: Review PRs`);
+    expect(sailSessionName("Review PRs", { number: 5, title: `${"x".repeat(58)}😀😀😀` })).toBe(
+      `#5 ${"x".repeat(58)}😀… · Sail: Review PRs`,
     );
-    expect(autopilotSessionName("Review PRs", null)).toBe("Autopilot · Review PRs");
+    expect(sailSessionName("Review PRs", null)).toBe("Sail · Review PRs");
   });
 
   it("recognises the names it makes, and nothing a person would give a session", () => {
     const task = { number: 7, title: "Add a cart" };
-    expect(isAutopilotSessionName(autopilotSessionName("Review #7", task))).toBe(true);
-    expect(isAutopilotSessionName(autopilotSessionName(undefined, task))).toBe(true);
-    expect(isAutopilotSessionName("#7 Add a cart")).toBe(false);
-    expect(isAutopilotSessionName("Review · Autopilot")).toBe(false);
-    expect(isAutopilotSessionName(autopilotSessionName("Review #7"))).toBe(true);
-    expect(isAutopilotSessionName(autopilotSessionName(undefined))).toBe(true);
-    expect(isAutopilotSessionName("Implementing the cart")).toBe(false);
-    expect(isAutopilotSessionName("Autopilot notes")).toBe(false);
-    expect(isAutopilotSessionName(null)).toBe(false);
+    expect(isSailSessionName(sailSessionName("Review #7", task))).toBe(true);
+    expect(isSailSessionName(sailSessionName(undefined, task))).toBe(true);
+    expect(isSailSessionName("#7 Add a cart")).toBe(false);
+    expect(isSailSessionName("Review · Sail")).toBe(false);
+    expect(isSailSessionName(sailSessionName("Review #7"))).toBe(true);
+    expect(isSailSessionName(sailSessionName(undefined))).toBe(true);
+    expect(isSailSessionName("Implementing the cart")).toBe(false);
+    expect(isSailSessionName("Sail notes")).toBe(false);
+    expect(isSailSessionName(null)).toBe(false);
   });
 });
 
 describe("canRetryRun", () => {
-  const run = (id: string, at: string, extra: Partial<AutopilotRun> = {}) =>
+  const run = (id: string, at: string, extra: Partial<SailRun> = {}) =>
     ({
       id,
       automation: "review_prs",
@@ -154,7 +154,7 @@ describe("canRetryRun", () => {
       status: "failed",
       dedupeKey: `k:${id}`,
       ...extra,
-    }) as AutopilotRun;
+    }) as SailRun;
 
   it("retries a real failed or skipped run that nothing has superseded", () => {
     const failed = run("a", "2026-10-18T01:00:00.000Z");

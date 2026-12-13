@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { LEGACY_REVIEW_MARKER } from "./legacyNames.ts";
 import { PR_REVIEW_OUTPUT_SCHEMA, PrReviewVerdict } from "./prReview.ts";
 
-// Review PRs' second source, other people's PRs (docs/features/autopilot.md#other-peoples-prs): open pull requests by
+// Review PRs' second source, other people's PRs (docs/features/sail.md#other-peoples-prs): open pull requests by
 // the authors the user lists, that no task links to. A read-only agent returns a decision; the server checks the
 // approval gate, then approves, requests changes or hands the PR to the user. Nothing here is fixed by Fix PRs.
 
@@ -9,11 +10,11 @@ import { PR_REVIEW_OUTPUT_SCHEMA, PrReviewVerdict } from "./prReview.ts";
 export const RepoPrMode = z.enum([
   /** A first review, or a new head after changes were requested. */
   "full",
-  /** An approval (Autopilot's, or the user's own that a push dismissed) of an older head; new commits came since. */
+  /** An approval (Sail's, or the user's own that a push dismissed) of an older head; new commits came since. */
   "delta",
   /** Handed to the user at an older head; the author has pushed real changes since. */
   "followup",
-  /** The author replied on one of Autopilot's open threads without pushing. */
+  /** The author replied on one of Sail's open threads without pushing. */
   "dispute",
   /** The round limit is used up. */
   "cap_reached",
@@ -61,9 +62,9 @@ export const ESCALATION_REASON_TEXT: Record<EscalationReason, string> = {
 export const RepoPrDecision = z.enum(["approve", "request_changes", "escalate"]);
 export type RepoPrDecision = z.infer<typeof RepoPrDecision>;
 
-/** The agent's judgement of the author's reply on one of Autopilot's threads. */
+/** The agent's judgement of the author's reply on one of Sail's threads. */
 export const DisputeOutcome = z.object({
-  /** The id of the thread's first comment (Autopilot's), as `pr_threads` shows it. */
+  /** The id of the thread's first comment (Sail's), as `pr_threads` shows it. */
   commentId: z.number().int(),
   /** accepted: the author is right, the thread is resolved; rejected: the point stands; unsure: the user decides. */
   outcome: z.enum(["accepted", "rejected", "unsure"]),
@@ -85,7 +86,7 @@ export const RepoPrReviewVerdict = PrReviewVerdict.extend({
       checklist: z.array(z.string()),
     })
     .optional(),
-  /** Its judgement of each author reply on one of Autopilot's threads (dispute mode, or replies seen in passing). */
+  /** Its judgement of each author reply on one of Sail's threads (dispute mode, or replies seen in passing). */
   disputes: z.array(DisputeOutcome).optional(),
   /** False only for a small delta re-approval that answers earlier points or brings in the base branch. */
   counted: z.boolean().optional(),
@@ -120,7 +121,7 @@ export const REPO_PR_REVIEW_OUTPUT_SCHEMA = {
     },
     disputes: {
       type: "array",
-      description: "Your judgement of each author reply on one of Autopilot's open threads. Empty when there are none.",
+      description: "Your judgement of each author reply on one of Sail's open threads. Empty when there are none.",
       items: {
         type: "object",
         properties: {
@@ -249,23 +250,24 @@ export function sensitiveFiles(paths: readonly string[], patterns: readonly stri
 // ── Markers ──────────────────────────────────────────────────────────────
 
 /**
- * The hidden marker at the end of everything Autopilot posts on another person's PR. It is the one the custom
- * "Autopilot PR review" automation wrote, so switching to this keeps a PR's history: rounds, approvals and hand-offs
- * are read back from the host, the same way for old and new posts.
- *   review:   `<!-- autopilot-review head=<sha> verdict=approve|changes counted=1|0 round=<n> -->`
- *   hand-off: `<!-- autopilot-review event=escalated head=<sha> reason=<reason> round=<n> counted=1 -->`
- *   inline:   `<!-- autopilot-review finding -->`
+ * The hidden marker at the end of everything Sail posts on another person's PR. A PR's history
+ * (rounds, approvals and hand-offs) is read back from the host, so the marker from before Sail had its name
+ * (`LEGACY_REVIEW_MARKER`, which the custom "Autopilot PR review" automation wrote too) is read the same way.
+ *   review:   `<!-- sail-review head=<sha> verdict=approve|changes counted=1|0 round=<n> -->`
+ *   hand-off: `<!-- sail-review event=escalated head=<sha> reason=<reason> round=<n> counted=1 -->`
+ *   inline:   `<!-- sail-review finding -->`
  * Older posts have no `round`, and older hand-offs no `counted` or (the first version's) no `reason`.
  */
-export const REVIEW_MARKER = "<!-- autopilot-review";
+export const REVIEW_MARKER = "<!-- sail-review";
 
 /** The marker's `key=value` pairs, or null for a body without it. A bare word (`finding`) is a key with value "". */
 export function parseReviewMarker(body: string | null | undefined): Record<string, string> | null {
   const text = body ?? "";
-  const i = text.indexOf(REVIEW_MARKER);
-  if (i < 0) return null;
+  const marker = [REVIEW_MARKER, LEGACY_REVIEW_MARKER].find((m) => text.includes(m));
+  if (marker === undefined) return null;
+  const i = text.indexOf(marker);
   const end = text.indexOf("-->", i);
-  const inner = text.slice(i + REVIEW_MARKER.length, end < 0 ? undefined : end);
+  const inner = text.slice(i + marker.length, end < 0 ? undefined : end);
   const attrs: Record<string, string> = {};
   for (const word of inner.split(/\s+/).filter(Boolean)) {
     const eq = word.indexOf("=");
@@ -281,9 +283,10 @@ export function reviewMarker(attrs: Record<string, string | number>): string {
   return `${REVIEW_MARKER} ${pairs.join(" ")} -->`;
 }
 
-/** The control comment the user posts on a PR: `/autopilot stop` or `/autopilot resume`, at the start, any case. */
+/** The control comment the user posts on a PR: `/sail stop` or `/sail resume`, at the start, any case.
+ * The command's old name counts, so a PR stopped with `/autopilot stop` stays stopped. */
 export function parseControlCommand(body: string): "stop" | "resume" | null {
-  const match = /^\s*\/autopilot\s+(resume|stop)\b/i.exec(body);
+  const match = /^\s*\/(?:sail|autopilot)\s+(resume|stop)\b/i.exec(body);
   return match ? (match[1]!.toLowerCase() as "stop" | "resume") : null;
 }
 

@@ -2,41 +2,42 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { OperationId, OperationNeed, RunModelRecord } from "./operations.ts";
 import { T3RuntimeMode } from "./t3Launch.ts";
-import { AUTOPILOT_FIX_PRS, FIX_GAVE_UP_KEY_PREFIX } from "./prReview.ts";
+import { SAIL_FIX_PRS, FIX_GAVE_UP_KEY_PREFIX } from "./prReview.ts";
+import { isLegacySailSessionName } from "./legacyNames.ts";
 import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
 
-// Autopilot: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
+// Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-sail-engine.md).
 
-/** The actor on activity entries the engine writes and on changes its actions make. */
-export const AUTOPILOT_ACTOR = "autopilot";
+/** The actor on Logbook entries the engine writes and on changes its actions make. */
+export const SAIL_ACTOR = "sail";
 
 /** The automation that starts flagged Planned tasks. Shared so hints can name it before it is registered. */
-export const AUTOPILOT_START_PLANNED = "start_planned";
+export const SAIL_START_PLANNED = "start_planned";
 
 /**
  * The retired automation that flagged In Progress tasks gone quiet; its runs stay in the history and their attention
  * clears on new activity, so the repo knows its key. It is now the `task_quiet` and `thread_waited` notifications.
  */
-export const AUTOPILOT_UNSTICK = "unstick";
+export const SAIL_UNSTICK = "unstick";
 
 /** The retired automation that told the user a task's last blocker finished; now the `task_unblocked` notification. */
-export const AUTOPILOT_UNBLOCK_DEPENDENTS = "unblock_dependents";
+export const SAIL_UNBLOCK_DEPENDENTS = "unblock_dependents";
 
 /** The scheduled agent that sees a project's work through: unsticks it, merges what's ready. The UI shows its handovers. */
-export const AUTOPILOT_ORCHESTRATE = "orchestrate";
+export const SAIL_ORCHESTRATE = "orchestrate";
 
 /**
  * Orchestrate's part that starts a new agent session on a task when its run asks (start_task_session): one run per
- * request, on Orchestrate's switch and settings (docs/features/autopilot.md#task-sessions).
+ * request, on Orchestrate's switch and settings (docs/features/sail.md#task-sessions).
  */
-export const AUTOPILOT_TASK_SESSIONS = "task_sessions";
+export const SAIL_TASK_SESSIONS = "task_sessions";
 
 /** The weekly agent that audits how agents did and suggests rewrites of the prompts and skills they run with. */
-export const AUTOPILOT_IMPROVE = "improve_automations";
+export const SAIL_IMPROVE = "improve_automations";
 
-/** How an Unstick note and run summary open for a task gone quiet; board_activity tells the two kinds apart by it. */
+/** How an Unstick note and run summary open for a task gone quiet; board_logbook tells the two kinds apart by it. */
 export const UNSTICK_STALE_PREFIX = "Stale: no activity for";
 /** How they open for a task whose thread waits on the user. */
 export const UNSTICK_WAITING_PREFIX = "Thread waiting for input for";
@@ -49,64 +50,64 @@ export const BOARD_RESTARTED_ERROR = "The board restarted";
  * is on, but every run is a dry run: it records what it would do and does none of it (a custom automation's check
  * script still runs for real, to find what it would act on).
  */
-export const AutopilotMode = z.enum(["inherit", "on", "preview", "off"]);
-export type AutopilotMode = z.infer<typeof AutopilotMode>;
+export const SailMode = z.enum(["inherit", "on", "preview", "off"]);
+export type SailMode = z.infer<typeof SailMode>;
 
 /** The modes that switch an automation on: what a scope remembers so its switch can restore it after Off. */
-export const AutopilotOnMode = z.enum(["on", "preview"]);
-export type AutopilotOnMode = z.infer<typeof AutopilotOnMode>;
+export const SailOnMode = z.enum(["on", "preview"]);
+export type SailOnMode = z.infer<typeof SailOnMode>;
 
-export const isOnMode = (mode: AutopilotMode): mode is AutopilotOnMode => mode === "on" || mode === "preview";
+export const isOnMode = (mode: SailMode): mode is SailOnMode => mode === "on" || mode === "preview";
 
 /** How far back an automation's Preview hint counts its "would …" runs. */
 export const PREVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Most specific last. An epic's setting applies to the tasks in it. */
-export const AutopilotScopeKind = z.enum(["board", "project", "epic"]);
-export type AutopilotScopeKind = z.infer<typeof AutopilotScopeKind>;
+export const SailScopeKind = z.enum(["board", "project", "epic"]);
+export type SailScopeKind = z.infer<typeof SailScopeKind>;
 
-export const AutopilotRunStatus = z.enum(["queued", "running", "succeeded", "failed", "skipped"]);
-export type AutopilotRunStatus = z.infer<typeof AutopilotRunStatus>;
+export const SailRunStatus = z.enum(["queued", "running", "succeeded", "failed", "skipped"]);
+export type SailRunStatus = z.infer<typeof SailRunStatus>;
 
 /** Statuses of a run that hasn't finished. */
-export const AUTOPILOT_ACTIVE_STATUSES: ReadonlyArray<AutopilotRunStatus> = ["queued", "running"];
+export const SAIL_ACTIVE_STATUSES: ReadonlyArray<SailRunStatus> = ["queued", "running"];
 
-const AutopilotConfig = z.record(z.string(), z.unknown());
-export type AutopilotConfig = z.infer<typeof AutopilotConfig>;
+const SailConfig = z.record(z.string(), z.unknown());
+export type SailConfig = z.infer<typeof SailConfig>;
 
 /** One automation's mode and config at one scope. `scopeId` is null for the board. */
-export const AutopilotSetting = z.object({
-  scopeKind: AutopilotScopeKind,
+export const SailSetting = z.object({
+  scopeKind: SailScopeKind,
   scopeId: z.string().nullable(),
   automation: z.string(),
-  mode: AutopilotMode,
+  mode: SailMode,
   /** Only the keys set at this scope; the others inherit. */
-  config: AutopilotConfig,
+  config: SailConfig,
   /** The last on-mode this scope was set to, kept through Off; null when it never was on. */
-  lastOnMode: AutopilotOnMode.nullable().default(null),
+  lastOnMode: SailOnMode.nullable().default(null),
   updatedAt: z.string(),
 });
-export type AutopilotSetting = z.infer<typeof AutopilotSetting>;
+export type SailSetting = z.infer<typeof SailSetting>;
 
-export const UpdateAutopilotSettingInput = z.object({
-  mode: AutopilotMode.optional(),
+export const UpdateSailSettingInput = z.object({
+  mode: SailMode.optional(),
   /** Replaces this scope's config; keys left out inherit. */
-  config: AutopilotConfig.optional(),
+  config: SailConfig.optional(),
 });
-export type UpdateAutopilotSettingInput = z.infer<typeof UpdateAutopilotSettingInput>;
+export type UpdateSailSettingInput = z.infer<typeof UpdateSailSettingInput>;
 
 /** Where an effective mode came from: a scope that set it, or the default (off). */
-export const AutopilotModeSource = z.enum(["board", "project", "epic", "default"]);
-export type AutopilotModeSource = z.infer<typeof AutopilotModeSource>;
+export const SailModeSource = z.enum(["board", "project", "epic", "default"]);
+export type SailModeSource = z.infer<typeof SailModeSource>;
 
-export interface ResolvedAutopilot {
+export interface ResolvedSail {
   /** On or in Preview: the automation's check runs. */
   enabled: boolean;
   /** Enabled in Preview: its runs are dry runs. */
   preview: boolean;
-  source: AutopilotModeSource;
+  source: SailModeSource;
   /** Config keys merged board first, most specific scope last. Not yet merged over the automation's defaults. */
-  config: AutopilotConfig;
+  config: SailConfig;
 }
 
 /**
@@ -116,13 +117,13 @@ export interface ResolvedAutopilot {
  * merge in the same order whatever the modes, so a project can tune an automation that is switched on for the whole
  * board.
  */
-export function resolveAutopilot(
-  chain: ReadonlyArray<Pick<AutopilotSetting, "scopeKind" | "mode" | "config"> | null | undefined>,
-): ResolvedAutopilot {
+export function resolveSail(
+  chain: ReadonlyArray<Pick<SailSetting, "scopeKind" | "mode" | "config"> | null | undefined>,
+): ResolvedSail {
   let enabled = false;
   let preview = false;
-  let source: AutopilotModeSource = "default";
-  const config: AutopilotConfig = {};
+  let source: SailModeSource = "default";
+  const config: SailConfig = {};
   for (const setting of chain) {
     if (!setting) continue;
     Object.assign(config, setting.config);
@@ -135,52 +136,50 @@ export function resolveAutopilot(
   return { enabled, preview, source, config };
 }
 
-const AUTOPILOT_LABELLED_PREFIX = "Autopilot · ";
-const AUTOPILOT_TASK_MARKER = " · Autopilot: ";
-const AUTOPILOT_UNLABELLED_NAME = "Autopilot session";
-const AUTOPILOT_TITLE_MAX = 60;
-// The shape `autopilotSessionName` gives a run on a task, with or without a label.
-const AUTOPILOT_TASK_NAME = /^#\d+ .* · Autopilot(: .+)?$/s;
+const SAIL_LABELLED_PREFIX = "Sail · ";
+const SAIL_TASK_MARKER = " · Sail: ";
+const SAIL_UNLABELLED_NAME = "Sail session";
+const SAIL_TITLE_MAX = 60;
+// The shape `sailSessionName` gives a run on a task, with or without a label.
+const SAIL_TASK_NAME = /^#\d+ .* · Sail(: .+)?$/s;
 
 /** A task title cut to about 60 characters, ending in "…" when it was cut, so the automation behind it survives. */
 const shortTaskTitle = (title: string): string => {
   // By code point, so the cut never leaves half of an emoji.
   const chars = Array.from(title.trim());
-  return chars.length <= AUTOPILOT_TITLE_MAX
+  return chars.length <= SAIL_TITLE_MAX
     ? chars.join("")
     : `${chars
-        .slice(0, AUTOPILOT_TITLE_MAX - 1)
+        .slice(0, SAIL_TITLE_MAX - 1)
         .join("")
         .trimEnd()}…`;
 };
 
 /**
- * What an Autopilot session is called. A run on a task: "#7 Add a cart · Autopilot: Fix PRs · PR #9", the task first
- * like a thread started by hand. A run without one: the run's label behind "Autopilot · ", or just "Autopilot session".
+ * What a Sail session is called. A run on a task: "#7 Add a cart · Sail: Fix PRs · PR #9", the task first
+ * like a thread started by hand. A run without one: the run's label behind "Sail · ", or just "Sail session".
  */
-export const autopilotSessionName = (
-  label: string | undefined,
-  task?: { number: number; title: string } | null,
-): string => {
+export const sailSessionName = (label: string | undefined, task?: { number: number; title: string } | null): string => {
   const what = label?.trim();
-  if (!task) return what ? `${AUTOPILOT_LABELLED_PREFIX}${what}` : AUTOPILOT_UNLABELLED_NAME;
+  if (!task) return what ? `${SAIL_LABELLED_PREFIX}${what}` : SAIL_UNLABELLED_NAME;
   const head = `${taskLabel(task)} ${shortTaskTitle(task.title)}`;
-  return what ? `${head}${AUTOPILOT_TASK_MARKER}${what}` : `${head} · Autopilot`;
+  return what ? `${head}${SAIL_TASK_MARKER}${what}` : `${head} · Sail`;
 };
 
-/** Whether a name is one `autopilotSessionName` made (now or before it put the task first): how the panel tells a session Autopilot is still running. */
-export const isAutopilotSessionName = (name: string | null | undefined): boolean =>
+/** Whether a name is one `sailSessionName` made (now or before it put the task first): how the panel tells a session Sail is still running. */
+export const isSailSessionName = (name: string | null | undefined): boolean =>
   !!name &&
-  (name === AUTOPILOT_UNLABELLED_NAME || name.startsWith(AUTOPILOT_LABELLED_PREFIX) || AUTOPILOT_TASK_NAME.test(name));
+  (name === SAIL_UNLABELLED_NAME ||
+    name.startsWith(SAIL_LABELLED_PREFIX) ||
+    SAIL_TASK_NAME.test(name) ||
+    isLegacySailSessionName(name));
 
 /** What a resolved switch reads as: Off, Preview or On. */
-export const resolvedModeLabel = (resolved: Pick<ResolvedAutopilot, "enabled" | "preview">): string =>
+export const resolvedModeLabel = (resolved: Pick<ResolvedSail, "enabled" | "preview">): string =>
   !resolved.enabled ? "Off" : resolved.preview ? "Preview" : "On";
 
 /** "Inherit (On from board)": how the UI labels an inherit switch. */
-export function describeInherited(
-  resolved: Pick<ResolvedAutopilot, "enabled" | "source"> & { preview?: boolean },
-): string {
+export function describeInherited(resolved: Pick<ResolvedSail, "enabled" | "source"> & { preview?: boolean }): string {
   const state = resolvedModeLabel({ enabled: resolved.enabled, preview: resolved.preview ?? false });
   return resolved.source === "default" ? `Inherit (${state} by default)` : `Inherit (${state} from ${resolved.source})`;
 }
@@ -191,8 +190,8 @@ export function describeInherited(
  * How far into an automation's detail a field sits: essential ones show with it, advanced ones under its closed
  * Advanced section. Unset is advanced, so a new field stays out of the way until someone decides it is essential.
  */
-export const AutopilotFieldTier = z.enum(["essential", "advanced"]);
-export type AutopilotFieldTier = z.infer<typeof AutopilotFieldTier>;
+export const SailFieldTier = z.enum(["essential", "advanced"]);
+export type SailFieldTier = z.infer<typeof SailFieldTier>;
 
 const FieldBase = {
   key: z.string(),
@@ -205,11 +204,11 @@ const FieldBase = {
   inRowOf: z.string().optional(),
   /** Set per project in Where it runs: the automation's settings draw no row for it. */
   inWhereTable: z.boolean().optional(),
-  tier: AutopilotFieldTier.optional(),
+  tier: SailFieldTier.optional(),
 };
 
 /** One config field of an automation, described so the UI can render its form without knowing the automation. */
-export const AutopilotField = z.discriminatedUnion("kind", [
+export const SailField = z.discriminatedUnion("kind", [
   z.object({ ...FieldBase, kind: z.literal("boolean") }),
   z.object({
     ...FieldBase,
@@ -271,13 +270,13 @@ export const AutopilotField = z.discriminatedUnion("kind", [
     max: z.number().int().positive(),
   }),
 ]);
-export type AutopilotField = z.infer<typeof AutopilotField>;
+export type SailField = z.infer<typeof SailField>;
 
 /** A field's tier; unset is advanced. */
-export const fieldTier = (field: Pick<AutopilotField, "tier">): AutopilotFieldTier => field.tier ?? "advanced";
+export const fieldTier = (field: Pick<SailField, "tier">): SailFieldTier => field.tier ?? "advanced";
 
 /** An automation's fields split by tier, each in the order the automation lists them. */
-export function splitFieldsByTier<F extends Pick<AutopilotField, "tier">>(
+export function splitFieldsByTier<F extends Pick<SailField, "tier">>(
   fields: readonly F[],
 ): { essential: F[]; advanced: F[] } {
   return {
@@ -287,7 +286,7 @@ export function splitFieldsByTier<F extends Pick<AutopilotField, "tier">>(
 }
 
 /**
- * Where an automation is listed in Settings → Autopilot: shipping work, pull requests, upkeep of the board, or the
+ * Where an automation is listed in Settings → Sail: shipping work, pull requests, upkeep of the board, or the
  * user's own (custom automations, and anything that doesn't say).
  */
 export const AutomationGroup = z.enum(["ship", "prs", "upkeep", "yours"]);
@@ -301,7 +300,7 @@ export const AUTOMATION_GROUPS: ReadonlyArray<{ value: AutomationGroup; label: s
   { value: "yours", label: "Yours" },
 ];
 
-export const AutopilotAutomation = z.object({
+export const SailAutomation = z.object({
   key: z.string(),
   title: z.string(),
   description: z.string(),
@@ -319,30 +318,30 @@ export const AutopilotAutomation = z.object({
   blocked: z.string().nullable().default(null),
   /** Which projects it is on in won't run it for lack of a variable ("Needs `jira_key` in: billing"), or null. */
   needs: z.string().nullable().default(null),
-  fields: z.array(AutopilotField),
+  fields: z.array(SailField),
   /** Every field's value when no scope sets it. */
-  defaults: AutopilotConfig,
+  defaults: SailConfig,
 });
-export type AutopilotAutomation = z.infer<typeof AutopilotAutomation>;
+export type SailAutomation = z.infer<typeof SailAutomation>;
 
 /** An automation as seen from one scope: its own setting there and what it resolves to. */
-export const AutopilotScopeEntry = z.object({
+export const SailScopeEntry = z.object({
   automation: z.string(),
   /** The mode set at this scope (inherit when nothing is). */
-  mode: AutopilotMode,
+  mode: SailMode,
   /** The config set at this scope only. */
-  config: AutopilotConfig,
+  config: SailConfig,
   /** The last on-mode set at this scope, kept through Off, so a switch can restore it; null when never on here. */
-  lastOnMode: AutopilotOnMode.nullable(),
+  lastOnMode: SailOnMode.nullable(),
   /** On or in Preview, from this scope or one above. */
   enabled: z.boolean(),
   /** Enabled in Preview: its runs here are dry runs. */
   preview: z.boolean(),
-  source: AutopilotModeSource,
+  source: SailModeSource,
   /** The config the engine would use: defaults, then every scope's keys. */
-  effectiveConfig: AutopilotConfig,
+  effectiveConfig: SailConfig,
 });
-export type AutopilotScopeEntry = z.infer<typeof AutopilotScopeEntry>;
+export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 
 // ── Engine ───────────────────────────────────────────────────────────────
 
@@ -369,10 +368,10 @@ export const ranWhere = (runner: string | null | undefined): string =>
   runner === "headless" ? "headless" : runner === "terminal" ? "in a terminal" : "in T3 Code";
 
 /**
- * What every agent automation runs with unless it overrides it (docs/features/autopilot.md#agent-defaults). The model
+ * What every agent automation runs with unless it overrides it (docs/features/sail.md#agent-defaults). The model
  * isn't here: it comes from Settings → Agents → Operations, per kind of run.
  */
-export const AutopilotAgentDefaults = z.object({
+export const SailAgentDefaults = z.object({
   runner: RunnerChoice,
   /** Headless: `--max-budget-usd`, for Claude Code only (Codex, Copilot CLI and Antigravity have no cap). */
   budgetUsd: z.number().positive().max(100),
@@ -385,14 +384,12 @@ export const AutopilotAgentDefaults = z.object({
   /** T3: the most access a thread gets; "default" is T3's own default, which is also the ceiling. */
   t3Access: z.union([z.literal("default"), T3RuntimeMode]),
 });
-export type AutopilotAgentDefaults = z.infer<typeof AutopilotAgentDefaults>;
+export type SailAgentDefaults = z.infer<typeof SailAgentDefaults>;
 
 /** The agent defaults' keys: an automation's config field of the same key overrides the board's value. */
-export const AGENT_DEFAULT_KEYS = Object.keys(AutopilotAgentDefaults.shape) as ReadonlyArray<
-  keyof AutopilotAgentDefaults
->;
+export const AGENT_DEFAULT_KEYS = Object.keys(SailAgentDefaults.shape) as ReadonlyArray<keyof SailAgentDefaults>;
 
-export const DEFAULT_AGENT_DEFAULTS: AutopilotAgentDefaults = {
+export const DEFAULT_AGENT_DEFAULTS: SailAgentDefaults = {
   runner: "auto",
   budgetUsd: 5,
   timeoutMinutes: 60,
@@ -400,7 +397,7 @@ export const DEFAULT_AGENT_DEFAULTS: AutopilotAgentDefaults = {
 };
 
 /** Engine-wide limits. Caps and quiet hours apply only to automations that start an agent. */
-export const AutopilotEngineSettings = z.object({
+export const SailEngineSettings = z.object({
   /** Agent runs at once. */
   maxConcurrent: z.number().int().min(1).max(10),
   /** Agent runs started per day (local time); null is no cap. */
@@ -415,13 +412,13 @@ export const AutopilotEngineSettings = z.object({
   worktreeRetentionDays: z.number().int().min(1).max(365),
   /**
    * What agent automations run with when no scope of theirs sets it. Review rounds, comment rounds and the fix
-   * threshold were engine settings before 044_autopilot_agent_defaults moved them into Review PRs and Fix PRs.
+   * threshold were engine settings before 044_sail_agent_defaults moved them into Review PRs and Fix PRs.
    */
-  agentDefaults: AutopilotAgentDefaults,
+  agentDefaults: SailAgentDefaults,
 });
-export type AutopilotEngineSettings = z.infer<typeof AutopilotEngineSettings>;
+export type SailEngineSettings = z.infer<typeof SailEngineSettings>;
 
-export const DEFAULT_AUTOPILOT_ENGINE: AutopilotEngineSettings = {
+export const DEFAULT_SAIL_ENGINE: SailEngineSettings = {
   maxConcurrent: 1,
   dailyRunCap: null,
   dailySpendCapUsd: null,
@@ -431,14 +428,14 @@ export const DEFAULT_AUTOPILOT_ENGINE: AutopilotEngineSettings = {
   agentDefaults: DEFAULT_AGENT_DEFAULTS,
 };
 
-export const UpdateAutopilotEngineInput = AutopilotEngineSettings.extend({
-  quietHours: AutopilotEngineSettings.shape.quietHours.partial(),
-  agentDefaults: AutopilotAgentDefaults.partial(),
+export const UpdateSailEngineInput = SailEngineSettings.extend({
+  quietHours: SailEngineSettings.shape.quietHours.partial(),
+  agentDefaults: SailAgentDefaults.partial(),
 }).partial();
-export type UpdateAutopilotEngineInput = z.infer<typeof UpdateAutopilotEngineInput>;
+export type UpdateSailEngineInput = z.infer<typeof UpdateSailEngineInput>;
 
 /** Whether `minutes` past local midnight falls in the window. Equal ends are no window. */
-export function inQuietHours(quiet: AutopilotEngineSettings["quietHours"], minutes: number): boolean {
+export function inQuietHours(quiet: SailEngineSettings["quietHours"], minutes: number): boolean {
   if (!quiet.enabled || quiet.start === quiet.end) return false;
   const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const start = toMinutes(quiet.start);
@@ -453,10 +450,10 @@ export function inQuietHours(quiet: AutopilotEngineSettings["quietHours"], minut
  * - `rate_limited`: the git host's API limit ran out. The run's `output.retryAt` says when it resets; the engine then
  *   does the work again (RateLimitDeferralOutput).
  */
-export const AutopilotRunDeferral = z.enum(["head_moved", "rate_limited"]);
-export type AutopilotRunDeferral = z.infer<typeof AutopilotRunDeferral>;
+export const SailRunDeferral = z.enum(["head_moved", "rate_limited"]);
+export type SailRunDeferral = z.infer<typeof SailRunDeferral>;
 
-export const DEFERRAL_TEXT: Record<AutopilotRunDeferral, string> = {
+export const DEFERRAL_TEXT: Record<SailRunDeferral, string> = {
   head_moved: "head moved",
   rate_limited: "API rate limit",
 };
@@ -465,7 +462,7 @@ export const DEFERRAL_TEXT: Record<AutopilotRunDeferral, string> = {
 export const RateLimitDeferralOutput = z.object({ rateLimitedHost: z.string(), retryAt: z.string() }).loose();
 export type RateLimitDeferralOutput = z.infer<typeof RateLimitDeferralOutput>;
 
-/** Where a run ran: the board's machine it was replayed from (remote-machines.md#autopilot-on-the-machine). */
+/** Where a run ran: the board's machine it was replayed from (fleet.md#sail-on-the-machine). */
 export const RunMachine = z.object({ id: z.string(), name: z.string() });
 export type RunMachine = z.infer<typeof RunMachine>;
 
@@ -475,13 +472,13 @@ export type RunMachine = z.infer<typeof RunMachine>;
  */
 export const BOARD_HISTORY: RunMachine = { id: "board", name: "the board" };
 
-export const AutopilotRun = z.object({
+export const SailRun = z.object({
   id: z.string(),
   automation: z.string(),
   taskId: z.string().nullable(),
   projectId: z.string().nullable(),
   dedupeKey: z.string(),
-  status: AutopilotRunStatus,
+  status: SailRunStatus,
   /** What the action did, or would do in dry-run. */
   summary: z.string(),
   dryRun: z.boolean(),
@@ -496,8 +493,8 @@ export const AutopilotRun = z.object({
   /** A shell action's exit code; null when it didn't exit (a timeout) or isn't a shell action. */
   exitCode: z.number().int().nullable(),
   error: z.string().nullable(),
-  /** Set on a skipped run that stopped for a reason that defers its work (AutopilotRunDeferral); null otherwise. */
-  deferred: AutopilotRunDeferral.nullable(),
+  /** Set on a skipped run that stopped for a reason that defers its work (SailRunDeferral); null otherwise. */
+  deferred: SailRunDeferral.nullable(),
   needsAttention: z.boolean(),
   /** When the user dismissed the flag; the run stays flagged but no longer counts as attention. Null when not. */
   dismissedAt: z.string().nullable(),
@@ -509,7 +506,7 @@ export const AutopilotRun = z.object({
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   updatedAt: z.string(),
-  /** The connected machine whose Autopilot made the run; absent or null for a run made here. */
+  /** The connected machine whose Sail made the run; absent or null for a run made here. */
   machine: RunMachine.nullable().optional(),
   /**
    * The folder the run worked from on the machine it ran on: its project's checkout there when it started. Absent or
@@ -517,10 +514,10 @@ export const AutopilotRun = z.object({
    */
   checkoutPath: z.string().nullable().optional(),
 });
-export type AutopilotRun = z.infer<typeof AutopilotRun>;
+export type SailRun = z.infer<typeof SailRun>;
 
 /** A run that hasn't finished, for spinners on lanes, epic bands and cards. */
-export const AutopilotActiveRun = AutopilotRun.pick({
+export const SailActiveRun = SailRun.pick({
   id: true,
   automation: true,
   taskId: true,
@@ -531,17 +528,17 @@ export const AutopilotActiveRun = AutopilotRun.pick({
   /** The epic the run's task is in, so an epic's button can spin; not stored, read from the task. */
   epicId: z.string().nullable(),
 });
-export type AutopilotActiveRun = z.infer<typeof AutopilotActiveRun>;
+export type SailActiveRun = z.infer<typeof SailActiveRun>;
 
-/** What the board shows of Autopilot at a glance; sent in the snapshot and with every autopilot.changed. */
-export const AutopilotStatus = z.object({
+/** What the board shows of Sail at a glance; sent in the snapshot and with every sail.changed. */
+export const SailStatus = z.object({
   paused: z.boolean(),
-  active: z.array(AutopilotActiveRun),
+  active: z.array(SailActiveRun),
 });
-export type AutopilotStatus = z.infer<typeof AutopilotStatus>;
+export type SailStatus = z.infer<typeof SailStatus>;
 
-/** An automation paused in one project after failing there `AUTOPILOT_AUTO_PAUSE_FAILURES` times in a row. */
-export const AutopilotAutoPause = z.object({
+/** An automation paused in one project after failing there `SAIL_AUTO_PAUSE_FAILURES` times in a row. */
+export const SailAutoPause = z.object({
   automation: z.string(),
   projectId: z.string(),
   projectTitle: z.string(),
@@ -549,48 +546,48 @@ export const AutopilotAutoPause = z.object({
   reason: z.string(),
   pausedAt: z.string(),
 });
-export type AutopilotAutoPause = z.infer<typeof AutopilotAutoPause>;
+export type SailAutoPause = z.infer<typeof SailAutoPause>;
 
 /** What a hint's one click does. */
-export const AutopilotHintAction = z.discriminatedUnion("kind", [
+export const SailHintAction = z.discriminatedUnion("kind", [
   /** Sets one config key of the automation at the board scope, keeping the rest of the board's own config. */
   z.object({ kind: z.literal("board_config"), label: z.string(), key: z.string(), value: z.unknown() }),
-  /** Flags these tasks for Autopilot. */
+  /** Flags these tasks for Sail. */
   z.object({ kind: z.literal("flag_tasks"), label: z.string(), taskIds: z.array(z.string()).min(1) }),
   /** Hands an agent the failures to look into: copies this prompt. */
   z.object({ kind: z.literal("ask_agent"), label: z.string(), prompt: z.string() }),
   /** Opens Limits & safety. */
   z.object({ kind: z.literal("open_limits"), label: z.string() }),
 ]);
-export type AutopilotHintAction = z.infer<typeof AutopilotHintAction>;
+export type SailHintAction = z.infer<typeof SailHintAction>;
 
 /**
  * A rule-based suggestion for tuning an automation (no model reads anything), with one click to apply it. `id` names
  * the situation, so a dismissed hint comes back only when the situation changes (a new give-up, other tasks, a new
  * failure, another week or day). Applying one dismisses it too.
  */
-export const AutopilotHint = z.object({
+export const SailHint = z.object({
   id: z.string(),
-  /** The automation it is about; null for Autopilot as a whole (a daily cap). */
+  /** The automation it is about; null for Sail as a whole (a daily cap). */
   automation: z.string().nullable(),
   tone: z.enum(["info", "warning", "danger"]),
   text: z.string(),
-  action: AutopilotHintAction,
+  action: SailHintAction,
   /** What the toast says once applied. */
   done: z.string().optional(),
 });
-export type AutopilotHint = z.infer<typeof AutopilotHint>;
+export type SailHint = z.infer<typeof SailHint>;
 
 /**
- * Something in Autopilot only the user can sort out, for the Needs you list: a failed run still flagged on its task
+ * Something in Sail only the user can sort out, for the Needs you list: a failed run still flagged on its task
  * (a task-less failure isn't flagged; its automation's row shows it),
  * a draft an agent wrote for them to review, or an automation that can't run as set up (a tool slot or variable
  * missing).
  */
-export const AutopilotNeed = z.discriminatedUnion("kind", [
+export const SailNeed = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("failed_run"),
-    run: AutopilotRun,
+    run: SailRun,
     /** The automation's title, or its key when it is gone. */
     title: z.string(),
     /** "#12 Rewrite the cart drawer". Only a run on a task is flagged, so there always is one. */
@@ -628,42 +625,42 @@ export const AutopilotNeed = z.discriminatedUnion("kind", [
     since: z.string(),
   }),
 ]);
-export type AutopilotNeed = z.infer<typeof AutopilotNeed>;
+export type SailNeed = z.infer<typeof SailNeed>;
 
-/** `GET /api/autopilot`: engine settings, pause and the catalogue, and what the page's status strip reads. */
+/** `GET /api/sail`: engine settings, pause and the catalogue, and what the page's status strip reads. */
 /**
  * A built-in automation that is part of another one (Task sessions, of Orchestrate): no switch or settings of its own,
  * so it isn't in the automations list; its runs are listed under its parent's in the run history.
  */
-export const AutopilotAutomationPart = z.object({
+export const SailAutomationPart = z.object({
   key: z.string(),
   title: z.string(),
   description: z.string(),
   /** The key of the automation whose switch and settings it goes by. */
   partOf: z.string(),
 });
-export type AutopilotAutomationPart = z.infer<typeof AutopilotAutomationPart>;
+export type SailAutomationPart = z.infer<typeof SailAutomationPart>;
 
-export const AutopilotOverview = z.object({
+export const SailOverview = z.object({
   paused: z.boolean(),
-  engine: AutopilotEngineSettings,
-  automations: z.array(AutopilotAutomation),
+  engine: SailEngineSettings,
+  automations: z.array(SailAutomation),
   /** Automations that are part of one in `automations` and so aren't listed there. */
-  parts: z.array(AutopilotAutomationPart).default([]),
+  parts: z.array(SailAutomationPart).default([]),
   /** Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. */
   today: z.object({ agentRuns: z.number().int(), spendUsd: z.number() }),
   /** Failed runs (newest first), PRs waiting for the user's approval (oldest first), drafts, then setup gaps. */
-  needsYou: z.array(AutopilotNeed),
+  needsYou: z.array(SailNeed),
   /** Automations that paused themselves in a project after failing there in a row, newest first. */
-  autoPaused: z.array(AutopilotAutoPause),
+  autoPaused: z.array(SailAutoPause),
   /** Tuning hints not dismissed, for Needs you and each automation's detail. */
-  hints: z.array(AutopilotHint),
+  hints: z.array(SailHint),
   /** Each automation's latest real run that has finished, for its row in the list; none for one that never ran. */
-  lastRuns: z.array(z.object({ automation: z.string(), status: AutopilotRunStatus, at: z.string() })),
+  lastRuns: z.array(z.object({ automation: z.string(), status: SailRunStatus, at: z.string() })),
   /** Each automation's dry runs ("would …") over the last 7 days, for its Preview hint; none for one with none. */
   previewRuns: z.array(z.object({ automation: z.string(), count: z.number().int() })),
 });
-export type AutopilotOverview = z.infer<typeof AutopilotOverview>;
+export type SailOverview = z.infer<typeof SailOverview>;
 
 /**
  * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause all,
@@ -692,7 +689,7 @@ const agentAtWork = (links: TaskSummary["links"]): boolean =>
  * Review task it may merge, or a Review task whose PR is green but stuck on review threads nobody answered
  * (`isStalledPr`), flagged for auto-merge or not. One waiting on the user isn't, nor a Review task with nothing wrong
  * that only the user merges, or a project whose work all waits on them would start a paid run every slot; a stuck PR
- * stops counting once every thread ends with the user's (or Autopilot's) reply, and doesn't count while a thread or
+ * stops counting once every thread ends with the user's (or Sail's) reply, and doesn't count while a thread or
  * session on the task is at work (Fix PRs answering it, say), when Orchestrate would only leave it alone. Planned tasks are Start planned's to
  * start, so they count only once flagged. Manual tasks are the user's, so they never count. A project with none of
  * these is idle: its slots don't run.
@@ -737,7 +734,7 @@ export type OrchestrateFingerprintTask = Pick<
   /** The task's last activity that isn't Orchestrate's own (see `orchestrateQuietSince`). */
   quietSince: string;
   /**
-   * The newest Autopilot run whose flag stands on the task. A run that fails again flags the task with the same kind
+   * The newest Sail run whose flag stands on the task. A run that fails again flags the task with the same kind
    * and often the same message, and is still something new.
    */
   flaggedRunId?: string | null;
@@ -745,7 +742,7 @@ export type OrchestrateFingerprintTask = Pick<
 
 /**
  * When the task last showed signs of life: the latest of its last board activity by anyone but Orchestrate and
- * Autopilot, its threads' last activity, a session's end, and its PRs' head commits (a push by Fix PRs writes nothing
+ * Sail, its threads' last activity, a session's end, and its PRs' head commits (a push by Fix PRs writes nothing
  * to the board). A session or thread at work now is activity now (a reviewer can run for 40+ minutes and write nothing
  * to the board).
  */
@@ -830,7 +827,7 @@ export function orchestrateSeenStuck(last: readonly string[] | null, entry: stri
   return seen !== undefined && seen.bucket >= ORCHESTRATE_ESCALATE_BUCKET - 1;
 }
 
-/** `GET /api/autopilot/orchestrate/:projectId`: Orchestrate in one project, for its section of the lane popover. */
+/** `GET /api/sail/orchestrate/:projectId`: Orchestrate in one project, for its section of the lane popover. */
 export const OrchestrateState = z.object({
   enabled: z.boolean(),
   everyMinutes: z.number().int(),
@@ -843,16 +840,16 @@ export const OrchestrateState = z.object({
   /** When Run now was asked for, until its run is recorded; null when there is no request. */
   requestedAt: z.string().nullable(),
   /** The project's latest real Orchestrate run, finished or not. */
-  lastRun: AutopilotRun.nullable(),
+  lastRun: SailRun.nullable(),
 });
 export type OrchestrateState = z.infer<typeof OrchestrateState>;
 
 export { RETRIED_PREFIX, isRetried, unretiredKey };
 
 /**
- * A board's Start planned run that handed its task to a machine running Autopilot itself takes this key
+ * A board's Start planned run that handed its task to a machine running Sail itself takes this key
  * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
- * itself and nothing retires either (remote-machines.md#handing-over-at-start). It started no agent, and has no Retry:
+ * itself and nothing retires either (fleet.md#handing-over-at-start). It started no agent, and has no Retry:
  * the machine starts the task.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";
@@ -865,12 +862,12 @@ export const HANDOVER_KEY_PREFIX = "handover:";
  * (rowid) tells them apart. A run not in the list is compared by time.
  */
 export function isSupersededRun(
-  run: Pick<AutopilotRun, "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dedupeKey">,
-  others: readonly Pick<AutopilotRun, "id" | "automation" | "taskId" | "projectId" | "dryRun" | "createdAt">[],
+  run: Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dedupeKey">,
+  others: readonly Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "dryRun" | "createdAt">[],
 ): boolean {
   // Fix PRs' notice that it gave up stands until retried, which grants its budget a fresh start: Fix PRs' other runs
   // on the task (another budget's attempt, a read of its threads) don't answer it.
-  if (run.automation === AUTOPILOT_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX)) return false;
+  if (run.automation === SAIL_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX)) return false;
   const at = others.findIndex((o) => o.id === run.id);
   const later = at >= 0 ? others.slice(0, at) : others.filter((o) => o.createdAt > run.createdAt);
   return later.some(
@@ -886,22 +883,19 @@ export function isSupersededRun(
  * to a machine), hasn't been retried already and, given the runs around it, hasn't been superseded by a later run of its automation.
  */
 export const canRetryRun = (
-  run: Pick<
-    AutopilotRun,
-    "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dryRun" | "status" | "dedupeKey"
-  >,
+  run: Pick<SailRun, "id" | "automation" | "taskId" | "projectId" | "createdAt" | "dryRun" | "status" | "dedupeKey">,
   others: Parameters<typeof isSupersededRun>[1] = [],
 ): boolean =>
   !run.dryRun &&
   (run.status === "failed" || run.status === "skipped") &&
   // A skipped task session did nothing: Orchestrate asks for a new one instead (taskSessions.ts' retryRefusal).
-  !(run.automation === AUTOPILOT_TASK_SESSIONS && run.status === "skipped") &&
+  !(run.automation === SAIL_TASK_SESSIONS && run.status === "skipped") &&
   !isRetried(run.dedupeKey) &&
   !run.dedupeKey.startsWith(HANDOVER_KEY_PREFIX) &&
   !isSupersededRun(run, others);
 
-/** The activity line for an `autopilot_run` event (after the actor), shared by the panel and MCP results. */
-export function autopilotRunEventText(payload: Record<string, unknown>): string {
+/** The Logbook line for a `sail_run` entry (after the actor), shared by the panel and MCP results. */
+export function sailRunEventText(payload: Record<string, unknown>): string {
   const text = (key: string) => (typeof payload[key] === "string" ? payload[key] : null);
   const title = text("title") ?? text("automation") ?? "an automation";
   const summary = text("summary") ?? "";
@@ -922,7 +916,7 @@ export function autopilotRunEventText(payload: Record<string, unknown>): string 
       return `asked ${title} to try again: ${summary}`;
     case "dismissed":
       return `dismissed the ${title} flag: ${summary}`;
-    // A run failed as its machine couldn't be reached, read again once it could (remote-machines.md).
+    // A run failed as its machine couldn't be reached, read again once it could (fleet.md).
     case "corrected": {
       const machine = text("machine") ?? "its machine";
       return text("outcome") === "failed"

@@ -11,7 +11,7 @@ import {
   UpdateMachineRequest,
   compareReleaseVersions,
   suggestMachinePrefix,
-} from "./machines.ts";
+} from "./fleet.ts";
 import { runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
 
 describe("machine prefixes", () => {
@@ -204,7 +204,7 @@ describe("machineT3Unavailable", () => {
 
   it("says why it can't, and where to fix it", () => {
     expect(machineT3Unavailable("engine", t3("not-connected"))).toBe(
-      "engine's T3 Code isn't connected: connect it under Settings › Machines › engine",
+      "engine's T3 Code isn't connected: connect it under Settings › Fleet › engine",
     );
     expect(machineT3Unavailable("engine", t3("not-running"))).toBe("T3 Code isn't running on engine");
     expect(machineT3Unavailable("engine", t3("read-only"))).toContain("read-only");

@@ -5,7 +5,7 @@ import { type OperationId, type OperationNeed, runNeeds, type RunShape } from ".
 // untrusted text, an output schema, run tools, tools of its own). The call sites name their entry, the runner checks a
 // request against it, and requestShapes.test.ts proves each offered provider alone runs every one, or the pair is on
 // NOT_YET with the task that removes it (AGENTS.md, "No provider gaps"; ADR 0022).
-// See docs/features/autopilot.md#the-proof-that-each-provider-runs-everything.
+// See docs/features/sail.md#the-proof-that-each-provider-runs-everything.
 
 /** A rule standing for whatever tools a user gives a run of their own (a custom automation's, a ticket system's). */
 export const USER_TOOL = "mcp__user__tool";
@@ -24,31 +24,31 @@ export const REQUEST_SHAPES = {
     where: "Start planned tasks and task sessions, run headless",
     shape: { access: "edit" },
   },
-  prFix: { operation: "prFix", where: "Fix PRs (autopilot/automations/fixPrs.ts)", shape: { access: "edit" } },
+  prFix: { operation: "prFix", where: "Fix PRs (sail/automations/fixPrs.ts)", shape: { access: "edit" } },
   prReview: {
     operation: "prReview",
-    where: "Review PRs (autopilot/automations/reviewPrs.ts)",
+    where: "Review PRs (sail/automations/reviewPrs.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   repoPrReview: {
     operation: "prReview",
-    where: "Review a repository's PRs (autopilot/automations/repoPrs.ts)",
+    where: "Review a repository's PRs (sail/automations/repoPrs.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   orchestrate: {
     operation: "orchestrate",
-    where: "Orchestrate (autopilot/automations/orchestrate.ts)",
+    where: "Orchestrate (sail/automations/orchestrate.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
   improve: {
     operation: "improve",
-    where: "Improve automations (autopilot/automations/improveAutomations.ts)",
+    where: "Improve automations (sail/automations/improveAutomations.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
-  digest: { operation: "digest", where: "The digest (autopilot/digest.ts)", shape: { access: "none" } },
+  digest: { operation: "digest", where: "The digest (sail/digest.ts)", shape: { access: "none" } },
   customTask: {
     operation: "customTask",
-    where: "A custom automation's agent on a task (autopilot/custom.ts)",
+    where: "A custom automation's agent on a task (sail/custom.ts)",
     shape: { access: "edit" },
   },
   customTaskTools: {

@@ -5,21 +5,26 @@ import { MachineCheckout } from "./machineProjects.ts";
 import { ServerRole } from "./schemas.ts";
 
 // The machine API: what a board (bridge) and a runner on another machine say to each other
-// (docs/features/remote-machines.md, ADR 0015). Everything is under `/machine/`.
+// (docs/features/fleet.md, ADR 0015). Everything is under `/fleet/`, except the three requests two versions that can't
+// talk still have to make (`/machine/descriptor`, `/machine/pair` and `/machine/update`).
 
 /**
  * The version of the machine API a server speaks. A board and a runner exchange anything beyond the descriptor and
  * pairing only when theirs are compatible; app versions don't matter. Raise it when a change would make an older
- * peer misread a newer one.
+ * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024).
  */
-export const MACHINE_PROTOCOL_VERSION = 1;
+export const MACHINE_PROTOCOL_VERSION = 2;
 
 /** Whether two servers may talk. Equality today; the one place to loosen it when a version stays readable. */
 export const machineProtocolCompatible = (ours: number, theirs: number): boolean => ours === theirs;
 
-export const MACHINE_DESCRIPTOR_PATH = "/machine/descriptor";
-export const MACHINE_PAIR_PATH = "/machine/pair";
-export const MACHINE_SESSION_PATH = "/machine/session";
+/**
+ * These two paths never move: a board reads the descriptor to learn the protocol, so each version has to find it where
+ * every other one looks. `FLEET_UPDATE_PATH` is kept for the same reason.
+ */
+export const FLEET_DESCRIPTOR_PATH = "/machine/descriptor";
+export const FLEET_PAIR_PATH = "/machine/pair";
+export const FLEET_SESSION_PATH = "/fleet/session";
 
 /** What a runner can do, so a board never has to guess from its version. */
 export const MachineCapability = z.enum([
@@ -30,54 +35,54 @@ export const MachineCapability = z.enum([
   "runs",
   "t3",
   "sessions",
-  "autopilot",
-  /** `POST /machine/t3/connect`: the board connects the machine's own T3 Code, and `/machine/status` reports it. */
+  "sail",
+  /** `POST /fleet/t3/connect`: the board connects the machine's own T3 Code, and `/fleet/status` reports it. */
   "t3Connect",
-  /** `POST /machine/sessions` takes a `launch` token, and the `link` tool finds a terminal by it. */
+  /** `POST /fleet/sessions` takes a `launch` token, and the `link` tool finds a terminal by it. */
   "launchTokens",
   /**
    * The `taskSessions.request` held edit: a session Orchestrate asked for on a task the machine holds, which the
    * machine's own Task sessions starts.
    */
   "taskSessions",
-  /** `POST /machine/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
+  /** `POST /fleet/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
   "tasklessJobs",
   /**
-   * Each project has a folder the user chose there (ADR 0019): `/machine/projects`, the `project.clone` operation,
+   * Each project has a folder the user chose there (ADR 0019): `/fleet/projects`, the `project.clone` operation,
    * `checkouts` in its status, and a hand-over refused for a project not set up. A board's own runner keeps cloning
    * by itself and doesn't say it.
    */
   "checkouts",
   /**
-   * `DELETE /machine/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
+   * `DELETE /fleet/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
    * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
    */
   "releaseIfIdle",
-  /** `GET`/`POST /machine/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
+  /** `GET`/`POST /fleet/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
   "t3Projects",
   /**
-   * The `fix-command` and `fix-with-agent` operations (docs/features/remote-machines.md#fixing-from-the-board), and
+   * The `fix-command` and `fix-with-agent` operations (docs/features/fleet.md#fixing-from-the-board), and
    * `sudo` in its status.
    */
   "prerequisiteFixes",
   /**
-   * `POST /machine/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
+   * `POST /fleet/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
   "launchHandOver",
   /**
-   * `GET /machine/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
+   * `GET /fleet/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
    * changes), which the board checks before it moves the task to another machine (#234).
    */
   "codeState",
   /**
-   * An Autopilot run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
+   * A Sail run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
    * and has the project, else runs headless and says why; the board sends a job's runner as the automation has it.
    */
   "t3Runs",
   /**
-   * `GET /machine/attachments/:id`: an image attached there to a task it holds, or gave back within the day, which
-   * the board copies back (docs/features/remote-machines.md#images).
+   * `GET /fleet/attachments/:id`: an image attached there to a task it holds, or gave back within the day, which
+   * the board copies back (docs/features/fleet.md#images).
    */
   "attachmentsBack",
 ]);
@@ -131,7 +136,7 @@ export const PairMachineResult = z.object({
 });
 export type PairMachineResult = z.infer<typeof PairMachineResult>;
 
-/** `GET /machine/session`: what the token that asked is good for. */
+/** `GET /fleet/session`: what the token that asked is good for. */
 export const MachineSession = z.object({
   tokenId: z.string(),
   board: PairedBoard,
@@ -140,10 +145,11 @@ export const MachineSession = z.object({
 });
 export type MachineSession = z.infer<typeof MachineSession>;
 
-// --- What a paired board asks a runner (docs/features/remote-machines.md#status-and-logins) ---
+// --- What a paired board asks a runner (docs/features/fleet.md#status-and-logins) ---
 
-export const MACHINE_STATUS_PATH = "/machine/status";
-export const MACHINE_UPDATE_PATH = "/machine/update";
+export const FLEET_STATUS_PATH = "/fleet/status";
+/** Never moves: a board sends it to a runner of another protocol version, to end the mismatch. */
+export const FLEET_UPDATE_PATH = "/machine/update";
 
 /** The logins a runner needs to run agents and push their work. */
 export const MachineLoginName = z.enum(["claude", "codex", "gh", "git"]);
@@ -195,7 +201,7 @@ export type MachineT3Status = z.infer<typeof MachineT3Status>;
  * known (not reached since the board started, or a runner from before it reported its T3 Code): the launch then says.
  */
 export function machineT3Unavailable(machineName: string, t3: MachineT3Status | null | undefined): string | null {
-  const settings = `Settings › Machines › ${machineName}`;
+  const settings = `Settings › Fleet › ${machineName}`;
   switch (t3?.state) {
     case "connected":
       return null;
@@ -239,7 +245,7 @@ export const MachinePush = z.object({
 });
 export type MachinePush = z.infer<typeof MachinePush>;
 
-// --- What a machine is ready for (docs/features/remote-machines.md#ready-for) ---
+// --- What a machine is ready for (docs/features/fleet.md#ready-for) ---
 
 /** The package managers a fix command can be written for. */
 export const PackageManager = z.enum(["pacman", "apt", "dnf", "zypper", "apk", "brew"]);
@@ -310,7 +316,7 @@ export const MachineSshCheck = z.object({
 });
 export type MachineSshCheck = z.infer<typeof MachineSshCheck>;
 
-/** `GET /machine/status`: what the board shows about a connected machine. */
+/** `GET /fleet/status`: what the board shows about a connected machine. */
 export const MachineStatus = z.object({
   version: z.string(),
   /** The release platform the runner runs on, `linux-x64` say. */
@@ -372,10 +378,10 @@ export type MachineStatus = z.infer<typeof MachineStatus>;
 /** What a runner sends, before the board's tolerant parse. */
 export type MachineStatusInput = z.input<typeof MachineStatus>;
 
-export const MACHINE_T3_CONNECT_PATH = "/machine/t3/connect";
+export const FLEET_T3_CONNECT_PATH = "/fleet/t3/connect";
 
 /**
- * `POST /machine/t3/connect`, and the board's `POST /api/machines/:id/t3/connect`: a T3 pairing link (or code) made
+ * `POST /fleet/t3/connect`, and the board's `POST /api/fleet/:id/t3/connect`: a T3 pairing link (or code) made
  * in the machine's own T3 Code, or a bearer token. It passes through the board, which never keeps it.
  */
 export const ConnectMachineT3Input = z.object({ value: z.string().trim().min(1).max(4_000) });
@@ -441,7 +447,7 @@ function comparePrerelease(a: string, b: string): number {
   return 0;
 }
 
-// --- The machines a board is connected to (docs/features/remote-machines.md#connecting-a-machine) ---
+// --- The machines a board is connected to (docs/features/fleet.md#connecting-a-machine) ---
 
 /**
  * A machine's short prefix: one to three capitals or digits, starting with a letter. A task made on the machine
@@ -580,7 +586,7 @@ export type Machine = z.infer<typeof Machine>;
 const MachineDisplayName = z.string().trim().min(1).max(100);
 
 /**
- * `POST /api/machines`: connect a machine. `ssh` installs the runner there over SSH and pairs with it; the answer
+ * `POST /api/fleet`: connect a machine. `ssh` installs the runner there over SSH and pairs with it; the answer
  * is the install to watch. `code` pairs with a runner already installed, by the code its install script printed.
  */
 export const ConnectMachineInput = z.discriminatedUnion("via", [
@@ -617,7 +623,7 @@ export const MACHINE_INSTALL_STEPS: ReadonlyArray<{ key: MachineInstallStepKey; 
   { key: "connect", label: "Connect" },
 ];
 
-/** An install over SSH: started by `POST /api/machines`, then read until it is done or failed. */
+/** An install over SSH: started by `POST /api/fleet`, then read until it is done or failed. */
 export const MachineInstall = z.object({
   id: z.string(),
   target: z.string(),
@@ -638,14 +644,14 @@ export const MachineInstall = z.object({
 });
 export type MachineInstall = z.infer<typeof MachineInstall>;
 
-/** What `POST /api/machines` answers: the machine (`code`) or the install to watch (`ssh`). */
+/** What `POST /api/fleet` answers: the machine (`code`) or the install to watch (`ssh`). */
 export const ConnectMachineResult = z.object({
   machine: Machine.nullable(),
   install: MachineInstall.nullable(),
 });
 export type ConnectMachineResult = z.infer<typeof ConnectMachineResult>;
 
-/** `PATCH /api/machines/:id`. `routes` replaces the list, in the order to try them. */
+/** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */
 export const UpdateMachineInput = z.object({
   name: MachineDisplayName.optional(),
   prefix: MachinePrefix.optional(),
@@ -653,20 +659,20 @@ export const UpdateMachineInput = z.object({
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 
-/** `POST /api/machines/:id/pair`: pair again with a machine that dropped this board, by a new code from it. */
+/** `POST /api/fleet/:id/pair`: pair again with a machine that dropped this board, by a new code from it. */
 export const RepairMachineInput = z.object({ code: z.string().trim().min(1).max(64) });
 export type RepairMachineInput = z.infer<typeof RepairMachineInput>;
 
-/** `POST /api/machines/:id/update`. `now` doesn't wait for the machine's runs to end. */
+/** `POST /api/fleet/:id/update`. `now` doesn't wait for the machine's runs to end. */
 export const RequestMachineUpdateInput = z.object({ now: z.boolean().default(false) });
 export type RequestMachineUpdateInput = z.infer<typeof RequestMachineUpdateInput>;
 
-/** `POST /api/machines/:id/t3/connect` answers the machine, its status read again, and the runner's warning. */
+/** `POST /api/fleet/:id/t3/connect` answers the machine, its status read again, and the runner's warning. */
 export const ConnectMachineT3Response = z.object({ machine: Machine, warning: z.string().nullable() });
 export type ConnectMachineT3Response = z.infer<typeof ConnectMachineT3Response>;
 
-/** `GET /api/machines`. */
-export const MachinesResponse = z.object({
+/** `GET /api/fleet`. */
+export const FleetResponse = z.object({
   machines: z.array(Machine),
   /** Installs over SSH that are running, or ended and not yet dismissed; newest first. */
   installs: z.array(MachineInstall),
@@ -681,9 +687,9 @@ export const MachinesResponse = z.object({
    */
   providersInUse: z.array(ProviderId).optional(),
 });
-export type MachinesResponse = z.infer<typeof MachinesResponse>;
+export type FleetResponse = z.infer<typeof FleetResponse>;
 
-// --- A board that also runs tasks for another board (docs/features/remote-machines.md#a-board-that-is-also-a-runner) ---
+// --- A board that also runs tasks for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---
 
 export const HOSTED_RUNNER_PATH = "/api/runner";
 export const HOSTED_RUNNER_PAIRING_PATH = "/api/runner/pairing";
