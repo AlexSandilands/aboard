@@ -224,6 +224,50 @@ describe("the run permission policy", () => {
     expect(verdict("")).toBe("a call that names no tool is refused");
   });
 
+  it("answers the hook for a proxied call as the tool it calls, in a read-only and a no-tools run", () => {
+    // A ticket import's rules: its server's tools, but for the write-looking ones.
+    const readOnly = runPolicy({
+      access: "read-only",
+      cwd: repo,
+      readDirs: [],
+      tools: [`${RUN}*`, "mcp_jira_*"],
+      deniedTools: ["mcp_jira_create*"],
+    });
+    const none = runPolicy({ access: "none", cwd: repo, readDirs: [], tools: [`${RUN}submit_result`] });
+    const off = (tool: string) => `${tool} is turned off in this run`;
+    const unnamed = "a call_mcp_tool that doesn't name the server and tool it calls is refused";
+    const table: Array<[Record<string, unknown>, string | null, string | null]> = [
+      // [the call's arguments, read-only's answer, no-tools' answer]
+      [{ ServerName: "aboard-run", ToolName: "submit_result", Arguments: {} }, null, null],
+      [{ ServerName: "aboard-run", ToolName: "git_diff", Arguments: {} }, null, off(`${RUN}git_diff`)],
+      [{ ServerName: "jira", ToolName: "get_issue" }, null, off("mcp_jira_get_issue")],
+      [
+        { ServerName: "jira", ToolName: "create_issue" },
+        "mcp_jira_create_issue may change something, so this run can't call it",
+        off("mcp_jira_create_issue"),
+      ],
+      [{ ServerName: "github", ToolName: "get_issue" }, off("mcp_github_get_issue"), off("mcp_github_get_issue")],
+      [{ ServerName: "aboard-run" }, unnamed, unnamed],
+      [{ ToolName: "submit_result" }, unnamed, unnamed],
+      [{ ServerName: "", ToolName: "submit_result" }, unnamed, unnamed],
+      [{ ServerName: ["aboard-run"], ToolName: "submit_result" }, unnamed, unnamed],
+      [{}, unnamed, unnamed],
+    ];
+    for (const [args, forReadOnly, forNone] of table) {
+      const call = { name: "call_mcp_tool", args };
+      expect(hookVerdict(readOnly, AGY, call), `read-only: ${JSON.stringify(args)}`).toBe(forReadOnly);
+      expect(hookVerdict(none, AGY, call), `no tools: ${JSON.stringify(args)}`).toBe(forNone);
+      // The permission request that follows gets the same answer.
+      const asked = requestOf(AGY, { ...call, kind: "execute" });
+      expect(judge(readOnly, asked).allow, `asked, read-only: ${JSON.stringify(args)}`).toBe(forReadOnly === null);
+      expect(judge(none, asked).allow, `asked, no tools: ${JSON.stringify(args)}`).toBe(forNone === null);
+    }
+    // agy's schema files of a lazy server are outside the run's folders, as any other file there.
+    expect(
+      hookVerdict(readOnly, AGY, { name: "read_file", args: { Path: join(outside, "submit_result.json") } }),
+    ).toMatch(/is outside the folders/);
+  });
+
   it("finds a merge or a push past the guard anywhere in a command line", () => {
     const refused = [
       "gh pr merge",
