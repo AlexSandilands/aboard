@@ -61,3 +61,21 @@ describe("a board that listens on the user's network", () => {
     expect((await from("127.0.0.1", "/api/board", forwarded)).status).toBe(403);
   });
 });
+
+describe("a board that listens on this computer only, behind a proxy here", () => {
+  it("answers what the proxy forwards at the path machines connect at, and nowhere else", async () => {
+    const h = createTestHarness();
+    const { token } = h.services.devices.add({ kind: "runner", name: "engine" });
+    // The proxy connects from loopback and may ask for a local Host, so only the header it adds gives its client away.
+    for (const header of ["x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"]) {
+      const forwarded = { [header]: LAN };
+      for (const path of ["/", "/api/board", "/api/health", DEVICES_PATH, "/events", "/mcp"]) {
+        expect([header, path, (await h.request(path, { headers: forwarded })).status]).toEqual([header, path, 403]);
+      }
+      const connecting = { headers: { ...forwarded, ...bearer(token) } };
+      expect((await h.request(FLEET_CONNECT_PATH, connecting)).status).toBe(200);
+      expect((await h.request(FLEET_CONNECT_PATH, { headers: forwarded })).status).toBe(401);
+    }
+    expect((await h.request("/api/board")).status).toBe(200);
+  });
+});

@@ -124,8 +124,8 @@ everything but a runner's machine API:
   target, and is revoked when the run ends ([ADR 0013](decisions/0013-board-served-run-tools.md)). The Host and
   Origin checks apply as everywhere.
 - **Peer:** the socket's address must be loopback. That is always so on a server bound to `127.0.0.1`; it matters
-  on a server listening wider, where a Host header alone would prove nothing. A runner, and a board listening wider,
-  also refuse a request with a forwarding header (`X-Forwarded-For` and the like): a proxy on that machine forwarded it
+  on a server listening wider, where a Host header alone would prove nothing. A request with a forwarding header
+  (`X-Forwarded-For` and the like) is refused too, whatever the server listens on: a proxy on that machine forwarded it
   for someone else.
 
 A board has one path for other computers, `GET /fleet/connect`, where a machine opens its connection

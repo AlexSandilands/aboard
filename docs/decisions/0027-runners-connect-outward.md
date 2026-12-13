@@ -79,8 +79,9 @@ be revoked, one background service per machine, and an opt-in for a board at hom
   for a moment. A message has a size limit.
 - A LAN address without Tailscale needs https in front of the board, as a credential would cross the network readable
   otherwise.
-- A proxy in front of a board that listens on the network is refused by 0015's rule on forwarding headers, except on
-  `/fleet/connect`. One that adds no such header has to forward that path only.
+- What a proxy in front of a board forwards is refused by 0015's rule on forwarding headers, except on
+  `/fleet/connect`, also when the board listens on localhost only. A proxy that adds no such header has to forward that
+  path only.
 - Something that sends over a connection asks `services.devices.active` first (0026).
 - A route added under `/fleet/` on the runner is reachable over the connection without doing anything.
 

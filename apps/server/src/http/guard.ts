@@ -86,10 +86,9 @@ const bearerOf = (c: Context): string | null => /^Bearer (.+)$/.exec(c.req.heade
  * The guard every request passes (ADRs 0003 and 0015), except on a cloud server, which has its own (publicGuard.ts).
  *
  * Everything but a runner's machine API is local only: it rejects non-local Host headers (DNS rebinding), browser
- * requests from any origin other than this server or the Vite dev server, and, on a runner, any peer that isn't
- * this machine, whether it connected itself or a proxy forwarded it; a Host header alone proves nothing there. It
- * enforces the optional
- * bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
+ * requests from any origin other than this server or the Vite dev server, and any peer that isn't this machine,
+ * whether it connected itself or a proxy forwarded it; a Host header alone proves nothing there. It enforces the
+ * optional bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
  * the credential, so an agent reading untrusted text never holds the board's.
  *
  * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what a board on another machine calls. It never answers a browser, and
@@ -132,15 +131,10 @@ export function guard({ config, verifyFleetToken, verifyDevice }: GuardOptions):
     // Bound to loopback, the kernel only delivers local peers. Bound wider, a peer we can't see is not let in.
     const local = peer === null ? (config.bind ?? "loopback") === "loopback" : addressKind(peer) === "loopback";
     if (!local) return forbidden(c, "Forbidden peer");
-    // A proxy on this machine (for https) makes every one of its clients a loopback peer. Only the machine API, or on a
-    // board the path machines connect at, is for them, so a request it forwarded to anything else is refused, as its
-    // sender would have been.
-    if (
-      (config.role === "runner" || config.bind === "private") &&
-      PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)
-    ) {
-      return forbidden(c, "Forbidden peer");
-    }
+    // A proxy on this machine (for https) makes every one of its clients a loopback peer, whatever the server listens on.
+    // Only the machine API, or on a board the path machines connect at, is for them, so a request it forwarded to
+    // anything else is refused, as its sender would have been.
+    if (PROXY_HEADERS.some((name) => c.req.header(name) !== undefined)) return forbidden(c, "Forbidden peer");
     if (host && !LOCAL_HOSTS.has(hostname(host))) return forbidden(c, "Forbidden host");
     if (origin && !isAllowedOrigin(origin, config)) return forbidden(c, "Forbidden origin");
     if (config.token && (path.startsWith("/api/") || path === "/mcp" || path === "/events") && path !== "/api/health") {
