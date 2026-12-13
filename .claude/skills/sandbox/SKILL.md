@@ -25,8 +25,9 @@ code. One command does all of it; don't rebuild it by hand.
   `"role":"runner"`. Not combinable with `--live`, and not added to a running sandbox: stop it first.
 - **Cloud server:** `pnpm sandbox --cortex`. The isolated sandbox plus a second server in the cortex role
   ([Cortex](../../../docs/features/cortex.md)), empty, on its own port and data dir. The ready line has
-  `cortex: {url, port, home}`. It serves no web app: try it over `<cortex.url>/api` and `/mcp`. The same limits as
-  `--runner`.
+  `cortex: {url, port, home}`. It serves no web app, and everything needs a credential: open `<cortex.url>` and
+  pick **Sign in as the owner** (a stand-in for WorkOS), then call `/api` from that page, or add a device there for
+  `curl` and `/mcp` ([how](../../../docs/features/cortex.md#devices)). The same limits as `--runner`.
 - **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
   review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
   sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you

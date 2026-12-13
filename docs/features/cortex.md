@@ -1,14 +1,14 @@
 # Cortex
 
-Board task: #339 (epic #357).
+Board tasks: #339, #341 (epic #357).
 
 Cortex is the board as a cloud server: the same server as on a computer, started in the `cortex` role, with no project
 folders, terminals or agents of its own. It holds tasks, plans, the Logbook and links, and serves the same REST, SSE and
 MCP. Why it is a role and not a second server is in [ADR 0025](../decisions/0025-cortex-cloud-server.md), with the
 whole design.
 
-Only the role is built. Cortex listens on `127.0.0.1`, has no sign-in, serves no web app, and no runner can connect to
-it. So today it can be tried and built on, not hosted.
+The role and its sign-in are built, so it can be reached at a public address. It serves no web app yet, has no image to
+host it from, and no runner can connect to it.
 
 ## How it works
 
@@ -16,11 +16,120 @@ it. So today it can be tried and built on, not hosted.
 
 `apps/cortex` calls `runServer` (`apps/server/src/run.ts`) with `brandEnv("ROLE")=cortex`; the server started any other
 way with that variable behaves the same. `config.ts` gives the role its own defaults: port 4319, data dir
-`~/.<id>-cortex`, no web app. It refuses `brandEnv("BIND")=private`. The folders where other roles look for the user's
+`~/.<id>-cortex`, no web app. It refuses `brandEnv("BIND")=private`,
+and doesn't start without [sign-in](#setting-up-sign-in). The folders where other roles look for the user's
 skills, sessions and T3 Code (`cloudHomes`) point inside the data dir at one that is never made, so that whatever is
 on the host isn't taken for the user's.
 
-`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir and a free port.
+`pnpm sandbox --cortex` runs one beside the sandbox's board, with a throwaway data dir, a free port and a stand-in for
+the sign-in service.
+
+### Sign-in and devices
+
+A Cortex has one owner. They sign in with WorkOS AuthKit, on its own page: a passkey, or a code by email when the
+passkey is gone. Why it is built this way is in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md).
+
+1. Opening any page sends a browser that isn't signed in to `/auth/sign-in`, which goes on to WorkOS with a fresh state
+   and a PKCE challenge, kept for ten minutes in a signed cookie.
+2. WorkOS sends it back to `/auth/callback`. The state has to be the one this browser set out with, the code is traded
+   for the account, and its address has to be verified and the owner's.
+3. The browser becomes a device and gets its credential in a cookie: HttpOnly, Secure, SameSite=Lax and `__Host-`, so no
+   script, plain http or neighbouring site gets at it. It goes back to the page it asked for.
+
+Each sign-in asks for the passkey again (`max_age=0`), or WorkOS's own session would sign a browser back in after it was
+signed out. A browser stays signed in for 90 days. `POST /auth/sign-out` revokes its credential, so a copy of the
+cookie is worth nothing either. Ten failed sign-ins in a minute from one address refuse that address for the rest of it.
+
+#### Setting up sign-in
+
+Cortex reads these from its environment when it starts and names every one that is missing. On Railway they are the
+service's **Variables**.
+
+| Variable | What goes in it |
+| -------- | --------------- |
+| `ABOARD_WORKOS_API_KEY` | The WorkOS API key (`sk_…`) |
+| `ABOARD_WORKOS_CLIENT_ID` | The WorkOS client ID (`client_…`) |
+| `ABOARD_WORKOS_REDIRECT_URL` | `https://<railway address>/auth/callback`. Its address is also the only one Cortex answers to |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
+| `ABOARD_OWNER_EMAIL` | The owner's email address, the one account let in |
+| `ABOARD_BIND` | `public` on Railway, to listen beyond the container |
+| `ABOARD_PROXY` | `railway` on Railway ([below](#behind-a-proxy)) |
+| `ABOARD_PORT` | The port Railway sends the public address to (its **target port**); 4319 unless set |
+
+The prefix is `brandEnv`'s. In the WorkOS dashboard:
+
+1. **Authentication:** switch on Passkey and Magic Auth (the code by email), and switch the other methods off.
+2. Switch sign-up off and add the owner under **Users**, with the address in `ABOARD_OWNER_EMAIL`. Cortex refuses any
+   other account either way; this keeps strangers from making one.
+3. **Applications** → the application → **Redirects:** add the value of `ABOARD_WORKOS_REDIRECT_URL` as a redirect URI,
+   and `https://<railway address>/auth/sign-in` as the initiate login URI.
+
+To try the real service from a computer, use `http://127.0.0.1:4319/auth/callback` in both places, leave out `ABOARD_BIND`
+and `ABOARD_PROXY`, and open `http://127.0.0.1:4319`. `ABOARD_SIGN_IN=stand-in` needs none of the keys: a page with a
+button signs anyone in, so it is refused with `ABOARD_BIND=public` or `ABOARD_PROXY`.
+
+#### Devices
+
+Each credential belongs to one device and is revoked by itself. The server keeps only its hash.
+
+| Kind | Who holds it | How it is sent | What it opens |
+| ---- | ------------ | -------------- | ------------- |
+| `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
+| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp` |
+| `runner` | A machine | `Authorization: Bearer` | `/fleet/*` only, where nothing answers yet |
+
+| Route | What it does |
+| ----- | ------------ |
+| `GET /api/session` | Whose credential this is, and whether it is the owner's browser. Any kind may ask |
+| `GET /api/devices` | The devices, and which is this browser |
+| `POST /api/devices` `{kind, name}` | Adds a `client` or a `runner`. The answer is the only place its token is ever shown |
+| `PATCH /api/devices/:id` `{name}` | Renames it |
+| `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, and its live updates end before anything more is sent |
+
+`/api/devices` is for a signed-in browser only. A program's credential gets a 403, Claude's connector's included, and no
+MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
+
+There is no page for devices yet. Until the web app has one, add an agent from the browser's console on the signed-in
+page:
+
+```js
+await (
+  await fetch("/api/devices", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "client", name: "Laptop" }),
+  })
+).json();
+```
+
+and give the agent its `token`:
+
+```sh
+claude mcp add --transport http aboard https://<railway address>/mcp --header "Authorization: Bearer <token>"
+```
+
+Devices aren't in a backup. On another server the owner signs in and adds them again.
+
+#### The guard
+
+`http/publicGuard.ts` stands before every route in place of the localhost guard. In order:
+
+1. `GET /api/health` is answered to anyone: Railway asks for it directly, under a name of its own.
+2. The peer is this computer or, with `BIND=public`, on a private network, which is where a host's proxy comes from.
+3. The proxy's headers are right ([below](#behind-a-proxy)).
+4. `Host` is the server's own address, and so is `Origin` when there is one. A write with a browser's cookie needs one.
+5. The sign-in pages need no credential. Everything else does, a path that doesn't exist included. A page goes to
+   sign in; a program gets a 401.
+
+A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
+
+#### Behind a proxy
+
+Anyone can send the headers a proxy adds. With `ABOARD_PROXY` unset, a request with any of them is refused. With
+`railway`, they have to be what [Railway sets](https://docs.railway.com/networking/public-networking/specs-and-limits):
+one address in `X-Real-IP`, `https` in `X-Forwarded-Proto` and, when it is there, the server's own address in
+`X-Forwarded-Host`. `Forwarded`, which Railway doesn't set, is refused. `X-Forwarded-For` is never read, since a client
+can start the list. Another proxy needs its own rules in `http/proxy.ts`.
 
 ### What needs a runner
 
@@ -122,6 +231,14 @@ The web app doesn't show the address yet.
 | `apps/cortex/src/main.ts` | Starts the server in the role |
 | `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
 | `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes` |
+| `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
+| `apps/server/src/http/publicGuard.ts` | The guard, `deviceOf`, `ownerOnly`, `asInternal` |
+| `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
+| `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
+| `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |
+| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS and the stand-in |
+| `apps/server/src/services/devices.ts`, `services/credentials.ts` | Issuing, checking and revoking credentials |
+| `packages/contracts/src/devices.ts` | Devices, the session and their paths |
 | `apps/server/src/integrations/cortex.ts` | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer` |
 | `apps/server/src/http/cortex.ts` | The routes that refuse by themselves |
 | `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |

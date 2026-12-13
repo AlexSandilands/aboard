@@ -11,8 +11,9 @@ import {
 } from "@repo/contracts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
+import { loadProxy, loadSignIn, publicOrigin, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
 
-export type ServerBind = "loopback" | "private";
+export type ServerBind = "loopback" | "private" | "public";
 
 export interface Config {
   /**
@@ -24,7 +25,7 @@ export interface Config {
   /**
    * Where the server listens. `loopback`: 127.0.0.1 only. `private`: every interface, serving only peers on this
    * machine, a LAN or the tailnet, so a board elsewhere can reach a runner's machine API; a runner's option only
-   * (ADR 0015).
+   * (ADR 0015). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
    */
   bind: ServerBind;
   /** The Vite dev server's port. It proxies browser requests with its own Origin, which the guard allows. */
@@ -72,18 +73,24 @@ export interface Config {
    * updates with the app, never at a board's request, and won't pair with the board hosting it.
    */
   hostedBy?: string | null;
+  /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
+  signIn?: SignInConfig;
+  /** A cloud server's: the proxy whose headers it believes; none unless set. */
+  proxy?: TrustedProxy;
 }
 
 /**
- * Where the user opens the board: this server when it serves the built web app, else the Vite dev server. Never Vite for
- * a cloud server, which no Vite runs beside.
+ * Where the user opens the board: this server when it serves the built web app, else the Vite dev server. A cloud server
+ * is opened at the address its owner signs in at.
  */
 export function boardUrlOf({
   webDist,
   port,
   webPort,
   role,
-}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role">>): string {
+  signIn,
+}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role" | "signIn">>): string {
+  if (signIn) return publicOrigin(signIn, port);
   return `http://127.0.0.1:${role === "cortex" || (webDist && existsSync(webDist)) ? port : webPort}`;
 }
 
@@ -112,14 +119,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     throw new Error(`${brandEnv("ROLE")} must be ${ServerRole.options.join(", ")}, not "${roleEnv}"`);
   const role = argv.includes("--runner") ? "runner" : parsedRole.data;
   const bindEnv = env[brandEnv("BIND")] || "loopback";
-  if (bindEnv !== "loopback" && bindEnv !== "private") {
-    throw new Error(`${brandEnv("BIND")} must be loopback or private, not "${bindEnv}"`);
+  if (bindEnv !== "loopback" && bindEnv !== "private" && bindEnv !== "public") {
+    throw new Error(`${brandEnv("BIND")} must be loopback, private or public, not "${bindEnv}"`);
   }
-  // A board has no machine API and no auth of its own, so nothing of it may be reachable from another machine. The
-  // same goes for a cloud server until it has sign-in (ADR 0025).
+  // A board has no machine API and no auth of its own, so nothing of it may be reachable from another machine.
   if (bindEnv === "private" && role !== "runner") {
-    throw new Error(`${brandEnv("BIND")}=private is for a runner (--runner); a ${role} listens on this machine only`);
+    throw new Error(`${brandEnv("BIND")}=private is for a runner (--runner); a ${role} can't listen that way`);
   }
+  if (bindEnv === "public" && role !== "cortex") {
+    throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
+  }
+  const cloud = role === "cortex" ? loadCloud(env, bindEnv) : {};
   const homeDir = env[brandEnv("HOME")] ?? defaultHomeDir(role);
   mkdirSync(homeDir, { recursive: true });
   const local = role === "cortex" ? cloudHomes(homeDir) : localHomes(env);
@@ -144,8 +154,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
+    ...cloud,
     ...(role === "board" ? { hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT) } : {}),
   };
+}
+
+/** What only a cloud server reads: its sign-in and its proxy. */
+function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "signIn" | "proxy"> {
+  // One token for everything, which no one could revoke for one device; the guard would have to let it past sign-in.
+  if (env[brandEnv("TOKEN")]) {
+    throw new Error(`${brandEnv("TOKEN")} isn't for a cloud server, where each device has a credential of its own`);
+  }
+  const proxy = loadProxy(env);
+  // It speaks plain http, so on a public address something before it has to hold the certificate.
+  if (bind === "public" && !proxy) {
+    throw new Error(
+      `${brandEnv("BIND")}=public needs ${brandEnv("PROXY")}=railway: the proxy that serves it over https`,
+    );
+  }
+  return { signIn: loadSignIn(env, { exposed: bind === "public" || proxy !== null }), proxy };
 }
 
 type LocalHomes = Pick<Config, "userHome" | "harnessHomes" | "t3Home" | "sessionDirs">;

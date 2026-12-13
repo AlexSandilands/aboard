@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultHomeDir, loadConfig } from "./config.ts";
+import { boardUrlOf, defaultHomeDir, loadConfig } from "./config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,19 +39,17 @@ describe("loadConfig", () => {
   });
 
   it("is a cloud server with no web app, hosted runner or address beyond this machine", () => {
-    const cortex = (extra: Record<string, string> = {}) => loadConfig(env({ [brandEnv("ROLE")]: "cortex", ...extra }));
-    const config = cortex();
+    const config = loadConfig(env({ [brandEnv("ROLE")]: "cortex", [brandEnv("SIGN_IN")]: "stand-in" }));
     expect(config).toMatchObject({ role: "cortex", port: DEFAULT_CORTEX_PORT, webDist: null, bind: "loopback" });
     expect(config.hostedRunnerPort).toBeUndefined();
     expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
-    // It has no sign-in yet, so a network address would give the board to anyone.
-    expect(() => cortex({ [brandEnv("BIND")]: "private" })).toThrow(/runner/);
   });
 
   it("keeps a cloud server out of every agent app's folder, whatever the environment says", () => {
     const config = loadConfig(
       env({
         [brandEnv("ROLE")]: "cortex",
+        [brandEnv("SIGN_IN")]: "stand-in",
         [brandEnv("USER_HOME")]: "/home/u",
         CLAUDE_CONFIG_DIR: "/home/u/.claude",
         COPILOT_HOME: "/home/u/.copilot",
@@ -78,6 +76,77 @@ describe("loadConfig", () => {
     expect(loadConfig(env({ [brandEnv("BIND")]: "private" }), ["--runner"]).bind).toBe("private");
     // A board has no auth to put in front of the network.
     expect(() => loadConfig(env({ [brandEnv("BIND")]: "private" }))).toThrow(/runner/);
-    expect(() => loadConfig(env({ [brandEnv("BIND")]: "0.0.0.0" }), ["--runner"])).toThrow(/loopback or private/);
+    expect(() => loadConfig(env({ [brandEnv("BIND")]: "0.0.0.0" }), ["--runner"])).toThrow(
+      /loopback, private or public/,
+    );
+  });
+});
+
+describe("a cloud server's sign-in", () => {
+  const keys = {
+    WORKOS_API_KEY: "sk_test_123",
+    WORKOS_CLIENT_ID: "client_123",
+    WORKOS_REDIRECT_URL: "https://board.example.com/auth/callback",
+    COOKIE_SECRET: "0123456789abcdef0123456789abcdef",
+    OWNER_EMAIL: "Owner@Example.com",
+  };
+  /** The role with `extra` on top of the keys; undefined leaves a variable out. */
+  const cortex = (extra: Record<string, string | undefined> = {}) => {
+    const set = Object.entries({ ROLE: "cortex", ...keys, ...extra }).filter((e): e is [string, string] => !!e[1]);
+    return loadConfig(env(Object.fromEntries(set.map(([key, value]) => [brandEnv(key), value]))));
+  };
+
+  it("is read from the environment, as pasted", () => {
+    expect(cortex({ WORKOS_API_KEY: " sk_test_123\n" }).signIn).toEqual({
+      provider: { kind: "workos", apiKey: "sk_test_123", clientId: "client_123" },
+      ownerEmail: "owner@example.com",
+      redirectUrl: "https://board.example.com/auth/callback",
+      cookieSecret: keys.COOKIE_SECRET,
+    });
+    expect(boardUrlOf(cortex())).toBe("https://board.example.com");
+  });
+
+  it("is required, and a server without it says everything that is missing", () => {
+    for (const key of Object.keys(keys)) expect(() => cortex({ [key]: undefined })).toThrow(brandEnv(key));
+    const nothing = Object.fromEntries(Object.keys(keys).map((key) => [key, undefined]));
+    for (const key of Object.keys(keys)) expect(() => cortex(nothing)).toThrow(brandEnv(key));
+    expect(() => cortex({ COOKIE_SECRET: "short" })).toThrow(/32 characters/);
+    // Never what a variable holds.
+    expect(() => cortex({ COOKIE_SECRET: "short" })).not.toThrow(/"short"/);
+    expect(() => cortex({ OWNER_EMAIL: "a@example.com, b@example.com" })).toThrow(/one email address/);
+    expect(() => cortex({ SIGN_IN: "none" })).toThrow(/workos or stand-in/);
+  });
+
+  it("comes back over https to its own callback, or to this computer", () => {
+    for (const url of [
+      "board.example.com",
+      "http://board.example.com/auth/callback",
+      "https://board.example.com",
+      "https://board.example.com/auth/callback/",
+      "https://board.example.com/auth/callback?x=1",
+    ]) {
+      expect(() => cortex({ WORKOS_REDIRECT_URL: url })).toThrow(brandEnv("WORKOS_REDIRECT_URL"));
+    }
+    const here = cortex({ WORKOS_REDIRECT_URL: "http://127.0.0.1:4319/auth/callback" });
+    expect(boardUrlOf(here)).toBe("http://127.0.0.1:4319");
+  });
+
+  it("is open to the internet only behind a proxy it was told of, and never with the stand-in", () => {
+    expect(cortex()).toMatchObject({ bind: "loopback", proxy: null });
+    expect(cortex({ BIND: "public", PROXY: "railway" })).toMatchObject({ bind: "public", proxy: "railway" });
+    expect(() => cortex({ BIND: "public" })).toThrow(brandEnv("PROXY"));
+    expect(() => cortex({ PROXY: "nginx" })).toThrow(/must be railway/);
+    expect(() => cortex({ BIND: "private" })).toThrow(/runner/);
+    expect(() => cortex({ SIGN_IN: "stand-in", BIND: "public", PROXY: "railway" })).toThrow(/lets anyone in/);
+    expect(() => cortex({ SIGN_IN: "stand-in", PROXY: "railway" })).toThrow(/lets anyone in/);
+    for (const args of [[], ["--runner"]]) {
+      expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }), args)).toThrow(/cloud server/);
+    }
+  });
+
+  it("takes no token for the whole server", () => {
+    expect(() => cortex({ TOKEN: "secret" })).toThrow(brandEnv("TOKEN"));
+    expect(loadConfig(env({ [brandEnv("TOKEN")]: "secret" }))).toMatchObject({ token: "secret" });
+    expect(loadConfig(env()).signIn).toBeUndefined();
   });
 });

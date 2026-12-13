@@ -1,0 +1,235 @@
+import { ACTOR_HEADER, DEVICES_PATH, SESSION_PATH, SIGN_IN_PATH, type BoardEvent } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../app.ts";
+import { createMachineToolCaller } from "../mcp/server.ts";
+import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
+import type { SignInConfig } from "../signInConfig.ts";
+
+const HOST = "board.example.com";
+const ORIGIN = `https://${HOST}`;
+
+const PUBLIC_SIGN_IN: SignInConfig = {
+  provider: { kind: "workos", apiKey: "sk_test", clientId: "client_test" },
+  ownerEmail: "owner@example.com",
+  redirectUrl: `${ORIGIN}/auth/callback`,
+  cookieSecret: "a cookie secret that only tests use",
+};
+
+/** What Railway's proxy sets on a request it forwards. */
+const RAILWAY = { "x-real-ip": "203.0.113.7", "x-forwarded-proto": "https", "x-forwarded-host": HOST };
+
+/** A server as it runs at a Railway address, and requests as its proxy would send them. */
+function railway() {
+  const h = createTestHarness({ role: "cortex", bind: "public", proxy: "railway", signIn: PUBLIC_SIGN_IN });
+  const ask = (path: string, headers: Record<string, string | undefined> = {}, peer: string | null = "100.64.0.2") => {
+    const all = { host: HOST, ...RAILWAY, authorization: `Bearer ${h.credential}`, ...headers };
+    const sent = Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    return h.app.request(path, { headers: new Headers(sent) }, { incoming: { socket: { remoteAddress: peer } } });
+  };
+  return { h, ask };
+}
+
+describe("a cloud server's guard", () => {
+  it("answers no route without a credential but health and the sign-in pages", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const open = new Set<string>();
+    const asked = h.app.routes.filter((route) => route.method !== "ALL" && !route.path.includes("*"));
+    expect(asked.length).toBeGreaterThan(150);
+    for (const { method, path } of asked) {
+      const url = path.replace(/:\w+(\{[^}]*\})?/g, "x");
+      const res = await h.app.request(url, { method, headers: { host: "127.0.0.1:4317" } });
+      if (res.status !== 401) open.add(`${method} ${path}`);
+    }
+    expect([...open].toSorted()).toEqual([
+      "GET /api/health",
+      "GET /auth/callback",
+      "GET /auth/sign-in",
+      "GET /auth/signed-out",
+      "GET /auth/stand-in",
+      "POST /auth/sign-out",
+    ]);
+  });
+
+  it("refuses a path nothing answers too, rather than saying what is there", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const headers = { host: "127.0.0.1:4317" };
+    expect((await h.app.request("/api/nothing", { headers })).status).toBe(401);
+    expect((await h.app.request("/api/health/", { headers })).status).toBe(401);
+    expect((await h.app.request("/auth/sign-in/x", { headers })).status).toBe(401);
+    expect((await h.app.request("/api/health", { method: "POST", headers })).status).toBe(401);
+    expect((await h.app.request("/api/board", { method: "OPTIONS", headers })).status).toBe(401);
+  });
+
+  it("sends a browser that opens a page to sign in, and back to that page", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const headers = { host: "127.0.0.1:4317", accept: "text/html,*/*" };
+    const res = await h.app.request("/?task=42", { headers });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D42`);
+    // A program gets a status it can act on, whatever it accepts.
+    const api = await h.app.request("/api/board", { headers });
+    expect(api.status).toBe(401);
+    expect(api.headers.get("www-authenticate")).toBe("Bearer");
+  });
+
+  it("takes a credential in the header, never in the URL, and refuses a wrong one", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const ask = (path: string, authorization?: string) =>
+      h.app.request(path, { headers: { host: "127.0.0.1:4317", ...(authorization ? { authorization } : {}) } });
+    expect((await ask("/api/board", `Bearer ${h.credential}`)).status).toBe(200);
+    expect((await ask(`/api/board?token=${h.credential}`)).status).toBe(401);
+    const id = h.credential!.split(".")[0]!;
+    for (const wrong of ["", ".", id, `${id}.`, `${id}.wrong`, `nobody.${h.credential!.split(".")[1]}`]) {
+      expect((await ask("/api/board", `Bearer ${wrong}`)).status).toBe(401);
+    }
+    expect((await ask("/api/board", `Basic ${h.credential}`)).status).toBe(401);
+  });
+
+  it("answers only at its own address, and no page of another site", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const status = async (headers: Record<string, string>) => (await h.request("/api/board", { headers })).status;
+    expect(await status({})).toBe(200);
+    expect(await status({ host: "127.0.0.1:9999" })).toBe(403);
+    expect(await status({ host: "evil.example" })).toBe(403);
+    expect(await status({ origin: "http://127.0.0.1:4317" })).toBe(200);
+    expect(await status({ origin: "https://evil.example" })).toBe(403);
+    expect(await status({ origin: "null" })).toBe(403);
+    // Vite's port is a board's, never a cloud server's.
+    expect(await status({ origin: "http://127.0.0.1:5317" })).toBe(403);
+  });
+
+  it("takes a browser's write only with an Origin of its own", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const browser = await signInBrowser(h);
+    const write = (origin?: string) =>
+      browser.request("/api/projects", {
+        method: "POST",
+        json: { title: "x" },
+        ...(origin ? { origin } : { origin: null }),
+      });
+    expect((await write()).status).toBe(403);
+    expect((await write("https://evil.example")).status).toBe(403);
+    expect((await write("http://127.0.0.1:4317")).status).not.toBe(403);
+    expect((await browser.request("/api/board")).status).toBe(200);
+  });
+
+  it("keeps a browser's credential in its cookie and an app's out of one", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const { token } = h.services.devices.add({ kind: "browser", name: "Firefox" });
+    expect((await h.request("/api/board", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+  });
+
+  it("opens the machine API alone to a runner's credential", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const { device, token } = h.services.devices.add({ kind: "runner", name: "engine" });
+    const status = async (path: string, init: RequestInit = {}) =>
+      (await h.request(path, { ...init, headers: { authorization: `Bearer ${token}` } })).status;
+    const session = await h.request(SESSION_PATH, { headers: { authorization: `Bearer ${token}` } });
+    expect(await session.json()).toMatchObject({ device: { id: device.id, kind: "runner" }, owner: false });
+    for (const path of ["/api/board", "/api/settings", "/events", DEVICES_PATH, "/", "/fleet", "/api/session/x"]) {
+      expect([path, await status(path)]).toEqual([path, 403]);
+    }
+    expect(await status("/mcp", { method: "POST" })).toBe(403);
+    // Past the guard: this server has no such call yet.
+    expect(await status("/fleet/status")).toBe(404);
+  });
+
+  it("lets the server call itself for a machine that holds tasks", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const call = createMachineToolCaller(h.app, h);
+    const answer = await call({ name: "board_overview", arguments: {}, actor: "engine" });
+    expect(answer.isError).toBe(false);
+    // Only that very request: one that looks the same from outside is refused.
+    const headers = { host: "127.0.0.1:4317", [ACTOR_HEADER]: "engine" };
+    expect((await h.app.request("/mcp", { method: "POST", headers })).status).toBe(401);
+  });
+
+  it("won't run without sign-in", () => {
+    const h = createTestHarness({ role: "cortex" });
+    const { port, webPort, token, userHome, role } = h.config;
+    expect(() => createApp({ ...h, config: { port, webPort, token, userHome, role: role! } })).toThrow(/needs sign-in/);
+  });
+});
+
+describe("a cloud server behind Railway's proxy", () => {
+  it("serves what the proxy forwards to its own address", async () => {
+    const { ask } = railway();
+    const res = await ask("/api/board");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("strict-transport-security")).toContain("max-age");
+    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect((await ask("/api/board", { origin: ORIGIN })).status).toBe(200);
+    expect((await ask("/api/board", { origin: `http://${HOST}` })).status).toBe(403);
+    // It doesn't promise this one, so it may be missing.
+    expect((await ask("/api/board", { "x-forwarded-host": undefined })).status).toBe(200);
+    // A client can start this list, so it means nothing either way.
+    expect((await ask("/api/board", { "x-forwarded-for": "127.0.0.1, 10.0.0.1" })).status).toBe(200);
+  });
+
+  it.each<[string, Record<string, string | undefined>]>([
+    ["no client address", { "x-real-ip": undefined }],
+    ["two client addresses", { "x-real-ip": "127.0.0.1, 203.0.113.7" }],
+    ["a client address that isn't one", { "x-real-ip": "localhost" }],
+    ["plain http", { "x-forwarded-proto": "http" }],
+    ["two protocols", { "x-forwarded-proto": "https, http" }],
+    ["no protocol", { "x-forwarded-proto": undefined }],
+    ["another host", { "x-forwarded-host": "evil.example" }],
+    ["a header Railway doesn't set", { forwarded: "for=127.0.0.1;host=board.example.com;proto=https" }],
+    ["none of its headers", { "x-real-ip": undefined, "x-forwarded-proto": undefined, "x-forwarded-host": undefined }],
+  ])("refuses a request with %s", async (_, headers) => {
+    const { ask } = railway();
+    expect((await ask("/api/board", headers)).status).toBe(403);
+    expect((await ask(SIGN_IN_PATH, { ...headers, authorization: undefined })).status).toBe(403);
+  });
+
+  it("refuses a peer that isn't on the host's own network, whatever its headers say", async () => {
+    const { ask } = railway();
+    expect((await ask("/api/board", {}, "203.0.113.9")).status).toBe(403);
+    expect((await ask("/api/board", {}, null)).status).toBe(403);
+    expect((await ask("/api/board", {}, "fd12:3456::1")).status).toBe(200);
+  });
+
+  it("answers the host's health check, which comes straight to it", async () => {
+    const { ask } = railway();
+    const direct = { "x-real-ip": undefined, "x-forwarded-proto": undefined, "x-forwarded-host": undefined };
+    const headers = { ...direct, host: "healthcheck.railway.app", authorization: undefined };
+    expect((await ask("/api/health", headers)).status).toBe(200);
+    expect((await ask("/api/board", headers)).status).toBe(403);
+  });
+
+  it("believes no proxy it wasn't told of", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    for (const name of [...Object.keys(RAILWAY), "x-forwarded-for", "forwarded", "x-forwarded-port"]) {
+      expect([name, (await h.request("/api/board", { headers: { [name]: "127.0.0.1" } })).status]).toEqual([name, 403]);
+    }
+  });
+});
+
+describe("live updates of a cloud server", () => {
+  it("end for a device that was revoked, before anything more is sent", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const { device, token } = h.services.devices.add({ kind: "client", name: "laptop" });
+    const res = await h.request("/events", { headers: { authorization: `Bearer ${token}` } });
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await reader.read()).value).toContain("ready");
+    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
+    expect((await reader.read()).value).toContain("runner.changed");
+    h.services.devices.revoke(device.id);
+    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
+    expect((await reader.read()).done).toBe(true);
+  });
+});
+
+describe("every other server", () => {
+  it("has no sign-in, no devices and the localhost guard it had", async () => {
+    for (const role of ["board", "runner"] as const) {
+      const h = createTestHarness({ role });
+      expect((await h.request("/api/board")).status).toBe(200);
+      expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
+      for (const path of [SIGN_IN_PATH, DEVICES_PATH, SESSION_PATH]) {
+        expect([`${role} ${path}`, (await h.request(path)).status]).toEqual([`${role} ${path}`, 404]);
+      }
+    }
+  });
+});

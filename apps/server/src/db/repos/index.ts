@@ -1,6 +1,7 @@
 import type { Db } from "../database.ts";
 import { createAttachmentsRepo } from "./attachments.ts";
 import { createAttentionDismissalsRepo } from "./attentionDismissals.ts";
+import { createDevicesRepo } from "./devices.ts";
 import { createSailAutoPausesRepo } from "./sailAutoPauses.ts";
 import { createSailCustomRepo } from "./sailCustom.ts";
 import { createSailDraftsRepo } from "./sailDrafts.ts";
@@ -62,6 +63,7 @@ export function createRepos(db: Db) {
     taskSessionRequests: createTaskSessionRequestsRepo(sql),
     sessionUsage: createSessionUsageRepo(sql),
     fleetAuth: createFleetAuthRepo(sql),
+    devices: createDevicesRepo(sql),
     fleet: createFleetRepo(sql),
     holds: createHoldsRepo(sql),
     workingCopies: createWorkingCopiesRepo(sql),

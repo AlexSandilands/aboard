@@ -1,5 +1,5 @@
 import { BRAND } from "@repo/contracts";
-import { loadConfig } from "./config.ts";
+import { boardUrlOf, loadConfig } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./integrations/fleet/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
@@ -22,7 +22,10 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   const server = await startServer(config);
   const role = config.role === "board" ? "" : ` in the ${config.role} role`;
   console.log(`[${BRAND.id}] listening on ${server.url}${role}  (data: ${config.homeDir})`);
-  console.log(`[${BRAND.id}] MCP endpoint: ${server.url}/mcp`);
+  // A cloud server answers to the address it is signed in at and no other.
+  const address = config.signIn ? boardUrlOf({ ...config, port: server.port }) : server.url;
+  if (config.signIn) console.log(`[${BRAND.id}] sign in at ${address} (${config.signIn.provider.kind})`);
+  console.log(`[${BRAND.id}] MCP endpoint: ${address}/mcp`);
 
   async function shutdown(code = 0) {
     await server.close();

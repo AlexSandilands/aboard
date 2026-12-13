@@ -61,6 +61,7 @@ import type { DigestsService } from "./digests.ts";
 import type { StatsService } from "./stats.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
+import type { DevicesService } from "./devices.ts";
 import type { FleetAuthService } from "./fleetAuth.ts";
 import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
@@ -109,6 +110,8 @@ export interface Services {
   /** Orchestrate's requests for a new agent session on a task, which Task sessions runs. */
   taskSessions: TaskSessionsService;
   fleetAuth: FleetAuthService;
+  /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
+  devices: DevicesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */

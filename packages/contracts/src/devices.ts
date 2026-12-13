@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+// Who may use a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026): the one owner, through a
+// credential per device that can be revoked by itself.
+
+/** Where a browser starts signing in; `?returnTo=/path` brings it back there. */
+export const SIGN_IN_PATH = "/auth/sign-in";
+/** Where the sign-in service sends the browser back: the path of the redirect URL registered with it. */
+export const SIGN_IN_CALLBACK_PATH = "/auth/callback";
+/** POST: signs this browser out and revokes its credential. */
+export const SIGN_OUT_PATH = "/auth/sign-out";
+/** The credential a request came with: who the server takes the caller for. */
+export const SESSION_PATH = "/api/session";
+/** The owner's devices. Only a signed-in browser may use it. */
+export const DEVICES_PATH = "/api/devices";
+
+/**
+ * - `browser`: a browser the owner signed in with. The only kind that may manage devices.
+ * - `client`: an app or an agent, which sends its credential as a bearer token. It uses the board, not the devices.
+ * - `runner`: a machine that runs tasks. It opens the machine API only, never the board's.
+ */
+export const DeviceKind = z.enum(["browser", "client", "runner"]);
+export type DeviceKind = z.infer<typeof DeviceKind>;
+
+export const DeviceName = z.string().trim().min(1).max(80);
+
+export const Device = z.object({
+  id: z.string(),
+  kind: DeviceKind,
+  name: z.string(),
+  createdAt: z.string(),
+  /** Null until it is first used; then written at most once a minute. */
+  lastUsedAt: z.string().nullable(),
+  /** When a browser has to sign in again; null for a credential that lasts until it is revoked. */
+  expiresAt: z.string().nullable(),
+});
+export type Device = z.infer<typeof Device>;
+
+/** `GET /api/devices`. `current` is the browser that asked. */
+export const DeviceList = z.object({ devices: z.array(Device), current: z.string() });
+export type DeviceList = z.infer<typeof DeviceList>;
+
+/** `POST /api/devices`. A browser gets its credential by signing in, never here. */
+export const AddDeviceInput = z.object({ kind: DeviceKind.exclude(["browser"]), name: DeviceName });
+export type AddDeviceInput = z.infer<typeof AddDeviceInput>;
+
+/** The one response that carries the token: the server keeps only its hash. */
+export const AddDeviceResult = z.object({ device: Device, token: z.string() });
+export type AddDeviceResult = z.infer<typeof AddDeviceResult>;
+
+export const RenameDeviceInput = z.object({ name: DeviceName });
+export type RenameDeviceInput = z.infer<typeof RenameDeviceInput>;
+
+/** `GET /api/session`. `owner`: whether this credential may manage devices. */
+export const SessionInfo = z.object({ device: Device, owner: z.boolean() });
+export type SessionInfo = z.infer<typeof SessionInfo>;

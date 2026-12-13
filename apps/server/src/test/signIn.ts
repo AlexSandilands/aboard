@@ -1,0 +1,58 @@
+import { SIGN_IN_PATH } from "@repo/contracts";
+import { STAND_IN_PATH, type StandInAccount } from "../integrations/signIn/standIn.ts";
+import type { createTestHarness } from "./harness.ts";
+
+type Harness = Pick<ReturnType<typeof createTestHarness>, "app">;
+
+const HOST = "127.0.0.1:4317";
+
+/** A browser on a test's cloud server: it keeps its cookies and follows nothing by itself. */
+export function testBrowser({ app }: Harness) {
+  const cookies = new Map<string, string>();
+  const request = async (
+    path: string,
+    /** `origin`: null sends none, as a program would; unset, what a browser sends with a write. */
+    { json, origin, ...init }: RequestInit & { json?: unknown; origin?: string | null } = {},
+  ): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    headers.set("host", HOST);
+    if (cookies.size > 0) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
+    const write = init.method !== undefined && init.method !== "GET";
+    const from = origin === undefined ? (write ? `http://${HOST}` : null) : origin;
+    if (from !== null) headers.set("origin", from);
+    if (json !== undefined) headers.set("content-type", "application/json");
+    const res = await app.request(path, {
+      ...init,
+      headers,
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
+    for (const line of res.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+      if (/max-age=0/i.test(line)) cookies.delete(name!);
+      else cookies.set(name!, value!);
+    }
+    return res;
+  };
+
+  return {
+    cookies,
+    request,
+    /** Starts signing in and picks `account` on the stand-in's page; returns where its button leads. */
+    async callback(account: StandInAccount = "owner", returnTo?: string): Promise<string> {
+      const query = returnTo === undefined ? "" : `?${new URLSearchParams({ returnTo }).toString()}`;
+      const started = await request(`${SIGN_IN_PATH}${query}`);
+      const url = new URL(started.headers.get("location")!, `http://${HOST}`);
+      if (url.pathname !== STAND_IN_PATH) throw new Error(`Sent to ${url.href}, not the stand-in`);
+      const code = `${account}.${url.searchParams.get("code_challenge")}`;
+      return `/auth/callback?${new URLSearchParams({ state: url.searchParams.get("state")!, code }).toString()}`;
+    },
+  };
+}
+
+/** A browser the owner signed in with. */
+export async function signInBrowser(h: Harness) {
+  const browser = testBrowser(h);
+  const res = await browser.request(await browser.callback());
+  if (res.status !== 302) throw new Error(`Signing in answered ${res.status}`);
+  return browser;
+}
