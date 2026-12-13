@@ -271,7 +271,7 @@ leave them out.
   attempt cap still applies.) Retries stop at one: a run
   whose work a restart already cut short (a retired run of the same automation and key that ended with that error)
   is flagged instead, so a run that itself restarts the board can't loop. A run a finished run of its automation
-  has superseded is flagged too (runs stranded together don't supersede each other). Retired restart runs still
+  has superseded ([What answers a review run](#what-answers-a-review-run)) is flagged too (runs stranded together don't supersede each other). Retired restart runs still
   count as restarts in `board_logbook`. A restart that lands in the instant between GitHub accepting a review and
   the run recording it can make the redo post a second review; the check for a landed review only covers a post that
   returned an error, not one the process was killed during. In dev, `pnpm dev` and `pnpm sandbox` run the
@@ -866,6 +866,9 @@ before any retry:
 
 So neither the hand-off nor another reviewer's review at the same head hides a reviewer that failed: the PR still waits
 for it.
+
+The rule reads only the keys. So when the failed reviewer is dropped from the task, or the task goes on with another PR,
+nothing answers the old failure: its flag stays until it is dismissed or the task changes status.
 
 #### Other people's PRs
 

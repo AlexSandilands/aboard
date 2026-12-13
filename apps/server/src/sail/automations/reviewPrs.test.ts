@@ -5,6 +5,7 @@ import {
   currentPrReview,
   isRetried,
   legacyPrReviewMarker,
+  prReviewDedupeKey,
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
@@ -1899,6 +1900,32 @@ describe("review PRs: several reviewers", () => {
     expect(t.flagged()).toEqual({ card: ["Authentication required"], needsYou: [again.id] });
     expect(gateOn(t.h)).toContain("stopped at PR #7's head");
     expect(isRetried(t.s.sail.retry(again.id, "user").dedupeKey)).toBe(true);
+  });
+
+  it("hands back a review a board restart cut short, unless the PR was reviewed at another head since", () => {
+    const { s, task, linkId } = setup();
+    const start = (slot: string, head: string) => {
+      const run = s.sail.record({
+        automation: SAIL_REVIEW_PRS,
+        candidate: {
+          dedupeKey: prReviewDedupeKey(linkId(), head, slot),
+          summary: `review as ${slot}`,
+          taskId: task.id,
+        },
+        dryRun: false,
+      })!;
+      return s.sail.start(run.id);
+    };
+    /** Codex's review at `head`, cut short by a restart after Claude's at `claudeHead` finished. */
+    const cutShort = (head: string, claudeHead: string) => {
+      const codex = start("codex", head);
+      s.sail.finish(start("claude", claudeHead).id, { summary: "reviewed" });
+      s.sail.recover();
+      const run = s.sail.runsForTask(task.id).find((r) => r.id === codex.id)!;
+      return { status: run.status, flagged: run.needsAttention, handedBack: isRetried(run.dedupeKey) };
+    };
+    expect(cutShort(SHA_A, SHA_A)).toEqual({ status: "failed", flagged: false, handedBack: true });
+    expect(cutShort(SHA_B, SHA_C)).toEqual({ status: "failed", flagged: true, handedBack: false });
   });
 
   it("holds Fix PRs for a retried review, then gives it both reviews", async () => {
