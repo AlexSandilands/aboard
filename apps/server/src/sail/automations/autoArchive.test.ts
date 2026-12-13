@@ -1,8 +1,8 @@
-import type { PrSnapshot } from "@repo/contracts";
+import { SAIL_AUTO_ARCHIVE, type PrSnapshot } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { SAIL_AUTO_ARCHIVE, autoArchive } from "./autoArchive.ts";
+import { autoArchive } from "./autoArchive.ts";
 
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const DAY_MS = 86_400_000;

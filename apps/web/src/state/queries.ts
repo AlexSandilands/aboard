@@ -41,7 +41,7 @@ import type {
 } from "@repo/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
-import { taskActiveRun } from "~/components/sail/sail.logic";
+import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
@@ -259,9 +259,25 @@ export function useFollowupEpicBranch(
   return useQuery({ ...boardQuery, select: (board) => followupEpicBranch(task, board.tasks) }).data ?? null;
 }
 
-/** The run in flight on a task, for its card badge. The reducer keeps run objects stable between events. */
+/** A run in flight on a task. The reducer keeps run objects stable between events. */
 export function useTaskActiveRun(taskId: string): SailActiveRun | undefined {
   return useQuery({ ...boardQuery, select: (board) => taskActiveRun(board.sail, taskId) }).data;
+}
+
+const NO_RUNS: SailActiveRun[] = [];
+
+/** Every run in flight on a task, for its card badge; re-renders only when they change. */
+export function useTaskActiveRuns(taskId: string): SailActiveRun[] {
+  return useQuery({ ...boardQuery, select: (board) => taskActiveRuns(board.sail, taskId) }).data ?? NO_RUNS;
+}
+
+const NO_TASKS: TaskSummary[] = [];
+
+/** These tasks, as far as the board shows them; re-renders only when one of them changes. */
+export function useTasksById(ids: readonly string[]): TaskSummary[] {
+  return (
+    useQuery({ ...boardQuery, select: (board) => board.tasks.filter((task) => ids.includes(task.id)) }).data ?? NO_TASKS
+  );
 }
 
 /**

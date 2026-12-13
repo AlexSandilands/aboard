@@ -35,6 +35,9 @@ export const SAIL_ORCHESTRATE = "orchestrate";
  */
 export const SAIL_TASK_SESSIONS = "task_sessions";
 
+/** The automation that archives tasks and epics that have been Done a while. */
+export const SAIL_AUTO_ARCHIVE = "auto_archive";
+
 /** The weekly agent that audits how agents did and suggests rewrites of the prompts and skills they run with. */
 export const SAIL_IMPROVE = "improve_automations";
 
@@ -517,13 +520,16 @@ export const SailRun = z.object({
 });
 export type SailRun = z.infer<typeof SailRun>;
 
-/** A run that hasn't finished, for spinners on lanes, epic bands and cards. */
+/** A run that hasn't finished: what lanes, epic bands and cards say Sail is doing. */
 export const SailActiveRun = SailRun.pick({
   id: true,
   automation: true,
   taskId: true,
   projectId: true,
   status: true,
+  summary: true,
+  createdAt: true,
+  startedAt: true,
   machine: true,
 }).extend({
   /** The epic the run's task is in, so an epic's button can spin; not stored, read from the task. */

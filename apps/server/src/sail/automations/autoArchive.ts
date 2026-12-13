@@ -1,9 +1,7 @@
-import { taskLabel } from "@repo/contracts";
+import { SAIL_AUTO_ARCHIVE, taskLabel } from "@repo/contracts";
 import type { TaskSummary } from "@repo/contracts";
 import { z } from "zod";
 import { defineAutomation, type Candidate } from "../types.ts";
-
-export const SAIL_AUTO_ARCHIVE = "auto_archive";
 
 const DAY_MS = 86_400_000;
 

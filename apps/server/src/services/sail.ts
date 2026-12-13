@@ -6,6 +6,7 @@ import {
   AUTOMATION_WEEK_LAST_RUNS,
   SAIL_ACTIVE_STATUSES,
   SAIL_ACTOR,
+  SAIL_AUTO_ARCHIVE,
   SAIL_AUTO_PAUSE_FAILURES,
   SAIL_START_PLANNED,
   automationHints,
@@ -66,7 +67,6 @@ import {
   isOnMode,
   PREVIEW_WINDOW_MS,
 } from "@repo/contracts";
-import { SAIL_AUTO_ARCHIVE } from "../sail/automations/autoArchive.ts";
 import { startOfDay } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
@@ -108,12 +108,15 @@ export function loadSailStatus(repos: Repos): SailStatus {
     paused: repos.settings.all().get(SAIL_PAUSED_KEY) === true,
     active: repos.sailRuns
       .withStatus(SAIL_ACTIVE_STATUSES)
-      .map(({ id, automation, taskId, projectId, status, machine }) => ({
+      .map(({ id, automation, taskId, projectId, status, summary, createdAt, startedAt, machine }) => ({
         id,
         automation,
         taskId,
         projectId,
         status,
+        summary,
+        createdAt,
+        startedAt,
         machine: machine ?? null,
         epicId: taskId ? epicOf(repos.tasks.get(taskId)) : null,
       })),

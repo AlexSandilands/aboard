@@ -80,6 +80,7 @@ import {
 import { Skeleton } from "~/components/ui/skeleton";
 import { PILL_CLASS_NAME, pillClassName, PillIcon, PillLabel } from "~/components/sail/SailPill";
 import { PausedNotice, ScopeCard, ScopeRow, ScopeSectionLabel, ScopeSkeleton } from "~/components/sail/ScopeRow";
+import { ACTIVITY_ROW_CLASS_NAME, ActivityRowContent } from "~/components/sail/WorkingOnNow";
 import { FoldedSettingsSection, SettingsRow, SettingsSection, StatusDot } from "~/components/settings/settingsLayout";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -118,6 +119,20 @@ const BADGE_VARIANTS = [
 const FRUITS = ["Apple", "Banana", "Cherry", "Dragonfruit", "Elderberry"];
 const PROJECT_NAMES = ["storefront", "t3code", "shop tools", "acme", "a2b"];
 // Sample timestamps for the duration/relative-time labels, fixed at module load.
+const SAIL_ROWS = [
+  {
+    row: {
+      text: "Reviewing #339's PR",
+      detail: "Cloud server mode for every workspace · Review PRs",
+      run: { status: "running" },
+    },
+    elapsed: "3:20",
+  },
+  {
+    row: { text: "Starting #341", detail: "Sign-in · Start planned tasks", run: { status: "queued" } },
+    elapsed: "queued",
+  },
+] as const;
 const SAMPLE_STARTED_AT = new Date(Date.now() - 23 * 3600_000).toISOString();
 const SAMPLE_UPDATED_AT = new Date(Date.now() - 5 * 60_000).toISOString();
 const SAMPLE_ICONS: ReadonlyArray<{ title: string; icon: ProjectIcon }> = [
@@ -471,9 +486,18 @@ export function StyleGallery() {
         </Section>
 
         <Section title="Sail pill and epic button (off, idle, paused, active) and card badge">
-          {(["off", "idle", "paused", "active"] as const).map((state) => (
+          {(["off", "idle", "paused"] as const).map((state) => (
             <span key={state} data-sail-state={state} className={pillClassName(state)}>
-              <PillLabel state={state} />
+              <PillLabel state={state} timer={state === "idle" ? "12m" : null} />
+            </span>
+          ))}
+          {[
+            { text: "Starting #341", others: 0 },
+            { text: "Starting 3 tasks", others: 2 },
+            { text: "Running A custom automation with a name too long for the pill", others: 1 },
+          ].map((activity) => (
+            <span key={activity.text} data-sail-state="active" className={pillClassName("active")}>
+              <PillLabel state="active" activity={{ ...activity, all: activity.text }} />
             </span>
           ))}
           {(["off", "idle", "paused", "active"] as const).map((state) => (
@@ -494,9 +518,17 @@ export function StyleGallery() {
           </Badge>
         </Section>
 
-        <Section title="Sail popover: rows (with where it runs, blocked), paused, loading, epic delivery card">
+        <Section title="Sail popover: paused, working on now (running, queued), rows (with where it runs, blocked), loading, epic delivery card">
           <div className="flex w-96 flex-col gap-2">
             <PausedNotice onResume={() => {}} />
+            <ScopeSectionLabel>Working on now</ScopeSectionLabel>
+            <ScopeCard>
+              {SAIL_ROWS.map(({ row, elapsed }) => (
+                <div key={row.text} className={ACTIVITY_ROW_CLASS_NAME}>
+                  <ActivityRowContent row={row} elapsed={elapsed} />
+                </div>
+              ))}
+            </ScopeCard>
             <ScopeSectionLabel>Automations</ScopeSectionLabel>
             <ScopeCard>
               {(

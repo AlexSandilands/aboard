@@ -11,7 +11,6 @@ import {
   ListTodoIcon,
   type LucideIcon,
   SquareKanbanIcon,
-  ZapIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -30,6 +29,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "~/components/ui/sidebar";
+import { SailIcon } from "~/components/sail/SailIcon";
 import { afterScroll, useScrollSpy } from "~/hooks/useScrollSpy";
 import { cn } from "~/lib/utils";
 import { useSettingsSelect } from "~/state/queries";
@@ -56,7 +56,7 @@ const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
   keybindings: KeyboardIcon,
   tasks: ListTodoIcon,
   agents: BotIcon,
-  sail: ZapIcon,
+  sail: SailIcon,
   integrations: BlocksIcon,
   project: FolderIcon,
 };

@@ -1,5 +1,10 @@
-import { SAIL_REVIEW_PRS, SAIL_START_PLANNED, sailRunEventText, type SailRun } from "@repo/contracts";
-import { SAIL_AUTO_ARCHIVE } from "../../sail/automations/autoArchive.ts";
+import {
+  SAIL_AUTO_ARCHIVE,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+  sailRunEventText,
+  type SailRun,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import type { JobUpdate } from "./jobs.ts";

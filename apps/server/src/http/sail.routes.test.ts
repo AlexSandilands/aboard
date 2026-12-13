@@ -94,6 +94,37 @@ describe("Sail REST routes", () => {
     expect(h.services.sail.status().paused).toBe(false);
   });
 
+  it("carries what each queued and running run does and since when, in sail.changed and the snapshot", async () => {
+    const h = setup();
+    const task = h.services.tasks.create({ projectId: h.project.id, title: "T" });
+    const record = (key: string) =>
+      h.services.sail.record({
+        automation: "archive",
+        candidate: { dedupeKey: key, summary: `archive ${key}`, taskId: task.id, projectId: h.project.id },
+        dryRun: false,
+      })!;
+    const first = record("a");
+    const second = record("b");
+    const started = h.services.sail.start(first.id);
+    expect(started.startedAt).not.toBeNull();
+
+    const active = [
+      {
+        id: first.id,
+        status: "running",
+        summary: "archive a",
+        createdAt: first.createdAt,
+        startedAt: started.startedAt,
+      },
+      { id: second.id, status: "queued", summary: "archive b", createdAt: second.createdAt, startedAt: null },
+    ].map((run) => expect.objectContaining(run));
+    const event = h.events.findLast((e) => e.type === "sail.changed");
+    expect(event?.type === "sail.changed" && event.sail.active).toEqual(expect.arrayContaining(active));
+    const board = (await (await h.request("/api/board")).json()) as BoardSnapshot;
+    expect(board.sail.active).toHaveLength(2);
+    expect(board.sail.active).toEqual(expect.arrayContaining(active));
+  });
+
   it("serves Orchestrate's state in a project and takes Run now, refusing with the reason", async () => {
     const h = createTestHarness({ integrations: { automations: [orchestrate] } });
     const project = h.services.projects.create({ title: "P", workspaceRoot: "/work/p" });

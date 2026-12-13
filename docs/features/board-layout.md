@@ -458,8 +458,10 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
 - **The lane's Sail pill**, after the lane's other header buttons (`SailPill`). Off (no automation
   is on for the project) is dim; on and idle is a calm ring; paused is warning-coloured with a pause icon; while
   a run is going in the project a bright arc circles the border and a glow breathes behind it (`.sail-pill`
-  in `index.css`; both animations are off under `prefers-reduced-motion`). A run still going counts as active
-  even under Pause Sail. Clicking it opens a popover (`ScopePopover`) with a header ("Sail" and a cog button,
+  in `index.css`; both animations are off under `prefers-reduced-motion`), and the pill
+  [says what Sail is doing](#what-sail-is-doing). A run still going counts as active
+  even under Pause Sail. Its icon, the epic button's and the settings sidebar's is `SailIcon` (lucide's Orbit); the bolt
+  on custom hand-offs means "skip the dialog". Clicking it opens a popover (`ScopePopover`) with a header ("Sail" and a cog button,
   tooltip "Sail settings", that closes it and opens Settings → Sail) and one row per automation, the compact
   form of the **Where it runs** widget in Settings ([sail.md](sail.md#the-ui)). Every row is a `WhereRow`
   (a `ScopeRow` in a `ScopeCard`): the name (its description is the name's tooltip), a muted line saying where the
@@ -474,7 +476,11 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
   (`alwaysOn`: Recurring tasks, whose rules have their own) isn't listed. Paused is a one-line `Alert` with a **Resume** button
   (`PausedNotice`). A row waits behind a skeleton until the switches and the board have loaded (a failed load shows
   its error instead), so no switch shows a made-up Off, and a long list scrolls in a `ScrollArea`.
-  - **Orchestrate** is pinned above, in a card of its own (`OrchestrateSection`): its row, then one line with
+  - **Working on now** comes first while anything runs (`WorkingOnNow`): a row per run in flight with a spinner (a
+    dashed circle while queued), what it does, its task's title and automation, and the time since it started or
+    "queued". The row's tooltip is the run's `summary`; clicking it closes the popover and opens the task (a run with
+    no task isn't clickable). An epic's popover has it for the runs on its tasks.
+  - **Orchestrate** is pinned above the other automations, in a card of its own (`OrchestrateSection`): its row, then one line with
     "Next check in 12:34" (hover it for the latest run, `lastRunText`) ticking every second (`useNow`; the slot is counted in the browser with
     `nextMinutesSlot`), or instead why no check is coming (`orchestrateLine`: running, run requested, off, paused, quiet
     hours until their end, today's cap, idle), beside a **History** button (`RunHistoryLink`, not marked as opened from
@@ -484,7 +490,7 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
     `sail.changed`, on task changes and every minute. Epic popovers don't have it (Orchestrate has no epic scope).
     The rest of the automations follow under an "Automations" label.
   - **The pill's countdown.** While Orchestrate is on in the project the pill reads `Sail · 12m`
-    (`pillTimerAt`, `formatPillCountdown`): only when a slot would run, so not while paused, while its run is going,
+    (`pillTimerAt`, `formatPillCountdown`): only when a slot would run, so not while paused, while any run is going,
     with nothing to look at (`useProjectHasOrchestrateWork`, from the snapshot with the server's rule) or in quiet hours
     at the slot. The daily caps are left to the popover. One display preference, `showSailTimer` in
     `useBoardView` (default on), is switched in Settings → Appearance (**Sail countdown on lanes**,
@@ -492,12 +498,42 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
 - **The epic's Sail button** (`SailEpicButton`), a small circle at the end of the epic band's header and
   in the epic panel's top bar. It has the pill's four states and the same sweep (it wears `.sail-pill`, so
   reduced motion is respected), animates while a run on one of the epic's tasks is going (`epicId` on the active
-  run), and opens the same popover (`ScopePopover`) for the epic, whose rows switch the epic against its project (a row's
+  run; what it does is in the tooltip), and opens the same popover (`ScopePopover`) for the epic, whose rows switch the epic against its project (a row's
   line is the widget's sentence, so "epic #5 Off" shows when it is). The epic's delivery control is a card of its own below the automations. Automations with `epicScope: false` (Digest) aren't listed and don't count. Off means nothing is on for the epic's
   tasks, whether the epic or its project says so. It isn't shown for an archived epic.
 - **The header's pause button** (`PauseSailButton`): Pause Sail, which turns into a labelled "Sail paused ·
   Resume" while set.
-- **A card badge** (`SailBadge`) with a spinner while a run is working on the task.
+- **A card badge** (`SailBadge`) with a spinner while a run is working on the task; its tooltip says what the run does.
+
+#### What Sail is doing
+
+The words come from the runs in flight and their tasks in the snapshot, all in `activity.logic.ts` (tested), so the pill,
+the tooltips and screen-reader labels of the pill, the epic button and the card badge, and the popover's rows agree.
+`sailActivities` groups the runs by kind of work; one names its task, several are counted:
+
+| Kind of work, the main one first          | One                                    | Several                  |
+| ----------------------------------------- | -------------------------------------- | ------------------------ |
+| Merge ready PRs                           | Merging #340's PR                      | Merging 2 PRs            |
+| Merge ready PRs on an epic itself         | Updating epic #5's PR                  | Updating 2 epics' PRs    |
+| Start planned tasks                       | Starting #341                          | Starting 3 tasks         |
+| Task sessions                             | Starting a session on #341             | Starting 2 sessions      |
+| Fix PRs                                   | Fixing #336's PR                       | Fixing 2 PRs             |
+| Review PRs                                | Reviewing #339's PR                    | Reviewing 2 PRs          |
+| Start planned tasks, once it left Planned | Working on #341                        | Working on 2 tasks       |
+| Custom automations                        | Running Flaky test report              | Running 2 automations    |
+| Orchestrate                               | Looking over tasks                     |                          |
+| Auto-archive Done                         | Archiving #300                         | Archiving 4 tasks        |
+| Any other                                 | Running and the automation's title     |                          |
+
+- The order is fixed and puts short work first, so a headless run that lasts hours doesn't hide a merge and the text
+  doesn't jump with each new run.
+- Several reviewers on one task's PR are one PR. Runs with no task (other people's PRs) say "a PR" and are told apart by
+  the PR their `summary` names. A task the snapshot doesn't have (just archived) is "a task".
+- The pill reads `Sail · Starting 3 tasks` with a `+2` badge for the runs on anything else, and no countdown. It
+  shrinks with the lane's header: only the activity is cut short with "…", never "Sail" or the badge. On a phone the
+  header leaves out its per-column counts and the project's name gives way first.
+- An activity stays on the pill for at least 2 seconds (`nextHeld`, `useHeldActivity`), and the pill stays lit that long,
+  so a quick merge or archive can be read. The popover's list and the epic button aren't held.
 
 ### Digest of what changed
 
@@ -919,7 +955,8 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/markdown/CodeBlock.tsx`, `codeHighlight.ts`, `codeBlock.logic.ts` (tested) | Highlighted fenced code blocks |
 | `apps/web/src/components/board/reveal.logic.ts`, `revealCard.ts` | Revealing a task: the steps and scroll target (tested), the scroll and flash |
 | `apps/web/src/components/sail/sail.logic.ts` | Pill state, Inherit labels, config and limit parsing, run labels (tested) |
-| `apps/web/src/components/sail/SailPill.tsx`, `SailEpicButton.tsx`, `ScopePopover.tsx`, `PauseSailButton.tsx`, `SailBadge.tsx`, `SailSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
+| `apps/web/src/components/sail/activity.logic.ts` | What Sail is doing in words, the main activity, its minimum time on the pill (tested) |
+| `apps/web/src/components/sail/SailPill.tsx`, `SailEpicButton.tsx`, `ScopePopover.tsx`, `WorkingOnNow.tsx`, `PauseSailButton.tsx`, `SailBadge.tsx`, `SailSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section |
 | `apps/web/src/components/digest/` (`digest.logic.ts` is tested), `state/digests.ts` | The header button, the panel and the digest queries |
 | `apps/web/src/components/markdown/taskRefs.logic.ts` | Linking `#N` task numbers in rendered Markdown (tested) |
 | `apps/web/src/components/task/sections.logic.ts`       | Section ids, defaults, summaries, layout validation (tested)      |
