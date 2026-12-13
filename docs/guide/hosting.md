@@ -1,0 +1,231 @@
+# Hosting a board in the cloud
+
+A board normally runs on your computer, and is gone while that computer is off. **Cortex** is the same board as a
+server you host: on [Railway](#railway), or on [any machine with Docker](#any-machine-with-docker), such as a mini PC at
+home. It is optional, and one person's: only you can sign in.
+
+It is new, and does less than the board on your computer. Agents can write tasks and plans to it from anywhere over MCP,
+but it has no web page to look at them yet, it doesn't start agents, and it doesn't read the state of GitHub pull
+requests. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+
+The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
+(`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
+without asking for it.
+
+You need three things:
+
+1. **An address with https**, which Railway gives you and [Tailscale](#over-tailscale) or [Caddy](#public-https-with-caddy)
+   can give a machine of yours.
+2. **A [WorkOS](https://workos.com) account**, which is what signs you in, with a passkey.
+3. **A bucket for backups**, if you can: any S3-compatible storage. Without one, a lost disk is a lost board.
+
+## Sign-in
+
+In the [WorkOS dashboard](https://dashboard.workos.com), with your server's address in place of `<address>`:
+
+1. **Authentication:** switch on **Passkey** and **Magic Auth** (a code by email, for when the passkey is gone), and switch
+   the other methods off.
+2. Switch sign-up off, and add yourself under **Users**.
+3. **Applications** → your application → **Redirects:** add `https://<address>/auth/callback` as a redirect URI, and
+   `https://<address>/auth/sign-in` as the initiate login URI.
+4. Copy the **API key** (`sk_…`) and the **client ID** (`client_…`).
+
+The server gets them as variables, and doesn't start until it has them all:
+
+| Variable | Value |
+| -------- | ----- |
+| `ABOARD_WORKOS_API_KEY` | The API key |
+| `ABOARD_WORKOS_CLIENT_ID` | The client ID |
+| `ABOARD_OWNER_EMAIL` | Your email address in WorkOS. Nobody else is let in |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
+| `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Not needed on Railway |
+| `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
+
+## Railway
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)
+
+1. Click the button. Fill in the WorkOS API key and client ID and your email address, and deploy.
+2. Open the service's **Settings → Networking** and copy its address.
+3. Add that address to WorkOS ([Sign-in](#sign-in), step 3).
+4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
+   [go back to an earlier day](#going-back-to-an-earlier-time) with.
+5. Open the address and sign in.
+
+The template sets up the server, a volume at `/data` and a bucket for the backups. The rest comes from Railway.
+
+### Without the button
+
+- **With Railway's CLI.** The repo has the same setup as a file, [`.railway/railway.ts`](../../.railway/railway.ts).
+  1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
+     `railway config apply`. The first deployment fails, since it has no address and no keys yet.
+  2. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
+     ([Sign-in](#sign-in), step 3).
+  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL`, then click
+     **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
+- **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
+  path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
+  switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
+  [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
+  `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
+
+With a domain of your own, set `ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback` yourself. The server
+answers at one address only.
+
+## Any machine with Docker
+
+Put this in a folder as `compose.yaml`:
+
+```yaml
+services:
+  cortex:
+    image: ghcr.io/alexsandilands/aboard-cortex:latest
+    restart: unless-stopped
+    env_file: cortex.env
+    ports: ["127.0.0.1:4319:4319"]
+    volumes: ["data:/data"]
+    stop_grace_period: 30s
+volumes:
+  data:
+```
+
+and the settings beside it as `cortex.env`, which holds secrets, so keep it to yourself (`chmod 600 cortex.env`):
+
+```sh
+ABOARD_WORKOS_API_KEY=sk_…
+ABOARD_WORKOS_CLIENT_ID=client_…
+ABOARD_WORKOS_REDIRECT_URL=https://<address>/auth/callback
+ABOARD_OWNER_EMAIL=you@example.com
+ABOARD_COOKIE_SECRET=<openssl rand -base64 32>
+ABOARD_PROXY=tailscale
+```
+
+Then `docker compose up -d`. `docker compose ps` says `healthy` once it answers, and `docker compose logs cortex` says why
+when it doesn't.
+
+The server speaks plain http to a proxy on the same machine or private network, and the proxy serves the https. How you
+reach the server is up to you. Here are two ways to do it, and what [any other proxy](#another-proxy) has to send.
+
+### Over Tailscale
+
+Only your own devices can reach the server, and nothing is open to the internet. On the machine, with
+[HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) switched on for your tailnet:
+
+```sh
+tailscale serve --bg 4319
+```
+
+It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one in `ABOARD_WORKOS_REDIRECT_URL` and in WorkOS,
+with `ABOARD_PROXY=tailscale`. WorkOS never connects to the server, so it needn't be able to reach it.
+
+### Public https with Caddy
+
+For a machine that the internet can reach on ports 80 and 443, with a domain that points at it. Add Caddy to
+`compose.yaml`; it gets the certificate by itself:
+
+```yaml
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from board.example.com --to cortex:4319
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+volumes:
+  caddy:
+```
+
+Set `ABOARD_PROXY=caddy` and `ABOARD_WORKOS_REDIRECT_URL=https://board.example.com/auth/callback`. `cortex` no longer
+needs its `ports`, as Caddy reaches it inside Docker. A Caddy you already run works the same:
+`reverse_proxy 127.0.0.1:4319` in the site's block.
+
+### Another proxy
+
+Any proxy that serves https will do. Set `ABOARD_PROXY=caddy`, and have the proxy send the same headers as Caddy: the `Host`
+the browser asked for, the client's address alone in `X-Forwarded-For` (in place of what the client sent, not added to it),
+`https` in `X-Forwarded-Proto`, and no `X-Real-IP` or `Forwarded`. In nginx's `server` block:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:4319;
+  proxy_http_version 1.1;
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Real-IP "";
+  proxy_set_header Forwarded "";
+  proxy_buffering off;
+  client_max_body_size 0;
+}
+```
+
+A request with the wrong headers gets a 403, and `docker compose logs cortex` says which header it was.
+
+## Connecting an agent
+
+Each agent or app gets a token of its own, which you can take back.
+[How to make one](../features/cortex.md#devices) until there is a page for it. Then:
+
+```sh
+claude mcp add --transport http aboard https://<address>/mcp --header "Authorization: Bearer <token>"
+```
+
+## Backups
+
+With a bucket set, the server copies every change to it within seconds, using [Litestream](https://litestream.io), which is
+in the image. Railway's template does this already. Elsewhere add the bucket to `cortex.env`:
+
+| Variable | Value |
+| -------- | ----- |
+| `ABOARD_BUCKET` | The bucket's name |
+| `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it |
+| `ABOARD_BUCKET_ENDPOINT` | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS |
+| `ABOARD_BUCKET_REGION` | Its region, where it has one |
+| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set |
+| `ABOARD_BUCKET_PATH_STYLE` | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so |
+
+With none set the server runs without backups and says so in its log each time it starts.
+
+The bucket holds the whole board, the credentials of your devices (as hashes) included, so keep it private. Two things
+aren't in it: your variables, and images pasted into tasks, which are only on the volume.
+
+### Bringing the board back
+
+Start the server with the same variables and an **empty volume**. It finds no board there, takes the one from the bucket
+and goes on copying to it. Images pasted into tasks don't come back this way.
+
+You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
+spoil the backup, and copy the `attachments` folder from the old volume to the new one to keep the images.
+
+If the bucket can't be read, the server doesn't start. It would otherwise begin an empty board in its place.
+
+### Going back to an earlier time
+
+The bucket keeps the last seven days, to within about half a minute. With Docker Compose, in the
+folder with `compose.yaml` and with the time in UTC:
+
+```sh
+docker compose stop cortex
+docker compose run --rm cortex litestream restore -timestamp 2026-12-14T09:30:00Z -o /data/earlier.sqlite /data/data.sqlite
+docker compose run --rm --entrypoint sh cortex -c 'cd /data && rm -rf data.sqlite-wal data.sqlite-shm .data.sqlite-litestream && mv data.sqlite replaced.sqlite && mv earlier.sqlite data.sqlite'
+docker compose up -d
+```
+
+The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
+
+On Railway, go back to a day instead: pick a backup in the service's **Backups** tab, click **Restore**, then **Deploy** the
+change. There are only backups to pick from if the **Daily** schedule was on.
+
+Either way, the devices are those of that time too: one you revoked since then is let in again. Look through
+[the list](../features/cortex.md#devices) and revoke it once more.
+
+## Upgrading
+
+The server brings the board up to date when a new version starts. It can't go back to an older version after that, so
+have a backup.
+
+- **Docker Compose:** `docker compose pull && docker compose up -d`.
+- **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. There you can also have
+  Railway do it by itself when a new image comes out.
+
+To stay on one version, write it in place of `latest`, such as `:1.4.2`. To try a release candidate, write its version.

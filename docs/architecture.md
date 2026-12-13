@@ -78,7 +78,8 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
 | `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
 | `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Cortex only: `public` listens on every interface behind `brandEnv("PROXY")`. A board refuses both |
-| `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
+| `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
+| `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Read by Cortex's image, not the server: the S3 bucket Litestream copies the database to ([the image](features/cortex.md#the-image)) |
 | `brandEnv("SIGN_IN")`     | `workos`                    | Cortex only: `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
 | `brandEnv("WORKOS_API_KEY")`, `brandEnv("WORKOS_CLIENT_ID")`, `brandEnv("WORKOS_REDIRECT_URL")`, `brandEnv("COOKIE_SECRET")`, `brandEnv("OWNER_EMAIL")` | none | Cortex only, and required there: [setting up sign-in](features/cortex.md#setting-up-sign-in) |
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |

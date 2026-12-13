@@ -1,7 +1,8 @@
 # Releases
 
 Publishing a release on GitHub builds the desktop app for Windows and Linux and the headless server for remote
-machines, attaches them to the release, and updates the board's own pacman repo for Arch Linux. Nothing is built or published from a developer's
+machines, attaches them to the release, pushes [the cloud server's image](#the-cloud-servers-image), and updates the
+board's own pacman repo for Arch Linux. Nothing is built or published from a developer's
 machine. A release can first go out as an **Insiders** pre-release (`v1.5.0-rc.1`), which only installs that opted in
 get, so it runs on real machines before everyone has it ([below](#insiders-pre-releases)).
 
@@ -94,6 +95,7 @@ ticked. It builds the same files as a normal release, but reaches only:
 | Windows installer, AppImage          | **Get Insiders updates** is on in Settings → Desktop app ([desktop](desktop.md#insiders))  |
 | .deb, .rpm, tarball                  | The same switch: they are told of the rc, as of any release                                |
 | pacman                               | The `aboard-insiders` package is installed instead of `aboard` ([below](#the-pacman-repo)) |
+| The cloud server's image             | Its own version is asked for (`:1.5.0-rc.1`). `latest` stays where it is                   |
 | AUR, remote runners                  | Never by themselves: the AUR job skips pre-releases, and a runner follows its board        |
 
 Everyone else sees nothing of it: not in the update feed (which reads GitHub's latest release, never a
@@ -183,6 +185,25 @@ To rebuild a release's files, for example after a runner failure: **Actions → 
 its tag. Uploads replace files of the same name. The pacman job won't move either package back to an older
 version, and leaves the repo alone for a tag from before the Insiders package (its scripts build one package, and an
 older release has nothing to add). The AUR step does nothing when the package already has that version and checksum.
+
+### The cloud server's image
+
+The `image` job builds [Cortex's image](cortex.md#the-image) for amd64 and arm64 and pushes it to GitHub Container Registry
+as `ghcr.io/<owner>/<name>-cortex`, with the workflow's own token (`packages: write`). First it builds it for the runner's
+platform and runs `.github/scripts/cortex-image-test.sh` on it, so an image that can't start or restore isn't published.
+
+`scripts/cortex-image.ts <tag> --latest <tag of GitHub's latest release>` prints the names it gets:
+
+| Release | Tags |
+| ------- | ---- |
+| `v1.4.2`, GitHub's latest release | `1.4.2`, `latest` |
+| `v1.5.0-rc.1` | `1.5.0-rc.1` |
+| `v1.3.0`, built again after `v1.4.2` came out | `1.3.0` |
+
+A tag from before the image has no Dockerfile, and the job skips it with a notice.
+
+GitHub makes a new package **private**, whatever the repo is. After the first release with an image, open the package from
+the repo's page, **Package settings → Change visibility → Public**. Until then nobody else can pull it.
 
 ### The pacman repo
 
