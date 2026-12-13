@@ -1,6 +1,7 @@
-import type { StartSessionResult, StartT3ThreadInput } from "@repo/contracts";
+import { AUTOPILOT_START_PLANNED, type StartSessionResult, type StartT3ThreadInput } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { boardPlacement } from "../../autopilot/placement.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import type { LaunchSpec } from "../terminal.ts";
@@ -333,8 +334,18 @@ describe("picking a machine in the task's panel (ADR 0023)", () => {
     const s = await setup();
     const { machineSync } = s.board.integrations;
     const first = machineSync.handOver(s.planned.id, s.machine.id, "user");
-    // Autopilot leaves the task alone meanwhile (boardPlacement).
     expect(machineSync.handingOver(s.planned.id)).toBe(true);
+    // Autopilot leaves the task alone meanwhile, though nothing holds it yet.
+    const automation = s.board.services.autopilot.automations().find((a) => a.key === AUTOPILOT_START_PLANNED)!;
+    const candidate = { dedupeKey: "x", summary: "start", taskId: s.planned.id };
+    const placement = boardPlacement(
+      () => s.board.services,
+      () => true,
+      (id) => machineSync.handingOver(id),
+    );
+    expect(holdOf(s, s.planned.id)).toBeNull();
+    expect(placement.owns(candidate, automation)).toBe(false);
+    expect(placement.owns({ ...candidate, taskId: s.backlog.id }, automation)).toBe(true);
     await expect(machineSync.handOver(s.planned.id, s.machine.id, "autopilot")).rejects.toThrow(
       "is already being handed over",
     );
