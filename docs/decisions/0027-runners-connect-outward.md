@@ -75,8 +75,8 @@ be revoked, one background service per machine, and an opt-in for a board at hom
   board may have machines of each kind.
 - The runner trusts a board it connects to as it trusts one it paired with: that board may start work on the machine. A
   board's address is only as safe as its https certificate or the tailnet.
-- Answers cross one connection, so a large transfer (a bundle of commits, a chat) can hold up a small one for
-  a moment. A message has a size limit.
+- Answers cross one connection, so a large one (a session's transcript, a pasted image) can hold up a small one
+  for a moment. A message has a size limit.
 - A LAN address without Tailscale needs https in front of the board, as a credential would cross the network readable
   otherwise.
 - A proxy in front of a board that listens on the network is refused by 0015's rule on forwarding headers, except on

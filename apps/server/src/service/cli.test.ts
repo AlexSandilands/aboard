@@ -274,10 +274,15 @@ describe("switching the parts of the service", () => {
     const { deps, files, commands, lines } = fakeDeps({ answers: running });
     files.set(unitPath, `ExecStart="${LAUNCHER}" "--service"`);
     expect(await runServiceCommand(["server", "on"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, server: true, now: false });
+    expect(deps.switches()).toEqual({ runner: true, server: true, now: [] });
     expect(lines.at(-1)).toBe("The local server is running at http://127.0.0.1:4300.");
     expect(await runServiceCommand(["server", "off", "--now"], deps)).toBe(0);
-    expect(deps.switches()).toEqual({ runner: true, server: false, now: true });
+    expect(deps.switches()).toEqual({ runner: true, server: false, now: ["server"] });
+    // Each part's is its own.
+    await runServiceCommand(["runner", "off", "--now"], deps);
+    expect(deps.switches()).toEqual({ runner: false, server: false, now: ["server", "runner"] });
+    await runServiceCommand(["server", "on"], deps);
+    expect(deps.switches()).toEqual({ runner: false, server: true, now: ["runner"] });
     // It follows the file: the service is never restarted, which would end the other part's runs.
     expect(commands.filter((command) => !command.includes("is-active"))).toEqual([]);
   });

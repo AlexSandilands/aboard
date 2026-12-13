@@ -76,7 +76,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       return readSwitches(deps.runner.homeDir);
     } catch (error) {
       say("runner", `the switches can't be read, so nothing changes: ${messageOf(error)}`);
-      return switches ?? { runner: true, server: false, now: false };
+      return switches ?? { runner: true, server: false, now: [] };
     }
   }
 
@@ -146,7 +146,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     for (const part of PARTS) {
       if (closed) return;
       if (switches[part] && !running[part]) await startPart(part);
-      else if (!switches[part] && running[part]) await stopPart(part, switches.now);
+      else if (!switches[part] && running[part]) await stopPart(part, switches.now.includes(part));
       // Switched off before it could start: the next time starts at once.
       if (!switches[part]) retryAt[part] = 0;
       if (was?.[part] && !switches[part] && !running[part]) said[part] = null;

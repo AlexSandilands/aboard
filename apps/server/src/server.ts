@@ -140,7 +140,7 @@ export async function startServer(
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
-      // Compression off, as `ws` has it: it costs memory per machine, and what is large (git bundles) doesn't shrink.
+      // Compression off, as `ws` has it: it costs memory for every machine connected, and most messages are small.
       const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FLEET_FRAME_BYTES });
       const s = serve(
         {

@@ -156,7 +156,11 @@ describe("the background service", { timeout: 30_000 }, () => {
     set({ runner: false });
     await vi.waitFor(() => expect(lines.at(-1)).toContain("stops when its runs have ended"), 10_000);
     expect(await healthOf(supervisor.runner())).toBe("runner");
-    set({ runner: false, now: true });
+    // Ending the local server's is not ending the runner's.
+    set({ runner: false, server: false, now: ["server"] });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await healthOf(supervisor.runner())).toBe("runner");
+    set({ runner: false, now: ["runner"] });
     await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), 10_000);
     runs.mockRestore();
   });

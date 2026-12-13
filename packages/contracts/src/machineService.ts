@@ -24,7 +24,7 @@ export const ServiceSwitches = z.object({
   runner: z.boolean().default(true),
   /** The board at the local address, for the user's own tasks. */
   server: z.boolean().default(false),
-  /** Whether what was switched off last ends its runs rather than waiting for them. */
-  now: z.boolean().default(false),
+  /** Those switched off that end their runs rather than wait for them. */
+  now: z.array(ServicePart).default([]),
 });
 export type ServiceSwitches = z.infer<typeof ServiceSwitches>;

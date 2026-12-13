@@ -17,29 +17,32 @@ export function bytesOf(data: WebSocket.RawData): Uint8Array {
 }
 
 /**
- * Pings the other end until the socket closes, and ends a socket whose last ping got no answer: after a machine slept or
+ * How much has arrived on a socket. `ws` tells of a message only once it is whole, and says nowhere how much of one is
+ * in, so this asks the TCP socket it keeps.
+ */
+const bytesRead = (socket: WebSocket): number =>
+  // oxlint-disable-next-line no-underscore-dangle -- `ws` has no public name for its socket
+  (socket as unknown as { _socket?: { bytesRead: number } | null })._socket?.bytesRead ?? 0;
+
+/**
+ * Pings the other end until the socket closes, and ends a socket on which nothing came after the last ping: after a machine slept or
  * a network changed, nothing else would say that it is dead. `onPing` runs before each ping.
  */
 export function keepAlive(socket: WebSocket, everyMs: number = PING_EVERY_MS, onPing?: () => void): void {
-  let answered = true;
+  /** What had arrived by the last ping; null before the first. */
+  let before: number | null = null;
   const timer = setInterval(() => {
-    if (!answered) {
+    // Not only the pong: a long message on its way holds that up behind it.
+    if (before !== null && bytesRead(socket) === before) {
       socket.terminate();
       return;
     }
     onPing?.();
     if (socket.readyState !== socket.OPEN) return;
-    answered = false;
+    before = bytesRead(socket);
     socket.ping();
   }, everyMs);
   timer.unref();
-  // A long answer on its way holds the pong up behind it, so anything that arrives counts.
-  const heard = () => {
-    answered = true;
-  };
-  socket.on("pong", heard);
-  socket.on("ping", heard);
-  socket.on("message", heard);
   socket.once("close", () => clearInterval(timer));
 }
 

@@ -52,8 +52,11 @@ comes and goes. The machine opens the connection, and opens it again by itself a
 
    For a board in the cloud, do it [from the browser](hosting.md#connecting-a-machine). The answer has an `id` and a
    `token`, which is shown only once.
-2. On the machine, install the runner with the command from **Add machine → With a pairing code**. You don't need the
-   code it prints.
+2. On the machine, install the runner. You don't need the pairing code it prints:
+
+   ```sh
+   curl -fsSL https://github.com/AlexSandilands/aboard/releases/latest/download/install-runner.sh | sh
+   ```
 3. On the machine, run this and paste the token when it asks:
 
    ```sh
@@ -65,8 +68,8 @@ The machine then shows up in the board's Fleet. `aboard-server connect status` s
 
 A board on your own computer listens only there, so machines elsewhere can't connect until you start it with
 `ABOARD_BIND=private`. Other computers can then connect as machines and do nothing else: the page and the API stay
-closed to them. The address is `http://<its Tailscale name or address>:4317`, or an `https` address you put in front of it. Plain
-`http` is refused on an ordinary home network, since the credential would travel in the open.
+closed to them. The address is `http://<its Tailscale name or address>:4317`, or an `https` address you put in front of
+it. Plain `http` is refused on an ordinary home network, since the credential would travel in the open.
 
 To cut a machine off, remove it from the Fleet, or revoke its credential with
 `curl -X DELETE http://127.0.0.1:4317/api/devices/<id>`.

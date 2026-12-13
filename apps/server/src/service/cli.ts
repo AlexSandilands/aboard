@@ -260,7 +260,8 @@ async function switchPart(deps: ServiceDeps, part: ServicePart, on: boolean, now
   const was = deps.switches();
   // One that answers though the service has it off is someone else's: the desktop app's own, or one started by hand.
   const other = on && !was[part] ? await urlOf(deps, part) : null;
-  deps.setSwitches({ ...was, [part]: on, now: !on && now });
+  const others = was.now.filter((ending) => ending !== part);
+  deps.setSwitches({ ...was, [part]: on, now: !on && now ? [...others, part] : others });
   const path = servicePath(deps);
   const unit = deps.readFile(path);
   if (unit === null || !serviceRunning(deps)) {

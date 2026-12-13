@@ -375,6 +375,47 @@ describe("a connection nobody answers on", { timeout: 30_000 }, () => {
     await new Promise((resolve) => ws.once("close", resolve));
     expect(asked).toHaveBeenCalled();
   });
+
+  it("outlives a message that takes longer to arrive than the pings wait", async () => {
+    const message = Buffer.alloc(64 * 1024, 1);
+    const sockets = new WebSocketServer({ noServer: true });
+    const url = await listening(undefined, (server) =>
+      server.on("upgrade", (request, socket, head) =>
+        sockets.handleUpgrade(request, socket, head, (accepted) => accepted.send(message)),
+      ),
+    );
+    // A slow line: what the board sends comes through in pieces, in order, over ten ping intervals.
+    const line = createTcpServer((near) => {
+      const far = connect(Number(new URL(url).port), "127.0.0.1");
+      let held = Buffer.alloc(0);
+      far.on("data", (chunk: Buffer) => (held = Buffer.concat([held, chunk])));
+      const drip = setInterval(() => {
+        near.write(held.subarray(0, 1024));
+        held = held.subarray(1024);
+      }, 10);
+      near.pipe(far);
+      for (const end of [near, far]) {
+        end.on("error", () => {});
+        end.on("close", () => {
+          clearInterval(drip);
+          near.destroy();
+          far.destroy();
+        });
+      }
+    });
+    await new Promise<void>((resolve) => void line.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => void line.close());
+    const ws = new WebSocket(`ws://127.0.0.1:${(line.address() as AddressInfo).port}`);
+    cleanups.push(() => ws.terminate());
+    const asked = vi.fn<() => void>();
+    keepAlive(ws, 60, asked);
+    const got = await new Promise<number>((resolve, reject) => {
+      ws.once("message", (data) => resolve(bytesOf(data).length));
+      ws.once("close", () => reject(new Error("closed before the message was in")));
+    });
+    expect(got).toBe(message.length);
+    expect(asked.mock.calls.length).toBeGreaterThan(3);
+  });
 });
 
 describe("the path machines connect at", { timeout: 30_000 }, () => {

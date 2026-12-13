@@ -518,8 +518,8 @@ the tailnet. A board at a LAN address therefore needs https in front of it.
 
 **On the wire** (`packages/contracts/src/fleetConnection.ts`, `integrations/fleet/socket.ts`). `GET /fleet/connect`
 upgraded to a WebSocket, with the credential in `Authorization: Bearer`. A message is a head in JSON, its length
-before it, and the raw body after it. A body over 128 MiB is refused and the call fails, where ssh and a direct address
-have no such limit: a task whose unpushed commits are larger than that can't move over this route.
+before it, and the raw body after it. A body over 128 MiB is refused and the call fails; the largest there are, a
+session's transcript and a pasted image, stay far below it.
 
 ```text
  machine                                              board
@@ -2096,8 +2096,9 @@ an agent on the board would get. The runner's server instructions end with a par
 
 ### Asking the board
 
-A runner never dials out: the board may be behind a NAT, or reach it only through an SSH tunnel. So what a runner
-asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
+A runner never calls its board: most know no address of it, and over a
+[connection the runner opened](#a-machine-that-connects-by-itself) only the board asks. So what a
+runner asks of its board (`integrations/fleet/bridgeChannel.ts`: a number for a new task, a tool call) waits until the
 board's next poll of the log, which returns at once when there is a question, and the answer comes back as
 `POST /fleet/replies`. The board counts as reachable while it polled within the last 20 seconds; a question
 unanswered after 15 fails as if the board were away.
