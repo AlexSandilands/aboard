@@ -34,8 +34,10 @@ import {
   childLogbook,
   epicBranchOf,
   findProject,
+  inCloud,
   hasProjectRef,
   projectFields,
+  projectRefText,
   run,
   safeProject,
   t3LaunchBlocker,
@@ -105,7 +107,9 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         const active = snapshot.tasks.filter((t) => !t.archivedAt);
         const lines: string[] = [];
         if (snapshot.projects.length === 0) {
-          lines.push("The board is empty. add_to_backlog or create_task with your workspacePath to start a project.");
+          lines.push(
+            `The board is empty. add_to_backlog or create_task with your ${inCloud(ctx) ? "repository" : "workspacePath"} to start a project.`,
+          );
         }
         for (const project of snapshot.projects.filter((p) => !p.archivedAt)) {
           const inProject = active.filter((t) => t.projectId === project.id);
@@ -130,7 +134,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           lines.push("");
           if (!project) {
             lines.push(
-              `No project for ${args.workspacePath ?? args.projectId} yet — it is created on first add_to_backlog/create_task.`,
+              `No project for ${projectRefText(args)} yet — it is created on first add_to_backlog/create_task.`,
             );
           } else {
             const open = active.filter((t) => t.projectId === project.id && t.status !== "done");
@@ -180,7 +184,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
           const project = findProject(services, args);
-          if (!project) return textResult(`No Logbook for ${args.workspacePath ?? args.projectId}: no such project.`);
+          if (!project) return textResult(`No Logbook for ${projectRefText(args)}: no such project.`);
           projectId = project.id;
         }
         return textResult(renderLogbook(services.logbook.between(from, to, projectId)));
@@ -191,7 +195,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     "list_projects",
     {
       title: "List projects",
-      description: "Lists projects (swimlanes) on the board with their ids and workspace paths.",
+      description: "Lists projects (swimlanes) on the board with their ids, workspace paths and repositories.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -257,7 +261,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
           const project = findProject(services, args);
-          if (!project) return textResult(`No tasks yet for ${args.workspacePath ?? args.projectId}.`);
+          if (!project) return textResult(`No tasks yet for ${projectRefText(args)}.`);
           projectId = project.id;
         }
         const tasks = services.tasks.summaries({
@@ -331,6 +335,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
           startsOn: startsOnOf(services, task),
+          selfLinkHints: !inCloud(ctx),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));

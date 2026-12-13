@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, brandEnv } from "@repo/contracts";
+import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultHomeDir, loadConfig } from "./config.ts";
 
@@ -38,8 +38,38 @@ describe("loadConfig", () => {
     expect(loadConfig(env({ [brandEnv("PORT")]: "5000" }), ["--runner"]).port).toBe(5000);
   });
 
+  it("is a cloud server with no web app, hosted runner or address beyond this machine", () => {
+    const cortex = (extra: Record<string, string> = {}) => loadConfig(env({ [brandEnv("ROLE")]: "cortex", ...extra }));
+    const config = cortex();
+    expect(config).toMatchObject({ role: "cortex", port: DEFAULT_CORTEX_PORT, webDist: null, bind: "loopback" });
+    expect(config.hostedRunnerPort).toBeUndefined();
+    expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
+    // It has no sign-in yet, so a network address would give the board to anyone.
+    expect(() => cortex({ [brandEnv("BIND")]: "private" })).toThrow(/runner/);
+  });
+
+  it("keeps a cloud server out of every agent app's folder, whatever the environment says", () => {
+    const config = loadConfig(
+      env({
+        [brandEnv("ROLE")]: "cortex",
+        [brandEnv("USER_HOME")]: "/home/u",
+        CLAUDE_CONFIG_DIR: "/home/u/.claude",
+        COPILOT_HOME: "/home/u/.copilot",
+        CODEX_HOME: "/home/u/.codex",
+        T3CODE_HOME: "/home/u/.t3",
+      }),
+    );
+    const folders = [
+      config.userHome,
+      config.t3Home,
+      ...Object.values(config.harnessHomes),
+      ...Object.values(config.sessionDirs),
+    ];
+    expect(folders.filter((folder) => !folder.startsWith(config.homeDir))).toEqual([]);
+  });
+
   it("refuses an unknown role rather than starting as a board", () => {
-    expect(() => loadConfig(env({ [brandEnv("ROLE")]: "engine" }))).toThrow(/board or runner/);
+    expect(() => loadConfig(env({ [brandEnv("ROLE")]: "engine" }))).toThrow(/board, runner, cortex/);
   });
 
   it("listens on this machine only, unless a runner is told to listen for a board elsewhere", () => {

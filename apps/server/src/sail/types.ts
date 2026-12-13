@@ -219,6 +219,8 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
    * switch it on, the UI says why, and its check finds nothing meanwhile.
    */
   blocked?: string | null;
+  /** `blocked` because this server is in the cloud and it starts an agent or a command: asking for it is NEEDS_RUNNER. */
+  needsRunner?: boolean;
   /**
    * Why it won't run in some of the projects it is on in (a custom automation naming a variable they have no value for),
    * given those projects, or null. Shown on its row and under Needs you; its check skips them meanwhile.

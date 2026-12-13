@@ -1,0 +1,42 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { needsRunner } from "../errors.ts";
+import { run } from "./shared.ts";
+
+// The tools of a cloud server (docs/features/cortex.md). They are a board's, acting on its own tasks. What differs is
+// that nothing here can read or start anything on the computer the agent runs on.
+
+/** Appended to the instructions in the cortex role: agents know a board on their own computer. */
+export const CORTEX_INSTRUCTIONS =
+  "\n- This board runs in the cloud, not on the computer you run on, so it can't read your folders. Identify the " +
+  "project with `repository`, the address of its git remote (`git remote get-url origin`, or " +
+  '"github.com/owner/repo"), wherever a tool says to pass workspacePath: a workspacePath alone is refused. Each ' +
+  "repository is one project here.\n" +
+  "- What needs the user's computer answers NEEDS_RUNNER: starting or messaging threads, reading session " +
+  "transcripts, local review rounds and importing a ticket by its key. Don't retry it; carry on without it. Don't " +
+  "link your own session or thread, even where a prompt asks you to. Moving a task to review opens no review round, " +
+  "so link the PR first.";
+
+/** Tools that only ever act on the user's computer, with what each does. The rest refuse where they reach it. */
+const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
+  ["start_task_thread", "Starting a T3 Code thread"],
+  ["message_task_thread", "Messaging a T3 Code thread"],
+  ["get_session_transcript", "Reading a session's transcript"],
+  ["start_review", "Local review"],
+]);
+
+/**
+ * Wraps every tool registered on `server` after this call, for a cloud server: the refused ones answer before their
+ * own checks, which would blame T3 Code for not running or the task for having no session.
+ */
+export function guardCortexTools(server: McpServer): void {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: unknown) => {
+    const feature = REFUSED_TOOLS.get(name);
+    const refuse = (): Promise<CallToolResult> =>
+      run(() => {
+        throw needsRunner(feature!);
+      });
+    return register(name, config, feature ? refuse : handler);
+  }) as typeof server.registerTool;
+}

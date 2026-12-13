@@ -290,6 +290,7 @@ describe("resolveT3Project", () => {
     title: "Acme",
     workspaceRoot: null,
     workspaceKey: null,
+    repository: null,
     icon: null,
     t3ProjectId: null,
     reviewSkill: null,

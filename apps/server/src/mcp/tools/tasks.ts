@@ -284,7 +284,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           actor: actor(args.actor),
         });
         return taskResult(
-          services,
+          ctx,
           task.id,
           `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}`,
           {
@@ -362,10 +362,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           } catch (error) {
             // The epic exists either way; say why its delivery didn't change rather than fail the whole call.
             const why = error instanceof AppError ? error.message : String(error);
-            return taskResult(services, epic.id, `${headline} Its delivery wasn't set: ${why}`, { deliveryHint: true });
+            return taskResult(ctx, epic.id, `${headline} Its delivery wasn't set: ${why}`, { deliveryHint: true });
           }
         }
-        return taskResult(services, epic.id, headline, { deliveryHint: true });
+        return taskResult(ctx, epic.id, headline, { deliveryHint: true });
       }),
   );
 
@@ -427,7 +427,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             summary.status === "review" && args.status === "review"
               ? missingScreenshotsWarning(services.tasks.detail(id))
               : null;
-          return taskResult(services, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
+          return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
             ...(summary.status === "in_progress" && args.status === "in_progress"
               ? { selfLink: { harness: harnessOfClient(client()), label: `Implementing ${taskLabel(summary)}` } }
@@ -475,11 +475,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         const withIt = open.length
           ? ` Closed its open tasks with it as won't do: ${open.map((c) => taskLabel(c)).join(", ")}.`
           : "";
-        return taskResult(
-          services,
-          id,
-          `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`,
-        );
+        return taskResult(ctx, id, `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`);
       }),
   );
 
@@ -491,7 +487,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, due date, manual flag, or archive/unarchive it. " +
         "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr (or " +
         "Sail's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, and dueDate (YYYY-MM-DD, null clears it) only when the user gives a date. To move the task to a different " +
-        "project pass moveToProjectId or moveToWorkspacePath (the target project must already exist); that takes " +
+        "project pass moveToProjectId, moveToWorkspacePath or moveToRepository (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
         "that must be Done before this one (it is blocked while any blocker isn't Done). On an epic, delivery sets how " +
@@ -510,6 +506,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           .string()
           .optional()
           .describe("Moves the task to the existing project for this workspace path. Omit unless you mean to move it."),
+        moveToRepository: z
+          .string()
+          .optional()
+          .describe("Moves the task to the existing project of this repository. Omit unless you mean to move it."),
         archived: z
           .boolean()
           .optional()
@@ -553,7 +553,11 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         if (args.delivery !== undefined && services.tasks.summary(id).kind !== "epic") {
           throw new AppError("VALIDATION", "delivery is set on an epic, not on a task: pass the epic.");
         }
-        const moveRef = { projectId: args.moveToProjectId, workspacePath: args.moveToWorkspacePath };
+        const moveRef = {
+          projectId: args.moveToProjectId,
+          workspacePath: args.moveToWorkspacePath,
+          repository: args.moveToRepository,
+        };
         const projectId = hasProjectRef(moveRef)
           ? services.projects.resolve(projectRef(moveRef), { autoCreate: false }).id
           : undefined;
@@ -591,7 +595,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         // After the other fields, so a refused switch (git, or tasks already started) leaves them saved and says why.
         if (args.delivery !== undefined) await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor));
         // Labels usually arrive after the plan is saved, so this is when a new ui label can ask for the capture step.
-        return taskResult(services, task.id, `Updated ${taskLabel(task)}.`, { captureHint: args.labels !== undefined });
+        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, { captureHint: args.labels !== undefined });
       }),
   );
 

@@ -1,0 +1,168 @@
+import { SAIL_DIGEST, SAIL_FIX_PRS } from "@repo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { AppError } from "../errors.ts";
+import { TEST_JIRA } from "../test/fixtures.ts";
+import { createTestHarness } from "../test/harness.ts";
+import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
+
+// The cortex role: the server in the cloud, with none of the user's folders, terminals or agents.
+
+const codeOf = async (fn: () => unknown): Promise<string | undefined> => {
+  try {
+    await fn();
+  } catch (error) {
+    return error instanceof AppError ? error.code : `not an AppError: ${String(error)}`;
+  }
+  return undefined;
+};
+
+const cloud = (integrations = {}) => createTestHarness({ role: "cortex", integrations });
+
+describe("a cloud server's integrations", () => {
+  const refused = Object.entries(CLOUD_STANDS).filter(([, stands]) => typeof stands !== "string");
+
+  it.each(refused.map(([name]) => [name]))("%s answers NEEDS_RUNNER", async (name) => {
+    const { integrations } = cloud();
+    const method = integrations[name as keyof typeof integrations] as (...args: unknown[]) => unknown;
+    expect(await codeOf(() => method())).toBe("NEEDS_RUNNER");
+  });
+
+  it("rejects rather than throws where a promise is expected", () => {
+    const { integrations } = cloud();
+    const methods = integrations as unknown as Record<string, () => Promise<unknown>>;
+    const asynchronous = refused.filter(([, stands]) => "rejects" in (stands as object)).map(([name]) => name);
+    const threw = asynchronous.filter((name) => {
+      try {
+        methods[name]!().catch(() => {});
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(threw).toEqual([]);
+  });
+
+  it("keeps what it can do of the ones that partly work", async () => {
+    const { integrations, services } = cloud();
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const epic = services.tasks.create({ title: "Epic", projectId: id, kind: "epic" });
+    const threadId = "291830e0-c85c-4b9b-be22-95f586487e55";
+
+    expect(await codeOf(() => integrations.resolveLinkInput({ value: threadId }))).toBe("NEEDS_RUNNER");
+    const url = "https://github.com/acme/app/pull/3";
+    expect(await integrations.resolveLinkInput({ value: url })).toEqual({ input: { value: url } });
+    expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "integration", "user"))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "main", "user"))).toBeUndefined();
+    expect(await codeOf(() => integrations.projectChecks.generate(id))).toBe("NEEDS_RUNNER");
+    expect(await integrations.t3ThreadUsage(threadId)).toBeNull();
+
+    const thread = services.links.add(task.id, { value: `t3code://threads/${threadId}/${threadId}` }, "user");
+    expect(await codeOf(() => integrations.refreshLink(thread.id))).toBe("NEEDS_RUNNER");
+  });
+
+  it("can start no process, even by a way its table misses", async () => {
+    const ran = vi.fn<() => Promise<never>>(() => Promise.reject(new Error("ran")));
+    const given = { runAgent: ran, runImport: ran, sailGit: ran, runShell: ran, runScript: ran, spawnTerminal: ran };
+    const without = withoutComputer(given) as unknown as Record<string, () => Promise<unknown>>;
+    const codes = await Promise.all(Object.keys(given).map((name) => codeOf(() => without[name]!())));
+    expect(new Set(codes)).toEqual(new Set(["NEEDS_RUNNER"]));
+    expect(ran).not.toHaveBeenCalled();
+  });
+});
+
+describe("a cloud server's services", () => {
+  const withTask = () => {
+    const h = cloud();
+    const project = h.services.projects.create({ repository: "github.com/acme/app" });
+    const task = h.services.tasks.create({ title: "Task", projectId: project.id });
+    return { ...h, project, task };
+  };
+
+  it("opens no local review round, with auto-review on", async () => {
+    const { services, task } = withTask();
+    services.settings.update({ autoReview: true });
+    expect(services.reviews.effectiveAutoReview(task.id)).toBe(false);
+    expect(await codeOf(() => services.reviews.openRound(task.id, { trigger: "manual", actor: "user" }))).toBe(
+      "NEEDS_RUNNER",
+    );
+  });
+
+  it("imports a GitHub issue, not a ticket", async () => {
+    const { services, project } = withTask();
+    services.settings.update({ ticketSystems: [TEST_JIRA] });
+    const from = (sourceUrl: string) => services.tasks.create({ projectId: project.id, sourceUrl });
+    expect(await codeOf(() => from("ABC-12"))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => from("https://github.com/acme/app/issues/4"))).toBeUndefined();
+    // Refused as a whole: no task is left behind without its details.
+    expect(services.tasks.summaries({}).map((t) => t.title)).not.toContain("ABC-12");
+  });
+
+  it("blocks the automations that start an agent, and runs the ones that only change the board", async () => {
+    const { services, project } = withTask();
+    const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
+    expect(await codeOf(() => on(SAIL_FIX_PRS))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => on(SAIL_DIGEST))).toBeUndefined();
+    expect(await codeOf(() => services.sail.requestRun(SAIL_FIX_PRS, project.id))).toBe("NEEDS_RUNNER");
+    // Each says so on its own row; none of them asks the user to set something up.
+    const overview = services.sail.overview();
+    expect(overview.automations.find((a) => a.key === SAIL_FIX_PRS)?.blocked).toContain("needs a runner");
+    expect(overview.needsYou).toEqual([]);
+  });
+});
+
+describe("a cloud server's routes", () => {
+  it.each([
+    ["GET", "/api/fs/browse?path=/"],
+    ["GET", "/api/skill-sync"],
+    ["POST", "/api/sail/custom/test-script"],
+    ["GET", "/api/integrations/t3/projects"],
+    ["GET", "/api/providers"],
+  ])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
+    const response = await cloud().request(path, { method, ...(method === "POST" ? { json: {} } : {}) });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
+  });
+
+  it("serves the board, its health and its role", async () => {
+    const h = cloud();
+    expect(await (await h.request("/api/health")).json()).toMatchObject({ ok: true, role: "cortex" });
+    const made = await h.request("/api/projects", {
+      method: "POST",
+      json: { repository: "git@github.com:Acme/App.git" },
+    });
+    expect(await made.json()).toMatchObject({ title: "app", repository: "github.com/acme/app", workspaceRoot: null });
+    expect((await h.request("/api/board")).status).toBe(200);
+  });
+});
+
+describe("a cloud server after a restart", () => {
+  // What a runner last said may be a day old. It counts as away only once it has had its time to answer this process.
+  it("gives each runner its time from the start, whatever was stored before it", () => {
+    let now = new Date("2026-12-14T12:00:00Z");
+    const { integrations } = cloud({ now: () => now });
+    integrations.heldFreshness.round("m1", now, "unreachable");
+    expect(integrations.heldFreshness.settled("m1")).toBe(false);
+    now = new Date("2026-12-14T12:01:00Z");
+    integrations.heldFreshness.round("m1", now, "unreachable");
+    expect(integrations.heldFreshness.settled("m1")).toBe(false);
+    now = new Date("2026-12-14T12:03:00Z");
+    expect(integrations.heldFreshness.settled("m1")).toBe(true);
+  });
+
+  it("runs its timers without any of them asking for a computer", async () => {
+    const warn = vi.fn<(...args: unknown[]) => void>();
+    const error = vi.spyOn(console, "error");
+    const h = createTestHarness({ role: "cortex", pollers: true, integrations: { log: { warn } } });
+    const { id } = h.services.projects.create({ repository: "github.com/acme/app" });
+    h.services.tasks.create({ title: "Task", projectId: id });
+    h.integrations.start();
+    h.integrations.sailPass();
+    // Long enough for what starts at once to have asked.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    h.integrations.stop();
+    const said = [...warn.mock.calls, ...error.mock.calls].flat().map(String);
+    expect(said.filter((line) => line.includes("needs a runner"))).toEqual([]);
+    error.mockRestore();
+  });
+});

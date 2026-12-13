@@ -9,14 +9,17 @@ import {
   type MachineCapability,
   type MachineProjectState,
   type NotifyInput,
+  type ServerRole,
   type T3IntegrationStatus,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
 import { createRunnerSailService } from "./runnerSail.ts";
 import type { Db } from "../db/database.ts";
+import { needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
+import { runsWithoutComputer } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { createRepoUrls } from "../integrations/gitRemote.ts";
@@ -98,8 +101,11 @@ export interface ServiceDeps {
   fetchThreadUsage?: (threadId: string) => Promise<T3ThreadUsage | null>;
   /** LiteLLM's fetched prices and where prices come from; the built-in table only when unset. */
   modelPrices?: ModelPrices;
-  /** `runner` for a server that holds tasks for a board (fleet.md); a board otherwise. */
-  role?: "board" | "runner";
+  /**
+   * `runner` for a server that holds tasks for a board (fleet.md); `cortex` for a board in the cloud, with no local
+   * review, ticket imports or project folders (cortex.md); a board otherwise.
+   */
+  role?: ServerRole;
   /** Whether a connected machine runs Sail for the tasks it holds (null until it has said). */
   machineRunsSail?: (machineId: string) => boolean | null;
   /** Whether a connected machine said it can do `capability` (null until it has said). */
@@ -120,6 +126,7 @@ export function createServices(deps: ServiceDeps): Services {
   const core = createCore({ ...deps, repos: createRepos(deps.db) });
   const attachments = createAttachmentsService(core, deps.attachmentsDir);
   const builtIn = deps.automations ?? AUTOMATIONS;
+  const inCloud = deps.role === "cortex";
   const settings = createSettingsService(core);
   // A runner passes what it raises and resolves to its board; bound once the working copies, which log it, exist.
   let raised: ((input: NotifyInput) => void) | null = null;
@@ -149,6 +156,7 @@ export function createServices(deps: ServiceDeps): Services {
       if (state === "ready" || state === "unknown") return state;
       return project.workspaceRoot && repositoryAt(project.workspaceRoot) ? state : "unknown";
     },
+    byRepository: inCloud,
     onUnarchived: (id) => restartRecurring?.([id]),
     onTasksDeleted: (ids) => ids.forEach((id) => attachments.removeFilesOf(id)),
   });
@@ -194,7 +202,7 @@ export function createServices(deps: ServiceDeps): Services {
     ...(role === "runner" ? { numbering: () => workingCopies.nextNumber() } : {}),
   });
   relations = createRelations(core, { resolveId: (ref) => tasks.service.resolveId(ref), record: tasks.record });
-  imports = createImportsService(core, { tasks: () => tasks.service, settings });
+  imports = createImportsService(core, { tasks: () => tasks.service, settings, tickets: !inCloud });
   plans = createPlans(core, { task: tasks.record, detail: (id) => tasks.service.detail(id) });
   links = createLinksService(core, {
     task: tasks.record,
@@ -204,7 +212,7 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     polls: deps.prHostHoldsTasks ?? ((host) => host === "github.com"),
   });
-  reviews = createReviewsService(core, { task: tasks.record, notifications });
+  reviews = createReviewsService(core, { task: tasks.record, notifications, local: !inCloud });
   const attention = createAttentionService(core, {
     task: tasks.record,
     summary: (id) => tasks.service.summary(id),
@@ -232,7 +240,7 @@ export function createServices(deps: ServiceDeps): Services {
   // Outlives the catalogue entries, which are rebuilt on every call.
   const checkRuns = createCheckRuns();
   // Read on every call, so a custom automation's edit applies from the next pass.
-  const automations = () => [
+  const catalogue = () => [
     ...builtIn,
     ...customAutomations
       .list()
@@ -240,6 +248,13 @@ export function createServices(deps: ServiceDeps): Services {
         customAutomation(c, { runShell: taskShell, runScript: taskScript, checkRuns, repoUrl, boardVariables }),
       ),
   ];
+  // In the cloud, one that starts an agent or a command says so rather than standing switched on and doing nothing.
+  const automations = inCloud
+    ? () =>
+        catalogue().map((a) =>
+          runsWithoutComputer(a) ? a : { ...a, needsRunner: true, blocked: needsRunner(`"${a.title}"`).message },
+        )
+    : catalogue;
 
   // A project that gets the last variable an automation needs starts it afresh there, rather than acting on everything
   // that happened while the value was missing.
@@ -359,7 +374,7 @@ export function createServices(deps: ServiceDeps): Services {
   };
   // Last, so every wrapper above is inside it: an edit to a held task is queued for its machine whoever makes it.
   routeHeldEdits(core, all, {
-    role,
+    role: role === "runner" ? "runner" : "board",
     onQueued: (machineId) => deps.onHeldEdit?.(machineId),
     ...(deps.machineRunsSail ? { runsSail: deps.machineRunsSail } : {}),
     ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),

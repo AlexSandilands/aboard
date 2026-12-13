@@ -19,7 +19,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   `logbook_entries` row for each `fx.log`, and `BoardEvent`s published after COMMIT. Mark what changed with
   `fx.task` / `fx.project` / `fx.detail` so open browsers update.
 - Services throw `AppError` codes from `errors.ts` (`NOT_FOUND`, `VALIDATION`, `CONFLICT`,
-  `PLAN_REQUIRED`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
+  `PLAN_REQUIRED`, `NEEDS_RUNNER`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
 - Schema changes are new numbered files in `db/migrations/`. Never edit a shipped migration.
 - The server binds `127.0.0.1` only. Keep the Host/Origin guard in `http/guard.ts` intact
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)).
@@ -31,6 +31,10 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   token anywhere, and nothing returns `machine-tokens.json` through the API. The board's side is
   `integrations/fleet/`: talk to a connected machine through `integrations.fleet.request`, which uses the
   route that works and refuses a machine that isn't connected.
+- In the cortex role ([Cortex](../../docs/features/cortex.md)) the server has no folders, terminals or agents, and
+  `project.workspaceRoot` is null. Code that uses the user's computer answers `needsRunner(…)` there: a new method of
+  `Integrations` says where it stands in `CLOUD_STANDS` (`integrations/cortex.ts`), a new way to start a process is
+  refused in `withoutComputer`, and a service or route that does it otherwise refuses by itself.
 - A task a connected machine holds is changed on that machine. Change tasks only through the service methods (they
   are wrapped in `services/heldEdits.ts`, which queues the edit for the machine); a new method that changes a task
   needs a route there, or its change is overwritten by the machine's next log entry. Print a task's number with

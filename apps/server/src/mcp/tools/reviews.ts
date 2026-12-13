@@ -55,7 +55,7 @@ const findingField = z.object({
 });
 
 /** Local review tools: start_review, submit_review, resolve_finding. */
-export const registerReviewTools: ToolRegistrar = (server, { services, actor }) => {
+export const registerReviewTools: ToolRegistrar = (server, { services, ctx, actor }) => {
   server.registerTool(
     "start_review",
     {
@@ -175,7 +175,7 @@ export const registerReviewTools: ToolRegistrar = (server, { services, actor }) 
         } else if (reviewIsDone(review)) {
           next = `No blocking or major findings are open. ${REVIEW_DONE_NEXT}`;
         } else next = "No blocking or major findings are open.";
-        return taskResult(services, id, `${finding.label} marked ${finding.status}. ${next}`);
+        return taskResult(ctx, id, `${finding.label} marked ${finding.status}. ${next}`);
       }),
   );
 };

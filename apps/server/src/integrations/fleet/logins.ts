@@ -7,10 +7,10 @@ import {
   type MachineLogin,
   type MachineLoginName,
   type MachinePush,
+  remoteRepo,
 } from "@repo/contracts";
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../claudeCli.ts";
-import { remoteRepo } from "../gitRemote.ts";
 import { logInfo, type Logger } from "../util.ts";
 
 // What a runner can log in to (docs/features/fleet.md#status-and-logins): the agent CLIs it runs and what

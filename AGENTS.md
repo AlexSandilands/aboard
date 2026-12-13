@@ -27,6 +27,7 @@ Each app has its own `AGENTS.md` with the conventions for working in it.
 - `packages/contracts`: zod schemas, inferred types and pure helpers shared by server and web. Change
   the contract here first; both apps typecheck against it.
 - `apps/server`: REST, SSE and MCP server ([AGENTS.md](apps/server/AGENTS.md)).
+- `apps/cortex`: starts the server in the cortex role, the cloud server ([AGENTS.md](apps/cortex/AGENTS.md)).
 - `apps/web`: the React board ([AGENTS.md](apps/web/AGENTS.md)).
 - `apps/desktop`: Electron shell that runs or attaches to the server ([AGENTS.md](apps/desktop/AGENTS.md)).
 - `skills/<name>/`: the skill and `AGENTS.md` snippet we ship to agents that _use_ the board. Not used
@@ -89,6 +90,7 @@ and to this table.
 | Held tasks: hand-over, working copies, the change log and its format, replay, edits to a held task, machine-prefixed numbers | [docs/features/fleet.md](docs/features/fleet.md#held-tasks), ADR 0016                     |
 | Fleet (connected machines): runner, install, pairing, routes, updates, logins, each project's folder and checklist there     | [docs/features/fleet.md](docs/features/fleet.md), ADRs 0015, 0019, 0020, 0021, 0023, 0024 |
 | A board that also runs another board's tasks: the hosted runner, routing agents' calls                                       | [docs/features/fleet.md](docs/features/fleet.md#a-board-that-is-also-a-runner), ADR 0017  |
+| Cortex, the cloud server role: what it switches off, `NEEDS_RUNNER`, projects by repository address                          | [docs/features/cortex.md](docs/features/cortex.md), ADR 0025                              |
 | Rulesets, required checks, CI job names, Dependabot                                                                          | [docs/features/github-setup.md](docs/features/github-setup.md)                            |
 | Notifications: the inbox, pop-ups, badges, their producers                                                                   | [docs/features/notifications.md](docs/features/notifications.md)                          |
 | Backup, restore, the dump format, the git backup                                                                             | [docs/features/backup.md](docs/features/backup.md)                                        |
@@ -120,6 +122,7 @@ links, labels, review), update every place that tells them, in the same PR:
 | How an agent links itself, on each host     | `packages/contracts/src/selfLink.ts`: the registry the prompts, hints and tool text are built from                                                                              |
 | The hand-off prompt                         | `taskHandoffPrompt` in `packages/contracts/src/handoff.ts`                                                                                                                      |
 | What an agent on a machine is told          | `RUNNER_INSTRUCTIONS`, `HOSTED_RUNNER_INSTRUCTIONS` and the refusals in `apps/server/src/mcp/runnerTools.ts`; the ambiguous-number refusal in `apps/server/src/hostedRunner.ts` |
+| What an agent on a cloud server is told     | `CORTEX_INSTRUCTIONS` and the refused tools in `apps/server/src/mcp/cortexTools.ts`; the refusals' wording, `needsRunner` in `errors.ts`                                        |
 | The shipped skills and snippet              | `skills/aboard/SKILL.md` and `AGENTS-snippet.md`, `skills/aboard-automations/SKILL.md`, then `pnpm skill:embed`                                                                 |
 | The review skill                            | `skills/aboard-review/SKILL.md` and `BUILTIN_REVIEW_SKILL_BODY`                                                                                                                 |
 | The planning skill and its prompt           | `skills/aboard-plan/SKILL.md`, `BUILTIN_PLAN_SKILL_BODY`, `planTasksPrompt`                                                                                                     |

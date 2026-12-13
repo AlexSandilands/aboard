@@ -54,7 +54,7 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   const runtime: Config = { ...config };
   const ctx: ReturnType<typeof createContext> = createContext(runtime, overrides);
   // A board may also run tasks for another board, in a second server in this process; off unless the user lets it.
-  if (runtime.role !== "runner") {
+  if (runtime.role === "board") {
     ctx.hostedRunner = createHostedRunner({
       board: runtime,
       boardInstanceId: ctx.instanceId,
@@ -135,11 +135,12 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   ctx.services.projects.ensureGeneral();
   // After an update, installed copies of the board skill catch up with the app. A hosted runner leaves that to the
   // board it runs in, which installs the same skills into the same folders.
-  if (!runtime.hostedBy) ctx.services.skillSync.syncAll();
+  const onUsersComputer = runtime.role !== "cortex";
+  if (!runtime.hostedBy && onUsersComputer) ctx.services.skillSync.syncAll();
   // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts. A hosted
   // runner leaves it to the board it runs in, which shares its temp folder and its process id.
   const acpTempDir = overrides?.acpTempDir === undefined ? tmpdir() : overrides.acpTempDir;
-  if (acpTempDir && !runtime.hostedBy) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
+  if (acpTempDir && !runtime.hostedBy && onUsersComputer) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
   if (runtime.pollers) ctx.integrations.start();
   ctx.integrations.resumeImports();
   // Not a poller: it is how a task a machine holds stays the board's, so it runs whether or not the pollers do.

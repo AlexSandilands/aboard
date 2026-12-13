@@ -16,7 +16,7 @@ import {
 import { nowIso } from "../db/database.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { loadSettings } from "./settings.ts";
@@ -35,7 +35,12 @@ const countBySeverity = (findings: ReadonlyArray<{ severity: FindingRecord["seve
 /** Local review rounds and their findings. */
 export function createReviewsService(
   core: Core,
-  deps: { task: (id: string) => TaskRecord; notifications: NotificationsService },
+  deps: {
+    task: (id: string) => TaskRecord;
+    notifications: NotificationsService;
+    /** False in the cloud: a reviewer reads the task's working tree, which is on the user's computer. */
+    local?: boolean;
+  },
 ): ReviewsService {
   const { repos } = core;
 
@@ -120,6 +125,7 @@ export function createReviewsService(
   };
 
   const openRoundIn = (taskId: string, opts: OpenRoundOptions, fx: Effects): ReviewRecord => {
+    if (deps.local === false) throw needsRunner("Local review");
     const task = deps.task(taskId);
     if (task.kind === "epic") {
       throw new AppError("VALIDATION", `${taskLabel(task)} is an epic; review its child tasks instead`);
@@ -199,6 +205,7 @@ export function createReviewsService(
     list: reviewsOf,
 
     effectiveAutoReview(taskId) {
+      if (deps.local === false) return false;
       const task = deps.task(taskId);
       // A manual task has no change for a reviewer to read.
       if (task.manual) return false;

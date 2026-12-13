@@ -547,6 +547,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           review_model_json: _rm,
           run_on: _ro,
           checklist_json: _cl,
+          repository: _re,
           ...project
         }) => project,
       ),

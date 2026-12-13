@@ -22,6 +22,7 @@ import {
   leftBehind,
   type T3LaunchOptions,
   type TaskLink,
+  remoteRepo,
 } from "@repo/contracts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
@@ -43,7 +44,8 @@ import type { RunGh } from "./gh.ts";
 import { createBackupSetup } from "./backupSetup.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./gitHosts.ts";
 import { createGithubHost } from "./githubHost.ts";
-import { createRepoUrls, remoteRepo } from "./gitRemote.ts";
+import { createRepoUrls } from "./gitRemote.ts";
+import { createRepositoryAddresses } from "./repositoryAddresses.ts";
 import { createRunTokens } from "../mcp/runTokens.ts";
 import { RUN_TOOLS_PATH, type RunHost, type RunToolsContext } from "../mcp/runTools.ts";
 import { createPrMerges } from "./prMerge.ts";
@@ -87,7 +89,7 @@ import {
 import { fixOperations } from "./fleet/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
 import type { FolderRules } from "./fleet/projectFolders.ts";
-import { boardPlacement, runnerPlacement } from "../sail/placement.ts";
+import { boardPlacement, runnerPlacement, runsWithoutComputer } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
@@ -106,6 +108,7 @@ import { createT3Integration, type FetchFn, type T3ShellProject } from "./t3.ts"
 import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
+import { inTheCloud } from "./cortex.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
 import { AppError } from "../errors.ts";
@@ -252,6 +255,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   const isRunner = deps.config.role === "runner";
+  const isCortex = deps.config.role === "cortex";
   /** This server as a link made on it names it, on a runner. */
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   const ownT3 = createT3Integration({
@@ -574,6 +578,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
   const repoUrls = createRepoUrls(overrides.sailGit ?? defaultRunGit);
+  const repositoryAddresses = createRepositoryAddresses({
+    services: deps.services,
+    bus: deps.bus,
+    runGit: overrides.sailGit ?? defaultRunGit,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const onBoard = boardPlacement(
+    deps.services,
+    (machineId) => fleet.can(machineId, "sail"),
+    (taskId) => fleetSync.handingOver(taskId),
+  );
+  const ownPlacement = isCortex ? { ...onBoard, runsHere: runsWithoutComputer } : onBoard;
   const sail = createSailEngine({
     services: deps.services,
     bus: deps.bus,
@@ -595,13 +611,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's: a runner's Sail acts on the tasks it holds (fleet.md).
-    placement: isRunner
-      ? runnerPlacement(deps.services, deps.config.instanceId, bridge)
-      : boardPlacement(
-          deps.services,
-          (machineId) => fleet.can(machineId, "sail"),
-          (taskId) => fleetSync.handingOver(taskId),
-        ),
+    placement: isRunner ? runnerPlacement(deps.services, deps.config.instanceId, bridge) : ownPlacement,
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -884,14 +894,19 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       loopMonitor.start();
       hosts.start();
       poller.start();
-      t3.start();
-      reviews.start();
       backup.start();
-      sessions.start();
       sail.start();
-      worktrees.start();
-      usageSweep.start();
       modelPrices.start();
+      // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
+      if (!isCortex) {
+        t3.start();
+        reviews.start();
+        sessions.start();
+        worktrees.start();
+        usageSweep.start();
+      }
+      // A runner's folders are its own clones, which the board names.
+      if (deps.config.role === "board") repositoryAddresses.start();
       // A runner connects to no machines: it is one.
       if (deps.config.role !== "runner") {
         fleet.start();
@@ -899,6 +914,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sailSync.start();
         projectChecks.start();
       }
+      if (isCortex) return;
       providers.seedFromDetection().catch((error: unknown) => {
         (overrides.log ?? console).warn(`[providers] couldn't add the providers detection found: ${messageOf(error)}`);
       });
@@ -922,6 +938,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
+      repositoryAddresses.stop();
       runnerHost.updater.stop();
       // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
       bridge.wake();
@@ -1086,5 +1103,5 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createBackupRepo: (name) => backupSetup.createRepo(name),
     checkBackupRemote: (remote) => backupSetup.checkRemote(remote),
   };
-  return integrations;
+  return isCortex ? inTheCloud(integrations, (id) => deps.services().links.get(id).kind) : integrations;
 }

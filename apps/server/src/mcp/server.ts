@@ -14,6 +14,7 @@ import type { AppContext } from "../app.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { routeMcpCall } from "../http/hostedForward.ts";
 import { HOSTED_RUNNER_INSTRUCTIONS, RUNNER_INSTRUCTIONS, RUNNER_READ_TOOLS, guardRunnerTools } from "./runnerTools.ts";
+import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
 import type { ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
@@ -71,14 +72,17 @@ function actorFromUserAgent(userAgent: string | null): string | undefined {
 
 function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const runner = ctx.config.role === "runner";
+  const cortex = ctx.config.role === "cortex";
   const server = new McpServer(
     { name: BRAND.id, version: "0.1.0" },
     {
       instructions: runner
         ? `${INSTRUCTIONS}${RUNNER_INSTRUCTIONS}`
-        : ctx.hostedRunner?.running()
-          ? `${INSTRUCTIONS}${HOSTED_RUNNER_INSTRUCTIONS}`
-          : INSTRUCTIONS,
+        : cortex
+          ? `${INSTRUCTIONS}${CORTEX_INSTRUCTIONS}`
+          : ctx.hostedRunner?.running()
+            ? `${INSTRUCTIONS}${HOSTED_RUNNER_INSTRUCTIONS}`
+            : INSTRUCTIONS,
     },
   );
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
@@ -92,8 +96,9 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
   };
-  // Before the tools: on a runner each is wrapped as it is registered.
+  // Before the tools: on a runner or a cloud server each is wrapped as it is registered.
   if (runner) guardRunnerTools(server, tc);
+  if (cortex) guardCortexTools(server);
   registerBoardTools(server, tc);
   return server;
 }

@@ -114,7 +114,8 @@ export function resolutionText(task: Pick<TaskSummary, "resolution" | "resolvedB
 
 export function projectLabel(project: Project | undefined): string {
   if (!project) return "unknown project";
-  return project.workspaceRoot ? `${project.title} (${project.workspaceRoot})` : project.title;
+  const where = [project.workspaceRoot, project.repository].filter(Boolean).join(", ");
+  return where ? `${project.title} (${where})` : project.title;
 }
 
 /** Checks that aren't required to merge, shown beside the verdict: "checks passing (1 optional pending)". */
@@ -913,6 +914,8 @@ export function renderTaskDetail(
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
     selfLink?: SelfLinkAsk;
+    /** False in the cloud, which can't open the agent's session or thread: nothing asks for a link to it. */
+    selfLinkHints?: boolean;
     /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
     sailHint?: boolean;
     /** The epic delivery question (deliveryHint), when the caller found it applies. */
@@ -1116,7 +1119,7 @@ export function renderTaskDetail(
     opts.sessionHarness ?? null,
     opts.ticketSystems,
     opts.autoReview ?? false,
-    reminder === null,
+    opts.selfLinkHints !== false && reminder === null,
   );
   if (missing.length) {
     lines.push("", "Missing links:");
@@ -1168,6 +1171,7 @@ export function renderTaskShort(
     /** Fix PRs' trusted bots for the task, as get_task passes them, so the PR line reads the same in both. */
     trustedBots?: readonly string[];
     selfLink?: SelfLinkAsk;
+    selfLinkHints?: boolean;
   } = {},
 ): string {
   return renderTaskDetail(task, project, { ...opts, logbook: 0 });

@@ -15,6 +15,7 @@ const project = (id: string, collapsed = false): Project => ({
   title: id,
   workspaceRoot: null,
   workspaceKey: null,
+  repository: null,
   icon: null,
   t3ProjectId: null,
   planSkill: null,

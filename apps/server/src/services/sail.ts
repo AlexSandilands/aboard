@@ -472,6 +472,12 @@ export function createSailService(
     return automation;
   };
 
+  /** In the cloud, a run asked for of an automation that needs a runner would wait for one unseen. */
+  const assertRunsHere = (key: string): void => {
+    const automation = find(key);
+    if (automation?.needsRunner) throw new AppError("NEEDS_RUNNER", automation.blocked!);
+  };
+
   const runOf = (id: string): SailRun => {
     const run = repos.sailRuns.get(id);
     if (!run) throw new AppError("NOT_FOUND", `Sail run ${id} not found`);
@@ -764,8 +770,9 @@ export function createSailService(
         createdBy: d.createdBy,
         createdAt: d.createdAt,
       }));
+    // Nothing the user can set up unblocks one that needs a runner; its own row says why it is off.
     const setup = described.flatMap((a): SailNeed[] =>
-      a.blocked || a.needs
+      !find(a.key)?.needsRunner && (a.blocked || a.needs)
         ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
         : [],
     );
@@ -1051,7 +1058,7 @@ export function createSailService(
         );
       }
       if (input.mode && isOnMode(input.mode) && automation.blocked) {
-        throw new AppError("VALIDATION", automation.blocked);
+        throw new AppError(automation.needsRunner ? "NEEDS_RUNNER" : "VALIDATION", automation.blocked);
       }
       const own = repos.sailSettings.forScope(kind, scopeId).find((s) => s.automation === key);
       const mode = input.mode ?? own?.mode ?? "inherit";
@@ -1251,6 +1258,7 @@ export function createSailService(
     },
     retry(runId, actor) {
       const run = runOf(runId);
+      assertRunsHere(run.automation);
       if (run.dryRun) throw new AppError("VALIDATION", "A dry run did nothing, so there is nothing to retry");
       if (isRetried(run.dedupeKey)) throw new AppError("CONFLICT", "This run has already been retried");
       if (run.status !== "failed" && run.status !== "skipped") {
@@ -1716,6 +1724,7 @@ export function createSailService(
       );
     },
     requestRun(automation, projectId) {
+      assertRunsHere(automation);
       const key = requestKey(automation, projectId);
       const waiting = runRequest(automation, projectId);
       if (waiting) return waiting;

@@ -322,6 +322,7 @@ function fakeServices(
           title: input.title ?? "untitled",
           workspaceRoot: input.workspaceRoot ?? null,
           workspaceKey: key,
+          repository: null,
           icon: input.icon ?? null,
           t3ProjectId: input.t3ProjectId ?? null,
           reviewSkill: null,
@@ -661,6 +662,7 @@ describe("T3 thread launch", () => {
     title: "Acme",
     workspaceRoot: "c:/code/acme",
     workspaceKey: normalizeWorkspaceKey("c:/code/acme"),
+    repository: null,
     icon: null,
     t3ProjectId: null,
     reviewSkill: null,
@@ -721,6 +723,7 @@ describe("T3 thread launch", () => {
       ...acme,
       workspaceRoot: "/srv/acme",
       workspaceKey: normalizeWorkspaceKey("/srv/acme"),
+      repository: null,
     };
     const launchWith = (project: Project, findProject?: (p: Project) => Promise<{ id: string } | null>) => {
       const fake = fakeServices({ token: "tok", projects: [project] });

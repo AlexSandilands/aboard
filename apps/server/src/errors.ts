@@ -25,6 +25,16 @@ export const planRequired = (taskNumber: number | string) =>
     `Task #${taskNumber} has no plan. Only Backlog tasks may exist without a plan — add at least one plan step (set_plan) before moving it out of Backlog.`,
   );
 
+/**
+ * What a cloud server answers for anything that needs the user's own computer (ADR 0025). `feature` starts the sentence:
+ * "Starting an agent session".
+ */
+export const needsRunner = (feature: string) =>
+  new AppError(
+    "NEEDS_RUNNER",
+    `${feature} needs a runner. This board runs in the cloud, with no project folders, terminals or agents of its own.`,
+  );
+
 export function httpStatusFor(code: ApiErrorCode): 400 | 404 | 409 | 422 | 500 {
   switch (code) {
     case "NOT_FOUND":
@@ -32,6 +42,8 @@ export function httpStatusFor(code: ApiErrorCode): 400 | 404 | 409 | 422 | 500 {
     case "VALIDATION":
       return 400;
     case "CONFLICT":
+    // Not 501, which a browser or proxy may cache: what is refused today works once a runner can do it.
+    case "NEEDS_RUNNER":
       return 409;
     case "PLAN_REQUIRED":
       return 422;
