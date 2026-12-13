@@ -25,7 +25,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)).
 - The one exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
   token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay
-  under `/fleet/*`, so two versions can still tell each other to update
+  under `/machine/*`, so two versions can still tell each other to update
   ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Register its routes in `http/routes/fleetApi.ts`
   and let the guard check the token (`machinePairingOf(c)`). Only `integrations/fleetClient.ts` sends a machine
   token anywhere, and nothing returns `machine-tokens.json` through the API. The board's side is
