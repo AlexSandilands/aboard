@@ -11,8 +11,8 @@ import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
 // Antigravity over ACP (`agy acp`), checked on agy 1.5.21 and 1.5.24 (docs/features/autopilot.md#headless-drivers; the
 // recorded sessions are integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
-// read-only or no-tools run's is empty, so none of the user's MCP servers, settings or conversations load (the login
-// still works from an empty one). An edit's links the user's own (prepareEdit), so their skills and servers load and the
+// read-only or no-tools run's is fresh, so none of the user's MCP servers, settings or conversations load; only their
+// login is linked in, where agy keeps it in a file rather than the system keyring (linkLogin). An edit's links the user's own (prepareEdit), so their skills and servers load and the
 // conversation is kept where `agy --conversation` finds it, but for their registration of the board, which the run's
 // own takes the place of. Either way:
 // - `{"toolPermission": "strict", "agentMode": ""}` in its settings: every file read and write, command and MCP call
@@ -179,6 +179,26 @@ async function linkTo(target: string, link: string): Promise<void> {
   return (await stat(target)).isDirectory() ? symlink(target, link, "junction") : copyFile(target, link);
 }
 
+/** Where agy keeps its login, under `antigravity-cli`, when it can't use a system keyring (a headless machine, say). */
+const LOGIN_FILE = "antigravity-oauth-token";
+
+/**
+ * Links the user's login into a run's own `antigravity-cli`, when agy keeps it in a file; with a keyring there is none,
+ * and agy finds the login itself. A link, so the token isn't left in a second place (agy puts a file of its own there if
+ * it refreshes it). The run can't read it: the policy resolves links, and neither end is in the run's folders.
+ */
+async function linkLogin(userHome: string | undefined, cliDir: string): Promise<void> {
+  if (!userHome) return;
+  const login = join(geminiHome(userHome), "antigravity-cli", LOGIN_FILE);
+  try {
+    await stat(login);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  await linkTo(login, join(cliDir, LOGIN_FILE));
+}
+
 /** A JSON file's object, or null when it is missing; throws, naming the file, when it isn't a JSON object. */
 async function readJsonObject(path: string): Promise<Record<string, unknown> | null> {
   let text: string;
@@ -277,8 +297,10 @@ export const antigravityAcpProfile: AcpProfile = {
   async prepare(run) {
     const command = await checkedHookCommand(run.hook);
     if (run.access === "edit") return prepareEdit(run, command);
-    await mkdir(join(run.configDir, "antigravity-cli"), { recursive: true });
-    await writeFile(join(run.configDir, "antigravity-cli", "settings.json"), STRICT_SETTINGS);
+    const cli = join(run.configDir, "antigravity-cli");
+    await mkdir(cli, { recursive: true });
+    await writeFile(join(cli, "settings.json"), STRICT_SETTINGS);
+    await linkLogin(run.userHome, cli);
     await mkdir(join(run.configDir, "config"), { recursive: true });
     await writeFile(join(run.configDir, "config", "hooks.json"), JSON.stringify(hookEntry(command)));
   },
