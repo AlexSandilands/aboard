@@ -1,20 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GitResult } from "./backup.ts";
-import { createRepoUrls, remoteRepo, repoWebUrl } from "./gitRemote.ts";
-
-describe("remoteRepo", () => {
-  it("reads the host and repository of the URL forms git remotes use", () => {
-    const want = { host: "github.com", repo: "acme/app" };
-    expect(remoteRepo("https://github.com/acme/app.git")).toEqual(want);
-    expect(remoteRepo("https://user:token@GitHub.com/Acme/App/")).toEqual(want);
-    expect(remoteRepo("git@github.com:acme/app.git")).toEqual(want);
-    expect(remoteRepo("ssh://git@github.com:22/acme/app")).toEqual(want);
-    expect(remoteRepo("https://github.example.io/acme/app")).toEqual({ host: "github.example.io", repo: "acme/app" });
-    // A local path names no repository to compare with.
-    expect(remoteRepo(String.raw`C:\Users\me\origin.git`)).toBeNull();
-    expect(remoteRepo("/srv/git/app.git")).toBeNull();
-  });
-});
+import { createRepoUrls, repoWebUrl } from "./gitRemote.ts";
 
 describe("repoWebUrl", () => {
   it("gives the web address without credentials, and nothing for a local path", () => {

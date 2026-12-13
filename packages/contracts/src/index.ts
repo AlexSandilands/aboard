@@ -13,6 +13,7 @@ export * from "./derive.ts";
 export * from "./sessionHealth.ts";
 export * from "./identity.ts";
 export * from "./links.ts";
+export * from "./repository.ts";
 export * from "./ticketSystems.ts";
 export * from "./ticketPresets.ts";
 export * from "./merge.ts";

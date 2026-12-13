@@ -77,6 +77,7 @@ files under each app.
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
 - [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
+- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, what needs a runner there, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
@@ -115,6 +116,7 @@ files under each app.
 - [0022 A provider the board offers runs every operation by itself, or isn't offered](decisions/0022-every-offered-provider-runs-every-operation.md)
 - [0023 Picking a machine in the task's panel hands the task over at once](decisions/0023-picking-a-machine-hands-the-task-over.md)
 - [0024 Autopilot is Sail, Machines is Fleet, and the activity log is the Logbook](decisions/0024-sail-fleet-logbook.md)
+- [0025 A cloud server is a role of the same server, and what needs a computer waits for a runner](decisions/0025-cortex-cloud-server.md)
 
 ### Reference
 

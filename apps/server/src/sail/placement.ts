@@ -50,6 +50,13 @@ export interface Placement {
 /** Orchestrate's shortest interval: the board is away for the standby no sooner than this many of them. */
 const MIN_EVERY_MINUTES = 5;
 
+/**
+ * Whether an automation only changes the board or asks a git host, so a cloud server can run it with no runner. A custom
+ * automation never does: each starts an agent, a command or a script.
+ */
+export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsAgent">): boolean =>
+  !automation.needsAgent && customAutomationId(automation.key) === null;
+
 const customOf = (s: Services, key: string): CustomAutomation | null => {
   const id = customAutomationId(key);
   if (!id) return null;

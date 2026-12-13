@@ -33,7 +33,8 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **Deleting a task** deletes its folder. Deleting a project leaves its folders until the next start, when
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open
-  a screenshot as a file. Nothing else shows them to agents.
+  a screenshot as a file. Nothing else shows them to agents. In [Cortex](cortex.md), whose files an agent can't open,
+  it lists their URLs.
 - **Agents attach images too:** `update_step(step, images: [absolute paths])` stores image files from the
   board's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
   `AttachmentsService.uploadFromPaths` reads each file, takes the type from its leading bytes (the file name is
@@ -41,7 +42,7 @@ stored on the board and written into the text as a pill; agents get its file pat
   Every path is checked before any is stored, so one bad path attaches nothing. Each image's token is appended
   to the step's notes, which is what shows its thumbnail under the step. The server doesn't shrink images, so a
   file over 5 MB is refused with a message to save it as JPEG or WebP or scale it down; agents are told to do that
-  up front.
+  up front. Cortex can't read an agent's files either, so there it answers `NEEDS_RUNNER`.
 
 ## In the launch dialogs
 

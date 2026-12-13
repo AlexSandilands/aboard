@@ -20,7 +20,7 @@ import {
   type TaskAttachment,
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
@@ -129,7 +129,14 @@ function readImageFile(path: string): Omit<UploadInput, "taskId"> {
   return { filename: basename(path), mime, bytes };
 }
 
-export function createAttachmentsService(core: Core, dir: string): AttachmentsService {
+export function createAttachmentsService(
+  core: Core,
+  dir: string,
+  deps: {
+    /** False in the cloud: an agent's files are on another computer, and the paths would name this host's. */
+    agentPaths?: boolean;
+  } = {},
+): AttachmentsService {
   const { repos } = core;
   /**
    * Where the image's file is; null when the row doesn't describe one. Rows a restored backup brought are
@@ -229,6 +236,7 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
     },
 
     uploadFromPaths(taskId, paths) {
+      if (deps.agentPaths === false) throw needsRunner("Attaching images by their path");
       const files = paths.map(readImageFile);
       const stored: TaskAttachment[] = [];
       try {

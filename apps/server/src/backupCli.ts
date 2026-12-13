@@ -26,7 +26,7 @@ import { AppError } from "./errors.ts";
 import { dumpBoard } from "./services/backup/dump.ts";
 import { dumpFileJson, readDump, writeDumpDir } from "./services/backup/files.ts";
 import { resolveDumpDir } from "./services/backup/repo.ts";
-import { restoreBoard } from "./services/backup/restore.ts";
+import { assertCloudDump, restoreBoard } from "./services/backup/restore.ts";
 import { runningServerUrl } from "./serverFile.ts";
 
 const USAGE = `Usage:
@@ -77,7 +77,9 @@ async function importBoard(config: Config, path: string, machine: string | undef
     throw new AppError("CONFLICT", `A server is running on ${config.homeDir} (${running}). Stop it, then import.`);
   }
   const from = dumpPath(fromCwd(path), machine);
-  const result = restoreBoard(config.dbPath, readDump(from.path), {
+  const dump = readDump(from.path);
+  if (config.role === "cortex") assertCloudDump(dump);
+  const result = restoreBoard(config.dbPath, dump, {
     force,
     attachments: { from: from.folder, to: config.attachmentsDir },
   });

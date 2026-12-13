@@ -1,0 +1,44 @@
+// A project's repository address, `github.com/owner/repo`: how a server with none of the user's folders names a project
+// (docs/features/cortex.md#projects-by-repository), and how two checkouts are known to be of one repository.
+
+/**
+ * The host and repository an `origin` URL names (`https://github.com/acme/app.git`, `git@github.com:acme/app`),
+ * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with.
+ */
+export function remoteRepo(url: string): { host: string; repo: string } | null {
+  const match =
+    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
+    /^[^@/\s]+@([^:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
+  return match ? { host: match[1]!.toLowerCase(), repo: match[2]!.toLowerCase() } : null;
+}
+
+/** `host/owner/repo` without a scheme. The dot in the host is what tells it from a relative path. */
+const BARE_ADDRESS = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i;
+
+/** `host:owner/repo`: git's short form with no user, which needs the dot in the host for the same reason. */
+const BARE_SCP = /^([a-z0-9-]+(?:\.[a-z0-9-]+)+):(?!\d+\/)([^/].*?)(?:\.git)?\/?$/i;
+
+/** Other names GitHub answers to: its website's, and the host of its SSH over the HTTPS port. */
+const GITHUB_HOSTS = new Set(["www.github.com", "ssh.github.com"]);
+
+/**
+ * The address a git remote, a repository's web page or an address itself names: `host/owner/repo`, lower case, the same
+ * for a repository's SSH and HTTPS forms. Null for anything else, a path on disk above all.
+ */
+export function repositoryAddressOf(value: string): string | null {
+  const text = value.trim();
+  if (/[\s?#\\]/.test(text)) return null;
+  const bare = BARE_SCP.exec(text) ?? BARE_ADDRESS.exec(text);
+  const found = remoteRepo(text) ?? (bare && { host: bare[1]!.toLowerCase(), repo: bare[2]!.toLowerCase() });
+  if (!found) return null;
+  const host = GITHUB_HOSTS.has(found.host) ? "github.com" : found.host;
+  // GitHub has no nested groups, so the rest of a pasted link is a page of the repository (`/pull/3`, `/tree/main`).
+  // GitLab's groups nest, and it puts `/-/` before a page instead.
+  const path = found.repo.split("/-/", 1)[0]!.replace(/\.git$/, "");
+  const parts = host === "github.com" ? path.split("/").slice(0, 2) : path.split("/");
+  if (parts.length < 2 || parts.some((part) => part === "" || part === "." || part === "..")) return null;
+  return `${host}/${parts.join("/")}`;
+}
+
+/** The repository's own name, the end of its address: a new project's title. */
+export const repositoryName = (address: string): string => address.slice(address.lastIndexOf("/") + 1);

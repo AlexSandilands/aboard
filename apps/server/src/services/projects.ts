@@ -3,6 +3,8 @@ import {
   normalizeWorkspaceKey,
   overrideValue,
   proposeChecks,
+  repositoryAddressOf,
+  repositoryName,
   RUN_HERE,
   workspaceBasename,
   type MachineProjectState,
@@ -13,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
 
@@ -134,6 +136,8 @@ export function createProjectsService(
     onUnarchived?: (projectId: string) => void;
     onTasksDeleted?: (taskIds: readonly string[]) => void;
     checkout?: MachineCheckoutLookup;
+    /** In the cloud: the repository is a project's key, and no folder is named or read. */
+    byRepository?: boolean;
   } = {},
 ): ProjectsService {
   const { repos } = core;
@@ -152,6 +156,38 @@ export function createProjectsService(
         projectId: existing.id,
       });
     }
+  };
+
+  /** The address a caller gave, as it is stored. */
+  const addressOf = (value: string): string => {
+    const address = repositoryAddressOf(value);
+    if (address) return address;
+    throw new AppError(
+      "VALIDATION",
+      `"${value}" isn't a repository address: pass its git remote (git remote get-url origin) or github.com/owner/repo`,
+    );
+  };
+
+  const assertRepositoryFree = (address: string | null, selfId?: string) => {
+    if (!address || !hooks.byRepository) return;
+    const existing = repos.projects.byRepository(address).find((p) => p.id !== selfId);
+    if (existing) {
+      throw new AppError("CONFLICT", `A project already uses this repository: ${existing.title}`, {
+        projectId: existing.id,
+      });
+    }
+  };
+
+  /** The one project of a repository, the active ones first; null for none. Several are the caller's to tell apart. */
+  const matchRepository = (address: string): Project | null => {
+    const all = repos.projects.byRepository(address);
+    const active = all.filter((p) => !p.archivedAt);
+    const matches = active.length > 0 ? active : all;
+    if (matches.length > 1) {
+      const which = matches.map((p) => `${p.title} (${p.id})`).join(", ");
+      throw new AppError("VALIDATION", `Several projects are of ${address}: pass the projectId of one of ${which}`);
+    }
+    return matches[0] ?? null;
   };
 
   const storedGeneralId = (): string | null => {
@@ -192,22 +228,38 @@ export function createProjectsService(
   function find(ref: ProjectRef, writing: false): Project;
   function find(ref: ProjectRef, writing: boolean): Project | null {
     if (ref.projectId) return get(ref.projectId);
-    if (!ref.workspacePath?.trim()) {
-      throw new AppError("VALIDATION", "Provide projectId or workspacePath to identify the project");
+    const path = ref.workspacePath?.trim();
+    const repository = ref.repository?.trim();
+    if (!path && !repository) {
+      throw new AppError("VALIDATION", "Provide projectId, workspacePath or repository to identify the project");
     }
-    const path = ref.workspacePath.trim();
-    const literal = matchWorkspace(path);
-    const location = mainCheckoutOf(path);
-    const boundToWorktree =
-      literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
-    const match = location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
+    if (hooks.byRepository && !repository) {
+      const refusal = needsRunner("Finding a project by its folder");
+      throw new AppError(
+        refusal.code,
+        `${refusal.message} Pass repository, the address of its git remote (git remote get-url origin), or projectId.`,
+      );
+    }
+    // A path says more than a repository, which several folders can share. One the board doesn't know may still be a
+    // checkout of a repository it does.
+    const match =
+      (path && !hooks.byRepository ? matchPath(path) : null) ??
+      (repository ? matchRepository(addressOf(repository)) : null);
     if (match) {
       // Writing tools bring an archived lane back rather than silently filing into a hidden one.
       if (writing && match.archivedAt) return service.update(match.id, { archived: false });
       return match;
     }
-    if (!writing) throw notFound("Project for workspace", ref.workspacePath);
+    if (!writing) throw notFound(path ? "Project for workspace" : "Project for repository", (path || repository)!);
     return null;
+  }
+
+  function matchPath(path: string): Project | undefined {
+    const literal = matchWorkspace(path);
+    const location = mainCheckoutOf(path);
+    const boundToWorktree =
+      literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
+    return location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
   }
 
   const service: ProjectsService = {
@@ -243,29 +295,42 @@ export function createProjectsService(
     resolveOrCreate(ref) {
       const found = find(ref, true);
       if (found) return { project: found, created: false };
-      const path = ref.workspacePath!.trim();
+      const repository = ref.repository?.trim() ? { repository: ref.repository } : {};
+      const path = ref.workspacePath?.trim();
+      if (!path || hooks.byRepository) return { project: service.create(repository), created: true };
       // Never a lane named after a worktree: the project is the main repo's, however the agent got here.
       // The main checkout's root, not the mapped path: a folder that exists only on the worktree's branch isn't there.
-      const project = service.create({ workspaceRoot: mainCheckoutOf(path)?.main ?? repositoryRootOf(path) });
+      const project = service.create({
+        workspaceRoot: mainCheckoutOf(path)?.main ?? repositoryRootOf(path),
+        ...repository,
+      });
       return { project, created: true };
     },
 
     create(input) {
       return core.write((fx) => {
         const workspaceRoot = input.workspaceRoot ?? null;
-        const title = input.title ?? (workspaceRoot ? workspaceBasename(workspaceRoot) : null);
-        if (!title) throw new AppError("VALIDATION", "A project needs a title or a workspace folder");
+        if (workspaceRoot && hooks.byRepository) throw needsRunner("Giving a project a folder");
+        const repository = input.repository ? addressOf(input.repository) : null;
+        const title =
+          input.title ??
+          (workspaceRoot ? workspaceBasename(workspaceRoot) : repository ? repositoryName(repository) : null);
+        if (!title) throw new AppError("VALIDATION", "A project needs a title, a workspace folder or a repository");
         const workspaceKey = workspaceRoot ? normalizeWorkspaceKey(workspaceRoot) : null;
         // Re-adding an archived project's folder brings that project back instead of conflicting.
         const archived = workspaceKey ? repos.projects.byKey(workspaceKey) : null;
         if (archived?.archivedAt) return service.update(archived.id, { archived: false });
         assertKeyFree(workspaceKey);
+        const ofRepository = hooks.byRepository && repository ? matchRepository(repository) : null;
+        if (ofRepository?.archivedAt) return service.update(ofRepository.id, { archived: false });
+        assertRepositoryFree(repository);
         const now = nowIso();
         const project: Project = {
           id: randomUUID(),
           title,
           workspaceRoot,
           workspaceKey,
+          repository,
           icon: input.icon ?? null,
           t3ProjectId: input.t3ProjectId ?? null,
           reviewSkill: null,
@@ -296,9 +361,16 @@ export function createProjectsService(
         const next: Project = { ...current, updatedAt: nowIso() };
         if (input.title !== undefined) next.title = input.title;
         if (input.workspaceRoot !== undefined) {
+          if (input.workspaceRoot && hooks.byRepository) throw needsRunner("Giving a project a folder");
           next.workspaceRoot = input.workspaceRoot;
           next.workspaceKey = input.workspaceRoot ? normalizeWorkspaceKey(input.workspaceRoot) : null;
           assertKeyFree(next.workspaceKey, id);
+          // Another folder may be another repository: its address is read again. Losing the folder says nothing of it.
+          if (next.workspaceKey && next.workspaceKey !== current.workspaceKey) next.repository = null;
+        }
+        if (input.repository !== undefined) {
+          next.repository = input.repository === null ? null : addressOf(input.repository);
+          assertRepositoryFree(next.repository, id);
         }
         if (input.icon !== undefined) next.icon = input.icon;
         if (input.reviewSkill !== undefined) next.reviewSkill = input.reviewSkill;
@@ -327,6 +399,16 @@ export function createProjectsService(
           hooks.onUnarchived?.(id);
         }
         return next;
+      });
+    },
+
+    fillRepository(id, workspaceRoot, address) {
+      core.write((fx) => {
+        // Deleted, moved to another folder or given an address while git was read.
+        const current = repos.projects.get(id);
+        if (!current || current.repository || current.workspaceRoot !== workspaceRoot) return;
+        repos.projects.update({ ...current, repository: address, updatedAt: nowIso() });
+        fx.project(id);
       });
     },
 

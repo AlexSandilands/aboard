@@ -46,7 +46,6 @@ export function createApp(ctx: AppContext): Hono {
   registerMcp(app, ctx);
   registerRunMcp(app, ctx);
   // A machine holding tasks for this board reads the others through it.
-  if ((ctx.config.role ?? "board") === "board")
-    ctx.integrations.fleetSync.setToolCaller(createMachineToolCaller(app, ctx));
+  if (ctx.config.role !== "runner") ctx.integrations.fleetSync.setToolCaller(createMachineToolCaller(app, ctx));
   return app;
 }

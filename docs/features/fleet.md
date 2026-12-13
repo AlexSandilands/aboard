@@ -180,7 +180,7 @@ Where each one goes:
 | A runner as a service, macOS             | `<data dir>/logs/runner.log`                                                              |
 | Started by hand (`<id>-server`, `--runner`) | the terminal                                                                           |
 
-`installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `main.ts` starts a server, and only then:
+`installLogStamp` (`apps/server/src/logging.ts`) wraps the console when `runServer` starts a server, and only then:
 `--version` (which self-update compares exactly), `pair --json` (which the SSH install parses) and the other one-shot
 commands print as they did. A hosted runner's server is started inside `withLogPrefix("[runner]", …)`, an
 `AsyncLocalStorage` scope that its timers, pollers and requests inherit. A call the board routes into the runner's
@@ -2233,6 +2233,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 
 | File                                    | What it does                                                         |
 | --------------------------------------- | -------------------------------------------------------------------- |
+| `apps/server/src/run.ts`                | `runServer`: starts the server in the role it is given and stops it on a signal |
 | `apps/server/src/main.ts`               | Arguments: `--runner`, `--version`, `--help`, `service …`, `pair …`   |
 | `apps/server/src/logging.ts`            | The log stamp, the hosted runner's `[runner]` scope, `scrub`         |
 | `apps/server/src/config.ts`             | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind` |

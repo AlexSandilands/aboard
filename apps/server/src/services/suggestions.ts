@@ -20,7 +20,7 @@ import {
 } from "@repo/contracts";
 import { discoverSkills } from "../skills.ts";
 import { nowIso } from "../db/database.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -101,9 +101,14 @@ export function createSuggestionsService(
     notifications: NotificationsService;
     /** The user's home folder: where global skills are found and built-in ones are saved. */
     userHome: string;
+    /** False in the cloud, where no skill file is the user's: only automations' prompts can be changed there. */
+    skillFiles?: boolean;
   },
 ): SuggestionsService {
   const { repos } = core;
+
+  /** A change to anything but an automation's prompt is written as a skill file. */
+  const canSave = (target: EditableTarget): boolean => deps.skillFiles !== false || target.kind === "automation";
 
   /** Every editable target, keyed, with where each is used. Read fresh each time: settings and files change. */
   const targets = (): Map<string, EditablePrompt> => {
@@ -114,6 +119,7 @@ export function createSuggestionsService(
       usedBy: string,
       extra: { path?: string; inRepo?: boolean } = {},
     ) => {
+      if (!canSave(target)) return;
       const key = editableTargetKey(target);
       const known = found.get(key);
       if (known) {
@@ -384,6 +390,8 @@ export function createSuggestionsService(
 
     accept(id, actor) {
       const suggestion = open(id);
+      // One that came with a restored backup: it stays open rather than going stale.
+      if (!canSave(suggestion.target)) throw needsRunner("Saving a skill");
       let prompt: EditablePrompt;
       let current: string;
       try {

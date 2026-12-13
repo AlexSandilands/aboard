@@ -14,7 +14,7 @@ import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
-import { insertRows, restoreBoardLive, upgradeDump, type LiveRestoreResult } from "./restore.ts";
+import { assertCloudDump, insertRows, restoreBoardLive, upgradeDump, type LiveRestoreResult } from "./restore.ts";
 import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
@@ -63,7 +63,12 @@ export interface BackupService extends TransferService {
 export function createBackupService(
   core: Core,
   attachmentsDir: string,
-  deps: { instanceId: string; notifications: () => NotificationsService },
+  deps: {
+    instanceId: string;
+    notifications: () => NotificationsService;
+    /** In the cloud, where a project is named by its repository and has no folder. */
+    byRepository?: boolean;
+  },
 ): BackupService {
   const { db, repos } = core;
   return {
@@ -109,6 +114,7 @@ export function createBackupService(
       };
     },
     restoreBoard(dump, { attachmentsFrom }) {
+      if (deps.byRepository) assertCloudDump(dump);
       const result = restoreBoardLive(db, dump, core.now());
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),

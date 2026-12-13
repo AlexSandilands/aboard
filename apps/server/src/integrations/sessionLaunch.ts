@@ -40,13 +40,13 @@ import {
   withAttachedImages,
   linkBranches,
   type T3LaunchOptions,
+  remoteRepo,
 } from "@repo/contracts";
 import { createWorktree, defaultBranchOf } from "../sail/worktrees.ts";
 import { AppError } from "../errors.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import type { RunGit } from "./backup.ts";
-import { remoteRepo } from "./gitRemote.ts";
 import { resolveExecutable } from "./claudeCli.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
 import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";

@@ -28,7 +28,7 @@ last 40 lines in a dialog.
 
 ### The server's side
 
-`apps/server/src/main.ts` talks to the shell over `process.parentPort`:
+`apps/server/src/run.ts` talks to the shell over `process.parentPort`:
 
 - it posts `{type: "ready", url}` once listening (the shell waits up to 30 seconds);
 - on the message `"shutdown"` it closes the server and database and exits. The shell sends it on quit and
