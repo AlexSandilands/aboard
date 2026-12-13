@@ -1,6 +1,14 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { BACKUP_FORMAT_VERSION, BRAND, TASK_BUNDLE_TABLES, type BackupRow, type BoardDump } from "@repo/contracts";
+import {
+  BACKUP_FORMAT_VERSION,
+  BRAND,
+  LEGACY_TABLES,
+  renamedSettingKey,
+  TASK_BUNDLE_TABLES,
+  type BackupRow,
+  type BoardDump,
+} from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS } from "../settings.ts";
@@ -17,16 +25,16 @@ const TABLES = [
   "task_relations",
   "tasks",
   // After tasks: an epic scope points at one.
-  "autopilot_settings",
+  "sail_settings",
   // After tasks too: a rule remembers the last task it made.
-  "autopilot_recurring",
-  // After autopilot_settings, so clearing it (whose trigger deletes its switches) comes first.
-  "autopilot_custom",
+  "sail_recurring",
+  // After sail_settings, so clearing it (whose trigger deletes its switches) comes first.
+  "sail_custom",
   "suggestions",
   "task_transfers",
   "applied_transfers",
   ...TASK_BUNDLE_TABLES,
-  "task_events",
+  "logbook_entries",
   // After tasks: a board run's row names its task.
   "session_usage",
   "session_usage_cursor",
@@ -44,9 +52,9 @@ const rowsByTable = (dump: BoardDump): Record<Table, BackupRow[]> => ({
   task_templates: dump.task_templates,
   task_relations: dump.task_relations,
   tasks: dump.tasks.map((b) => b.task),
-  autopilot_settings: dump.autopilot_settings,
-  autopilot_recurring: dump.autopilot_recurring,
-  autopilot_custom: dump.autopilot_custom,
+  sail_settings: dump.sail_settings,
+  sail_recurring: dump.sail_recurring,
+  sail_custom: dump.sail_custom,
   suggestions: dump.suggestions,
   task_transfers: dump.task_transfers,
   applied_transfers: dump.applied_transfers,
@@ -58,7 +66,7 @@ const rowsByTable = (dump: BoardDump): Record<Table, BackupRow[]> => ({
   task_reviews: dump.tasks.flatMap((b) => b.task_reviews),
   review_findings: dump.tasks.flatMap((b) => b.review_findings),
   attention_dismissals: dump.tasks.flatMap((b) => b.attention_dismissals),
-  task_events: dump.task_events,
+  logbook_entries: dump.logbook_entries,
   session_usage: dump.session_usage,
   session_usage_cursor: dump.session_usage_cursor,
   session_usage_thread: dump.session_usage_thread,
@@ -84,7 +92,7 @@ export function checkManifest(dump: BoardDump): void {
 }
 
 /** Inserts `row` into `table`, checking its keys against the table's columns (they go into the SQL). */
-export function insertRows(db: Db, table: Table, rows: readonly BackupRow[]): void {
+export function insertRows(db: Db, table: string, rows: readonly BackupRow[]): void {
   const columns = new Set(
     (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name),
   );
@@ -103,7 +111,7 @@ export function insertRows(db: Db, table: Table, rows: readonly BackupRow[]): vo
   }
 }
 
-/** Tables the dump doesn't hold (notifications, Autopilot runs) whose rows point at rows the load removed. */
+/** Tables the dump doesn't hold (notifications, Sail runs) whose rows point at rows the load removed. */
 function sweepOrphans(db: Db, restored: ReadonlySet<string>): void {
   // Deleting one orphan can orphan a row that points at it, as a cascade would; a few rounds settle it.
   for (let round = 0; round < 10; round += 1) {
@@ -123,7 +131,7 @@ function sweepOrphans(db: Db, restored: ReadonlySet<string>): void {
  * on any failure nothing is written. `keep` are settings rows to add after the checks (the machine's own).
  *
  * On a live board the caller turns foreign keys off first, so wiping a task doesn't cascade into the tables a dump
- * doesn't hold: a task that comes back keeps its notifications and Autopilot runs, and only rows left pointing at
+ * doesn't hold: a task that comes back keeps its notifications and Sail runs, and only rows left pointing at
  * nothing are removed, as the cascade would have.
  */
 export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = []): void {
@@ -134,19 +142,21 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
       (t) => t.name,
     ),
   );
+  // A schema from before the tables were renamed has them under their old names.
+  const nameHere = (table: string) => (existing.has(table) ? table : (LEGACY_TABLES[table] ?? table));
   const tables = TABLES.filter((table) => {
-    if (existing.has(table)) return true;
+    if (existing.has(nameHere(table))) return true;
     if (rows[table].length > 0)
       throw new AppError("VALIDATION", `Backup has ${table} rows, but its schema has no ${table}`);
     return false;
   });
-  const restored = new Set<string>(tables);
+  const restored = new Set<string>(tables.map(nameHere));
   transaction(db, () => {
     // Rows reference each other in both directions (tasks closed against tasks); check them all at COMMIT.
     db.exec("PRAGMA defer_foreign_keys = ON");
     // A fresh database isn't quite empty: migrations seed some rows (the task number counter).
-    for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${table}`);
-    for (const table of tables) insertRows(db, table, rows[table]);
+    for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${nameHere(table)}`);
+    for (const table of tables) insertRows(db, nameHere(table), rows[table]);
 
     sweepOrphans(db, restored);
     const broken = db.prepare("PRAGMA foreign_key_check").all();
@@ -154,8 +164,8 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
       throw new AppError("VALIDATION", `The backup has ${broken.length} broken reference(s)`, broken.slice(0, 10));
     }
     for (const [table, expected] of Object.entries(dump.manifest.counts)) {
-      if (!restored.has(table)) continue;
-      const { n } = db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
+      if (!restored.has(nameHere(table))) continue;
+      const { n } = db.prepare(`SELECT count(*) AS n FROM ${nameHere(table)}`).get() as { n: number };
       if (n !== expected) {
         throw new AppError("VALIDATION", `Restored ${n} ${table} row(s) but the backup's manifest lists ${expected}`);
       }
@@ -203,9 +213,10 @@ function machineSettings(path: string): BackupRow[] {
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(path, { readOnly: true });
-    return (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
-      (r) => !EXPORTED_SETTINGS.has(String(r.key)),
-    );
+    // They go into a database at the current schema, whatever schema this one is at.
+    return (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[])
+      .map((r) => ({ ...r, key: renamedSettingKey(String(r.key)) }))
+      .filter((r) => !EXPORTED_SETTINGS.has(r.key));
   } catch {
     return [];
   } finally {
@@ -295,7 +306,7 @@ export interface LiveRestoreResult {
  * Replaces the board in the open database `db` with the dump, without swapping files under the open handle. The
  * dump is upgraded to the current schema, the board is copied to `<db>.before-restore-<time>` with VACUUM INTO,
  * and every table the dump holds is wiped and loaded in one transaction with the same checks as restoreBoard;
- * the machine's own settings (the backup setup, the T3 token, Autopilot's pause) stay. It runs synchronously, so
+ * the machine's own settings (the backup setup, the T3 token, Sail's pause) stay. It runs synchronously, so
  * nothing else on the server (the scheduler, a request) writes in between. The caller publishes board.reset.
  */
 export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()): LiveRestoreResult {
@@ -313,7 +324,7 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   try {
     loadDump(db, current, kept);
     // Which machine held what, and the edits and actions waiting for one, were about the board that was replaced: the queued
-    // edits name activity entries by id, and those ids are other entries now. The restored tasks are the board's
+    // edits name Logbook entries by id, and those ids are other entries now. The restored tasks are the board's
     // own; a machine that still has one is told to drop it on its next read.
     db.exec("DELETE FROM held_intents; DELETE FROM held_edits; DELETE FROM task_holds");
   } finally {

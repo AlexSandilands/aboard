@@ -233,12 +233,12 @@ describe("agent session links", () => {
   });
 
   it("accepts a session the board started itself, in a worktree outside the project's folder", () => {
-    // Autopilot's headless runs link their `claude -p` sessions this way (#85).
+    // Sail's headless runs link their `claude -p` sessions this way (#85).
     const { s, task } = setup("in_progress", []);
     const cwd = "C:\\Users\\me\\worktrees\\alpha-42";
-    const link = s.links.add(task.id, { ...session({ cwd }), label: "Autopilot run" }, "autopilot");
-    expect(link).toMatchObject({ kind: "agent_session", label: "Autopilot run", ref: { cwd } });
-    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "link_added", actor: "autopilot" });
+    const link = s.links.add(task.id, { ...session({ cwd }), label: "Sail run" }, "sail");
+    expect(link).toMatchObject({ kind: "agent_session", label: "Sail run", ref: { cwd } });
+    expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "link_added", actor: "sail" });
   });
 
   it("links an Antigravity session", async () => {

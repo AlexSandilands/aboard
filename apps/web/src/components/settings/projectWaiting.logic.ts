@@ -2,7 +2,7 @@ import { taskLabel, type Project, type ProjectWaiting, type TaskSummary } from "
 import { listText } from "~/components/task/runOn.logic";
 
 // A project's archive or delete waits for the tasks of it a machine holds
-// (docs/features/remote-machines.md#archiving-or-deleting-a-project-with-held-tasks). What the settings page says
+// (docs/features/fleet.md#archiving-or-deleting-a-project-with-held-tasks). What the settings page says
 // about it, before asking and while it waits.
 
 /** The project's tasks a machine holds, as the board shows them: their labels and the machines holding them. */

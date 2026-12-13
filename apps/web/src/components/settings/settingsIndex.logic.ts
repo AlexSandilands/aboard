@@ -4,10 +4,10 @@
 // tiers) from their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.
 import {
-  AUTOPILOT_DIGEST,
-  AUTOPILOT_FIX_PRS,
-  AUTOPILOT_REVIEW_PRS,
-  AUTOPILOT_START_PLANNED,
+  SAIL_DIGEST,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
   BRAND,
   DEFAULT_KEYBINDINGS,
   KeybindingCommand,
@@ -62,8 +62,8 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "project.general.machine-folder.",
 ];
 
-/** Orchestrate's row in the Autopilot list, which opens its detail. */
-const ORCHESTRATE_ID = "autopilot.automations.orchestrate";
+/** Orchestrate's row in the Sail list, which opens its detail. */
+const ORCHESTRATE_ID = "sail.automations.orchestrate";
 
 /** Titles and descriptions of the built-in automations, as the server defines them (a test compares the titles). */
 export const AUTOMATION_ENTRIES: ReadonlyArray<{
@@ -72,18 +72,18 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
   description: string;
 }> = [
   {
-    key: AUTOPILOT_START_PLANNED,
+    key: SAIL_START_PLANNED,
     title: "Start planned tasks",
     description:
-      "Starts an agent on each Planned task whose Autopilot flag is On, once it has a plan and nothing blocks it.",
+      "Starts an agent on each Planned task whose Sail flag is On, once it has a plan and nothing blocks it.",
   },
   {
-    key: AUTOPILOT_REVIEW_PRS,
+    key: SAIL_REVIEW_PRS,
     title: "Review PRs",
     description: "Reviews pull requests linked to tasks and posts the review on GitHub as comments.",
   },
   {
-    key: AUTOPILOT_FIX_PRS,
+    key: SAIL_FIX_PRS,
     title: "Fix PRs",
     description: "Fixes linked pull requests when checks fail, they conflict, a reviewer asks for changes or comments.",
   },
@@ -93,7 +93,7 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     description: "Archives tasks that have been in Done for more than the set number of days, and finished epics.",
   },
   {
-    key: AUTOPILOT_DIGEST,
+    key: SAIL_DIGEST,
     title: "Digest of what changed",
     description: "Writes a daily digest of what changed on the board, as a plain list or written by an agent.",
   },
@@ -395,106 +395,105 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The most one board review may spend, in US dollars (claude --max-budget-usd).",
     ["board reviewer", "cost", "spend", "dollars", "limit"],
   ),
-  // Autopilot › automations
+  // Sail › automations
   draft(
-    "autopilot.automations.pause-all",
-    "Pause all",
-    "Stops every new Autopilot run, whatever the switches say. Runs already going finish. A backup restore never lifts it.",
+    "sail.automations.pause-sail",
+    "Pause Sail",
+    "Stops every new Sail run, whatever the switches say. Runs already going finish. A backup restore never lifts it.",
     ["stop", "halt", "disable", "kill switch", "resume"],
   ),
   draft(
-    "autopilot.automations.needs-you",
+    "sail.automations.needs-you",
     "Needs you",
     "Failed runs to retry or dismiss, drafts agents wrote for you to review, and automations missing a tool or variable.",
     ["failed", "retry", "dismiss", "drafts", "review", "attention"],
   ),
-  // Autopilot › limits & safety
+  // Sail › limits & safety
   draft(
-    "autopilot.limits.spending",
+    "sail.limits.spending",
     "Spending & timing",
-    "How many agent runs Autopilot has open at once, its daily caps on runs and spend, and its quiet hours.",
+    "How many agent runs Sail has open at once, its daily caps on runs and spend, and its quiet hours.",
     ["limits", "caps", "budget", "concurrency"],
   ),
   draft(
-    "autopilot.limits.agent-defaults",
+    "sail.limits.agent-defaults",
     "Defaults for agent runs",
-    "Where Autopilot's agents run, their budget and timeout, and T3 Code access. Each automation can override them; models are set in Agents → Operations.",
+    "Where Sail's agents run, their budget and timeout, and T3 Code access. Each automation can override them; models are set in Agents → Operations.",
     ["runner", "budget", "timeout", "headless", "t3 code", "defaults"],
   ),
+  draft("sail.limits.advanced", "Advanced", "Preview everything, and how long a finished run's worktree is kept.", [
+    "dry run",
+    "preview",
+    "simulate",
+  ]),
   draft(
-    "autopilot.limits.advanced",
-    "Advanced",
-    "Preview everything, and how long a finished run's worktree is kept.",
-    ["dry run", "preview", "simulate"],
-  ),
-  draft(
-    "autopilot.limits.preview-everything",
+    "sail.limits.preview-everything",
     "Preview everything",
     "Every automation records what it would do as a run marked Preview and does nothing. To try one automation, set its own Mode to Preview instead.",
     ["dry run", "preview", "simulate", "test", "watch", "skipped"],
   ),
   draft(
-    "autopilot.limits.max-concurrent",
+    "sail.limits.max-concurrent",
     "Agent runs at once",
-    "How many of Autopilot's agent runs can be open at once. Not a limit on your machine. Counts runs Autopilot has open. A T3 thread Autopilot started counts only against Start planned, while it is working; threads you start yourself never count.",
+    "How many of Sail's agent runs can be open at once. Not a limit on your machine. Counts runs Sail has open. A T3 thread Sail started counts only against Start planned, while it is working; threads you start yourself never count.",
     ["concurrency", "parallel", "limit", "simultaneous"],
   ),
   draft(
-    "autopilot.limits.daily-run-cap",
+    "sail.limits.daily-run-cap",
     "Daily run cap",
     "The most agent runs to start per day (local time). Leave empty for no cap.",
     ["limit", "per day", "maximum", "runs"],
   ),
   draft(
-    "autopilot.limits.daily-spend-cap",
+    "sail.limits.daily-spend-cap",
     "Daily spend cap",
     "No more agent runs start once today's runs have cost this much. Leave empty for no cap.",
     ["budget", "limit", "cost", "dollars", "money"],
   ),
   draft(
-    "autopilot.limits.quiet-hours",
+    "sail.limits.quiet-hours",
     "Quiet hours",
     "No agent runs start in this window (local time, and it may cross midnight). Automations that only change the board still run.",
     ["night", "schedule", "time window", "sleep", "off hours"],
   ),
   draft(
-    "autopilot.limits.runner",
+    "sail.limits.runner",
     "Where agents run",
     "Auto: a T3 Code thread when T3 Code is connected, else a headless CLI in a worktree. Each automation can override it.",
     ["runner", "headless", "t3 code", "auto", "cli"],
   ),
   draft(
-    "autopilot.limits.budget",
+    "sail.limits.budget",
     "Budget per headless run",
     "The most a headless Claude Code run may spend. Each automation can override it.",
     ["cost", "dollars", "money", "max budget", "headless"],
   ),
   draft(
-    "autopilot.limits.timeout",
+    "sail.limits.timeout",
     "Timeout per headless run",
     "A headless run still going after this long is stopped. Each automation can override it.",
     ["time limit", "minutes", "stop", "headless"],
   ),
   draft(
-    "autopilot.limits.t3-access",
+    "sail.limits.t3-access",
     "T3 Code access",
-    "The most access a T3 Code thread Autopilot starts gets, never more than T3 Code's own default.",
+    "The most access a T3 Code thread Sail starts gets, never more than T3 Code's own default.",
     ["runtime mode", "permissions", "approval", "full access"],
   ),
   draft(
-    "autopilot.limits.worktree-retention",
+    "sail.limits.worktree-retention",
     "Worktree retention",
     "How long a finished headless run's worktree is kept when its PR hasn't merged.",
     ["cleanup", "delete", "days", "git worktree", "disk"],
   ),
   draft(
-    "autopilot.limits.variables",
+    "sail.limits.variables",
     "Variables",
     "Values custom automations read in every project, which a project can override.",
     ["vars", "parameters", "jira key", "project name", "custom automations"],
   ),
   draft(
-    "autopilot.limits.variables.list",
+    "sail.limits.variables.list",
     "Automation variables",
     "Values custom automations read as {{vars.name}}, an environment variable or vars on stdin. An automation that needs one doesn't run in a project where it has no value. Not for secrets.",
     ["vars", "parameters", "environment variable", "stdin", "{{vars", "project", "per project", "override"],
@@ -625,8 +624,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "agents.providers.codex.cli-path",
     "Codex CLI path",
-    "What the board opens for a new Codex session, and what headless Autopilot runs start for a model that runs on Codex. Leave empty to use codex from your PATH.",
-    ["openai", "executable", "binary", "headless", "autopilot", "session"],
+    "What the board opens for a new Codex session, and what headless Sail runs start for a model that runs on Codex. Leave empty to use codex from your PATH.",
+    ["openai", "executable", "binary", "headless", "sail", "session"],
   ),
   draft(
     "agents.providers.codex.handoff-menus",
@@ -688,27 +687,38 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "What opening a session runs, for an example session in your home folder.",
     ["runs", "command line", "example"],
   ),
-  // Integrations › Machines
+  // Integrations › Fleet
   draft(
-    "integrations.machines.list",
-    "Machines",
+    "integrations.fleet.list",
+    "Fleet",
     "Other computers this board runs tasks on. The board installs a runner on each and keeps it on its own version.",
-    ["remote machine", "runner", "ssh", "tailscale", "add machine", "pairing code", "routes", "logins", "update"],
+    [
+      "machines",
+      "remote machine",
+      "runner",
+      "ssh",
+      "tailscale",
+      "add machine",
+      "pairing code",
+      "routes",
+      "logins",
+      "update",
+    ],
   ),
   draft(
-    "integrations.machines.runner",
+    "integrations.fleet.runner",
     "Let other machines run tasks here",
     "Another board pairs with this machine and runs its tasks here, beside this board's own. Its tasks never appear on this board.",
     ["runner", "this machine", "laptop", "another board", "host", "run tasks here", "pair"],
   ),
   draft(
-    "integrations.machines.runner-tailscale",
+    "integrations.fleet.runner-tailscale",
     "Reachable over Tailscale",
     "Also answer on this machine's network addresses, for a board that reaches it over Tailscale.",
     ["tailscale", "tailnet", "network", "listen", "bind"],
   ),
   draft(
-    "integrations.machines.runner-pairing",
+    "integrations.fleet.runner-pairing",
     "Pair a board",
     "Make a one-time code for the board that will run tasks on this machine, or unpair the one it works for.",
     ["pairing code", "pair", "unpair", "another board", "code"],
@@ -876,26 +886,19 @@ function generated(): Draft[] {
       ),
     ),
     ...AUTOMATION_ENTRIES.map(({ key, title, description }) =>
-      draft(`autopilot.automations.${key}`, title, description, [
-        "automation",
-        "autopilot",
-        "switch",
-        "inherit",
-        "on",
-        "off",
-      ]),
+      draft(`sail.automations.${key}`, title, description, ["automation", "sail", "switch", "inherit", "on", "off"]),
     ),
     draft(
       ORCHESTRATE_ID,
       "Orchestrate",
       "Every few minutes, an agent looks over the project's work: nudges stalled threads, retries failed runs, merges ready tasks flagged for auto-merge, and flags what needs you.",
-      ["automation", "autopilot", "switch", "babysit", "next check", "run now", "run history", "handover"],
+      ["automation", "sail", "switch", "babysit", "next check", "run now", "run history", "handover"],
     ),
     draft(
-      "board.appearance.autopilot-countdown",
-      "Autopilot countdown on lanes",
-      "The lane's Autopilot pill counts down to Orchestrate's next check (Autopilot · 12m) while it is on in the project.",
-      ["autopilot", "timer", "next run", "pill", "clock", "orchestrate"],
+      "board.appearance.sail-countdown",
+      "Sail countdown on lanes",
+      "The lane's Sail pill counts down to Orchestrate's next check (Sail · 12m) while it is on in the project.",
+      ["sail", "timer", "next run", "pill", "clock", "orchestrate"],
     ),
   ];
 }
@@ -918,9 +921,9 @@ function resolve(entry: Draft): SettingsIndexEntry {
 // Cards that name a thing the user would call a section: the entry says "card" so a row of the same name sorts first.
 const CARD_IDS: ReadonlySet<string> = new Set([
   ORCHESTRATE_ID,
-  "autopilot.limits.spending",
-  "autopilot.limits.agent-defaults",
-  "autopilot.limits.advanced",
+  "sail.limits.spending",
+  "sail.limits.agent-defaults",
+  "sail.limits.advanced",
   "board.data.backup",
   "board.data.archived-projects",
   "board.data.recently-deleted",
@@ -929,7 +932,7 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "agents.models.tiers.list",
   "agents.models.custom.list",
   ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
-  "autopilot.limits.variables",
+  "sail.limits.variables",
 ]);
 
 /**
@@ -971,7 +974,7 @@ const kindRank = (entry: SettingsIndexEntry) => (entry.kind === "section" ? 0 : 
 
 /** "Group › Sub-section": where an entry is, as shown under its title. */
 export function settingsLocation(entry: SettingsIndexEntry): string {
-  // A sub-section named like its group (Autopilot's own) adds nothing.
+  // A sub-section named like its group (Sail's own) adds nothing.
   if (entry.kind === "section" || entry.sectionLabel === entry.groupLabel) return entry.groupLabel;
   return `${entry.groupLabel} › ${entry.sectionLabel}`;
 }

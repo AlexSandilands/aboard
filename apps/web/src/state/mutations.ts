@@ -1,4 +1,4 @@
-import { applyWhereWrites, type AutopilotMode, type WhereTarget } from "@repo/contracts";
+import { applyWhereWrites, type SailMode, type WhereTarget } from "@repo/contracts";
 import type {
   ModelPricesStatus,
   HeldIntentAction,
@@ -8,14 +8,14 @@ import type {
   AppSettings,
   AskSettingsInput,
   AskSettingsResult,
-  AutopilotConfig,
-  AutopilotEngineSettings,
-  AutopilotModeRow,
-  AutopilotOnMode,
-  AutopilotOverview,
-  AutopilotRun,
-  AutopilotScopeEntry,
-  AutopilotStatus,
+  SailConfig,
+  SailEngineSettings,
+  SailModeRow,
+  SailOnMode,
+  SailOverview,
+  SailRun,
+  SailScopeEntry,
+  SailStatus,
   BoardSnapshot,
   OrchestrateState,
   CloseTaskInput,
@@ -47,8 +47,8 @@ import type {
   TaskLink,
   TaskReview,
   TaskSummary,
-  UpdateAutopilotEngineInput,
-  UpdateAutopilotSettingInput,
+  UpdateSailEngineInput,
+  UpdateSailSettingInput,
   TaskTemplate,
   UpdateProjectInput,
   UpdateTaskInput,
@@ -173,7 +173,7 @@ export const useUpdateTask = (opts?: MutationOpts) =>
 
 /**
  * An archive or move of a task a machine holds waits for the machine to give it back
- * (remote-machines.md#archiving-deleting-and-moving-a-held-task): says so, with Cancel, wherever it was asked from.
+ * (fleet.md#archiving-deleting-and-moving-a-held-task): says so, with Cancel, wherever it was asked from.
  */
 function toastIfWaiting(input: UpdateTaskInput, detail: TaskDetail): void {
   const waiting = waitingAfterUpdate(input, detail);
@@ -691,7 +691,7 @@ export function useUpdateProviders() {
   return { mutate, isPending: update.isPending };
 }
 
-// ── Autopilot ────────────────────────────────────────────────────────────
+// ── Sail ────────────────────────────────────────────────────────────
 
 /**
  * Sets one automation's mode and/or config at the board (`projectId` null), a project, or one of its epics
@@ -699,12 +699,11 @@ export function useUpdateProviders() {
  * the new one: calls share a scope so they reach the server in order, and each is built when it runs, after the one
  * before has updated the cache. Building it from what the component last rendered would let a quick second edit undo
  * the first. The server's reply (the scope's entries) goes into the cache; other windows' changes arrive as
- * autopilot.changed.
+ * sail.changed.
  */
-export function useSetAutopilotScope(projectId: string | null, onRejected?: () => void, epicId?: string) {
+export function useSetSailScope(projectId: string | null, onRejected?: () => void, epicId?: string) {
   const queryClient = useQueryClient();
-  const queryKey =
-    projectId && epicId ? queryKeys.autopilotEpicScope(projectId, epicId) : queryKeys.autopilotScope(projectId);
+  const queryKey = projectId && epicId ? queryKeys.sailEpicScope(projectId, epicId) : queryKeys.sailScope(projectId);
   const path = projectId ? `projects/${enc(projectId)}${epicId ? `/epics/${enc(epicId)}` : ""}` : "board";
   return useMutation({
     mutationFn: ({
@@ -713,27 +712,27 @@ export function useSetAutopilotScope(projectId: string | null, onRejected?: () =
       config,
     }: {
       automation: string;
-      mode?: UpdateAutopilotSettingInput["mode"];
-      config?: (current: AutopilotConfig) => AutopilotConfig;
+      mode?: UpdateSailSettingInput["mode"];
+      config?: (current: SailConfig) => SailConfig;
     }) => {
-      const entries = queryClient.getQueryData<AutopilotScopeEntry[]>(queryKey);
+      const entries = queryClient.getQueryData<SailScopeEntry[]>(queryKey);
       const current = entries?.find((entry) => entry.automation === automation)?.config ?? {};
-      const body: UpdateAutopilotSettingInput = { mode, config: config?.(current) };
-      return api<AutopilotScopeEntry[]>(`/api/autopilot/${path}/${enc(automation)}`, { method: "PUT", body });
+      const body: UpdateSailSettingInput = { mode, config: config?.(current) };
+      return api<SailScopeEntry[]>(`/api/sail/${path}/${enc(automation)}`, { method: "PUT", body });
     },
-    scope: { id: `autopilot-scope:${epicId ?? projectId ?? "board"}` },
+    scope: { id: `sail-scope:${epicId ?? projectId ?? "board"}` },
     onSuccess: (entries) => {
       queryClient.setQueryData(queryKey, entries);
       // A board or project change moves what everything below it inherits.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
     },
     // Here rather than in mutate()'s options: those only run for the latest call, and a save can be queued behind.
     onError: (error) => {
       onRejected?.();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
       toastManager.add({
         type: "error",
-        title: "Couldn't save the Autopilot setting",
+        title: "Couldn't save the Sail setting",
         description: error instanceof Error ? error.message : String(error),
       });
     },
@@ -743,27 +742,27 @@ export function useSetAutopilotScope(projectId: string | null, onRejected?: () =
 /** What an edit does at one scope: its mode (unset keeps it) and config keys (undefined removes a key), saved together. */
 export interface WhereScopeWrite {
   target: WhereTarget;
-  mode?: AutopilotMode;
+  mode?: SailMode;
   config?: Record<string, unknown>;
 }
 
 const whereScopeKey = (target: WhereTarget) =>
   target.kind === "board"
-    ? queryKeys.autopilotScope(null)
+    ? queryKeys.sailScope(null)
     : target.kind === "project"
-      ? queryKeys.autopilotScope(target.id)
-      : queryKeys.autopilotEpicScope(target.projectId, target.id);
+      ? queryKeys.sailScope(target.id)
+      : queryKeys.sailEpicScope(target.projectId, target.id);
 
 /**
- * Saves the scope writes an edit in the Where it runs widget came to (see `autopilotWhere.ts` in contracts), one PUT
+ * Saves the scope writes an edit in the Where it runs widget came to (see `sailWhere.ts` in contracts), one PUT
  * each, in order. A scope's mode and config go in one PUT, and config keys merge over the scope's latest saved config
- * (the server replaces it whole), as `useSetAutopilotScope` does. The widget's rows update at once; the scopes as they
+ * (the server replaces it whole), as `useSetSailScope` does. The widget's rows update at once; the scopes as they
  * were are put back if one is refused, and the event stream's refetches of them wait until the last write is in (see
  * `useBoardEvents`).
  */
 export function useApplyWhere(automation: string) {
   const queryClient = useQueryClient();
-  const patched = (config: AutopilotConfig, keys: Record<string, unknown>): AutopilotConfig => {
+  const patched = (config: SailConfig, keys: Record<string, unknown>): SailConfig => {
     const next = { ...config };
     for (const [key, value] of Object.entries(keys)) {
       if (value === undefined) delete next[key];
@@ -783,22 +782,22 @@ export function useApplyWhere(automation: string) {
               : `projects/${enc(target.projectId)}/epics/${enc(target.id)}`;
         const queryKey = whereScopeKey(target);
         const current = config
-          ? (queryClient.getQueryData<AutopilotScopeEntry[]>(queryKey)?.find((e) => e.automation === automation)
-              ?.config ?? {})
+          ? (queryClient.getQueryData<SailScopeEntry[]>(queryKey)?.find((e) => e.automation === automation)?.config ??
+            {})
           : {};
-        const entries = await api<AutopilotScopeEntry[]>(`/api/autopilot/${path}/${enc(automation)}`, {
+        const entries = await api<SailScopeEntry[]>(`/api/sail/${path}/${enc(automation)}`, {
           method: "PUT",
           body: { mode, ...(config ? { config: patched(current, config) } : {}) },
         });
         if (config) queryClient.setQueryData(queryKey, entries);
       }
     },
-    scope: { id: `autopilot-where:${automation}` },
+    scope: { id: `sail-where:${automation}` },
     onMutate: async (writes) => {
       // A refetch already on its way would land over the optimistic rows.
-      await queryClient.cancelQueries({ queryKey: queryKeys.autopilotScopeAll });
-      const modes = queryClient.getQueryData<AutopilotModeRow[]>(queryKeys.autopilotModes);
-      queryClient.setQueryData<AutopilotModeRow[]>(queryKeys.autopilotModes, (rows) =>
+      await queryClient.cancelQueries({ queryKey: queryKeys.sailScopeAll });
+      const modes = queryClient.getQueryData<SailModeRow[]>(queryKeys.sailModes);
+      queryClient.setQueryData<SailModeRow[]>(queryKeys.sailModes, (rows) =>
         rows
           ? applyWhereWrites(
               rows,
@@ -810,18 +809,18 @@ export function useApplyWhere(automation: string) {
       const scopes = writes.flatMap(({ target, config }) => {
         if (!config) return [];
         const queryKey = whereScopeKey(target);
-        const previous = queryClient.getQueryData<AutopilotScopeEntry[]>(queryKey);
-        queryClient.setQueryData<AutopilotScopeEntry[]>(queryKey, (entries) =>
+        const previous = queryClient.getQueryData<SailScopeEntry[]>(queryKey);
+        queryClient.setQueryData<SailScopeEntry[]>(queryKey, (entries) =>
           entries?.map((e) => (e.automation === automation ? { ...e, config: patched(e.config, config) } : e)),
         );
         return [{ queryKey, previous }];
       });
       return { modes, scopes };
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
     onError: (error, _writes, context) => {
       // The server may have kept the writes before the refused one; the refetch after this shows what it did keep.
-      if (context?.modes) queryClient.setQueryData(queryKeys.autopilotModes, context.modes);
+      if (context?.modes) queryClient.setQueryData(queryKeys.sailModes, context.modes);
       for (const { queryKey, previous } of context?.scopes ?? []) queryClient.setQueryData(queryKey, previous);
       toastManager.add({
         type: "error",
@@ -839,13 +838,13 @@ export function useApplyWhere(automation: string) {
 export function useApplyQuickSetup() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (writes: ReadonlyArray<{ automation: string; mode: AutopilotOnMode }>) => {
+    mutationFn: async (writes: ReadonlyArray<{ automation: string; mode: SailOnMode }>) => {
       const failed: string[] = [];
       for (const { automation, mode } of writes) {
         try {
-          await api<AutopilotScopeEntry[]>(`/api/autopilot/board/${enc(automation)}`, {
+          await api<SailScopeEntry[]>(`/api/sail/board/${enc(automation)}`, {
             method: "PUT",
-            body: { mode } satisfies UpdateAutopilotSettingInput,
+            body: { mode } satisfies UpdateSailSettingInput,
           });
         } catch (error) {
           failed.push(`${automation}: ${error instanceof Error ? error.message : String(error)}`);
@@ -853,8 +852,8 @@ export function useApplyQuickSetup() {
       }
       if (failed.length > 0) throw new Error(failed.join("; "));
     },
-    scope: { id: "autopilot-scope:board" },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll }),
+    scope: { id: "sail-scope:board" },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll }),
     onError: (error) =>
       toastManager.add({
         type: "error",
@@ -865,60 +864,55 @@ export function useApplyQuickSetup() {
 }
 
 /** Updates the engine's limits; `quietHours` may be partial. */
-export function useUpdateAutopilotEngine() {
+export function useUpdateSailEngine() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: UpdateAutopilotEngineInput) =>
-      api<AutopilotEngineSettings>("/api/autopilot/engine", { method: "PATCH", body: input }),
+    mutationFn: (input: UpdateSailEngineInput) =>
+      api<SailEngineSettings>("/api/sail/engine", { method: "PATCH", body: input }),
     onSuccess: (engine) =>
-      queryClient.setQueryData<AutopilotOverview>(queryKeys.autopilot, (current) =>
-        current ? { ...current, engine } : current,
-      ),
+      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) => (current ? { ...current, engine } : current)),
     onError: (error) =>
       toastManager.add({
         type: "error",
-        title: "Couldn't save the Autopilot limits",
+        title: "Couldn't save the Sail limits",
         description: error instanceof Error ? error.message : String(error),
       }),
   });
 }
 
-/** Pause all, and back. Runs already going finish; the board's autopilot status arrives over /events. */
-export function useSetAutopilotPaused() {
+/** Pause Sail, and back. Runs already going finish; the board's sail status arrives over /events. */
+export function useSetSailPaused() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (paused: boolean) =>
-      api<AutopilotStatus>(`/api/autopilot/${paused ? "pause" : "resume"}`, { body: {} }),
+    mutationFn: (paused: boolean) => api<SailStatus>(`/api/sail/${paused ? "pause" : "resume"}`, { body: {} }),
     onSuccess: ({ paused }) =>
-      queryClient.setQueryData<AutopilotOverview>(queryKeys.autopilot, (current) =>
-        current ? { ...current, paused } : current,
-      ),
+      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) => (current ? { ...current, paused } : current)),
     onError: (error) =>
       toastManager.add({
         type: "error",
-        title: "Couldn't change Pause all",
+        title: "Couldn't pause or resume Sail",
         description: error instanceof Error ? error.message : String(error),
       }),
   });
 }
 
-/** Lets Autopilot try a failed or skipped run again; autopilot.changed refreshes the runs. */
-export const useRetryAutopilotRun = () =>
-  useApiMutation((id: string) => api<AutopilotRun>(`/api/autopilot/runs/${enc(id)}/retry`, { method: "POST" }));
+/** Lets Sail try a failed or skipped run again; sail.changed refreshes the runs. */
+export const useRetrySailRun = () =>
+  useApiMutation((id: string) => api<SailRun>(`/api/sail/runs/${enc(id)}/retry`, { method: "POST" }));
 
-/** Dismisses a run's needs-attention flag without redoing its work; autopilot.changed refreshes the runs and cards. */
-export const useDismissAutopilotRun = () =>
-  useApiMutation((id: string) => api<AutopilotRun>(`/api/autopilot/runs/${enc(id)}/dismiss`, { method: "POST" }));
+/** Dismisses a run's needs-attention flag without redoing its work; sail.changed refreshes the runs and cards. */
+export const useDismissSailRun = () =>
+  useApiMutation((id: string) => api<SailRun>(`/api/sail/runs/${enc(id)}/dismiss`, { method: "POST" }));
 
 /**
  * Orchestrate's Run now in a project. The reply is the new state, written into the cache so the button shows the
- * request at once; autopilot.changed brings the run. A refusal (off, paused, quiet hours, a cap) is the toast.
+ * request at once; sail.changed brings the run. A refusal (off, paused, quiet hours, a cap) is the toast.
  */
 export function useRunOrchestrateNow(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api<OrchestrateState>(`/api/autopilot/orchestrate/${enc(projectId)}/run`, { method: "POST" }),
-    onSuccess: (state) => queryClient.setQueryData(queryKeys.autopilotOrchestrate(projectId), state),
+    mutationFn: () => api<OrchestrateState>(`/api/sail/orchestrate/${enc(projectId)}/run`, { method: "POST" }),
+    onSuccess: (state) => queryClient.setQueryData(queryKeys.sailOrchestrate(projectId), state),
     onError: (error) => {
       toastManager.add({
         type: "warning",

@@ -1,7 +1,7 @@
 import { taskLabel, describeEpicRollup } from "@repo/contracts";
 import { ChevronRightIcon, GroupIcon } from "lucide-react";
 import { memo, type CSSProperties, type MouseEvent } from "react";
-import { AutopilotEpicButton } from "~/components/autopilot/AutopilotEpicButton";
+import { SailEpicButton } from "~/components/sail/SailEpicButton";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -155,7 +155,7 @@ export const EpicBand = memo(function EpicBand({
                 </span>
                 <EpicBranchBadge epic={epic} compact />
                 <EpicActions epic={epic} />
-                <AutopilotEpicButton epic={epic} />
+                <SailEpicButton epic={epic} />
               </div>
             </>
           ) : (
@@ -177,7 +177,7 @@ export const EpicBand = memo(function EpicBand({
               </button>
               <EpicBranchBadge epic={epic} />
               <EpicActions epic={epic} />
-              <AutopilotEpicButton epic={epic} />
+              <SailEpicButton epic={epic} />
             </>
           )}
         </header>

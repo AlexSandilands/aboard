@@ -65,7 +65,7 @@ function detail(phases: PlanPhase[]): TaskDetail {
     lastNote: null,
     autoReview: null,
     reviewModel: null,
-    autopilot: null,
+    sail: null,
     autoMerge: null,
     priority: false,
     manual: false,

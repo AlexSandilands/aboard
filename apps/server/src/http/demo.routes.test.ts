@@ -1,4 +1,4 @@
-import { AUTOPILOT_FIX_PRS, type AutopilotRun, type TaskLink } from "@repo/contracts";
+import { SAIL_FIX_PRS, type SailRun, type TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -24,9 +24,9 @@ describe("/api/demo", () => {
     const h = setup(false);
     const pr = await h.request(`/api/demo/links/${h.link.id}/pr`, { method: "POST", json: { checks: "passing" } });
     expect(pr.status).toBe(404);
-    const run = await h.request("/api/demo/autopilot/runs", {
+    const run = await h.request("/api/demo/sail/runs", {
       method: "POST",
-      json: { automation: AUTOPILOT_FIX_PRS, taskId: h.task.id, summary: "fix the checks" },
+      json: { automation: SAIL_FIX_PRS, taskId: h.task.id, summary: "fix the checks" },
     });
     expect(run.status).toBe(404);
   });
@@ -41,25 +41,25 @@ describe("/api/demo", () => {
     expect(h.events.some((e) => e.type === "task.upserted" && e.task.id === h.task.id)).toBe(true);
   });
 
-  it("runs a pretend Autopilot run from start to finish", async () => {
+  it("runs a pretend Sail run from start to finish", async () => {
     const h = setup(true);
     h.events.length = 0;
-    const started = await h.request("/api/demo/autopilot/runs", {
+    const started = await h.request("/api/demo/sail/runs", {
       method: "POST",
-      json: { automation: AUTOPILOT_FIX_PRS, taskId: `#${h.task.number}`, summary: "fix the checks" },
+      json: { automation: SAIL_FIX_PRS, taskId: `#${h.task.number}`, summary: "fix the checks" },
     });
     expect(started.status).toBe(201);
-    const run = (await started.json()) as AutopilotRun;
+    const run = (await started.json()) as SailRun;
     expect(run.status).toBe("running");
-    expect(h.services.autopilot.status().active).toMatchObject([{ taskId: h.task.id, projectId: h.task.projectId }]);
-    expect(h.events.some((e) => e.type === "autopilot.changed" && e.autopilot.active.length === 1)).toBe(true);
+    expect(h.services.sail.status().active).toMatchObject([{ taskId: h.task.id, projectId: h.task.projectId }]);
+    expect(h.events.some((e) => e.type === "sail.changed" && e.sail.active.length === 1)).toBe(true);
 
-    const finished = await h.request(`/api/demo/autopilot/runs/${run.id}/finish`, {
+    const finished = await h.request(`/api/demo/sail/runs/${run.id}/finish`, {
       method: "POST",
       json: { summary: "Pushed a fix" },
     });
     expect(finished.status).toBe(200);
-    expect(((await finished.json()) as AutopilotRun).status).toBe("succeeded");
-    expect(h.services.autopilot.status().active).toEqual([]);
+    expect(((await finished.json()) as SailRun).status).toBe("succeeded");
+    expect(h.services.sail.status().active).toEqual([]);
   });
 });

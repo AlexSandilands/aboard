@@ -10,7 +10,7 @@ import { WeeklySchedule } from "./recurring.ts";
 import { CustomToolRule, userMcpServers } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
 
-// Custom automations: Autopilot automations the user defines (docs/features/autopilot.md#custom-automations). Each
+// Custom automations: Sail automations the user defines (docs/features/sail.md#custom-automations). Each
 // row is a catalogue entry `custom:<id>` with a trigger, filters and an action, switched per scope like the built-in
 // ones. The template rendering and the shell environment are here so the settings form previews exactly what the
 // server will run.
@@ -74,7 +74,7 @@ export type CustomTrigger = z.infer<typeof CustomTrigger>;
 
 /**
  * Narrows a trigger to the tasks it applies to. Where it runs (projects, epics) is its switches, not a filter
- * (docs/features/autopilot.md#custom-automations).
+ * (docs/features/sail.md#custom-automations).
  */
 export const CustomFilters = z.object({
   /** Any of these labels (normalised). Empty matches every task. */
@@ -156,7 +156,7 @@ export const CustomScript = z.object({
 export type CustomScript = z.infer<typeof CustomScript>;
 
 export const CustomAction = z.discriminatedUnion("kind", [
-  /** An agent through Autopilot's runners, on the trigger's task. */
+  /** An agent through Sail's runners, on the trigger's task. */
   z.object({
     kind: z.literal("agent"),
     /** With `{{…}}` placeholders (CUSTOM_PLACEHOLDERS, and `{{inputs.<name>}}` for each declared input). */
@@ -201,7 +201,7 @@ export const CustomAction = z.discriminatedUnion("kind", [
     check: CustomScript.nullable().default(null),
     /**
      * Items often carry text anyone can write (a PR title, a comment), so by default their agents run read-only and
-     * locked down, served only a few board tools (CHECK_ITEM_BOARD_TOOLS in the server's autopilot/custom.ts). Off gives
+     * locked down, served only a few board tools (CHECK_ITEM_BOARD_TOOLS in the server's sail/custom.ts). Off gives
      * them the same access as any scheduled agent. Only read with a check.
      */
     untrustedItems: z.boolean().default(true),
@@ -244,7 +244,7 @@ export const CustomAutomation = z.object({
   ...Definition,
   /**
    * Events before this don't fire: set at creation, when the trigger changes, when the automation is switched on
-   * somewhere and when Autopilot is resumed, so switching it on doesn't act on the board's history.
+   * somewhere and when Sail is resumed, so switching it on doesn't act on the board's history.
    */
   armedAt: z.string(),
   /**
@@ -253,7 +253,7 @@ export const CustomAutomation = z.object({
    */
   armedProjects: z.record(z.string(), z.string()).default({}),
   /**
-   * The connected machine a scheduled automation runs on (remote-machines.md#autopilot-on-the-machine): its id in the
+   * The connected machine a scheduled automation runs on (fleet.md#sail-on-the-machine): its id in the
    * board's machines, or on a runner the instance id of the runner it is pinned to. Null or absent: the board.
    */
   machineId: z.string().nullable().optional(),
@@ -710,7 +710,7 @@ type AgentShapeInput = Pick<AgentAction, "kind" | "allowedTools" | "untrustedIte
 };
 
 /**
- * The request shape of an agent action's runs (REQUEST_SHAPES), as the runner starts them (autopilot/custom.ts): on a
+ * The request shape of an agent action's runs (REQUEST_SHAPES), as the runner starts them (sail/custom.ts): on a
  * task, an edit; on a schedule, an edit in a folder of its own, held by the task-less push guard as a task's run is by
  * its worktree's, that answers in a schema (its handover); per check item, read-only, locked down and served its board
  * tools when the item's text is untrusted, else an edit. Its own tools that name an MCP server of the user's, outside an
@@ -823,7 +823,7 @@ export function customAgentPrompt(
         task.labels.length > 0 ? `Labels: ${task.labels.join(", ")}` : null,
         values.pr ? `Pull request: ${values.pr.url}` : null,
         description?.trim() ? `Description:\n${description.trim()}` : null,
-        `Call get_task("${taskLabel(task)}") on the ${BRAND.id} MCP server for its plan and activity.`,
+        `Call get_task("${taskLabel(task)}") on the ${BRAND.id} MCP server for its plan and Logbook.`,
       ]
     : [
         values.project ? `Project: ${values.project.name}` : null,
@@ -832,9 +832,7 @@ export function customAgentPrompt(
           : null,
         `This run has no task and starts in an empty temporary folder, not the project's. Use the ${BRAND.id} MCP server (board_overview) to see the project's tasks.`,
       ];
-  parts.push(
-    `---\nStarted by the ${BRAND.name} Autopilot automation "${def.name}".\n${context.filter(Boolean).join("\n")}`,
-  );
+  parts.push(`---\nStarted by the ${BRAND.name} Sail automation "${def.name}".\n${context.filter(Boolean).join("\n")}`);
   // An item's agent is one of many from the same run, so it has no handover to pass on: the check is the memory.
   if (values.item) parts.push(itemPart(values.item));
   else if (!task) parts.push(...scheduledHandoverParts(def.name, handover));

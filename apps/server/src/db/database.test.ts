@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+// The migrations before 069 are checked at the schema they left, with the names it had.
+import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { migrationNames, openDatabase, schemaVersion } from "./database.ts";
 
@@ -70,7 +72,7 @@ describe("migrations", () => {
     `);
     old.close();
 
-    const db = openDatabase(path);
+    const db = openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     const all = (sql: string) => db.prepare(sql).all();
     expect(all("SELECT id, status, resolved_by_task_id FROM tasks ORDER BY id")).toEqual([
       { id: "a", status: "backlog", resolved_by_task_id: "b" },
@@ -137,7 +139,7 @@ describe("migrations", () => {
         ${setup}
       `);
       old.close();
-      return openDatabase(path);
+      return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     };
     const setting = (db: DatabaseSync, key: string): unknown => {
       const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as
@@ -505,7 +507,7 @@ describe("migrations", () => {
       const old = openDatabase(path, { migrateTo: "042_task_trash.sql" });
       old.exec(setup);
       old.close();
-      return openDatabase(path);
+      return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     };
     const json = (db: DatabaseSync, sql: string, ...params: string[]): unknown => {
       const row = db.prepare(sql).get(...params) as { value: string } | undefined;
@@ -588,7 +590,7 @@ describe("migrations", () => {
         ${setup}
       `);
       old.close();
-      return openDatabase(path);
+      return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     };
     const kinds = (db: DatabaseSync) =>
       (
@@ -701,7 +703,7 @@ describe("migrations", () => {
         ${setup}
       `);
       old.close();
-      return openDatabase(path);
+      return openDatabase(path, { migrateTo: SCHEMA_BEFORE_SAIL });
     };
     const row = (scope: string, id: string, mode: string, config = "{}") =>
       `INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES ('${scope}', '${id}', 'custom:x', '${mode}', '${config}', '');`;

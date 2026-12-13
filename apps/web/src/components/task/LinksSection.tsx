@@ -35,7 +35,7 @@ import {
 import { useEffect, useState, type FC, type ReactNode } from "react";
 
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
-import { PR_AUTOPILOT_LABEL, PR_AUTOPILOT_TITLE } from "~/components/handoff/fixPr.logic";
+import { PR_SAIL_LABEL, PR_SAIL_TITLE } from "~/components/handoff/fixPr.logic";
 import { copyTaskReference } from "~/components/handoff/HandoffActions";
 import { ClaudeAI } from "~/components/handoff/providerIcons";
 import { T3Icon } from "~/components/sessions/SessionParts";
@@ -451,7 +451,7 @@ function ReviewStatus({ snapshot }: { snapshot: PrSnapshot }) {
   );
 }
 
-/** The PR row's one action slot: Merge, Fix in →, or what Autopilot's Fix PRs is doing (`prRowSlot`). */
+/** The PR row's one action slot: Merge, Fix in →, or what Sail's Fix PRs is doing (`prRowSlot`). */
 function PrSlotAction({
   task,
   link,
@@ -486,15 +486,15 @@ function PrSlotAction({
           </MenuPopup>
         </Menu>
       );
-    case "autopilot":
+    case "sail":
       return (
         <Badge
           variant={primary.state === "fixing" ? "info" : "warning"}
           size="sm"
           className="me-1 shrink-0"
-          title={PR_AUTOPILOT_TITLE[primary.state]}
+          title={PR_SAIL_TITLE[primary.state]}
         >
-          {PR_AUTOPILOT_LABEL[primary.state]}
+          {PR_SAIL_LABEL[primary.state]}
         </Badge>
       );
     default:

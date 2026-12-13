@@ -2,10 +2,10 @@
  * `pnpm sandbox`: runs this checkout's board on its own ports so a change can be tried in the browser
  * without touching the board the user runs from main.
  *
- *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|autopilot|crowded|branches|machine|none]   isolated: own server, temp data dir, seeded (default)
+ *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|sail|crowded|branches|machine|none]   isolated: own server, temp data dir, seeded (default)
  *   pnpm sandbox --desktop                            also opens the Electron shell on the sandbox (isolated only)
  *   pnpm sandbox --runner                             also runs a second server in the runner role, as a remote machine would
- *   pnpm sandbox --pollers                            leaves the background work on: Autopilot's engine, the review watchdog, session status
+ *   pnpm sandbox --pollers                            leaves the background work on: Sail's engine, the review watchdog, session status
  *   pnpm sandbox --prod                               serves a production build instead of Vite's dev server (no hot reload)
  *   pnpm sandbox --live                               Vite only, on the real server's data (writes are rejected)
  *   pnpm sandbox status                               prints the running sandbox's ready line
@@ -371,7 +371,7 @@ function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
   if (live && runner) fail("--runner needs the isolated sandbox: a runner beside the real board would share nothing");
   if (!seed || (seed !== "none" && !isScenarioName(seed)))
     fail(
-      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, autopilot, crowded, branches, machine, none)`,
+      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, none)`,
     );
   if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real board");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
@@ -494,11 +494,11 @@ async function start(argv: string[]): Promise<void> {
       });
     }
     env[brandEnv("HOME")] = dataDir;
-    // `--pollers` leaves the background work on (Autopilot's engine, the review watchdog, session status), for trying
+    // `--pollers` leaves the background work on (Sail's engine, the review watchdog, session status), for trying
     // what only they do; it all stays in the sandbox's own data dirs.
     if (!pollers) env[brandEnv("POLLERS")] = "0";
     else delete env[brandEnv("POLLERS")];
-    // With the pollers off, /api/demo stands in for them so the README demo can show PR checks and Autopilot runs.
+    // With the pollers off, /api/demo stands in for them so the README demo can show PR checks and Sail runs.
     env[brandEnv("DEMO")] = "1";
     // A folder that doesn't exist: no T3 Code install is detected, so nothing reaches the user's T3 threads.
     env.T3CODE_HOME = join(home, "no-t3");

@@ -47,7 +47,7 @@ describe("draft_automation", () => {
     const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
     return { text, isError: result.isError === true };
   };
-  const drafts = async () => (await (await h.request("/api/autopilot/drafts")).json()) as AutomationDraft[];
+  const drafts = async () => (await (await h.request("/api/sail/drafts")).json()) as AutomationDraft[];
 
   beforeEach(async () => {
     h = createTestHarness({ integrations: { automations: [] } });
@@ -73,7 +73,7 @@ describe("draft_automation", () => {
     const [draft] = await drafts();
     expect(draft).toMatchObject({ note: "Fill in your Jira tools.", createdBy: "claude-code" });
     expect(draft!.bundle).toMatchObject({ name: "Morning triage", version: 3 });
-    expect(text).toContain(`/settings/autopilot/custom/import?draft=${draft!.id}`);
+    expect(text).toContain(`/settings/sail/custom/import?draft=${draft!.id}`);
     expect(text).toContain("Jira tools");
     // Beta has no jira_key, so it would be skipped there.
     expect(text).toContain("- jira_key: no value in Beta");
@@ -122,20 +122,20 @@ describe("draft_automation", () => {
     const [draft] = await drafts();
     const body = { bundle: draft!.bundle, draftId: draft!.id };
 
-    const unconfirmed = await h.request("/api/autopilot/custom/import", {
+    const unconfirmed = await h.request("/api/sail/custom/import", {
       method: "POST",
       json: body,
       headers: ORIGIN,
     });
     expect(unconfirmed.status).toBe(400);
-    const noOrigin = await h.request("/api/autopilot/custom/import", {
+    const noOrigin = await h.request("/api/sail/custom/import", {
       method: "POST",
       json: { ...body, confirmScript: true },
     });
     expect(noOrigin.status).toBe(400);
     expect(await drafts()).toHaveLength(1);
 
-    const imported = await h.request("/api/autopilot/custom/import", {
+    const imported = await h.request("/api/sail/custom/import", {
       method: "POST",
       json: { ...body, confirmScript: true },
       headers: ORIGIN,
@@ -144,7 +144,7 @@ describe("draft_automation", () => {
     expect(imported.status).toBe(201);
     expect(h.services.customAutomations.list().map((c) => c.name)).toEqual(["Nightly cleanup"]);
     expect(await drafts()).toEqual([]);
-    expect((await h.request(`/api/autopilot/drafts/${draft!.id}`)).status).toBe(404);
+    expect((await h.request(`/api/sail/drafts/${draft!.id}`)).status).toBe(404);
   });
 
   it("asks the user to read a drafted command, which has no script to confirm", async () => {
@@ -160,13 +160,13 @@ describe("draft_automation", () => {
   it("drops a draft once it expires", async () => {
     await call({ automation: nightlyScript });
     const [draft] = await drafts();
-    h.db.prepare("UPDATE autopilot_drafts SET expires_at = ?").run(new Date(Date.now() - 1_000).toISOString());
+    h.db.prepare("UPDATE sail_drafts SET expires_at = ?").run(new Date(Date.now() - 1_000).toISOString());
 
     expect(await drafts()).toEqual([]);
-    expect((await h.request(`/api/autopilot/drafts/${draft!.id}`)).status).toBe(404);
+    expect((await h.request(`/api/sail/drafts/${draft!.id}`)).status).toBe(404);
     // The next draft prunes it from the table.
     await call({ automation: morningAgent });
-    expect(h.db.prepare("SELECT count(*) AS n FROM autopilot_drafts").get()).toEqual({ n: 1 });
+    expect(h.db.prepare("SELECT count(*) AS n FROM sail_drafts").get()).toEqual({ n: 1 });
   });
 
   it("says when no project has a variable the draft reads", async () => {
@@ -192,7 +192,7 @@ describe("draft_automation", () => {
     await call({ automation: nightlyScript });
     const [draft] = await drafts();
 
-    expect((await h.request(`/api/autopilot/drafts/${draft!.id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await h.request(`/api/sail/drafts/${draft!.id}`, { method: "DELETE" })).status).toBe(204);
 
     expect(await drafts()).toEqual([]);
     expect(h.services.customAutomations.list()).toEqual([]);
@@ -208,9 +208,9 @@ describe("draft_automation with replaces", () => {
     const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
     return { text, isError: result.isError === true };
   };
-  const drafts = async () => (await (await h.request("/api/autopilot/drafts")).json()) as AutomationDraft[];
+  const drafts = async () => (await (await h.request("/api/sail/drafts")).json()) as AutomationDraft[];
   const apply = (id: string, json: Record<string, unknown>, headers: Record<string, string> = ORIGIN) =>
-    h.request(`/api/autopilot/drafts/${id}/apply`, { method: "POST", json, headers });
+    h.request(`/api/sail/drafts/${id}/apply`, { method: "POST", json, headers });
 
   beforeEach(async () => {
     // The real built-ins, so a draft that names one is told it can't replace it.
@@ -239,8 +239,8 @@ describe("draft_automation with replaces", () => {
       },
     });
     const key = `custom:${custom.id}`;
-    h.services.autopilot.setScope("project", alpha.id, key, { mode: "on" });
-    h.services.autopilot.record({
+    h.services.sail.setScope("project", alpha.id, key, { mode: "on" });
+    h.services.sail.record({
       automation: key,
       candidate: { dedupeKey: "seed:1", summary: "a run" },
       dryRun: false,
@@ -273,7 +273,7 @@ describe("draft_automation with replaces", () => {
     expect(text).toContain('Proposed a change to "Flaky test report"');
     const [draft] = await drafts();
     expect(draft!.replaces).toBe(custom.id);
-    expect(h.services.autopilot.overview().needsYou).toContainEqual(
+    expect(h.services.sail.overview().needsYou).toContainEqual(
       expect.objectContaining({ kind: "draft", replaces: { id: custom.id, name: "Flaky test report" } }),
     );
 
@@ -297,10 +297,10 @@ describe("draft_automation with replaces", () => {
       slots: [{ name: "ci", tools: ["mcp__ci__logs"] }],
     });
     // Where it runs is the user's: still On only in Alpha.
-    expect(
-      h.db.prepare("SELECT scope_kind, scope_id, mode FROM autopilot_settings WHERE automation = ?").all(key),
-    ).toEqual([{ scope_kind: "project", scope_id: alpha.id, mode: "on" }]);
-    expect(h.db.prepare("SELECT count(*) AS n FROM autopilot_runs WHERE automation = ?").get(key)).toEqual({ n: 1 });
+    expect(h.db.prepare("SELECT scope_kind, scope_id, mode FROM sail_settings WHERE automation = ?").all(key)).toEqual([
+      { scope_kind: "project", scope_id: alpha.id, mode: "on" },
+    ]);
+    expect(h.db.prepare("SELECT count(*) AS n FROM sail_runs WHERE automation = ?").get(key)).toEqual({ n: 1 });
     expect(await drafts()).toEqual([]);
   });
 

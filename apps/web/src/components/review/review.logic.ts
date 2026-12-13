@@ -47,7 +47,7 @@ export function findingLocation(finding: Pick<ReviewFinding, "file" | "line">): 
 
 /**
  * Findings worth showing for a round: the latest round shows everything, earlier rounds only what is still
- * open (the rest is history the activity log already has).
+ * open (the rest is history the Logbook already has).
  */
 export function visibleFindings(review: TaskReview, isLatest: boolean): ReviewFinding[] {
   return isLatest ? review.findings : review.findings.filter((f) => f.status === "open");

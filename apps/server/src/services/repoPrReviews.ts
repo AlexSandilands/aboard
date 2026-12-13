@@ -5,7 +5,7 @@ import type { NotificationsService } from "./notifications.ts";
 export type { RepoPrReviewState };
 
 /**
- * What Review PRs last did on other people's PRs (docs/features/autopilot.md#other-peoples-prs): the hand-off comment
+ * What Review PRs last did on other people's PRs (docs/features/sail.md#other-peoples-prs): the hand-off comment
  * to edit, the manual task, and the clean PRs waiting for the user's approval, which Needs you lists.
  */
 export interface RepoPrReviewsService {
@@ -37,7 +37,7 @@ export function createRepoPrReviewsService(
     record(state) {
       core.write((fx) => {
         repos.repoPrReviews.upsert(state);
-        fx.autopilot();
+        fx.sail();
       });
     },
     clearReady(host, repo, number) {
@@ -45,7 +45,7 @@ export function createRepoPrReviewsService(
         const cleared = repos.repoPrReviews.clearReady(host, repo, number, core.now().toISOString());
         if (cleared) {
           deps.notifications.resolve({ keyPrefix: readyNoticeKey(host, repo, number) });
-          fx.autopilot();
+          fx.sail();
         }
         return cleared;
       });

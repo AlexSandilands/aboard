@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { defaultBranchOf, refExists } from "../autopilot/worktrees.ts";
+import { defaultBranchOf, refExists } from "../sail/worktrees.ts";
 import type { RunGit } from "./backup.ts";
 
 export interface DefaultBranchCommit {

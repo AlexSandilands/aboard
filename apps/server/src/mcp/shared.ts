@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
-  AUTOPILOT_START_PLANNED,
+  SAIL_START_PLANNED,
   deliveryHintApplies,
   DueDate,
   activeProviderIds,
@@ -24,12 +24,12 @@ import {
   SUGGESTED_MODEL_REASON_MAX,
   type Project,
   type TaskDetail,
-  type TaskEvent,
+  type LogbookEntry,
   type TaskSummary,
   unmergedEpicBranch,
 } from "@repo/contracts";
-import { deliveryHint, renderTaskShort, type ChildActivity, type SelfLinkAsk } from "./format.ts";
-import { fixPrsTrustedBots } from "../autopilot/automations/fixPrs.ts";
+import { deliveryHint, renderTaskShort, type ChildLogbook, type SelfLinkAsk } from "./format.ts";
+import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
 import { AppError } from "../errors.ts";
@@ -96,7 +96,7 @@ export const blockedByField = z
 export const actorField = z
   .string()
   .optional()
-  .describe("Who is acting, shown in the activity log. Defaults to your MCP client name.");
+  .describe("Who is acting, shown in the Logbook. Defaults to your MCP client name.");
 
 export const labelsField = z
   .array(z.string().min(1))
@@ -119,19 +119,19 @@ export const suggestedModelField = z
       "tier to a model, so the session that picks the task up starts on (or is reminded to switch to) that model.",
   );
 
-export const autopilotField = z
+export const sailField = z
   .enum(["default", "on", "off"])
   .describe(
-    "Whether Autopilot may start this task by itself once it is planned. on: flag it. default and off: it is never " +
+    "Whether Sail may start this task by itself once it is planned. on: flag it. default and off: it is never " +
       "started automatically. Set it only when the user has said so; ask first, never on your own. You can't change " +
-      "Autopilot's own settings.",
+      "Sail's own settings.",
   );
 
 export const autoMergeField = z
   .enum(["default", "on", "off"])
   .describe(
     "Whether this task's pull request may be merged into the default branch without the user once it is reviewed and " +
-      "green: by merge_task_pr, or by Autopilot's Merge ready PRs where the user has switched on its Into main. " +
+      "green: by merge_task_pr, or by Sail's Merge ready PRs where the user has switched on its Into main. " +
       "on: allow it. default and off: it never merges, and the user merges it. Set it only when the user has said so; " +
       "ask first, never on your own.",
   );
@@ -144,7 +144,7 @@ export const dueDateField = DueDate.describe(
 export const priorityField = z
   .boolean()
   .describe(
-    "True marks the task as priority: it shows in a lane above every project on the board, and Autopilot starts it " +
+    "True marks the task as priority: it shows in a lane above every project on the board, and Sail starts it " +
       "before other planned tasks. False takes it out. Set it only when the user has asked for it; never on your own.",
   );
 
@@ -152,7 +152,7 @@ export const manualField = z
   .boolean()
   .describe(
     "True makes a manual task: a to-do for a person (a call to make, something to sign off), not code. It needs no " +
-      "plan, and agents and Autopilot leave it alone: no hand-off, session or review, and no Autopilot or auto-merge " +
+      "plan, and agents and Sail leave it alone: no hand-off, session or review, and no Sail or auto-merge " +
       "flag. It can still block code tasks. False makes it a code task again.",
   );
 
@@ -161,7 +161,7 @@ export const deliveryField = z
   .describe(
     "How the epic's tasks are delivered. main: each task opens a pull request to the default branch and the user " +
       "merges it. integration: the board makes the branch epic/<number>-<slug> on origin; the tasks start from it " +
-      "and open their pull requests against it, Autopilot merges each one there once it is reviewed and green, and " +
+      "and open their pull requests against it, Sail merges each one there once it is reviewed and green, and " +
       "the user merges the epic's own pull request into the default branch; the epic stays in Review after its " +
       "tasks are done until that branch has merged. Set it only after the user has chosen; " +
       "ask first, never on your own. Back to main only while none of the epic's tasks has started.",
@@ -181,7 +181,7 @@ export const reviewModelField = z
 export const prReviewersField = z
   .union([z.number().int().min(1).max(MAX_PR_REVIEWERS), z.array(reviewModelField).min(1).max(MAX_PR_REVIEWERS)])
   .describe(
-    "How many independent reviewers Autopilot's Review PRs runs on this task's pull requests: a number takes that " +
+    "How many independent reviewers Sail's Review PRs runs on this task's pull requests: a number takes that " +
       "many of the reviewers the user set up for Review PRs, in their order; a list of models (each a tier, a custom " +
       "model's id, or provider:model) runs exactly those. Each reviewer posts its own review, and fixes wait for all " +
       "of them. null follows Review PRs' own setting. Set it only when the user has asked for it; never on your own.",
@@ -198,10 +198,10 @@ export const operationModelsField = z
     customTask: operationModelArg("The user's own automations that act on this task."),
   })
   .describe(
-    "The model Autopilot runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
+    "The model Sail runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
       "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
       "field clears them all. Setting one replaces a T3 Code or terminal pick made in the task panel with this model on " +
-      "Autopilot's own runner. Set it only when the user has asked for it; never on your own.",
+      "Sail's own runner. Set it only when the user has asked for it; never on your own.",
   );
 
 /**
@@ -263,8 +263,8 @@ export const reviewModelValue = (
   );
 };
 
-/** The task's stored flag (null is Default) for a tool's `autopilot` or `autoMerge` argument. */
-export const autopilotValue = (choice: z.infer<typeof autopilotField>): boolean | null =>
+/** The task's stored flag (null is Default) for a tool's `sail` or `autoMerge` argument. */
+export const sailValue = (choice: z.infer<typeof sailField>): boolean | null =>
   choice === "default" ? null : choice === "on";
 
 export const t3ThreadField = z
@@ -301,7 +301,7 @@ export const planPhasesField = z
 
 /**
  * Text only, on purpose: some clients (Claude Code) show `structuredContent` instead of the text when both are
- * present, which hid task titles, plans and activity from agents. Everything an agent needs goes in the text.
+ * present, which hid task titles, plans and Logbook from agents. Everything an agent needs goes in the text.
  */
 export function textResult(text: string): CallToolResult {
   return { content: [{ type: "text", text }] };
@@ -413,16 +413,16 @@ export function findProject(services: Services, args: ProjectRefArgs) {
   }
 }
 
-/** Each child's newest activity entry, for an epic's overview. */
-export function childActivity(services: Services, epic: TaskDetail): ChildActivity {
-  const activity = new Map<string, TaskEvent>();
+/** Each child's newest Logbook entry, for an epic's overview. */
+export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook {
+  const entries = new Map<string, LogbookEntry>();
   for (const child of epic.children) {
     const newest = services.tasks
       .detail(child.id)
-      .events.reduce<TaskEvent | null>((latest, e) => (!latest || e.id > latest.id ? e : latest), null);
-    if (newest) activity.set(child.id, newest);
+      .events.reduce<LogbookEntry | null>((latest, e) => (!latest || e.id > latest.id ? e : latest), null);
+    if (newest) entries.set(child.id, newest);
   }
-  return activity;
+  return entries;
 }
 
 /** Where the user opens the board: this server when it serves the built web app, else the Vite dev server. */
@@ -456,8 +456,8 @@ export function safeProject(services: Services, id: string): Project | undefined
 
 /** Whether Start planned tasks is on for a task, from the board, its project or its epic. False while it isn't registered. */
 function startPlannedOn(services: Services, projectId: string, epicId: string | null): boolean {
-  const automation = services.autopilot.automations().find((a) => a.key === AUTOPILOT_START_PLANNED);
-  return automation !== undefined && services.autopilot.resolve(automation, projectId, epicId).enabled;
+  const automation = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  return automation !== undefined && services.sail.resolve(automation, projectId, epicId).enabled;
 }
 
 /**
@@ -474,7 +474,7 @@ export function epicDeliveryHint(services: Services, epicId: string | null): str
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Autopilot flag" nudges; only the planning
+ * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
  * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
  * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
  * Done.
@@ -510,7 +510,7 @@ export function taskResult(
         labelsInUse: services.labels.usage(),
         modelHint: true,
         captureHint: true,
-        autopilotHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
+        sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
         autoReview,

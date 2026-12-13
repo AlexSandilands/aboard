@@ -364,7 +364,7 @@ describe("Orchestrate's run tools", () => {
     expect(request).toMatchObject({
       taskId: task.id,
       note: "Answer the review threads and push.",
-      actor: "autopilot",
+      actor: "sail",
       requestedByRunId: "orchestrate-run",
       runId: null,
     });
@@ -607,7 +607,7 @@ describe("a run's board slice", () => {
       "run-1",
       {
         ...PR,
-        board: { tools: ["get_task"], projectId: null, actor: "autopilot" },
+        board: { tools: ["get_task"], projectId: null, actor: "sail" },
       },
       60_000,
     );
@@ -627,7 +627,7 @@ describe("a run's board slice", () => {
           board: {
             tools: [START_TASK_SESSION],
             projectId: null,
-            actor: "autopilot",
+            actor: "sail",
           },
         },
         60_000,

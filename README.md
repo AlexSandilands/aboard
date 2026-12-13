@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Mission control for your coding agents.</strong><br>
   A local kanban board where agents log ideas, write plans, report progress and review<br>
-  their own work over MCP, and Autopilot picks up planned tasks and carries them<br>
+  their own work over MCP, and Sail picks up planned tasks and carries them<br>
   through to a pull request.
 </p>
 
@@ -23,7 +23,7 @@
 <br>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="The board updating live: a task's panel slides in and its plan ticks off, dependency lines fan out to the three tasks it blocks, finishing it lets Autopilot start all three, Autopilot fixes a PR's failing checks, then a new task gets a Claude Code session from the hand-off menu" width="900" />
+  <img src=".github/assets/demo.gif" alt="The board updating live: a task's panel slides in and its plan ticks off, dependency lines fan out to the three tasks it blocks, finishing it lets Sail start all three, Sail fixes a PR's failing checks, then a new task gets a Claude Code session from the hand-off menu" width="900" />
 </p>
 
 <br>
@@ -44,7 +44,7 @@ Aboard moves it onto a board, and the agents keep the board up to date themselve
   agent thread. Resume it yourself, or hand it to a fresh agent with one click.
 - **Big work stays in order.** Group tasks into epics and say what blocks what: blocked cards show a lock,
   and hovering a card draws the chain.
-- **Autopilot keeps it moving.** Flag a task and Autopilot starts it once it's ready, fixes failing checks
+- **Sail keeps it moving.** Flag a task and Sail starts it once it's ready, fixes failing checks
   on its PR and reviews it, within limits you set.
 - **Problems come to you.** Failing checks, requested changes and blocked steps collect under
   **Needs attention**, so you don't have to go looking.
@@ -130,16 +130,16 @@ per repo.
 | [Templates](docs/guide/templates.md)                   | Bug, Spike, Feature and your own starting points for new tasks         |
 | [Recurring tasks](docs/guide/recurring-tasks.md)       | Tasks made from a template on a schedule                               |
 | [Digest of what changed](docs/guide/digest.md)         | A daily summary of the board, plain or written by an agent             |
-| [Custom automations](docs/guide/custom-automations.md) | Your own Autopilot triggers and actions: an agent or a command         |
+| [Custom automations](docs/guide/custom-automations.md) | Your own Sail triggers and actions: an agent or a command              |
 | [Importing issues](docs/guide/importing-issues.md)     | Create a task from a ticket, GitHub issue or milestone URL             |
 | [Connecting agents](docs/guide/connect-agents.md)      | MCP setup for Claude Code, Codex, VS Code and Antigravity              |
 | [Local review](docs/guide/local-review.md)             | Have agents' work reviewed on the board before they open a PR          |
-| [Autopilot](docs/guide/autopilot.md)                   | Let the board act on its own: switch automations on, set limits, pause |
-| [Remote machines](docs/guide/remote-machines.md)       | Add a server or second computer over SSH or by a pairing code          |
+| [Sail](docs/guide/sail.md)                             | Let the board act on its own: switch automations on, set limits, pause |
+| [Fleet](docs/guide/fleet.md)                           | Add a server or second computer over SSH or by a pairing code          |
 | [T3 Code](docs/guide/t3-code.md)                       | Thread links, live thread status, starting threads from a task         |
 | [Configuration](docs/guide/configuration.md)           | Data folder, ports, access token, the desktop app's tray               |
 | [Notifications](docs/guide/notifications.md)           | The inbox, pop-ups, the taskbar badge and what you're told about       |
-| [Stats](docs/guide/stats.md)                           | Weekly charts of tasks, cycle time, reviews, PRs and Autopilot         |
+| [Stats](docs/guide/stats.md)                           | Weekly charts of tasks, cycle time, reviews, PRs and Sail              |
 | [Contributing](CONTRIBUTING.md)                        | Developing, checks, and where the design docs are                      |
 
 <br>

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { inspect } from "node:util";
 
-// The server's log lines (docs/features/remote-machines.md#logs): each one stamped with the time in ISO UTC and, for a
+// The server's log lines (docs/features/fleet.md#logs): each one stamped with the time in ISO UTC and, for a
 // hosted runner sharing the board's process and log, a `[runner]` prefix. Installed only by a running server, so a
 // one-shot command's output (`--version`, which self-update compares exactly, or `pair --json`) stays as printed.
 

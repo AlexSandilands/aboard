@@ -36,7 +36,7 @@ import {
 import { openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
-import { useMachines } from "~/state/machines";
+import { useFleet } from "~/state/fleet";
 import { useBoard, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
@@ -69,7 +69,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   const { shown, hidden } = previewRows(sessionRows, showAll);
   // A started task that moved to another machine since a session ran (#234): opening it would write code where the
   // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
-  const machines = useMachines().data?.machines;
+  const machines = useFleet().data?.machines;
   const holder = task.hold ? machines?.find((m) => m.id === task.hold!.machineId) : undefined;
   const codeAt = task.hold ? holder?.instanceId : null;
   const movedFrom = (link: SessionLink): string | null =>

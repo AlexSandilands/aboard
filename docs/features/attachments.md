@@ -68,7 +68,7 @@ A task handed to a connected machine takes its images along: after the hand-over
 sends the ones the machine doesn't have, and the runner stores them under the same ids in its own attachments
 folder (`attachments.adopt`, with the same type and size checks). The paths an agent on the machine is given are
 therefore the machine's. Images attached on the machine (an agent's screenshots) are copied back to the board after
-it reads the machine's log, under the same ids ([remote machines](remote-machines.md#images)).
+it reads the machine's log, under the same ids ([Fleet](fleet.md#images)).
 
 Until one arrives, its pill says where it is. The task panel gives the images in it the holding machine's name and a
 revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through

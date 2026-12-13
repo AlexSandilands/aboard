@@ -36,8 +36,8 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
       return { ...board, integrations: { ...board.integrations, t3: event.t3 } };
     case "labels.colors_changed":
       return { ...board, labelColors: event.labelColors };
-    case "autopilot.changed":
-      return { ...board, autopilot: event.autopilot };
+    case "sail.changed":
+      return { ...board, sail: event.sail };
     // Notifications and suggestions aren't part of the board snapshot; useBoardEvents refreshes their own caches.
     case "task.detail_changed":
     case "notification.created":
@@ -45,7 +45,7 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "suggestions.changed":
     case "providers.changed":
     // Connected machines are Settings' own list; useBoardEvents refetches it.
-    case "machines.changed":
+    case "fleet.changed":
     case "runner.changed":
     // A restore replaced the whole board; useBoardEvents refetches everything, the snapshot included.
     case "board.reset":

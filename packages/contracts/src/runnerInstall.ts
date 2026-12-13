@@ -2,7 +2,7 @@ import { BRAND, BRAND_REPOSITORY, brandEnv } from "./brand.ts";
 import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 
 // The headless server's release files and the script that installs a runner from them
-// (docs/features/remote-machines.md#installing-a-runner). Shared by the release build, which publishes the script,
+// (docs/features/fleet.md#installing-a-runner). Shared by the release build, which publishes the script,
 // the board, which pipes it over SSH, and the runner, which downloads its own updates.
 
 export const SERVER_PLATFORMS = ["linux-x64", "linux-arm64", "darwin-arm64"] as const;

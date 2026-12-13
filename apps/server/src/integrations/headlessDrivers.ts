@@ -17,10 +17,10 @@ import { fromStrict, strictSchema } from "./strictSchema.ts";
 import { codexRunUsage } from "./runUsage.ts";
 import { antigravityAcpServers, codexServerIsCommand, codexUserMcpArgs } from "./userMcp.ts";
 
-// Autopilot's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy acp`.
+// Sail's headless runs on harnesses other than Claude Code: `codex exec`, the Copilot CLI and Antigravity's `agy acp`.
 // None can be held to as much as `claude -p` (the untrusted-input lockdown, tool rules, a budget): what each can do is
 // HEADLESS_CAPABILITIES in contracts, and the resolver only picks a provider that can do what the run needs
-// (resolveOperationModel). See docs/features/autopilot.md#runners.
+// (resolveOperationModel). See docs/features/sail.md#runners.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +61,7 @@ const clip = (message: string) =>
  * sandbox (no writes, no network for its shell); an isolated or untrusted one also drops the user's config and rules
  * and Codex's hosted web search and apps (codexIsolationArgs). The schema goes in a file (`--output-schema`), in
  * strict mode. The effort is the config key `model_reasoning_effort` (`codex exec` has no flag for it). `-` reads the
- * prompt from stdin. Checked against codex-cli 0.166.0 (docs/features/autopilot.md#headless-drivers).
+ * prompt from stdin. Checked against codex-cli 0.166.0 (docs/features/sail.md#headless-drivers).
  */
 export function codexArgs(input: AgentArgsInput): string[] {
   const edit = input.access === "edit";
@@ -166,7 +166,7 @@ export function codexIsolationArgs(opts: { keepConfig?: boolean } = {}): string[
  * can read it: Codex sends the RUN_TOKEN_ENV variable as the bearer token. `--ignore-user-config` still uses the
  * login under CODEX_HOME. Its tools are approved up front: in the read-only sandbox Codex otherwise asks before a tool
  * call without `readOnlyHint`, and with nobody to answer the call fails; the endpoint serves only the tools the run may
- * use. Checked against codex-cli 0.166.0 (docs/features/autopilot.md#headless-drivers).
+ * use. Checked against codex-cli 0.166.0 (docs/features/sail.md#headless-drivers).
  */
 export function codexRunToolsArgs(url: string, opts: { configIgnored?: boolean } = {}): string[] {
   const server = `mcp_servers.${RUN_SERVER_NAME}`;

@@ -3,7 +3,7 @@
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
 (Antigravity sessions), #259 (Codex's live status). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
 Windows (October 2026), codex-cli 0.166.0 and 0.172.0 on Linux (November 2026) and agy 1.5.19 and 1.5.20 on Linux
-(November and December 2026; #272 for agy's working, idle and waiting states; #327 for an Autopilot edit run over
+(November and December 2026; #272 for agy's working, idle and waiting states; #327 for a Sail edit run over
 `agy acp` 1.5.24).
 
 An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session to the task it works on, or the board
@@ -30,10 +30,10 @@ var the agent reads with its shell:
 | Antigravity | `antigravity` | `$ANTIGRAVITY_CONVERSATION_ID` (checked on agy 1.5.19: the conversation's id, as stream-json's `conversation_id`) | `agy --conversation <id>` | none                                  |
 
 Antigravity's CLI is `agy`, never `antigravity` (the Antigravity app). Like Codex it picks its own id
-(`presetSessionId` false), so a session the board starts links itself. Autopilot's headless edit runs use it too
-([autopilot](autopilot.md#headless-drivers)). Its other headless runs (read-only and no-tools, over ACP) link no
+(`presetSessionId` false), so a session the board starts links itself. Sail's headless edit runs use it too
+([sail](sail.md#headless-drivers)). Its other headless runs (read-only and no-tools, over ACP) link no
 session: their conversation lives in a temporary folder removed when the run ends, so there is nothing to reopen, and
-the run's detail says so ([The ACP driver](autopilot.md#the-acp-driver)). Every per-harness branch is an exhaustive `switch` or `Record` (`assertNever` in
+the run's detail says so ([The ACP driver](sail.md#the-acp-driver)). Every per-harness branch is an exhaustive `switch` or `Record` (`assertNever` in
 `packages/contracts/src/exhaustive.ts`), so no harness falls back to another's behaviour.
 
 **Antigravity inside T3 Code** links only its T3 thread, never an `agentSession`: every self-link text says so
@@ -53,8 +53,8 @@ the app's, else neither. Status reads `unknown` for the app's: it holds no lock 
 `presence` files say nothing. Open in terminal refuses it with a message to open it in the Antigravity app. Reading its
 real status, and opening it in the app, are left to #141.
 
-Codex sessions are linked by agents running in Codex, like the other two, and by Autopilot's headless runs
-([autopilot](autopilot.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
+Codex sessions are linked by agents running in Codex, like the other two, and by Sail's headless runs
+([sail](sail.md#headless-drivers)), which read the id from `codex exec`'s first event. Codex picks its own
 session id (`AGENT_HARNESSES.codex.presetSessionId` is false), so a Codex session the board starts from the hand-off
 menu can't be linked before it runs: its prompt tells it to link itself ([Starting a session](#starting-a-session)).
 The board resumes one with `codex resume <id>` and never forks it. On Linux it reads whether a Codex session is open
@@ -65,7 +65,7 @@ session twice returns the first link; a different folder replaces the stored one
 since Claude Code finds a conversation to resume by its folder. The `label` says what the session does
 ("Implementing #107", "Planning #107", "Orchestrating #107" for an epic; see [Names](#names)); linking again with a
 different label renames the session (also logged as `link_updated`). The id must be a UUID and the folder an
-absolute path, with trailing separators dropped (`AgentSessionRef`). The board links sessions it starts itself, such as Autopilot's headless runs, through
+absolute path, with trailing separators dropped (`AgentSessionRef`). The board links sessions it starts itself, such as Sail's headless runs, through
 `services.links.add` with the same input; their folder can be a worktree outside the project.
 
 Agents are told this in four places: the `link` tool's description and the server instructions, the hand-off and
@@ -113,7 +113,7 @@ be added later. Until then the board can't force a link or detect a missing one.
 Every 20 seconds, while a browser is connected and at least one session is linked, the server reads the
 harnesses' own files and stores what it finds as the link's snapshot. A changed snapshot reaches browsers
 as `task.upserted`, as PR and T3 thread state do. A session's status is also read when it is linked (by an
-agent, or by Autopilot as its run starts) and again just before it is opened.
+agent, or by Sail as its run starts) and again just before it is opened.
 
 A poll that fails, finds no links or takes longer than 30 seconds (a hung PowerShell, a stalled disk) never
 stops the next one. Don't reset the in-flight guard from inside the async function that is being guarded:
@@ -129,8 +129,8 @@ polling until the server restarted.
 | `running`     | Running              | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | a lock is held on `thread-writer-locks/<id>.lock` |
 | `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
 | `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, not Linux, or a conversation the Antigravity app keeps          | no `thread-writer-locks` folder, or not Linux     |
-| `finished`    | Finished 5m ago      | an Autopilot run's session whose run ended well              |                                                            |                                                                                       |                                                   |
-| `failed`      | Failed 5m ago        | an Autopilot run's session whose run failed                  |                                                            |                                                                                       |                                                   |
+| `finished`    | Finished 5m ago      | a Sail run's session whose run ended well              |                                                            |                                                                                       |                                                   |
+| `failed`      | Failed 5m ago        | a Sail run's session whose run failed                  |                                                            |                                                                                       |                                                   |
 
 - Claude Code's folder is `$CLAUDE_CONFIG_DIR`, else `~/.claude`; Copilot's is `$COPILOT_HOME`, else
   `~/.copilot`; Antigravity's CLI's is `~/.gemini/antigravity-cli` (agy ignores `GEMINI_HOME`; `~/.gemini/antigravity`
@@ -175,7 +175,7 @@ polling until the server restarted.
   a crash the file stays and the pid can be reused. On Windows `procStart` is the process's creation time as a
   FILETIME, compared with `Get-Process`'s start time in one PowerShell call for all pids, cached for five
   minutes per pid. Elsewhere the reuse check is skipped.
-- **Autopilot's headless sessions** take their state from the run that made them (`autopilot_runs.session_id`),
+- **Sail's headless sessions** take their state from the run that made them (`sail_runs.session_id`),
   not from the files: `busy` while the run is queued or running, then `finished` or `failed` with `endedAt`,
   the time the run ended. Once it ended, a live process for the session (someone resumed it in a terminal)
   shows its own status instead, so Open in terminal still warns. The runner refreshes the link as it adds it,
@@ -193,12 +193,12 @@ polling until the server restarted.
 - A session that ran on a connected machine has that machine in its link (`ref.machine`: instance id and name),
   set by the runner's run or by `link` on a runner. Its files are there, so the board never reads it: the runner
   polls it (every 20 seconds, with no browser needed) and the snapshot arrives with the task's changes
-  ([remote machines](remote-machines.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
+  ([Fleet](fleet.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
   ssh ([On a machine](#on-a-machine)). Once the machine's hold on the task ends, nothing reports the session any
   more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in `services/holds.ts`); it would
   otherwise say Running for good.
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
-  label as an Autopilot run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
+  label as a Sail run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
   the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
   names only the machine. A machine's thread offers only Open in T3 Code: the browser link is
   built from the board's own T3 origin, which isn't the machine's, so `t3LinkTargets` leaves it out.
@@ -391,7 +391,7 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
 - **New worktree** from a branch, **Task worktree**, or **This checkout**. (A fix from a PR's **Fix in →** has none of
   these: it runs in a new worktree on the PR's own branch, below.) The branch starts on the task's integration branch
   when its epic delivers through one (origin's copy first, as the T3 dialog does), else origin's copy of the default
-  branch (the local one when origin has none), as Autopilot's worktrees start from it. The branch picker is the T3
+  branch (the local one when origin has none), as Sail's worktrees start from it. The branch picker is the T3
   dialog's, with the task's own branches pinned above the full list
   ([agent-handoff.md](agent-handoff.md#the-tasks-branches)). **Task worktree** shows when one of the task's branches is
   checked out in a worktree of the project, and runs the session in that worktree with no new branch
@@ -407,7 +407,7 @@ server runs the options' three git calls (`rev-parse`, `for-each-ref`, the defau
 `POST /api/tasks/:id/sessions` then:
 
 1. for a new worktree, runs `createWorktree` under `<worktreesDir>/sessions` on a new `<brand>/<task#>-<id8>` branch.
-   Autopilot's cleanup never removes these: they are the user's. For a task worktree it makes nothing, after checking
+   Sail's cleanup never removes these: they are the user's. For a task worktree it makes nothing, after checking
    with `git worktree list` that the folder is a live worktree of the project (not its own checkout) with that branch
    checked out (`findWorktree`), since the path comes from the browser;
 2. builds `claude [--model m] [bypass flag] [--effort e] --session-id <uuid> --name "Implementing #N" -- <prompt>` (`--` so a
@@ -483,9 +483,9 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
 - **Known before.** The hand-off menu and the launch options don't offer a session of a CLI the machine's checks say
   can't open there (no SSH route, an ssh login that asks for a password, no tmux, the CLI missing), with the reason and
   a link to the machine's card; what isn't known for sure offers it as before
-  ([ready for](remote-machines.md#ready-for)).
+  ([ready for](fleet.md#ready-for)).
 - **Asked first.** A BatchMode `ssh` (no prompts, 20 seconds) runs the machine check script
-  (`integrations/machines/checkScript.ts`, the same the runner runs for the card) there: is tmux there, the folder, the
+  (`integrations/fleet/checkScript.ts`, the same the runner runs for the card) there: is tmux there, the folder, the
   CLI on a login shell's `PATH` (with `~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin` and
   `/usr/local/bin` added), and is the session's tmux session open. A missing tmux names the install command for the
   machine's package manager. Each missing piece is a sentence with what to
@@ -496,8 +496,8 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
   and opening one ("Couldn't open the session", `useSessionActions`) read it through `useT3OfferToast`
   (`t3OfferAction` in `components/sessions/t3Offer.logic.ts`): when that machine's T3 Code is `connected`, **Start a
   T3 Code thread there** opens the T3 launch dialog, which sends a held task's thread to the machine; in any other
-  state, read-only included, **Connect T3 Code on <machine>** opens Settings → Machines at that machine's T3 part
-  ([remote machines](remote-machines.md#t3-code-on-the-machine)). There is no action once that machine no longer holds
+  state, read-only included, **Connect T3 Code on <machine>** opens Settings → Fleet at that machine's T3 part
+  ([Fleet](fleet.md#t3-code-on-the-machine)). There is no action once that machine no longer holds
   the task: a session's link outlives the hold, and a thread for a task the board holds would start in the board's own
   T3 Code.
 - **The command** is `ssh -t [-p <port>] -- <target> sh -lc '<script>'`. The script puts those folders on `PATH`, checks
@@ -514,7 +514,7 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
   for a board-started session, and, for one that links itself, on that link (`terminalFor` in `runnerInteractive.ts`).
   Resume uses it, else the name from the session's id.
 - **A session that links itself** is found by a launch token: the board makes one per terminal (`LaunchToken`), sends
-  it with `POST /machine/sessions` (`launch`), and puts it in the prompt's link call (`selfLinkLine`, or
+  it with `POST /fleet/sessions` (`launch`), and puts it in the prompt's link call (`selfLinkLine`, or
   `withLaunchToken` in a prompt the user rewrote). The `link` tool takes it as `agentSession.launch`, and the machine
   gives the link that terminal: once, and only for the same task and CLI. A machine without the `launchTokens`
   capability is sent none. A link with no token is matched only as a marked fallback: exactly one terminal waiting for
@@ -530,7 +530,7 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
 <new>`), the board picks the id and names the tmux session from it, which is the name opening the fork's own link
   falls back to, so nothing is recorded; another CLI's fork gets a random name. **Copy resume command**
   gives the ssh command. Headless runs' sessions work the same: their folder is the run's worktree on the machine.
-- **A new session** (`startOnMachine` in `sessionLaunch.ts`): after the check, `POST /machine/sessions` has the
+- **A new session** (`startOnMachine` in `sessionLaunch.ts`): after the check, `POST /fleet/sessions` has the
   machine make a worktree under its data dir from origin's copy of the chosen base, or use its checkout, and link the
   session to its copy of the task with the machine named; the link reaches the board through the change log, and the
   answer carries its id. The dialog says where it runs (`options.machine`), lists every CLI (the machine's is the one
@@ -551,8 +551,8 @@ scripts run against a stand-in `tmux` that answers as one would.
 
 A session's name is, in order:
 
-1. the link's **label**: what the agent said it does, or what Autopilot called the run
-   ([runners](autopilot.md#runners));
+1. the link's **label**: what the agent said it does, or what Sail called the run
+   ([runners](sail.md#runners));
 2. the **title Claude Code keeps** for the session, read by the status reader and stored on the snapshot as
    `title`: the live session file's `name` (`<claudeDir>/sessions/<pid>.json`) unless its `nameSource` is
    `derived` (Claude's own guess from the folder and branch), else the transcript's newest `custom-title`
@@ -599,7 +599,7 @@ header and in error messages too. A transcript holds whatever the agent read, an
 behind kills a session whose messages contain a credential-shaped string.
 
 A session that ran on a connected machine is read on that machine: the board picks the session as above and asks
-the machine for the page (`POST /machine/transcript`, by session id and folder), also after the task was taken
+the machine for the page (`POST /fleet/transcript`, by session id and folder), also after the task was taken
 back. A machine the board is no longer connected to, or can't reach, is an error saying so.
 
 ### On the card and in the panel
@@ -692,7 +692,7 @@ the CLI's own. Clearing the model clears its effort, and so does choosing a mode
 drops an effort for a harness with no model. The effort goes everywhere the model does:
 
 - a new session (`newSessionArgv`; the dialog prefills it);
-- headless runs that resolve to a tier or custom model (`resolveOperationModel` returns it with the model): Autopilot's
+- headless runs that resolve to a tier or custom model (`resolveOperationModel` returns it with the model): Sail's
   headless agent, the board reviewer, the issue import and Ask. A T3 model standing in for a CLI model carries none; a
   typed model carries its own.
 
@@ -701,7 +701,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | File                                                                                  | What it does                                                                                                                              |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
-| `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Autopilot sessions), resume and terminal info                        |
+| `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
 | `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: the ssh route, the tmux script and its quoting, the preflight, the runner's MCP on the command line (tested)      |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting (and `textArgument` for free text), Windows Terminal detection, the launch for each terminal and shell, named windows, spawning   |
 | `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options and input, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `taskWindowName`, `sessionLabel`          |

@@ -2,7 +2,7 @@ import { isInheritedGitConfig, isServerOnlyVariable } from "../integrations/chil
 
 /**
  * Variables a parent may pass down that would point the fixtures' git somewhere else, besides the git config
- * childEnvironment drops (an Autopilot push guard, whose core.hooksPath refuses the fixtures' `git push origin main`):
+ * childEnvironment drops (a Sail push guard, whose core.hooksPath refuses the fixtures' `git push origin main`):
  * another repository or an ssh command. Named one by one, not all GIT_*: the fixture sets GIT_CONFIG_GLOBAL and
  * GIT_CONFIG_NOSYSTEM itself.
  */

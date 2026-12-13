@@ -1,6 +1,6 @@
 import { taskLabel, TASK_STATUSES, type Project } from "@repo/contracts";
 import { useMemo } from "react";
-import { PauseAllButton } from "~/components/autopilot/PauseAllButton";
+import { PauseSailButton } from "~/components/sail/PauseSailButton";
 import { DigestButton } from "~/components/digest/DigestButton";
 import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -45,11 +45,11 @@ import {
 } from "./boardNavigation";
 import {
   activeFilterCount,
-  AUTOPILOT_CHOICES,
+  SAIL_CHOICES,
   isEmptyView,
   TIER_CHOICES,
   toggleChoice,
-  type AutopilotChoice,
+  type SailChoice,
   type TierChoice,
 } from "./boardFilters.logic";
 import { cn } from "~/lib/utils";
@@ -104,7 +104,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
           </TooltipTrigger>
           <TooltipPopup>New general task</TooltipPopup>
         </Tooltip>
-        <PauseAllButton />
+        <PauseSailButton />
         <DigestButton />
         <NotificationsBell />
         <Menu>
@@ -159,7 +159,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
             <MenuSeparator />
             <StatusFilterMenu />
             <TierFilterMenu />
-            <AutopilotFilterMenu />
+            <SailFilterMenu />
             <EpicFilterMenu />
             <LabelFilterGroup
               scopedProjectIds={scopedProjectIds}
@@ -183,7 +183,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
   );
 }
 
-/** A submenu of checkboxes for one list filter (status, tier, Autopilot flag), with how many are chosen. */
+/** A submenu of checkboxes for one list filter (status, tier, Sail flag), with how many are chosen. */
 function ChoiceFilterMenu<T extends string>({
   title,
   choices,
@@ -249,15 +249,15 @@ function TierFilterMenu() {
   );
 }
 
-function AutopilotFilterMenu() {
-  const { autopilot } = useBoardFilters();
+function SailFilterMenu() {
+  const { sail } = useBoardFilters();
   const setFilters = useSetBoardFilters();
   return (
-    <ChoiceFilterMenu<AutopilotChoice>
-      title="Autopilot flag"
-      choices={AUTOPILOT_CHOICES}
-      chosen={autopilot}
-      onChange={(next) => void setFilters({ autopilot: next })}
+    <ChoiceFilterMenu<SailChoice>
+      title="Sail flag"
+      choices={SAIL_CHOICES}
+      chosen={sail}
+      onChange={(next) => void setFilters({ sail: next })}
     />
   );
 }

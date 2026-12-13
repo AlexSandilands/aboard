@@ -41,15 +41,15 @@ import {
   linkBranches,
   type T3LaunchOptions,
 } from "@repo/contracts";
-import { createWorktree, defaultBranchOf } from "../autopilot/worktrees.ts";
+import { createWorktree, defaultBranchOf } from "../sail/worktrees.ts";
 import { AppError } from "../errors.ts";
 import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import type { RunGit } from "./backup.ts";
 import { remoteRepo } from "./gitRemote.ts";
 import { resolveExecutable } from "./claudeCli.ts";
-import type { RemoteWork } from "./machines/remoteWork.ts";
-import { spawnSsh, type SpawnSsh } from "./machines/ssh.ts";
+import type { RemoteWork } from "./fleet/remoteWork.ts";
+import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";
 import {
   noSshRoute,
   remotePreflight,
@@ -82,7 +82,7 @@ import type { Logger } from "./util.ts";
 // straight away. Codex and Antigravity pick their own session id, so their sessions are told to link themselves. See
 // docs/features/agent-sessions.md and ADR 0009.
 
-/** The new worktrees' branches: `<brand>/<task#>-<id>`, apart from Autopilot's. */
+/** The new worktrees' branches: `<brand>/<task#>-<id>`, apart from Sail's. */
 const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 export interface SessionLaunchIntegration {
@@ -114,7 +114,7 @@ export interface SessionLaunchIntegration {
   startPlanning(projectId: string, input: StartPlanningSessionInput, actor: string): Promise<StartSessionResult>;
 }
 
-type SessionServices = Pick<Services, "tasks" | "projects" | "links" | "settings" | "attachments" | "machines">;
+type SessionServices = Pick<Services, "tasks" | "projects" | "links" | "settings" | "attachments" | "fleet">;
 
 /** An image pasted into the launch dialog, where the CLI can open it. */
 type LaunchImage = { filename: string; path: string };
@@ -512,7 +512,7 @@ export function createSessionLaunch(deps: {
     machine: { id: string; name: string },
     actor: string,
   ): Promise<StartSessionResult> => {
-    const record = deps.services().machines.get(machine.id);
+    const record = deps.services().fleet.get(machine.id);
     const route = sshRouteOf(record.routes);
     if (!route) throw noSshRoute(machine);
     const workspace = machineWorkspace(task, input, machine);
@@ -579,7 +579,7 @@ export function createSessionLaunch(deps: {
         root ? worktreesOf(deps.runGit, root) : [],
       ]);
       const defaultBaseRef =
-        // Origin's copy first, as Autopilot's worktrees start from it: a local default branch can be behind.
+        // Origin's copy first, as Sail's worktrees start from it: a local default branch can be behind.
         (defaultBranch &&
           (branches.find((b) => b === `origin/${defaultBranch}`) ?? branches.find((b) => b === defaultBranch))) ??
         branches[0] ??

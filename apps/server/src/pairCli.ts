@@ -2,10 +2,10 @@ import { BRAND } from "@repo/contracts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { recordedServerPort } from "./serverFile.ts";
-import { PAIRING_CODE_TTL_MS, type MachineAuthService } from "./services/machineAuth.ts";
+import { PAIRING_CODE_TTL_MS, type FleetAuthService } from "./services/fleetAuth.ts";
 
 // `<id>-server pair | pair list | pair revoke`: pairing a runner with a board, done on the runner itself
-// (docs/features/remote-machines.md#pairing). These read and write the runner's database directly, so making a code
+// (docs/features/fleet.md#pairing). These read and write the runner's database directly, so making a code
 // takes a login on the machine: no request, over a tunnel or the network, can make one.
 
 export const PAIR_USAGE = `Usage:
@@ -16,7 +16,7 @@ export const PAIR_USAGE = `Usage:
   ${BRAND.id}-server pair revoke --all     unpair every board and cancel any code not yet used`;
 
 interface PairDeps {
-  auth: MachineAuthService;
+  auth: FleetAuthService;
   machineName: string;
   instanceId: string;
   /** The port the runner listens on: the one it recorded when it started, else the one configured. */
@@ -82,7 +82,7 @@ export function runPairCommand(
   const ctx = createContext({ ...config, pollers: false });
   try {
     return run(args, {
-      auth: ctx.services.machineAuth,
+      auth: ctx.services.fleetAuth,
       machineName: ctx.services.settings.get().machineName,
       instanceId: ctx.instanceId,
       port: recordedServerPort(config.homeDir) ?? config.port,

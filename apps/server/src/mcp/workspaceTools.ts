@@ -12,7 +12,7 @@ import { more, pageField } from "./runRender.ts";
 import { run, textResult } from "./shared.ts";
 import type { WorkspaceSlice } from "./runTokens.ts";
 
-// The workspace slice (docs/features/autopilot.md#folder-tools): a run's own folder served as tools, for a driver that
+// The workspace slice (docs/features/sail.md#folder-tools): a run's own folder served as tools, for a driver that
 // refuses the shell (Antigravity over ACP): listing and searching files, and git history. Each takes structured
 // arguments and never a command line: `git diff`, `show` and `log` take any path and `--output=`, so a raw command
 // could read or write any file. Every path is resolved (symlinks and `..`) and must stay inside the run's folder or

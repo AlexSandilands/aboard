@@ -4,7 +4,7 @@ import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { MenuItem } from "~/components/ui/menu";
 import { api } from "~/lib/api";
-import { useMachineFocus } from "~/state/machines";
+import { useMachineFocus } from "~/state/fleet";
 import type { HandoffCli } from "./handoff.logic";
 
 /**
@@ -13,14 +13,14 @@ import type { HandoffCli } from "./handoff.logic";
  */
 function CheckMachineOnOpen({ machineId }: { machineId: string }) {
   useEffect(() => {
-    void api(`/api/machines/${encodeURIComponent(machineId)}/readiness`, { method: "POST" }).catch(() => {});
+    void api(`/api/fleet/${encodeURIComponent(machineId)}/readiness`, { method: "POST" }).catch(() => {});
   }, [machineId]);
   return null;
 }
 
 /**
  * A menu's "New … session" items. One the machine holding the task can't open stays in place, greyed, with why under
- * it and a link to that machine's card, where the fix is (docs/features/remote-machines.md#ready-for).
+ * it and a link to that machine's card, where the fix is (docs/features/fleet.md#ready-for).
  */
 export function SessionLaunchItems({
   clis,
@@ -36,7 +36,7 @@ export function SessionLaunchItems({
   const openSettings = useOpenSettings();
   const openCard = (machineId: string) => {
     useMachineFocus.getState().focus(machineId);
-    openSettings("integrations.machines.list");
+    openSettings("integrations.fleet.list");
   };
   return (
     <>

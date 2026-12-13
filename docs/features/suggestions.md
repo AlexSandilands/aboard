@@ -87,9 +87,9 @@ Suggestions are backed up (`suggestions.json`), so a restore keeps the ones the 
 
 ### The Improve automation
 
-`improve_automations` (`apps/server/src/autopilot/automations/improveAutomations.ts`, #133) is the built-in agent
-that writes suggestions on a schedule. User-facing: [guide/autopilot.md](../guide/autopilot.md#improve-automations);
-how it runs as an automation: [autopilot.md](autopilot.md#automations).
+`improve_automations` (`apps/server/src/sail/automations/improveAutomations.ts`, #133) is the built-in agent
+that writes suggestions on a schedule. User-facing: [guide/sail.md](../guide/sail.md#improve-automations);
+how it runs as an automation: [sail.md](sail.md#automations).
 
 - **Weekly, per project.** `check` makes one candidate per project it is on in at the latest `weekday` + `time` slot
   (`latestDue`), keyed `improve:<projectId>:<slot stamp>`. A slot before the setting last changed
@@ -102,10 +102,10 @@ how it runs as an automation: [autopilot.md](autopilot.md#automations).
   (`readSkillBody`) and sent instead; when it can't be, the run fails (`status: failed`) with an error naming the
   skill rather than running without rules.
 - **Tools.** Task-less, headless, read-only and `untrustedInput`, like Orchestrate, served only the board tools in
-  `IMPROVE_BOARD_TOOLS` as its [run tools](autopilot.md#run-tools)' board slice: reads, `get_session_transcript`, the
+  `IMPROVE_BOARD_TOOLS` as its [run tools](sail.md#run-tools)' board slice: reads, `get_session_transcript`, the
   three suggestion tools and `request_attention`. No other tool is served, so a tool the board adds is out until it is
   placed (`mcp.test.ts`), and it runs on any provider with run tools, Codex included. It has no `add_to_backlog`:
-  it reads transcripts and notes that agents and people wrote, and a task it created could be flagged for Autopilot.
+  it reads transcripts and notes that agents and people wrote, and a task it created could be flagged for Sail.
 - **The limits.** The agent is told `maxSuggestions` and `targets`, but a tool can't count or filter, so after the run
   (and also when it fails, times out or runs out of budget) `SuggestionsService.limitRun` holds it to them. The run's
   board slice pins its actor (`runTools.board.actor`: every write is recorded under it, whatever `actor` the agent
@@ -151,7 +151,7 @@ how it runs as an automation: [autopilot.md](autopilot.md#automations).
 | `apps/server/src/db/migrations/030_suggestions.sql`      | The `suggestions` table; a partial unique index keeps one open per target |
 | `apps/server/src/db/repos/suggestions.ts`                | Typed SQL                                                                 |
 | `apps/server/src/services/suggestions.ts`                | Targets, hashing, suggest, accept (with the built-in fork), reject       |
-| `apps/server/src/autopilot/automations/improveAutomations.ts` | The built-in weekly agent that writes suggestions |
+| `apps/server/src/sail/automations/improveAutomations.ts` | The built-in weekly agent that writes suggestions |
 | `packages/contracts/src/improveSkill.ts`                 | Its skill text                                                            |
 | `apps/server/src/mcp/tools/suggestions.ts`               | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`          |
 | `apps/server/src/http/routes/suggestions.ts`             | List, accept, reject                                                      |

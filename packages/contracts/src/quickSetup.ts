@@ -1,15 +1,15 @@
 import {
-  AUTOPILOT_ORCHESTRATE,
-  AUTOPILOT_START_PLANNED,
-  AUTOPILOT_UNSTICK,
+  SAIL_ORCHESTRATE,
+  SAIL_START_PLANNED,
+  SAIL_UNSTICK,
   isOnMode,
-  type AutopilotAutomation,
-  type AutopilotOnMode,
-  type AutopilotScopeEntry,
-} from "./autopilot.ts";
-import { AUTOPILOT_DIGEST } from "./digest.ts";
-import { AUTOPILOT_MERGE_EPIC_PRS } from "./delivery.ts";
-import { AUTOPILOT_FIX_PRS, AUTOPILOT_REVIEW_PRS } from "./prReview.ts";
+  type SailAutomation,
+  type SailOnMode,
+  type SailScopeEntry,
+} from "./sail.ts";
+import { SAIL_DIGEST } from "./digest.ts";
+import { SAIL_MERGE_EPIC_PRS } from "./delivery.ts";
+import { SAIL_FIX_PRS, SAIL_REVIEW_PRS } from "./prReview.ts";
 
 // Quick setup: a one-off preset that switches a sensible set of built-in automations on for the whole board. It
 // stores no level: each automation it touches is an ordinary board switch afterwards, and the next Quick setup reads
@@ -46,22 +46,22 @@ const ARCHIVE_ITEM: PresetItem = {
   previewable: false,
 };
 const DIGEST_ITEM: PresetItem = {
-  automation: AUTOPILOT_DIGEST,
+  automation: SAIL_DIGEST,
   detail: "A plain list of what changed on the board.",
   previewable: false,
 };
 const UNSTICK_ITEM: PresetItem = {
-  automation: AUTOPILOT_UNSTICK,
+  automation: SAIL_UNSTICK,
   detail: "Tells you about work that has gone quiet or a thread waiting on you.",
   previewable: false,
 };
 const REVIEW_ITEM: PresetItem = {
-  automation: AUTOPILOT_REVIEW_PRS,
+  automation: SAIL_REVIEW_PRS,
   detail: "An agent reviews the PRs your tasks open and comments on them.",
   previewable: true,
 };
 const FIX_ITEM: PresetItem = {
-  automation: AUTOPILOT_FIX_PRS,
+  automation: SAIL_FIX_PRS,
   detail: "An agent fixes failing checks, conflicts and review findings on those PRs.",
   previewable: true,
 };
@@ -90,19 +90,19 @@ export const QUICK_SETUP_PRESETS: Record<QuickSetupLevel, QuickSetupPreset> = {
     blurb: "Agents start the tasks you flag, keep them moving and merge ready PRs into epic branches.",
     items: [
       {
-        automation: AUTOPILOT_START_PLANNED,
-        detail: "Starts Planned tasks you flag for Autopilot.",
+        automation: SAIL_START_PLANNED,
+        detail: "Starts Planned tasks you flag for Sail.",
         previewable: true,
       },
       {
-        automation: AUTOPILOT_ORCHESTRATE,
+        automation: SAIL_ORCHESTRATE,
         detail: "Keeps epics moving while their work is in flight.",
         previewable: true,
       },
       REVIEW_ITEM,
       FIX_ITEM,
       {
-        automation: AUTOPILOT_MERGE_EPIC_PRS,
+        automation: SAIL_MERGE_EPIC_PRS,
         detail: "Merges ready PRs into epic branches. Its Into main setting is left as it is.",
         previewable: true,
       },
@@ -122,22 +122,22 @@ export type QuickSetupChange =
       title: string;
       detail: string;
       /** The mode it is switched to at the board. */
-      mode: AutopilotOnMode;
+      mode: SailOnMode;
       /** Projects that switch it Off for themselves, which this doesn't override. */
       overriddenIn: string[];
     }
   /** Already on at the board: left as it is, in whichever mode it is in. */
-  | { kind: "already_on"; automation: string; title: string; detail: string; mode: AutopilotOnMode }
+  | { kind: "already_on"; automation: string; title: string; detail: string; mode: SailOnMode }
   /** Can't be switched on yet: `reason` is the automation's own "won't work until you fill in …". */
   | { kind: "blocked"; automation: string; title: string; detail: string; reason: string };
 
 export interface QuickSetupInput {
-  /** The catalogue (`AutopilotOverview.automations`). A preset's automation that isn't in it is left out. */
-  automations: readonly Pick<AutopilotAutomation, "key" | "title" | "blocked">[];
+  /** The catalogue (`SailOverview.automations`). A preset's automation that isn't in it is left out. */
+  automations: readonly Pick<SailAutomation, "key" | "title" | "blocked">[];
   /** The board scope's entries. An automation with none is off. */
-  board: readonly Pick<AutopilotScopeEntry, "automation" | "mode">[];
+  board: readonly Pick<SailScopeEntry, "automation" | "mode">[];
   /** Each active project's own entries, to say where an Off there keeps an automation from running. */
-  projects?: readonly { title: string; entries: readonly Pick<AutopilotScopeEntry, "automation" | "mode">[] }[];
+  projects?: readonly { title: string; entries: readonly Pick<SailScopeEntry, "automation" | "mode">[] }[];
   /** Start the automations the preset marks previewable in Preview, not On. Default true. */
   preview?: boolean;
 }
@@ -170,9 +170,7 @@ export function quickSetupChanges(level: QuickSetupLevel, input: QuickSetupInput
 }
 
 /** The board-scope writes that apply the changes: each automation to switch on, with its mode. */
-export function quickSetupWrites(
-  changes: readonly QuickSetupChange[],
-): { automation: string; mode: AutopilotOnMode }[] {
+export function quickSetupWrites(changes: readonly QuickSetupChange[]): { automation: string; mode: SailOnMode }[] {
   return changes.flatMap((change) =>
     change.kind === "switch_on" ? [{ automation: change.automation, mode: change.mode }] : [],
   );

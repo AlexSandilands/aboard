@@ -18,7 +18,7 @@ path out never defaults to it, and work in a repo belongs in the repo's project.
 Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). A task made on one of the user's connected
 machines while the board couldn't be reached carries that machine's prefix, `#E7`: use it as written. A task
 can be set to run on one of those machines: `get_task` says `Machine: <name>` before it goes there and `Held by:
-<name>` once it has (when the user picks the machine under Run on in the task's panel, when Autopilot starts it, or
+<name>` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
 for a Backlog task with the first session the user starts on it). Until then the board holds it, so an agent on that
 machine can read it but not change it; if that stops you, ask the user to pick the machine there.
 Only the user chooses or changes that, pulls a task back, or moves a started task to another machine (by
@@ -31,7 +31,7 @@ do or archived) comes back to the board by itself once nothing works on it there
 1. **Orient.** At the start of meaningful work call `board_overview` (with `workspacePath`) or
    `list_tasks`. If the user's request matches an existing task, that's the one you're working on.
    To look back over a period instead (how did the week go, what keeps failing or stalling), call
-   `board_activity(since: "7d")`: it lists what finished, review findings, Autopilot runs and failures,
+   `board_logbook(since: "7d")`: it lists what finished, review findings, Sail runs and failures,
    stalls and notes, each section capped, with task numbers to open with `get_task`.
 2. **Resume.** Before continuing an existing task, call `get_task`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
@@ -95,18 +95,18 @@ do or archived) comes back to the board by itself once nothing works on it there
    Change it later with `update_task` (`null` clears it). A suggestion is advice to the user: keep working on
    whatever model you are on.
 
-   Autopilot can start Planned tasks by itself, but only the ones flagged for it. When Start planned tasks is
-   on for the task (its epic, its project or the board), the `set_plan` / `create_task` result says **Autopilot flag not set**: ask the
-   user whether to flag the task, and once they answer call `update_task` with `autopilot: "on"` or `"off"`
+   Sail, the board's own automation, can start Planned tasks by itself, but only the ones flagged for it. When Start planned tasks is
+   on for the task (its epic, its project or the board), the `set_plan` / `create_task` result says **Sail flag not set**: ask the
+   user whether to flag the task, and once they answer call `update_task` with `sail: "on"` or `"off"`
    (`"default"` clears it). Never set the flag on your own, since it lets an agent start on the task unattended.
-   You can flag tasks, but you can't change Autopilot's own settings: only the user can.
+   You can flag tasks, but you can't change Sail's own settings: only the user can.
 
    A task can also be marked **priority** (`priority: true` on `create_task` / `add_to_backlog` / `update_task`; `false` clears
-   it): it shows in a lane above every project and Autopilot starts it before other planned tasks. Set it only when the user asks.
+   it): it shows in a lane above every project and Sail starts it before other planned tasks. Set it only when the user asks.
 
    A task can be a **manual task** (`manual: true` on `create_task` / `add_to_backlog` / `update_task`): a to-do
    for a person rather than code, such as an access request or a sign-off. It needs no plan, can't be flagged for
-   Autopilot or auto-merge, and agents and Autopilot leave it alone: never work on one, hand it off or link a
+   Sail or auto-merge, and agents and Sail leave it alone: never work on one, hand it off or link a
    session or thread to it (`get_task` shows **Manual task: yes**, `list_tasks` tags it `[manual]`). When your work waits on
    something only a person can do, add it as a manual task and pass it as `blockedBy` on your task.
 
@@ -116,14 +116,14 @@ do or archived) comes back to the board by itself once nothing works on it there
    And it can be allowed **auto-merge** (`autoMerge: "on"` on `create_task` / `add_to_backlog` / `update_task`;
    `"off"` or `"default"` takes it back): then `merge_task_pr(task)` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
-   Review, its local review and Autopilot's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
+   Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly. Fix what it names or wait; never merge with `gh` or `git` instead. When several flagged
-   tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Autopilot's
-   **Merge ready PRs** with **Into main**, Autopilot merges flagged tasks by itself once they pass that same check,
+   tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
+   **Merge ready PRs** with **Into main**, Sail merges flagged tasks by itself once they pass that same check,
    so you needn't call it.
 
-   When an Autopilot run on a task failed or was cut short (a review or a start a board restart interrupted),
-   `retry_autopilot_run(task)` hands it back to Autopilot, which acts again on its next pass if there is still
+   When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
+   `retry_sail_run(task)` hands it back to Sail, which acts again on its next pass if there is still
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
@@ -245,7 +245,7 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   start. Draft plans for Backlog tasks, get the user's approval, then `set_plan` and move them to `planned` before starting them.
 - **Delivery**: an epic's tasks are delivered through **pull requests to main** (the default: each task's PR
   goes to the default branch and the user merges it) or an **integration branch** (`epic/<number>-<slug>`:
-  the tasks start from it and open their PRs against it, Autopilot merges each one there once it is reviewed
+  the tasks start from it and open their PRs against it, Sail merges each one there once it is reviewed
   and green, and the user merges the epic's single PR into the default branch). An integration epic stays in
   **Review** after its tasks are all Done, until its branch has merged into the default branch: the board sees
   that from the epic's PR linked on it, and `epic_overview` says what it waits for. Only when the user says it
@@ -254,7 +254,7 @@ band across the columns its tasks are in, with a roll-up of how many are done.
   never choose unasked. Going back to main is refused once a task has started.
 - **Working a task of an integration epic**: `get_task` shows a `Delivery:` line. Branch from
   `origin/<epic branch>`, open your PR against it (`gh pr create --base <epic branch>`) and don't merge it:
-  Autopilot does, and never into the default branch.
+  Sail does, and never into the default branch.
 - **Suggesting epics**: when asked to group a project's tasks into epics, propose the groups first and only
   `create_epic` / `update_task(epic)` the ones the user agrees to. Don't plan or start the tasks.
 - **If you are a subagent** working one of an epic's tasks: you can't ask the user anything, so mark the step
@@ -311,7 +311,7 @@ opens review round 1, and the `move_task` result tells you what to do. In short:
 3. If the round raised blocking or major findings, the board opens the next round itself when you resolve
    the last of them; `start_review` returns its brief. Repeat with a new reviewer. Stop when a round comes
    back clean or the round limit is reached (the board refuses further rounds).
-4. **Never open the PR before the loop ends**: Autopilot's PR review waits for the loop, and a PR opened
+4. **Never open the PR before the loop ends**: Sail's PR review waits for the loop, and a PR opened
    early is reviewed on GitHub while you are still fixing. **Always open the PR and link it** once it ends, unless the user said not to: also at the
    round limit, with any findings still open listed in the PR description. If the task already has a PR
    (a re-review after feedback), push to it instead of opening another. A review that ends without a

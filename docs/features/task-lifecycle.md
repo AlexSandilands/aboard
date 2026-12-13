@@ -29,8 +29,8 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
 - A ticket key or URL of a configured [ticket system](ticket-systems.md), or a GitHub issue URL, as `sourceUrl` on `POST /api/tasks` (the palette's Import row): lands in
   Backlog titled after the issue, and its details are filled in in the background
   ([issue import](issue-import.md)).
-- `add_to_backlog`, `create_task` and `POST /api/tasks` can set the task's Autopilot flag at creation; it
-  defaults to unset ([autopilot.md](autopilot.md#the-per-task-flag)).
+- `add_to_backlog`, `create_task` and `POST /api/tasks` can set the task's Sail flag at creation; it
+  defaults to unset ([sail.md](sail.md#the-per-task-flag)).
 - A `template` (id or name) on `POST /api/tasks`, or on either MCP create tool: the template fills in what the
   input leaves out, and the task lands in Backlog unless `status: "planned"` is asked for ([templates](templates.md)).
 - New tasks go to the end of their lane. Links passed at creation are added in the same write, and ticket
@@ -61,7 +61,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   `workspacePath` or `projectId`, and leaving all three out still fails, so work in a repo never lands there by
   accident. A new project is placed before General while General is the last lane, so it stays last until the
   user moves it. A task moves out of General like between any two projects (below). General has no folder, so
-  hand-off to a T3 thread or terminal and Autopilot runs that need a checkout refuse with a clear message.
+  hand-off to a T3 thread or terminal and Sail runs that need a checkout refuse with a clear message.
 
 ### The plan gate
 
@@ -83,8 +83,8 @@ A boolean column, not a third `kind`, so a manual task is still a task: it can s
 be blocked by them, and live in any project, General included. The rules are in `services/tasks.ts`:
 
 - No plan gate in `create`, `move` or `plans.gate` (deleting its last step outside Backlog is allowed).
-- It can't be flagged for Autopilot or auto-merge (`VALIDATION`); turning a task manual clears both flags, logged
-  as one `updated` entry naming `manual`, `autopilot` and `autoMerge`. An epic can't be manual, and `makeEpic`
+- It can't be flagged for Sail or auto-merge (`VALIDATION`); turning a task manual clears both flags, logged
+  as one `updated` entry naming `manual`, `sail` and `autoMerge`. An epic can't be manual, and `makeEpic`
   refuses a manual task.
 - Turning it back into a code task outside Backlog needs a plan, or it would sit past the gate with none.
 - `reviews.effectiveAutoReview` is false for it, so entering Review opens no round, and `openRound` refuses one
@@ -95,7 +95,7 @@ be blocked by them, and live in any project, General included. The rules are in 
 - Agents leave it alone: `handoffModeError` refuses every hand-off mode (the prompt, `start_task_thread`, the
   terminal launcher), `links.add` refuses an `agent_session` or `t3_thread` link, and `planTaskProblem` keeps it out of planning
   sessions. The web hides the hand-off menu (`showHandoffActions`).
-- Autopilot skips it in every automation that works on tasks (see [autopilot.md](autopilot.md#manual-tasks)),
+- Sail skips it in every automation that works on tasks (see [sail.md](sail.md#manual-tasks)),
   except the unblocked notification and Auto-archive.
 
 ### Entering Review
@@ -133,10 +133,10 @@ tasks drop out of the board and lists unless asked for (`includeArchived`, **Sho
 Unarchiving puts the task at the end of its lane. Archiving an epic archives its Done tasks with it (same
 `archived_at`, `archived` logged with `withEpic`), and unarchiving the epic brings back the tasks archived with it,
 not ones archived on their own earlier. Unarchiving a task, or reopening one out of Done, inside an archived epic
-unarchives that epic too and leaves its other tasks archived ([epics.md](epics.md#joining-and-leaving)). The Autopilot **Auto-archive Done** automation can archive
-tasks that have sat in Done for N days (as the actor `autopilot`), and a finished epic together with its tasks
+unarchives that epic too and leaves its other tasks archived ([epics.md](epics.md#joining-and-leaving)). The Sail **Auto-archive Done** automation can archive
+tasks that have sat in Done for N days (as the actor `sail`), and a finished epic together with its tasks
 (its tasks are never archived on their own, so the epic stays Done; a Done task whose epic is already archived counts as
-loose); see [autopilot.md](autopilot.md#automations).
+loose); see [sail.md](sail.md#automations).
 
 ### Deleting
 
@@ -146,7 +146,7 @@ be deleted, archived or not, and every delete confirms first and then offers **U
 
 A delete is a move to the trash, not a removal: `tasks.deleted_at` (migration 042) is stamped and the row stays.
 Every read in `db/repos/*` skips a stamped row unless its name says otherwise (`getAny`, `byNumberAny`, the trash
-functions), so the task is gone from the board, lists, search, `#N` lookups, relations, the PR poller, Autopilot,
+functions), so the task is gone from the board, lists, search, `#N` lookups, relations, the PR poller, Sail,
 stats and notifications without each caller checking. Rows that hang off a task (plan, links, events, reviews) stay
 and come back with it; queries over them that don't join `tasks` use `liveTask(column)` from `db/repos/sql.ts`. A
 reference to a trashed task (`#N` or its id) fails with `NOT_FOUND: Task #N was deleted…`, never another task.
@@ -180,19 +180,19 @@ Tasks get a global, increasing `number`, shown as `#42`. It comes from the `coun
 counter is a high-water mark: numbers of deleted tasks are never reused, and a task in the trash keeps its number. Anywhere a task is referenced
 (REST `:id`, MCP `task`, `byTask`), a uuid, `#42` or `42` is accepted.
 
-A task made on a [connected machine](remote-machines.md#numbers-given-by-a-machine) while the board couldn't be
+A task made on a [connected machine](fleet.md#numbers-given-by-a-machine) while the board couldn't be
 reached is numbered by that machine: its prefix and its own counter, `#E7`, for good. The prefix is a second
 column (`number_prefix`, empty for the board's own numbers), unique together with `number`, so `#7` and `#E7` are
 two tasks and sorting stays numeric (`compareTaskNumbers`: the board's own first, then each prefix's). Such a task
 is referenced as `#E7`, `E7` or `e7`. Code never builds `#${task.number}` itself: `taskLabel(task)` prints a
-number, `parseTaskNumberRef` reads one, and an activity entry that names another task stores `taskNumberValue`
+number, `parseTaskNumberRef` reads one, and a Logbook entry that names another task stores `taskNumberValue`
 (`42`, or `"E7"`), all in `packages/contracts/src/taskNumbers.ts`. A prefix may hold a digit, so `#E27` could be
 `E` 27 or `E2` 7: the first that is a task wins, shortest prefix first.
 
 Archiving, deleting or moving to another project a task a connected machine holds ([held
-tasks](remote-machines.md#held-tasks)) waits until the machine gives it back, and is then done
-([archiving, deleting and moving a held task](remote-machines.md#archiving-deleting-and-moving-a-held-task)). It
-can't be made an epic until it is taken back, and Autopilot doesn't start it.
+tasks](fleet.md#held-tasks)) waits until the machine gives it back, and is then done
+([archiving, deleting and moving a held task](fleet.md#archiving-deleting-and-moving-a-held-task)). It
+can't be made an epic until it is taken back, and Sail doesn't start it.
 
 ### Ordering and moving between projects
 
@@ -229,7 +229,7 @@ reader per link kind: a new provider is added there and attention, its labels an
 
 - A failed session stops flagging once its task is **Done**: the work finished, so the failure is history. In Review it
   still flags until dismissed. A session waiting on the user flags in any status.
-- An Autopilot run's session (`finished` or `failed`, which only a run sets) raises no session flag: the `autopilot`
+- A Sail run's session (`finished` or `failed`, which only a run sets) raises no session flag: the `sail`
   reason already reports the run.
 - Terminal sessions (Claude Code, Codex, Copilot CLI) have no failure the board can read today, so in practice only T3
   threads raise `session_failed`.
@@ -249,7 +249,7 @@ its fingerprint is unchanged, so a new failure brings the flag back. Nothing is 
 | Review stalled, stuck, failed, unattended | `review`                             | The state and the round                              |
 | Import failed                             | `import`                             | The error and when the import last changed           |
 | Agent request                             | `request`                            | When it was asked                                    |
-| Autopilot                                 | `autopilot`                          | The message                                          |
+| Sail                                 | `sail`                          | The message                                          |
 
 - `deriveAttention` returns the standing reasons and the dismissed ones apart. `TaskSummary.attention` has only the
   standing ones, so the card, the sidebar, the Needs attention filter, MCP results and Orchestrate
@@ -258,12 +258,12 @@ its fingerprint is unchanged, so a new failure brings the flag back. Nothing is 
 - `POST /api/tasks/:id/attention/dismissals` dismisses the reason with the body's `key`, or every standing reason
   with no key. `DELETE` on the same path restores one (`?key=`) or all. `AttentionService` (`services/attention.ts`)
   does both. A key the task isn't flagged for is `CONFLICT`; dismissing one already dismissed does nothing.
-- The agent's request and the Autopilot flag keep their own dismissal: dismissing them clears the request
+- The agent's request and the Sail flag keep their own dismissal: dismissing them clears the request
   (`attention_cleared`) and sets `dismissed_at` on the task's flagged runs, as their own buttons do, and neither can be
   restored.
 - Dismissing marks the matching notifications read (the PR's `checks:` and `changes:` keys, the thread's keys, the
-  task's `review_finished` or `autopilot_failed`).
-- The activity log gets `attention_dismissed` and `attention_restored`, each with the flags' messages.
+  task's `review_finished` or `sail_failed`).
+- The Logbook gets `attention_dismissed` and `attention_restored`, each with the flags' messages.
 - **Only the user dismisses.** There is no MCP tool: a flag is how a problem reaches the user, so an agent can't
   silence one. Agents clear their own request with `request_attention(clear: true)`.
 - A dismissal lasts while what it hid stands. When a write changes a task, `core.write` drops the task's dismissals

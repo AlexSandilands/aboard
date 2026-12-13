@@ -5,24 +5,24 @@ import { Fragment } from "react";
 import { MenuItem } from "~/components/ui/menu";
 import { useBoardContext } from "./BoardContext";
 import { useBulkActions } from "./bulkActions";
-import { bulkAutoMerge, bulkAutopilot, bulkAutoReview } from "./bulkMenu.logic";
+import { bulkAutoMerge, bulkSail, bulkAutoReview } from "./bulkMenu.logic";
 
 /**
- * "Turn Autopilot / auto-merge / auto-review on / off" for one card or several picked ones. Each item applies to the
+ * "Turn Sail / auto-merge / auto-review on / off" for one card or several picked ones. Each item applies to the
  * cards it would change and is left out when that is none, so a card shows only the item that does something and a
  * mixed pick shows both. Epics, manual and archived cards never match (see `automationEligible`), so the items
- * disappear for them. Labels follow the chips in the panel's Autopilot section.
+ * disappear for them. Labels follow the chips in the panel's Sail section.
  */
 export function AutomationMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
   const actions = useBulkActions();
   const globalReview = useBoardContext().settings?.autoReview ?? false;
   const rows = [
     {
-      name: "Autopilot",
+      name: "Sail",
       icon: <PlaneIcon />,
-      on: bulkAutopilot(tasks, true),
-      off: bulkAutopilot(tasks, false),
-      set: actions.setAutopilot,
+      on: bulkSail(tasks, true),
+      off: bulkSail(tasks, false),
+      set: actions.setSail,
     },
     {
       name: "auto-merge",

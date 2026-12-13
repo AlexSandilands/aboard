@@ -7,8 +7,8 @@ import type { Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { machineSecretsPath } from "./integrations/machineSecrets.ts";
-import { remoteIdentity } from "./integrations/machines/checkouts.ts";
+import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
+import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
 import { createServices } from "./services/index.ts";
 import type { Services } from "./services/types.ts";
 import type { AppContext } from "./app.ts";
@@ -70,7 +70,7 @@ export function createContext(
         instanceId,
         modelPricesPath,
         // An in-memory board keeps its machine tokens in memory too.
-        machineSecretsPath: config.dbPath === ":memory:" ? null : machineSecretsPath(dirname(config.dbPath)),
+        fleetSecretsPath: config.dbPath === ":memory:" ? null : fleetSecretsPath(dirname(config.dbPath)),
         reposDir:
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)
@@ -102,10 +102,10 @@ export function createContext(
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
     role: config.role ?? "board",
-    machineRunsAutopilot: (machineId) => integrations.machines.can(machineId, "autopilot"),
-    machineCan: (machineId, capability) => integrations.machines.can(machineId, capability),
+    machineRunsSail: (machineId) => integrations.fleet.can(machineId, "sail"),
+    machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
-    onHeldEdit: (machineId) => integrations.machineSync.flush(machineId),
+    onHeldEdit: (machineId) => integrations.fleetSync.flush(machineId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),
       script: (request) => integrations.remoteWork.script(request),

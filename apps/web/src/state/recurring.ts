@@ -11,7 +11,7 @@ import { toastManager } from "~/components/ui/toast";
 import { queryKeys } from "./queries";
 
 /*
- * Recurring-task rules. Every change to one publishes `autopilot.changed`, and useBoardEvents refetches these
+ * Recurring-task rules. Every change to one publishes `sail.changed`, and useBoardEvents refetches these
  * queries on it (so a rule created by a run, or edited in another window, shows up), which is why the mutations
  * here don't touch the cache.
  */

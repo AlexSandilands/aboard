@@ -23,18 +23,18 @@ to its TanStack Query cache.
 | `task.detail_changed`  | `taskId`                      | Invalidates that task's detail query                |
 | `integrations.changed` | T3 Code status                | Patches the board's T3 status, invalidates the integrations query |
 | `labels.colors_changed` | every label colour override  | Replaces the board's `labelColors`                  |
-| `autopilot.changed`    | Autopilot's pause and runs in flight | Replaces the board's `autopilot`, refetches recurring rules, custom automations and project Autopilot switches ([autopilot](autopilot.md)) |
+| `sail.changed`    | Sail's pause and runs in flight | Replaces the board's `sail`, refetches recurring rules, custom automations and project Sail switches ([sail](sail.md)) |
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
-| `machines.changed`     | nothing                     | Invalidates Settings' machines query ([remote machines](remote-machines.md#the-machines-page)) |
+| `fleet.changed`     | nothing                     | Invalidates Settings' machines query ([Fleet](fleet.md#the-fleet-page)) |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring-from-settings)) |
 
 `task.upserted` is always followed by `task.detail_changed`. Changes that only affect a task's detail send
 `task.detail_changed` alone.
 
 A task a connected machine holds changes on that machine. The board applies the machine's change log in a write of
-its own ([remote machines](remote-machines.md#replay)), so those changes reach browsers as the same `task.upserted`
+its own ([Fleet](fleet.md#replay)), so those changes reach browsers as the same `task.upserted`
 and `task.detail_changed`, one pair per task for each read of the log. The summary's `hold` says which machine holds
 the task and how many edits made on the board are waiting for it; a change in that count is a `task.upserted` too.
 

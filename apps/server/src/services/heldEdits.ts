@@ -7,7 +7,7 @@ import { referenceOf } from "./taskState.ts";
 import type { Services } from "./types.ts";
 import { notHeldHere } from "./workingCopies.ts";
 
-// Edits to a task a machine holds (docs/features/remote-machines.md#edits-from-the-board). The machine orders every
+// Edits to a task a machine holds (docs/features/fleet.md#edits-from-the-board). The machine orders every
 // change to it, so an edit made on the board is passed on: the board applies it at once, so the card shows it, and
 // queues it for the machine in the same write. The machine's answer comes back through its log, which is what the
 // board keeps. Every way of changing a task goes through the service layer, so the methods are wrapped here, once.
@@ -25,7 +25,7 @@ interface Route {
   outbound?(args: unknown[], result: unknown): { args: unknown[]; references?: string[] } | null;
 }
 
-/** Activity entries about what only the board decides: they stay when the machine's entries replace an edit's. */
+/** Logbook entries about what only the board decides: they stay when the machine's entries replace an edit's. */
 const BOARD_EVENTS: ReadonlySet<string> = new Set(["epic_changed", "moved_project", "archived", "unarchived"]);
 
 /** What only the board decides about a task, even while a machine holds it. */
@@ -39,10 +39,10 @@ export function routeHeldEdits(
     /** Called after an edit is queued, with its machine, so it is sent without waiting for the next poll. */
     onQueued: (machineId: string) => void;
     /**
-     * Whether a machine runs Autopilot for the tasks it holds: only then are its runs retried and dismissed there. A
-     * runner from before that leaves its tasks' Autopilot to the board.
+     * Whether a machine runs Sail for the tasks it holds: only then are its runs retried and dismissed there. A
+     * runner from before that leaves its tasks' Sail to the board.
      */
-    runsAutopilot?: (machineId: string) => boolean | null;
+    runsSail?: (machineId: string) => boolean | null;
     /** What a connected machine can do, as it last said; null while unknown. */
     machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   },
@@ -58,29 +58,28 @@ export function routeHeldEdits(
   const resolved = (refs: unknown): string[] =>
     Array.isArray(refs) ? refs.map((ref) => services.tasks.resolveId(String(ref))) : [];
 
-  /** The task, when a machine that runs Autopilot for it holds it (unknown counting as yes, as boardPlacement). */
-  const heldByAutopilot = (taskId: string | null | undefined): string | null => {
+  /** The task, when a machine that runs Sail for it holds it (unknown counting as yes, as boardPlacement). */
+  const heldBySail = (taskId: string | null | undefined): string | null => {
     const hold = taskId ? repos.holds.get(taskId) : null;
-    return hold && deps.runsAutopilot?.(hold.machineId) !== false ? hold.taskId : null;
+    return hold && deps.runsSail?.(hold.machineId) !== false ? hold.taskId : null;
   };
 
   /**
    * The task of a run on a task a machine holds: the machine's engine owns that task's work, and has the run too (its
    * own, or the board's from before the hand-over, which came with the task), so a retry or dismiss is made there.
    */
-  const ofHeldRun = (args: unknown[]): string | null =>
-    heldByAutopilot(repos.autopilotRuns.get(String(args[0]))?.taskId);
+  const ofHeldRun = (args: unknown[]): string | null => heldBySail(repos.sailRuns.get(String(args[0]))?.taskId);
 
   /**
-   * The task of a session Orchestrate asked for, when a machine whose own Autopilot looks after it holds it: that
+   * The task of a session Orchestrate asked for, when a machine whose own Sail looks after it holds it: that
    * machine's Task sessions runs it. Otherwise the board's runs it, sending the job to the machine as for any run.
    */
   const ofHeldSessionRequest = (args: unknown[]): string | null => {
     const taskId = (args[0] as { taskId?: unknown } | undefined)?.taskId;
-    return typeof taskId === "string" ? heldByAutopilot(taskId) : null;
+    return typeof taskId === "string" ? heldBySail(taskId) : null;
   };
 
-  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "autopilot" | "taskSessions";
+  type Wrapped = "tasks" | "plans" | "links" | "attention" | "reviews" | "sail" | "taskSessions";
   const routes: { [K in Wrapped]: Record<string, Route> } = {
     tasks: {
       update: {
@@ -145,9 +144,9 @@ export function routeHeldEdits(
       resolveFinding: { op: "reviews.resolveFinding", taskOf: first },
     },
     // The machine's engine owns the run's work: only a retry there frees its key for that engine to act again.
-    autopilot: {
-      retry: { op: "autopilot.retry", taskOf: ofHeldRun },
-      dismiss: { op: "autopilot.dismiss", taskOf: ofHeldRun },
+    sail: {
+      retry: { op: "sail.retry", taskOf: ofHeldRun },
+      dismiss: { op: "sail.dismiss", taskOf: ofHeldRun },
     },
     // The request travels with the board's time, so the machine counts its wait from when Orchestrate asked; its id
     // with it (core.newId), so the machine's run has the key the board's would have had.
@@ -188,7 +187,7 @@ export function routeHeldEdits(
       const hold = taskId ? repos.holds.get(taskId) : null;
       if (!taskId || !hold) return call();
       const result = core.write((fx) => {
-        const lastEvent = repos.events.lastId();
+        const lastEvent = repos.logbook.lastId();
         depth += 1;
         let made: { result: unknown; ids: string[] };
         try {
@@ -212,7 +211,7 @@ export function routeHeldEdits(
             ids: made.ids,
             references,
             // What the board wrote for its own part of the edit (the epic) is not the machine's to replace.
-            eventIds: repos.events
+            eventIds: repos.logbook
               .after(taskId, lastEvent)
               .filter((e) => !BOARD_EVENTS.has(e.type))
               .map((e) => e.id),
@@ -290,7 +289,7 @@ function waitForHeldTasks(
   const assertGivesBack = (taskIds: readonly string[]): void => {
     for (const [taskId, hold] of repos.holds.forTasks(taskIds)) {
       if (machineCan?.(hold.machineId, "releaseIfIdle") !== false) continue;
-      const machine = repos.machines.get(hold.machineId)?.name ?? "Its machine";
+      const machine = repos.fleet.get(hold.machineId)?.name ?? "Its machine";
       const task = repos.tasks.getAny(taskId);
       const label = task ? taskLabel(task) : "the task";
       throw new AppError(

@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-// What a headless run that asks before each tool call may do (docs/features/autopilot.md#the-permission-policy): the
+// What a headless run that asks before each tool call may do (docs/features/sail.md#the-permission-policy): the
 // board answers every request a conversation driver sends it with judge(). Not tied to any one CLI: a driver turns
 // its CLI's request into a ToolRequest (requestOf, by its CallShape), and its hook (if it has one) applies the same
 // rules ahead of the call. A read-only or no-tools run is default deny: reads only under the run's folders, calls only
@@ -265,7 +265,7 @@ export function refusalsLine(label: string, refused: ReadonlyMap<string, number>
  * (`--no-verify`, or `-c core.hooksPath=…`). Every command of the line is checked (`&&`, `||`, `;`, `|`, `&`, new
  * lines, `$(…)` and backticks, `sh -c '…'`), past `VAR=value`, `sudo`, `env` and the like; quoted text and heredocs
  * are arguments, not commands. A guard rail, as Claude Code's deny rules are: a command that builds its own (`eval`)
- * gets past it, and force, delete and default-branch pushes are the push guard's (docs/features/autopilot.md#the-push-guard).
+ * gets past it, and force, delete and default-branch pushes are the push guard's (docs/features/sail.md#the-push-guard).
  */
 export function refusedCommand(line: string, depth = 0): string | null {
   for (const words of shellCommands(line)) {

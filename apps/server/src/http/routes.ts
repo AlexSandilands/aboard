@@ -1,11 +1,11 @@
 import type { Hono } from "hono";
 import type { AppContext } from "../app.ts";
 import { registerAttachmentRoutes } from "./routes/attachments.ts";
-import { registerAutopilotRoutes } from "./routes/autopilot.ts";
+import { registerSailRoutes } from "./routes/sail.ts";
 import { registerBackupRoutes } from "./routes/backup.ts";
 import { registerDemoRoutes } from "./routes/demo.ts";
 import { registerLabelRoutes } from "./routes/labels.ts";
-import { registerMachinesRoutes } from "./routes/machines.ts";
+import { registerFleetRoutes } from "./routes/fleet.ts";
 import { registerNotificationRoutes } from "./routes/notifications.ts";
 import { registerSocialRoutes } from "./routes/social.ts";
 import { registerSkillSyncRoutes } from "./routes/skillSync.ts";
@@ -30,13 +30,13 @@ export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerLabelRoutes(app, ctx);
   registerTemplateRoutes(app, ctx);
   registerBackupRoutes(app, ctx);
-  registerAutopilotRoutes(app, ctx);
+  registerSailRoutes(app, ctx);
   registerRecurringRoutes(app, ctx);
   registerCustomAutomationRoutes(app, ctx);
   registerNotificationRoutes(app, ctx);
   registerSocialRoutes(app, ctx);
   registerSuggestionRoutes(app, ctx);
   registerSkillSyncRoutes(app, ctx);
-  if (ctx.config.role !== "runner") registerMachinesRoutes(app, ctx);
+  if (ctx.config.role !== "runner") registerFleetRoutes(app, ctx);
   if (ctx.config.demo) registerDemoRoutes(app, ctx);
 }

@@ -12,7 +12,7 @@ and agents can create epics, put tasks in them and see every task's state in one
 
 An epic is a `tasks` row with `kind = 'epic'`; its tasks point at it with `parent_id`
 ([ADR 0007](../decisions/0007-epic-is-a-task-kind.md)). So it has a `#N`, a description, labels, links (such
-as the T3 thread coordinating it), notes and activity like any task. What differs:
+as the T3 thread coordinating it), notes and a Logbook like any task. What differs:
 
 | Rule                                 | Enforced in                                                    |
 | ------------------------------------ | -------------------------------------------------------------- |
@@ -43,7 +43,7 @@ branch has also merged into the default branch: until then it stays in **Review*
 changes status, is closed or reopened, archived or unarchived, moved to another project, or deleted, and when what
 an integration epic waits for changes: a PR on it is linked, unlinked or changes state, its delivery changes, or it is
 marked merged. A change
-logs `status_changed` on the epic with `fromChildren: true` ("follows its tasks" in the activity log) and
+logs `status_changed` on the epic with `fromChildren: true` ("follows its tasks" in the Logbook) and
 moves the epic to the end of its new column. A closed epic is the exception: it stays in Done (below).
 
 ### Closing an epic
@@ -55,7 +55,7 @@ task's `resolution` / `resolved_by_task_id` columns.
 
 - **Its open tasks close with it**, as `wont_do` whatever the epic's own resolution, in the same write; each logs
   `closed` with `withEpic`. Tasks already Done keep how they finished. Each is closed through the service's `close`,
-  so a task a machine holds is closed there too ([held tasks](remote-machines.md#held-tasks)). The web app confirms
+  so a task a machine holds is closed there too ([held tasks](fleet.md#held-tasks)). The web app confirms
   first, listing them (`CloseEpicDialog` in `TaskMenuDialogs.tsx`); an agent is told to ask the user.
 - **It stays in Done** while it has a resolution, whatever its tasks add up to (`syncEpicStatus`). That is what
   finishes an empty epic, one whose tasks are all archived (which would otherwise sit in Backlog), and an integration
@@ -101,8 +101,8 @@ task's `resolution` / `resolved_by_task_id` columns.
   (unlike unarchiving the epic itself). Archiving that task again doesn't archive the epic with it: the epic stays
   unarchived and, with no unarchived tasks left, drops to Backlog; archive it by hand if that isn't wanted. Creating a task in an archived epic, or moving one into it, is still refused
   (`epicFor`: "unarchive it first"). Both paths go through the tasks service, so the UI, REST and MCP share the rule.
-- An epic is also an Autopilot scope: its settings apply to the tasks in it while it isn't archived, and are deleted
-  with it ([Autopilot](autopilot.md#switches-and-scopes)).
+- An epic is also a Sail scope: its settings apply to the tasks in it while it isn't archived, and are deleted
+  with it ([Sail](sail.md#switches-and-scopes)).
 - Deleting an epic either takes its tasks to the trash with it (same stamp, restored together) or leaves them loose
   at once, logging `epic_changed` with `epicDeleted` on each ([task-lifecycle](task-lifecycle.md#deleting)). Deleting
   a task logs `child_removed` with `deleted` on its epic.
@@ -125,7 +125,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   integration branch then gets an info **integration** badge (`EpicBranchBadge`, also on the Done card; the tooltip names
   the branch, a click opens the delivery popover; epics delivering to main show nothing). Its threads and
   sessions and the start button (`EpicActions.tsx`, the links line of a task card: the same `CardLinks` and
-  `HandoffMenu`) come next, then the Autopilot button, which sets what Autopilot does for the epic's tasks. It
+  `HandoffMenu`) come next, then the Sail button, which sets what Sail does for the epic's tasks. It
   folds to the header alone (`collapsedEpics` in the board view store, per browser). One column wide, the header
   takes two rows: the chevron and title, then the roll-up and `done/total` (without "done") with the badge and buttons
   on its right; there the badge is compact (**awaiting merge**, the full sentence in its tooltip).
@@ -143,7 +143,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   (`EpicActions`) and the quick Archive button.
   Clicking it opens the epic's panel. The chevron unfolds its tasks inside the card (folded by default; opening
   one of them from elsewhere unfolds it). Those tasks are in `Lane.epicChildren`, not in the lane's cells, so
-  they don't also show loose. The card has no Autopilot button (nothing is left to run; the panel keeps it) and
+  they don't also show loose. The card has no Sail button (nothing is left to run; the panel keeps it) and
   can't be dragged. When a task leaves Done, the epic's status changes and the band comes back.
   Filters, search, column counts and the collapsed-column preview treat the card like any Done card; a filter
   that matches only a task inside it keeps the card, listing only the matching tasks. `?epic=` is the exception:
@@ -155,8 +155,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   each task by status with its progress, current step, attention and live T3 thread. **Show on board** toggles
   `?epic=`: it sets it (switching from another epic's filter), and while the board shows this epic it reads
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
-- An **Autopilot** button in the top bar switches automations on or off for the epic's tasks
-  ([Autopilot](autopilot.md#switches-and-scopes); the band's header has the same button).
+- A **Sail** button in the top bar switches automations on or off for the epic's tasks
+  ([Sail](sail.md#switches-and-scopes); the band's header has the same button).
 - The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
   Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.
@@ -191,9 +191,9 @@ Board task: #123. How an epic's tasks reach the default branch (`tasks.delivery`
 - **Pull requests to main** (null, or `main` once someone chose it): each task opens its PR to the default branch
   and the user merges it. A task blocked by it becomes startable after that.
 - **Integration branch** (`integration`): the epic has a branch `epic/<number>-<slug>` (`epicBranchName`). Its tasks
-  start from origin's copy of it and open their PRs against it; Autopilot's Merge ready PRs merges each one
+  start from origin's copy of it and open their PRs against it; Sail's Merge ready PRs merges each one
   there once it is reviewed and green, and keeps a draft PR from the branch into the default branch, which only the
-  user merges ([Autopilot](autopilot.md); [its title](autopilot.md#merge-ready-prs) is a Conventional Commits
+  user merges ([Sail](sail.md); [its title](sail.md#merge-ready-prs) is a Conventional Commits
   header when the task PRs' are). It suits an epic whose tasks build on each other, which would otherwise
   stop at every merge.
 
@@ -201,17 +201,17 @@ Board task: #123. How an epic's tasks reach the default branch (`tasks.delivery`
 `TaskSummary.integrationBranch` its branch: on the epic, and on each of its tasks too, so whatever starts a task
 reads it from the task.
 
-- **Switching.** `PUT /api/tasks/:id/delivery` (the panel's branch button next to the Autopilot button, and the
-  bottom of the epic's Autopilot popover: `EpicDelivery.tsx`), `update_task(epic, delivery)` and
+- **Switching.** `PUT /api/tasks/:id/delivery` (the panel's branch button next to the Sail button, and the
+  bottom of the epic's Sail popover: `EpicDelivery.tsx`), `update_task(epic, delivery)` and
   `create_epic(delivery)` all go through `Integrations.setEpicDelivery`. Switching to integration first runs
-  `ensureEpicBranch` (`autopilot/epicBranch.ts`): fetch origin, then push `origin/<default branch>` to the new branch.
+  `ensureEpicBranch` (`sail/epicBranch.ts`): fetch origin, then push `origin/<default branch>` to the new branch.
   A branch already on origin (switching back and forth) is used as it is. A git failure refuses the switch with
   git's message; `create_epic` still creates the epic and says why its delivery wasn't set. Then
   `tasks.setDelivery` stores it, logs `delivery_changed` and republishes the epic's tasks.
 - **Finishing.** An integration epic is Done only once all its tasks are Done **and** its branch has merged into the
   default branch; until then `deriveEpicStatus` gets `awaitingMerge` and holds it in Review. The board knows the branch
   merged when a PR linked on the epic whose head is the branch (`snapshot.headRef`) shows `merged` in the poller's
-  snapshot (`epicBranchMerge` in `packages/contracts/src/delivery.ts`): Autopilot's draft PR, or one the user links by
+  snapshot (`epicBranchMerge` in `packages/contracts/src/delivery.ts`): Sail's draft PR, or one the user links by
   hand. No git is run for it. `TaskSummary.integrationMerge` carries `{ merged, by: "pr" | "manual" | null, pr }` for
   such an epic (null for any other). While all its tasks are Done and it hasn't merged, the band's integration badge
   reads **waiting for merge into main** (warning colour), and the delivery popover names the PR (a link) or says to link
@@ -292,7 +292,7 @@ ready, is only found out at launch. If it can:
     checkout.
 
   The result names the model, access and workspace it chose, and says when the suggested model wasn't used.
-- Both tools work on any task, in an epic or not, so Autopilot's Orchestrate (and any orchestrating agent) can
+- Both tools work on any task, in an epic or not, so Sail's Orchestrate (and any orchestrating agent) can
   restart or nudge loose tasks too. The user's **Let agents start threads** setting still gates them, and `start_task_thread` refuses a
   task (in work mode) whose blockers aren't Done, as Start planned does. `baseRef` must look like
   a branch name (no leading `-`, `..`, spaces or the characters git refuses).
@@ -378,9 +378,9 @@ launch has no suggested model and returns the thread instead of a link.
   subagent tool, so it runs the loop for all of them.
 - **One orchestrating prompt for every harness.** The prompt describes routes in order of preference and names
   harnesses only as examples, rather than the board guessing which harness will receive a copied prompt.
-- **Delivery is chosen, not inferred.** Integration delivery lets Autopilot merge into a branch and changes where
+- **Delivery is chosen, not inferred.** Integration delivery lets Sail merge into a branch and changes where
   every task's PR goes, so the board only ever asks (through the agent) and never switches by itself.
-- **The board makes the branch, on origin.** Agents and T3 threads start from origin's copy, and Autopilot merges
+- **The board makes the branch, on origin.** Agents and T3 threads start from origin's copy, and Sail merges
   on GitHub, so a branch only in the user's checkout would help nobody; making it at the switch means a git
   problem shows up then, not when the first task starts.
 - **A frame, not a colour.** An epic's band and Done card are told apart from task cards by shape (a 2px border at
@@ -396,7 +396,7 @@ launch has no suggested model and returns the thread instead of a link.
 
 | Option                                       | Why not chosen                                                                                       |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| A separate `epics` table                     | Duplicates numbering, links, notes, labels and activity, which an epic needs as much as a task does  |
+| A separate `epics` table                     | Duplicates numbering, links, notes, labels and the Logbook, which an epic needs as much as a task does  |
 | Epics as a label                             | No roll-up, no description or links of its own, and nothing stops a task carrying two                |
 | An epic as an ordinary card in its column    | Its tasks would be scattered around it; the band shows them together (a finished epic is the exception: it is a card in Done, with its tasks folded inside) |
 | Nested epics                                 | Not needed for a feature-sized grouping, and every rule above would need a recursive version         |
@@ -410,7 +410,7 @@ launch has no suggested model and returns the thread instead of a link.
 | `apps/server/src/services/summaries.ts`                | `parent` and `rollup` on summaries                                    |
 | `packages/contracts/src/derive.ts`                     | `deriveEpicRollup`, `deriveEpicStatus`, `describeEpicRollup`          |
 | `apps/web/src/components/board/board.logic.ts`         | Bands, rows, the `?epic=` filter (tested)                             |
-| `apps/web/src/components/board/EpicBand.tsx`           | The band and its Autopilot button                                     |
+| `apps/web/src/components/board/EpicBand.tsx`           | The band and its Sail button                                     |
 | `apps/web/src/components/board/EpicActions.tsx`, `epicStyle.logic.ts` | The band header's and Done card's sessions and start button; the frame, header fill and accent bar (tested) |
 | `apps/web/src/components/board/EpicRollupBar.tsx`      | The roll-up bar, shared by the band, the card and the panel           |
 | `apps/web/src/components/board/EpicCard.tsx`           | The finished epic's card in Done, with its folded tasks               |
@@ -422,5 +422,5 @@ launch has no suggested model and returns the thread instead of a link.
 | `apps/server/src/integrations/t3Launch.ts`              | `autoLaunchSettings`: a launch without the dialog                      |
 | `apps/server/src/mcp/format.ts`                        | `renderEpicChildren`, epic lines and events, `deliveryLine`, `deliveryHint` |
 | `packages/contracts/src/delivery.ts`                   | `epicBranchName`, `startedEpicTasks`, `deliveryHintApplies`, `epicBranchMerge`, `awaitingBranchMerge` |
-| `apps/server/src/autopilot/epicBranch.ts`              | Making the integration branch on origin                               |
+| `apps/server/src/sail/epicBranch.ts`              | Making the integration branch on origin                               |
 | `apps/web/src/components/task/EpicDelivery.tsx`        | The Delivery control and the panel's branch button                    |

@@ -16,7 +16,7 @@ import {
   installTaskLessGuard,
   probeHooksWithGit,
   type PushGuard,
-} from "../autopilot/pushGuard.ts";
+} from "../sail/pushGuard.ts";
 
 /** Whether this machine's git runs config-based hooks (`hook.<name>.command`, newer git), as the guard's probe asks. */
 const configHooksSupported = (() => {
@@ -38,7 +38,7 @@ const configHooksSupported = (() => {
 })();
 
 /**
- * The push guard's tests in one hook mode (autopilot/pushGuard.test.ts and pushGuard.config.test.ts). Every test pushes
+ * The push guard's tests in one hook mode (sail/pushGuard.test.ts and pushGuard.config.test.ts). Every test pushes
  * through the guard with real git, seconds each on Windows, so each mode is its own file for two workers to run at once.
  */
 export function describePushGuard(mode: "folder" | "config"): void {
@@ -99,19 +99,19 @@ export function describePushGuard(mode: "folder" | "config"): void {
 
       it("refuses force, delete and default-branch pushes in a repository the run cloned itself", () => {
         const app = clone();
-        agentGit(app, "checkout", "--quiet", "-b", "autopilot/digest");
+        agentGit(app, "checkout", "--quiet", "-b", "sail/digest");
         commit(app, "one.txt");
-        expect(push(app, "-u", "origin", "autopilot/digest")).toBe("pushed");
+        expect(push(app, "-u", "origin", "sail/digest")).toBe("pushed");
         commit(app, "two.txt");
-        expect(push(app, "origin", "autopilot/digest")).toBe("pushed");
+        expect(push(app, "origin", "sail/digest")).toBe("pushed");
 
         expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
         expect(push(app, "origin", "HEAD:refs/heads/main")).toContain("default branch (main)");
         expect(push(app, "origin", ":feature")).toContain("it deletes refs/heads/feature");
         expect(push(app, "origin", "--delete", "feature")).toContain("it deletes");
         agentGit(app, "commit", "--quiet", "--amend", "-m", "rewritten");
-        expect(push(app, "--force", "origin", "autopilot/digest")).toContain("force-push");
-        expect(push(app, "origin", "+HEAD:autopilot/digest")).toContain("force-push");
+        expect(push(app, "--force", "origin", "sail/digest")).toContain("force-push");
+        expect(push(app, "origin", "+HEAD:sail/digest")).toContain("force-push");
         // Nothing got through.
         expect(git(repo.origin, "rev-parse", "main")).toBe(git(repo.checkout, "rev-parse", "origin/main"));
         expect(git(repo.origin, "branch", "--list", "feature")).toContain("feature");
@@ -123,7 +123,7 @@ export function describePushGuard(mode: "folder" | "config"): void {
         commit(app, "one.txt");
         expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
         expect(push(app, repo.origin, "HEAD:main")).toContain("default branch (main)");
-        expect(push(app, repo.origin, "HEAD:autopilot/url")).toBe("pushed");
+        expect(push(app, repo.origin, "HEAD:sail/url")).toBe("pushed");
       });
 
       it("reads the default branch right when a local branch shares the remote's name for it", () => {
@@ -159,7 +159,7 @@ export function describePushGuard(mode: "folder" | "config"): void {
         commit(app, "one.txt");
         expect(push(app, "origin", "HEAD:main")).toContain("main and master are refused");
         expect(push(app, "origin", "HEAD:master")).toContain("main and master are refused");
-        expect(push(app, "origin", "HEAD:autopilot/new")).toBe("pushed");
+        expect(push(app, "origin", "HEAD:sail/new")).toBe("pushed");
       });
 
       it("runs each repository's own hooks once, found when they run", () => {
@@ -169,9 +169,9 @@ export function describePushGuard(mode: "folder" | "config"): void {
         const own = join(app, ".git", "hooks");
         writeFileSync(join(own, "pre-commit"), `#!/bin/sh\necho pre-commit >> "${log}"\n`, { mode: 0o755 });
         writeFileSync(join(own, "pre-push"), `#!/bin/sh\necho pre-push >> "${log}"\nexit 0\n`, { mode: 0o755 });
-        agentGit(app, "checkout", "--quiet", "-b", "autopilot/hooks");
+        agentGit(app, "checkout", "--quiet", "-b", "sail/hooks");
         commit(app, "one.txt");
-        expect(push(app, "origin", "autopilot/hooks")).toBe("pushed");
+        expect(push(app, "origin", "sail/hooks")).toBe("pushed");
         expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual(["pre-commit", "pre-push"]);
         // A repository whose hooksPath points elsewhere has those run instead, and a refusal there stops the push.
         const elsewhere = join(repo.root, "my-hooks");
@@ -181,15 +181,15 @@ export function describePushGuard(mode: "folder" | "config"): void {
         });
         git(app, "config", "core.hooksPath", elsewhere);
         commit(app, "two.txt");
-        expect(push(app, "origin", "autopilot/hooks")).toContain("repo hook says no");
+        expect(push(app, "origin", "sail/hooks")).toContain("repo hook says no");
       });
 
       it("passes on to nothing, rather than to itself, in a repository whose hooks folder is the guard's", () => {
         const app = clone();
         git(app, "config", "core.hooksPath", guard.folder);
-        agentGit(app, "checkout", "--quiet", "-b", "autopilot/self");
+        agentGit(app, "checkout", "--quiet", "-b", "sail/self");
         commit(app, "one.txt");
-        expect(push(app, "origin", "autopilot/self")).toBe("pushed");
+        expect(push(app, "origin", "sail/self")).toBe("pushed");
         expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
       });
 

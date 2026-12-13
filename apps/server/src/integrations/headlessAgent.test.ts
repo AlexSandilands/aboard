@@ -49,10 +49,10 @@ describe("headless agent", () => {
       budgetUsd: 3,
       sessionId: SESSION,
       model: null,
-      name: "Autopilot · Fix PRs · PR #7",
+      name: "Sail · Fix PRs · PR #7",
       defaultBranch: null,
     });
-    expect(after(args, "--name")).toBe("Autopilot · Fix PRs · PR #7");
+    expect(after(args, "--name")).toBe("Sail · Fix PRs · PR #7");
   });
 
   it("allows an edit agent the extra tools it is given, and still denies the pushes and merges", () => {

@@ -400,7 +400,7 @@ export function createGithubHost(deps: { runGh?: RunGh; fetch?: FetchFn; log?: L
   };
 
   /**
-   * The newest submitted review the signed-in account left on the PR at this head with Autopilot's header, submitted
+   * The newest submitted review the signed-in account left on the PR at this head with Sail's header, submitted
    * since `since` (an older one at the same head isn't the post that failed), or null. It is how a post that GitHub
    * answered with an error is told apart from one that never happened.
    */

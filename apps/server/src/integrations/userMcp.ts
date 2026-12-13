@@ -4,7 +4,7 @@ import { AGENT_HARNESSES, type AgentHarness, BRAND, mcpRuleOf, namesOneTool } fr
 import { claudeOutput } from "./claudeCli.ts";
 import { codexServerTable, geminiHome, parseClaudeMcpList } from "./providers.ts";
 
-// The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/autopilot.md#your-own-mcp-servers). The
+// The user's own MCP servers, as each CLI keeps them (ADR 0022, docs/features/sail.md#your-own-mcp-servers). The
 // user sets a server up by hand in the CLI they want it in; the board only reads each CLI's own list, to say when a
 // server a ticket system or automation names isn't there, and to hand a run the servers it needs. It never writes one.
 
@@ -146,7 +146,7 @@ export async function listUserMcpServers(
 }
 
 /**
- * `codex exec` arguments for a run whose tools name the user's own MCP servers (1.2's check, autopilot.md). Each server
+ * `codex exec` arguments for a run whose tools name the user's own MCP servers (1.2's check, sail.md). Each server
  * whose rules all name one tool gets just those tools enabled (`enabled_tools`, exact names only) and approved; one
  * named whole, or by a pattern, gets all its tools approved on an edit run and none on a read-only one, where Codex
  * then calls only the tools the server marks read-only. A read-only run also switches off every other server of

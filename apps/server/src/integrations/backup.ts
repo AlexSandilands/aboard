@@ -70,7 +70,7 @@ export type RunGit = (args: string[], cwd: string) => Promise<GitResult>;
 
 // The machine's own git does the work, so pushing uses whatever credentials it already has (Git Credential
 // Manager, SSH keys) and the board never stores a token. GIT_TERMINAL_PROMPT=0 makes a missing credential fail
-// instead of waiting for input nobody will type. A parent's git config by environment (an Autopilot push guard, when
+// instead of waiting for input nobody will type. A parent's git config by environment (a Sail push guard, when
 // the board runs inside an agent's run) stays out of it, as it does for agents (childEnvironment).
 export const defaultRunGit: RunGit = (args, cwd) =>
   new Promise((resolve, reject) => {

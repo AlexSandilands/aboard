@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AUTOPILOT_REVIEW_PRS,
+  SAIL_REVIEW_PRS,
   DEFAULT_REVIEWER_SLOT,
   REVIEW_ROUNDS_USED_UP,
   configuredReviewers,
@@ -44,7 +44,7 @@ function review(slot: string, head: string, over: Partial<PrReviewRunOutput> = {
     ...over,
   };
   return {
-    automation: AUTOPILOT_REVIEW_PRS,
+    automation: SAIL_REVIEW_PRS,
     status: "succeeded" as const,
     dryRun: false,
     dedupeKey: prReviewDedupeKey(LINK, head, slot),
@@ -62,7 +62,7 @@ const fix = (n = 1) => ({
 });
 
 const failed = (slot: string, head: string) => ({
-  automation: AUTOPILOT_REVIEW_PRS,
+  automation: SAIL_REVIEW_PRS,
   status: "failed" as const,
   dryRun: false,
   dedupeKey: prReviewDedupeKey(LINK, head, slot),
@@ -297,7 +297,7 @@ describe("prReviewsAtHead", () => {
 
   it("grants a round to the reviewer whose rounds-used-up notice was retried at this head", () => {
     const notice = {
-      automation: AUTOPILOT_REVIEW_PRS,
+      automation: SAIL_REVIEW_PRS,
       status: "skipped" as const,
       dryRun: false,
       dedupeKey: `retried:run9:${prReviewDedupeKey(LINK, H2, "b")}`,
@@ -315,7 +315,7 @@ describe("reviewRunGaveUp", () => {
     expect(reviewRunGaveUp(review(DEFAULT_REVIEWER_SLOT, H1, gaveUp))).toBe(true);
     expect(reviewRunGaveUp(review("b", H1, { ...gaveUp, reviewers: 2 }))).toBe(false);
     const handoff = (handoffValue: "gave_up" | "fix") => ({
-      automation: AUTOPILOT_REVIEW_PRS,
+      automation: SAIL_REVIEW_PRS,
       status: "succeeded" as const,
       dryRun: false,
       output: { kind: "review_handoff", linkId: LINK, headOid: H1, handoff: handoffValue, reviewers: 2 },

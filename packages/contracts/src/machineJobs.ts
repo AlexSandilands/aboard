@@ -5,34 +5,34 @@ import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch.ts";
 
-// Work a board has a connected machine do for a task it holds (docs/features/remote-machines.md#work-on-the-machine):
+// Work a board has a connected machine do for a task it holds (docs/features/fleet.md#work-on-the-machine):
 // a headless run, a custom automation's command or script. The board starts a job and reads it until it ends; the
 // machine keeps it in memory, and a run's outcome also in its record of the run, so a board that restarts can read a
-// run's job again (remote-machines.md#after-a-restart).
+// run's job again (fleet.md#after-a-restart).
 
-export const MACHINE_JOBS_PATH = "/machine/jobs";
+export const FLEET_JOBS_PATH = "/fleet/jobs";
 /**
  * `GET`: a job's state. `DELETE`: the board has the outcome, so the machine may forget it; a task-less job still
  * running is cancelled, its processes killed.
  */
-export const machineJobPath = (jobId: string): string => `${MACHINE_JOBS_PATH}/${encodeURIComponent(jobId)}`;
+export const fleetJobPath = (jobId: string): string => `${FLEET_JOBS_PATH}/${encodeURIComponent(jobId)}`;
 /** `PUT`: the settings of the board the machine works by (which model reviews, how many rounds). */
-export const MACHINE_SETTINGS_PATH = "/machine/settings";
+export const FLEET_SETTINGS_PATH = "/fleet/settings";
 /** `POST`: a page of the transcript of a session that ran on the machine. */
-export const MACHINE_TRANSCRIPT_PATH = "/machine/transcript";
+export const FLEET_TRANSCRIPT_PATH = "/fleet/transcript";
 /**
- * `PUT /machine/attachments/:id`: one of a held task's pasted images, sent with the hand-over. `GET` with `?taskId=`:
+ * `PUT /fleet/attachments/:id`: one of a held task's pasted images, sent with the hand-over. `GET` with `?taskId=`:
  * an image attached on the machine to a task it holds, or held until lately, which the board copies back.
  */
-export const MACHINE_ATTACHMENTS_PATH = "/machine/attachments";
-export const machineAttachmentPath = (id: string): string => `${MACHINE_ATTACHMENTS_PATH}/${encodeURIComponent(id)}`;
+export const FLEET_ATTACHMENTS_PATH = "/fleet/attachments";
+export const fleetAttachmentPath = (id: string): string => `${FLEET_ATTACHMENTS_PATH}/${encodeURIComponent(id)}`;
 /** The header a runner names a served image's file in (encoded with `encodeURIComponent`). */
 export const MACHINE_ATTACHMENT_FILENAME_HEADER = "x-attachment-filename";
 
 export const MachineJobKind = z.enum(["run", "shell", "script"]);
 export type MachineJobKind = z.infer<typeof MachineJobKind>;
 
-/** `POST /machine/jobs`. Sending the same id again starts nothing: the answer is the job as it stands. */
+/** `POST /fleet/jobs`. Sending the same id again starts nothing: the answer is the job as it stands. */
 export const MachineJobRequest = z.object({
   /** The board's id for the job (a run's id), so a request sent twice starts one job. */
   id: z.string().min(1),
@@ -59,7 +59,7 @@ export const MACHINE_OPERATION_KIND = "operation";
 export const MAX_OPERATION_TIMEOUT_MS = 60 * 60_000;
 
 /**
- * `POST /machine/jobs` for work that belongs to no task (docs/features/remote-machines.md#jobs-without-a-task): a
+ * `POST /fleet/jobs` for work that belongs to no task (docs/features/fleet.md#jobs-without-a-task): a
  * project's clone, a prerequisite's fix, a project's checks. The board names an operation the machine has
  * registered and its arguments, never a command line; the machine checks both before anything runs. Sent only to a
  * machine with `tasklessJobs`.
@@ -81,7 +81,7 @@ export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
 /**
  * What both sides know of an operation: its id, where it may run, the arguments it takes and how long it may run.
  * The board checks the arguments before it sends them and the machine again before it runs them; the machine pairs
- * each one with what it does (`integrations/machines/operations.ts`).
+ * each one with what it does (`integrations/fleet/operations.ts`).
  */
 export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
   id: string;
@@ -123,14 +123,14 @@ export const MachineJobState = z.object({
 });
 export type MachineJobState = z.infer<typeof MachineJobState>;
 
-/** `GET /machine/jobs/:id?after=<seq>&wait=<ms>`. */
+/** `GET /fleet/jobs/:id?after=<seq>&wait=<ms>`. */
 export const MachineJobQuery = z.object({
   after: z.coerce.number().int().nonnegative().default(0),
   wait: z.coerce.number().int().min(0).max(25_000).default(0),
 });
 export type MachineJobQuery = z.infer<typeof MachineJobQuery>;
 
-/** `PUT /machine/settings`: the board's settings a machine works by, as the board has them. Unknown keys are dropped. */
+/** `PUT /fleet/settings`: the board's settings a machine works by, as the board has them. Unknown keys are dropped. */
 export const MachineSettingsInput = z.object({
   settings: z.record(z.string(), z.unknown()),
   /**
@@ -150,7 +150,7 @@ export const MachineSettingsInput = z.object({
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 
-/** `POST /machine/transcript`: a session that ran on the machine, by its id and the folder it ran in. */
+/** `POST /fleet/transcript`: a session that ran on the machine, by its id and the folder it ran in. */
 export const MachineTranscriptRequest = z.object({
   // Both become parts of a path under the harness's folder: a UUID and an absolute folder, as a session link has them.
   sessionId: AgentSessionRef.shape.sessionId,
@@ -160,11 +160,11 @@ export const MachineTranscriptRequest = z.object({
 export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
 
 /**
- * `POST /machine/t3`: the board acting in the machine's own T3 Code for a task the machine holds
- * (docs/features/remote-machines.md#t3-code-on-the-machine). The machine finds its T3 as a board finds its own, and
+ * `POST /fleet/t3`: the board acting in the machine's own T3 Code for a task the machine holds
+ * (docs/features/fleet.md#t3-code-on-the-machine). The machine finds its T3 as a board finds its own, and
  * links a thread it starts to its copy of the task, which reaches the board through the change log.
  */
-export const MACHINE_T3_PATH = "/machine/t3";
+export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
   /** The launch dialog's models, projects and branches, from the machine's T3. */
   z.object({ op: z.literal("options"), taskId: z.string().min(1), choice: ModelChoice.optional() }),
@@ -215,11 +215,11 @@ export const MachineT3Request = z.discriminatedUnion("op", [
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
 
 /**
- * `POST /machine/sessions`: the board starting a CLI session in a terminal of its own that reaches the machine over
+ * `POST /fleet/sessions`: the board starting a CLI session in a terminal of its own that reaches the machine over
  * SSH. The machine makes the session's folder (a worktree, or its checkout of the project) and links the session to
  * its copy of the task; the board then opens `ssh` and tmux there (docs/features/agent-sessions.md#on-a-machine).
  */
-export const MACHINE_SESSIONS_PATH = "/machine/sessions";
+export const FLEET_SESSIONS_PATH = "/fleet/sessions";
 export const MachineSessionRequest = z.object({
   taskId: z.string().min(1),
   harness: AgentHarness,

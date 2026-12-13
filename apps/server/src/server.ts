@@ -38,7 +38,7 @@ export interface RunningServer {
   close(): Promise<void>;
   /**
    * Registers what to do when a runner has updated itself and must be started again: the caller closes the server
-   * and exits so that its service restarts it (integrations/machines/selfUpdate.ts).
+   * and exits so that its service restarts it (integrations/fleet/selfUpdate.ts).
    */
   onRestart(restart: () => void): void;
   /** What it runs on, for a board hosting a runner in its own process (hostedRunner.ts). */
@@ -113,9 +113,9 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
 
   const address = server.address();
   runtime.port = typeof address === "object" && address ? address.port : runtime.port;
-  // Runs a previous process left going can't be finished; flag them whether or not Autopilot runs now. Those going on
-  // a machine are read again there instead (remote-machines.md#after-a-restart).
-  const recovered = ctx.services.autopilot.recover();
+  // Runs a previous process left going can't be finished; flag them whether or not Sail runs now. Those going on
+  // a machine are read again there instead (fleet.md#after-a-restart).
+  const recovered = ctx.services.sail.recover();
   // The trash keeps deleted tasks for the retention setting; past it they go for good, checked now and hourly. The
   // images' sweep goes with it: a runner that takes no uploads still drops what it kept of tasks it gave back.
   const purgeTrash = () => {
@@ -143,7 +143,7 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   if (runtime.pollers) ctx.integrations.start();
   ctx.integrations.resumeImports();
   // Not a poller: it is how a task a machine holds stays the board's, so it runs whether or not the pollers do.
-  if (runtime.role !== "runner") ctx.integrations.machineSync.start();
+  if (runtime.role !== "runner") ctx.integrations.fleetSync.start();
   void ctx.integrations.reattach(recovered.reattach);
   const url = `http://${runtime.host}:${runtime.port}`;
   writeServerFile(runtime.homeDir, url);

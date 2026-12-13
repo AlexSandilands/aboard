@@ -342,7 +342,7 @@ export function fakePr(overrides: Partial<FakePr> = {}): FakePr {
 
 /**
  * The board's git host pieces wired around one GitHub host, as integrations/index.ts wires them: the poller, the
- * merges, Autopilot's actions and the host's status, flattened into one object for tests.
+ * merges, Sail's actions and the host's status, flattened into one object for tests.
  */
 export function createGithubStack(deps: {
   services: () => PrPollerServices & { tasks: Pick<TasksService, "summary"> };

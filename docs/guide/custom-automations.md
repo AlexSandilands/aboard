@@ -1,13 +1,13 @@
 # Custom automations
 
-A custom automation is an Autopilot automation you define yourself: say what to watch for, and what to do. It
-sits in the Autopilot list next to the built-in ones, under **Yours**, with the same **Off / Preview / On** switches
+A custom automation is a Sail automation you define yourself: say what to watch for, and what to do. It
+sits in the Sail list next to the built-in ones, under **Yours**, with the same **Off / Preview / On** switches
 (and **Inherit** per project), and keeps to the same pause, caps and quiet hours. Click it in the list to see what it
 does in one sentence, switch it on or off, **Edit** it, **Export** it or **Delete** it.
 
 ## Setting one up
 
-**Settings → Autopilot → + Add automation → Start from scratch**. The same dialog has **Recipes** (small ready-made
+**Settings → Sail → + Add automation → Start from scratch**. The same dialog has **Recipes** (small ready-made
 automations that open for you to read and import, in Preview), **Import a file** and **Ask an agent**.
 
 The builder takes it in five steps: **When → Do → Details → Where → Review & try**. Each step shows only what the
@@ -36,17 +36,17 @@ says what to fix.
      `{{project.repo_url}}`, `{{automation.name}}`, your [variables](#variables) as `{{vars.name}}` and
      [inputs](#inputs-and-required-tools) as `{{inputs.name}}`; the task's title, labels, PR and description are added after it. Optionally name a
      skill the agent should use, a model (inherit, a tier, a custom model or any provider's model), and whether to work on the task's pull request branch. The runner,
-     budget and timeout are the automation's settings under **Advanced** in the Autopilot list, like any agent automation's
-     ([Autopilot](autopilot.md#runners)). On a schedule the agent has no task: it runs headless in an empty
+     budget and timeout are the automation's settings under **Advanced** in the Sail list, like any agent automation's
+     ([Sail](sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
      temporary folder, not the project's own, and is told the project's name and folder (and not to edit the folder, which is only a request: nothing stops it); it can use the board's
-     tools to find its work, with the same edit access as any Autopilot agent (it is told not to push to the default
+     tools to find its work, with the same edit access as any Sail agent (it is told not to push to the default
      branch or merge). It always runs headless, whatever the runner setting says, and can't work on a pull request's
      branch. A new run waits until the last one for the project has finished, then the latest slot runs once.
      Each scheduled run ends with a short **handover**: a note of what the next run needs to know, such as items it is
      holding or waiting on, what it triggered, and what it already triaged or skipped. The next run of the same
      automation in the same project is given it (cut off at 4,000 characters), so the agent remembers between
      runs. A run that fails leaves no handover, so the one before it is passed on. The editor's **Run history** (or **All runs** on the automation) opens a page that lists
-     each run's summary and handover ([Autopilot](autopilot.md#run-history)).
+     each run's summary and handover ([Sail](sail.md#run-history)).
 
      Under **Allowed tools** you can list tools the agent may use besides the board's own, one per line: a whole MCP
      server (`mcp__issue-tracker`) or a single tool (`mcp__issue-tracker__search_jira`). Nobody is there to approve a call
@@ -87,9 +87,9 @@ says what to fix.
    - **Try it**: **Show the prompt** shows exactly what an agent would be sent for the newest task the filters let
      through; a command shows what it would run; a script or check script has its **Test run** here.
    - **Name**, filled in from what you picked ("PR checks fail → agent"); change it if you like.
-5. **Save in Preview**, or **Save and turn on**. In [Preview](autopilot.md#trying-one-out-with-preview) it records
+5. **Save in Preview**, or **Save and turn on**. In [Preview](sail.md#trying-one-out-with-preview) it records
    what it would do, and does none of it. Once its Preview runs look right, turn it **On** on its page (**Turn on**, or
-   its Mode), in a project's Autopilot settings, or from the Autopilot pill on a lane.
+   its Mode), in a project's Sail settings, or from the Sail pill on a lane.
 
 **Edit** on an automation opens the same steps at **Review & try**, every step reachable, with **Save changes** at the
 bottom of each.
@@ -98,7 +98,7 @@ bottom of each.
 
 - It only acts on what happens **after** it is switched on: tasks already in Review when you make a "moves into
   Review" automation are left alone. Changing its trigger or filters starts it from that moment; switching it on in
-  a project, or lifting **Pause all**, starts it from that moment in those projects. A stale-task trigger is the
+  a project, or lifting **Pause Sail**, starts it from that moment in those projects. A stale-task trigger is the
   exception: a task that was already stuck counts.
 - Pull request triggers go by when the board saw the change happen: **new commits** means commits pushed after the
   PR was linked, **checks fail** fires each time they go from passing to failing (not again on every push while they
@@ -109,7 +109,7 @@ bottom of each.
 - An agent action waits out quiet hours and counts against the agent caps. A command doesn't, but at most four
   commands run at once; the rest start as those finish.
 - A command that exits non-zero, or runs past its timeout (it's stopped), fails its run and puts the task under
-  Needs attention. The run keeps the exit code and the end of its output, shown in the task panel's **Autopilot**
+  Needs attention. The run keeps the exit code and the end of its output, shown in the task panel's **Sail**
   section under **Output**.
 - In **Preview** (its own, or Preview everything), each run records what it would have run, under **What it would
   run**, and does nothing.
@@ -183,7 +183,7 @@ The script prints **one JSON object per line** on stdout, one for each thing an 
 - `key` is required: a non-empty string, at most 200 characters. Everything else is yours.
 - **One agent starts for each item**, with your prompt, filled in with the item: `{{item.title}}`, `{{item.url}}`,
   or any other field (`{{item}}` is the whole line). A field the item doesn't have is left empty. The agent is also
-  shown the whole item, marked as data. Each runs headless in its own empty folder, named after its key in the Autopilot
+  shown the whole item, marked as data. Each runs headless in its own empty folder, named after its key in the Sail
   list and the run history, and counts against the agent caps and quiet hours like any agent.
 - **Printing nothing starts nothing.** That is a quiet run: no agent, no cost, and no entry in the history. A check
   that runs every five minutes and finds nothing to do leaves no trace.
@@ -207,7 +207,7 @@ schedule has none: look at the automation's **Run history**. That run also keeps
 next slot (or until you edit the automation), so a broken script doesn't run every minute.
 
 An agent that fails leaves its key marked failed. The board doesn't start that item again by itself, since the point is
-that it never repeats work: **retry** the run (`POST /api/autopilot/runs/<id>/retry`), or change what the script puts in
+that it never repeats work: **retry** the run (`POST /api/sail/runs/<id>/retry`), or change what the script puts in
 the key. In both cases the board takes the same care as any retry: quiet hours, the caps and the switches still hold.
 
 A check starts only when an agent could: not in quiet hours, nor while the agent caps are full, and at most four
@@ -228,7 +228,7 @@ everyone who can write the text it reads is someone you trust. The editor warns,
 
 Variables are values your automations read that differ by project, so one automation works everywhere without
 branching on the project's name: a Jira key, a team, a board id. Set them for every project under **Settings →
-Autopilot → Limits & safety → Variables**, and override them for one project on the same page by picking that project
+Sail → Limits & safety → Variables**, and override them for one project on the same page by picking that project
 in the section's menu, where you also see the board's value each override replaces.
 
 | Where           | How to read `jira_key`                                                   |
@@ -292,7 +292,7 @@ check script (with its language), the tools it may use without asking and
 the skill's text. Treat it as code from a stranger, because once you turn it on it runs on
 your machine with your access. Then fill in its inputs and slots, optionally restrict it to projects, choose
 **Saves in: Preview** (the default) or **On**, and **Import**. In Preview it records what it would do (a check script
-still runs for real); turn it on in the Autopilot list when its Preview runs look right and the orange warning is gone.
+still runs for real); turn it on in the Sail list when its Preview runs look right and the orange warning is gone.
 **Edit first** opens it in the builder instead, at Details, with what you filled in; saving there makes it as you leave
 it (a skill in the file isn't saved that way: import it as it is for that). A script in it still needs the "I've read
 it" switch, on Review & try, before it saves.
@@ -306,19 +306,19 @@ it" switch, on Review & try, before it saves.
 - An automation name you already use gets a number: `Triage (2)`.
 - A file made by a newer version of the app is refused, saying so.
 - The "Improve prompts and skills" example that older versions shipped is now the built-in
-  [Improve automations](autopilot.md#improve-automations). One you imported earlier keeps working as it is.
+  [Improve automations](sail.md#improve-automations). One you imported earlier keeps working as it is.
 
 ### Reviewing pull requests
 
 An earlier version shipped an example, **Review repo PRs**, that commented on any pull request of the
 repository. It is gone: the built-in **Review PRs** now does that with its **Other people's PRs** setting, and it can
 approve (past a gate the board checks itself), ask for changes or hand a pull request to you
-([Review PRs](autopilot.md#review-prs)). An automation you imported from it keeps working until you delete it.
+([Review PRs](sail.md#review-prs)). An automation you imported from it keeps working until you delete it.
 
 If you run a custom automation that reviews pull requests (the example, or one of your own), switch it off in a
 project before you turn on **Other people's PRs** there, or both review the same pull requests. Review PRs reads
 what an earlier `Autopilot PR review` automation posted (its hidden `autopilot-review` markers), so rounds, approvals,
-hand-offs and `/autopilot stop` carry over.
+hand-offs and `/sail stop` carry over.
 
 ## Asking an agent for one
 
@@ -356,7 +356,7 @@ on each automation as **Ask an agent to change this** (it hands over the automat
 (with the error and the end of its output). There's no chat box: the agent works in your own session, and what it
 makes arrives as a draft.
 
-Drafts waiting for you are listed under **Needs you** at the top of Settings → Autopilot, with **Review** and
+Drafts waiting for you are listed under **Needs you** at the top of Settings → Sail, with **Review** and
 **Dismiss**. Importing or applying a
 draft removes it; one you leave is dropped after 14 days. Drafts aren't backed up.
 
@@ -365,7 +365,7 @@ draft removes it; one you leave is dropped after 14 days. Drafts aren't backed u
 A command or script runs as you, in sh (Windows PowerShell on Windows) or its language's interpreter, whenever its
 trigger fires in a project it's on in. The builder reminds you with a **Runs as you** pill by the Details heading:
 hover, tap or tab to it for the short version, and the Windows advice for a command. For a task a
-[connected machine](remote-machines.md) holds, the command or script runs on that machine instead, in its own clone
+[connected machine](fleet.md) holds, the command or script runs on that machine instead, in its own clone
 of the project and as the user its runner runs as; the pill names your machines, and the run says where it ran. The board's own environment variables, such as its API token, are left out of its
 environment. An agent can only draft one over MCP, which you import (see [Asking an agent for one](#asking-an-agent-for-one)),
 and the API only takes a command, a script or a check from the board's settings page (a request without the page's

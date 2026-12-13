@@ -28,7 +28,7 @@ import {
   pickDigest,
 } from "./digest.logic";
 
-/** The Autopilot digest: the newest one by default, older ones a step away. Driven by useDialogs().digestOpen. */
+/** The Sail digest: the newest one by default, older ones a step away. Driven by useDialogs().digestOpen. */
 export function DigestDialog() {
   const open = useDialogs((s) => s.digestOpen);
   const setOpen = useDialogs((s) => s.setDigestOpen);
@@ -104,7 +104,7 @@ function DigestContent({ onClose }: { onClose: () => void }) {
               <EmptyTitle>No digest yet</EmptyTitle>
               <EmptyDescription>
                 A digest lists what changed on the board since the last one. Generate one now, or switch the automation
-                on in Autopilot settings to get one on a schedule.
+                on in Sail settings to get one on a schedule.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

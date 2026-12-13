@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { agentMcpBlocker } from "./machines/runnerWork.ts";
+import { agentMcpBlocker } from "./fleet/runnerWork.ts";
 import {
   createProviders,
   codexMcpEntries,

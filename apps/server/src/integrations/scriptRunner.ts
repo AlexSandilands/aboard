@@ -7,7 +7,7 @@ import { captureProcess } from "./captureProcess.ts";
 import { childEnvironment } from "./childEnv.ts";
 import { powershellScript, SHELL_OUTPUT_TAIL } from "./shellCommand.ts";
 
-// Autopilot's script actions: a script the user wrote, run in a project's folder by its language's interpreter. As
+// Sail's script actions: a script the user wrote, run in a project's folder by its language's interpreter. As
 // with shell actions, task values reach it only as environment variables (and, here, as JSON on stdin): the body is
 // never filled in. The body is written to a file in a temp folder of its own and run from there, so nothing is
 // quoted onto a command line.

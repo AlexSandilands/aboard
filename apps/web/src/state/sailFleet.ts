@@ -1,0 +1,56 @@
+import type { SailLimits, SailMachine, CustomAutomation, UpdateSailLimitsInput } from "@repo/contracts";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toastManager } from "~/components/ui/toast";
+import { api } from "~/lib/api";
+import { queryKeys } from "./queries";
+
+/*
+ * Sail on connected machines (docs/features/fleet.md#sail-on-the-machine): each machine's limits
+ * and whether the board's latest settings and Pause Sail reached it. Under the overview's key, so every
+ * sail.changed refetches it; fleet.changed does too (useBoardEvents). The mutations publish
+ * sail.changed, so they don't touch the cache.
+ */
+
+const enc = encodeURIComponent;
+
+export const sailMachinesKey = [...queryKeys.sail, "fleet"] as const;
+
+export function useSailMachines(enabled = true) {
+  return useQuery({
+    queryKey: sailMachinesKey,
+    queryFn: ({ signal }) => api<SailMachine[]>("/api/sail/fleet", { signal }),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+const errorToast = (title: string) => (error: unknown) =>
+  toastManager.add({
+    type: "error",
+    title,
+    description: error instanceof Error ? error.message : String(error),
+  });
+
+/** Changes a machine's own limits, or with `reset` puts it back on the board's. */
+export function useUpdateMachineLimits(machineId: string) {
+  return useMutation({
+    mutationFn: (input: UpdateSailLimitsInput) =>
+      api<{ limits: SailLimits; own: boolean }>(`/api/sail/fleet/${enc(machineId)}/limits`, {
+        method: "PUT",
+        body: input,
+      }),
+    onError: errorToast("Couldn't save the machine's limits"),
+  });
+}
+
+/** Pins a scheduled custom automation to a machine (null: the board). */
+export function useSetAutomationMachine(automationId: string) {
+  return useMutation({
+    mutationFn: (machineId: string | null) =>
+      api<CustomAutomation>(`/api/sail/custom/${enc(automationId)}/machine`, {
+        method: "PUT",
+        body: { machineId },
+      }),
+    onError: errorToast("Couldn't change where it runs"),
+  });
+}

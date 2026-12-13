@@ -179,15 +179,15 @@ export function RuleEditorForm({
 
         <div className="flex items-start justify-between gap-4">
           <span className="space-y-0.5">
-            <span className="block text-sm font-medium">Flag for Autopilot</span>
+            <span className="block text-sm font-medium">Flag for Sail</span>
             <span className="block text-xs text-muted-foreground">
-              New tasks carry the Autopilot flag, so Start planned tasks may pick them up once planned.
+              New tasks carry the Sail flag, so Start planned tasks may pick them up once planned.
             </span>
           </span>
           <Switch
-            aria-label="Flag for Autopilot"
-            checked={form.flagAutopilot}
-            onCheckedChange={(checked) => patch({ flagAutopilot: checked })}
+            aria-label="Flag for Sail"
+            checked={form.flagSail}
+            onCheckedChange={(checked) => patch({ flagSail: checked })}
           />
         </div>
         <div className="flex items-start justify-between gap-4">

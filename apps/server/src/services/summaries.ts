@@ -89,7 +89,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const phasesByTask = groupBy(repos.plans.phasesFor(ids), (p) => p.taskId);
   const stepsByPhase = groupBy(repos.plans.stepsFor(ids), (s) => s.phaseId);
   const linksByTask = groupBy(repos.links.forTasks(ids).map(toLink), (l) => l.taskId);
-  const notes = new Map(repos.events.lastNotes(ids).map((e) => [e.taskId, e]));
+  const notes = new Map(repos.logbook.lastNotes(ids).map((e) => [e.taskId, e]));
   const refIds = [
     ...new Set(records.flatMap((r) => [r.resolvedByTaskId, r.parentId].filter((id): id is string => id !== null))),
   ];
@@ -125,13 +125,13 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       .filter((t): t is TaskRelation => t !== null)
       .sort(compareTaskNumbers);
   const importsByTask = repos.imports.forTasks(ids);
-  const autopilotByTask = repos.autopilotRuns.attentionFor(ids);
+  const sailByTask = repos.sailRuns.attentionFor(ids);
   const dismissalsByTask = repos.attentionDismissals.forTasks(ids);
-  const cleanPrReviewByTask = repos.autopilotRuns.cleanPrReviewTimes(ids);
+  const cleanPrReviewByTask = repos.sailRuns.cleanPrReviewTimes(ids);
   const { reviewMaxRounds } = loadSettings(repos);
   const holds = repos.holds.forTasks(ids);
   const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
-  const machines = new Map(holds.size > 0 ? repos.machines.all().map((m) => [m.id, m]) : []);
+  const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
   const waitingOn = new Map<string, WaitingOnHeld[]>();
   const onTargets = repos.holds.intentsOn(ids).filter((row) => row.taskId !== row.targetId);
@@ -144,7 +144,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       action: first.action,
       ...(first.args.projectId ? { projectId: first.args.projectId } : {}),
       tasks: repos.tasks.getMany(rows.map((r) => r.taskId)).map((t) => taskLabel(t)),
-      machines: [...new Set([...heldHere.values()].map((h) => repos.machines.get(h.machineId)?.name ?? "a machine"))],
+      machines: [...new Set([...heldHere.values()].map((h) => repos.fleet.get(h.machineId)?.name ?? "a machine"))],
     };
     waitingOn.set(first.targetId, [...(waitingOn.get(first.targetId) ?? []), entry]);
   }
@@ -194,7 +194,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       // A finished or manual task's review is history: the badge stays, the call to action doesn't.
       review: record.status === "done" || record.manual ? null : review,
       issueImport,
-      autopilot: autopilotByTask.get(record.id) ?? null,
+      sail: sailByTask.get(record.id) ?? null,
       request: record.attentionRequest,
       dismissals: dismissalsByTask.get(record.id) ?? [],
     });
@@ -240,7 +240,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       reviewModel: record.reviewModel,
       prReviewers: record.prReviewers,
       operationModels: record.operationModels,
-      autopilot: record.autopilot,
+      sail: record.sail,
       autoMerge: record.autoMerge,
       priority: record.priority,
       manual: record.manual,

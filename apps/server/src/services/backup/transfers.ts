@@ -89,7 +89,7 @@ export interface TransferService {
    * already applied: does nothing.
    */
   applyTransfer(transfer: TaskTransfer, options: { actor: string; folder?: string }): ApplyOutcome;
-  /** Tasks with an agent session or Autopilot run going, which another machine may copy but not move. */
+  /** Tasks with an agent session or Sail run going, which another machine may copy but not move. */
   busyTaskIds(): string[];
   /** Of those, the ones a machine holds, with its name: they move once taken back here. */
   heldBy(): Record<string, string>;
@@ -109,7 +109,7 @@ export function createTransferService(
     (
       db
         .prepare(
-          `SELECT task_id AS id FROM autopilot_runs WHERE task_id IS NOT NULL AND status IN ('queued', 'running')
+          `SELECT task_id AS id FROM sail_runs WHERE task_id IS NOT NULL AND status IN ('queued', 'running')
            UNION
            SELECT task_id AS id FROM task_links
              WHERE kind = 'agent_session' AND json_extract(snapshot_json, '$.status') IN ('busy', 'idle', 'running')
@@ -126,7 +126,7 @@ export function createTransferService(
       (
         db
           .prepare(
-            `SELECT h.task_id AS id, m.name AS name FROM task_holds h JOIN machines m ON m.id = h.machine_id
+            `SELECT h.task_id AS id, m.name AS name FROM task_holds h JOIN fleet m ON m.id = h.machine_id
              ORDER BY h.task_id`,
           )
           .all() as Array<{ id: string; name: string }>
@@ -242,8 +242,8 @@ export function createTransferService(
       }
       insertRows(
         db,
-        "task_events",
-        dump.task_events.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event),
+        "logbook_entries",
+        dump.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event),
       );
       const seen = new Set<string>();
       for (const r of relations) {
@@ -334,7 +334,7 @@ export function createTransferService(
         if (options.mode === "move" && busy.has(taskId)) {
           throw new AppError(
             "CONFLICT",
-            `An agent session or Autopilot run was going on it, or a machine held it, at ${machine}'s last backup; copy it, or move it once that's done`,
+            `An agent session or Sail run was going on it, or a machine held it, at ${machine}'s last backup; copy it, or move it once that's done`,
           );
         }
         const sourceProject = String(bundle.task.project_id);
@@ -459,7 +459,7 @@ export function createTransferService(
             "here. " +
             [
               changed ? "It changed here after the backup it was moved from, so those changes didn't go with it." : "",
-              busy ? "An agent session or Autopilot run was still going on it here." : "",
+              busy ? "An agent session or Sail run was still going on it here." : "",
               twice
                 ? `It had already been moved to ${task.movedTo!.machine} as #${task.movedTo!.number}, so it is open on both; archive one.`
                 : "",

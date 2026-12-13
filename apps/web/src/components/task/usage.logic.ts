@@ -137,7 +137,7 @@ const PURPOSES: Record<string, string> = {
 
 /** What runs or holds a row, for its second line: "Claude Code", "T3 Code", "Board review". */
 export function rowSource(row: TaskUsageRow): string {
-  if (row.kind === "run") return PURPOSES[row.purpose ?? ""] ?? "Autopilot run";
+  if (row.kind === "run") return PURPOSES[row.purpose ?? ""] ?? "Sail run";
   return harnessLabel(row.harness);
 }
 

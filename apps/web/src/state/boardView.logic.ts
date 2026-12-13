@@ -15,6 +15,8 @@ export interface PersistedBoardView extends CollapseState {
    * merged. A stored sort that isn't known is ignored where it is read (columnSortFor).
    */
   columnSorts?: Partial<Record<string, string>>;
+  /** Named `showAutopilotTimer` before version 3; a stored view without it gets the default (true) when merged. */
+  showSailTimer?: boolean;
 }
 
 /** How much of the viewport the pinned priority lane may take once it is stuck, in viewport heights. */
@@ -40,12 +42,16 @@ export const DEFAULT_COLLAPSE: CollapseState = { collapsedColumns: { done: true 
  * Upgrades a stored board view. Version 0 kept a per-lane `expandedDone` that has no per-column equivalent,
  * so it is dropped and collapse falls back to the defaults. Version 1 keyed the first column "idea", which is now
  * "backlog". The filters older versions stored (`attentionOnly`, `hasPrOnly`, `showArchived`, `inProgressOnly`) are
- * dropped: filters are the board's URL params now.
+ * dropped: filters are the board's URL params now. Version 2 is today's shape, but for the Sail countdown's old name
+ * (ADR 0024).
  */
 export function migrateBoardView(persisted: unknown, version: number): PersistedBoardView {
   const old = (typeof persisted === "object" && persisted !== null ? persisted : {}) as Record<string, unknown>;
   if (version < 1) return { collapsedColumns: { ...DEFAULT_COLLAPSE.collapsedColumns }, cellOverrides: {} };
-  return renameIdeaColumn(old);
+  if (version < 2) return renameIdeaColumn(old);
+  const { showAutopilotTimer, ...rest } = old;
+  const view = rest as unknown as PersistedBoardView;
+  return typeof showAutopilotTimer === "boolean" ? { ...view, showSailTimer: showAutopilotTimer } : view;
 }
 
 function renameIdeaColumn(old: Record<string, unknown>): CollapseState {

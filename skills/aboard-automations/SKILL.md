@@ -1,11 +1,11 @@
 ---
 name: aboard-automations
-description: Write a custom Autopilot automation for the user of the Aboard task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
+description: Write a custom Sail automation for the user of the Aboard task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
 ---
 
 # Writing custom automations for Aboard
 
-A custom automation is an Autopilot automation the user defines: a **trigger** (when), optional filters, and an **action**
+A custom automation is a Sail automation the user defines: a **trigger** (when), optional filters, and an **action**
 (what): an agent, a shell command or a script. You can't save or switch one on. You write it as a draft with
 `draft_automation(automation, note)`, which keeps it for 14 days and returns a link to its import page. The user reads
 it there (every script, command and prompt), confirms any script, fills in inputs and tool slots, and imports it. It
@@ -30,7 +30,7 @@ its own. Built-in automations can't be replaced; say which of their settings to 
    | ---------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
    | `script`               | The work is deterministic: call an API, parse, filter, post, clean up   | Node.js, Python, PowerShell or sh, in the project's folder      |
    | `shell`                | One short command and nothing to parse                                  | `sh`, or Windows PowerShell on Windows, in the project's folder |
-   | `agent`                | It needs judgement: triage, review, summarise, write, decide what to do | An Autopilot agent, with your prompt                            |
+   | `agent`                | It needs judgement: triage, review, summarise, write, decide what to do | A Sail agent, with your prompt                                  |
    | `agent` with a `check` | A schedule where most runs find nothing to do                           | The check script first; one agent for each item it prints       |
 
    A check script in front of a scheduled agent is almost always better than an agent that starts every slot to find
@@ -96,7 +96,7 @@ A value that doesn't exist (a schedule has no task) is empty in a prompt and the
 These keep an automation reusable, so it needn't be edited for each project or person.
 
 - **Variables** (`{{vars.jira_key}}`) are values the **user** sets per project, or for the whole board, under Settings →
-  Autopilot → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
+  Sail → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
   the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
   your `note` which variables to set; the draft's result also lists the projects that have none. Only some reads
   count as optional (so they never block a project): `.get("team", "")` in Python and a destructure with a default in
@@ -407,7 +407,7 @@ print(f'Task #{task["number"]}: ticket key found')
 }
 ```
 
-Note to the user: "Set the `jira_key` variable (Settings → Autopilot → Limits & safety → Variables, or per project);
+Note to the user: "Set the `jira_key` variable (Settings → Sail → Limits & safety → Variables, or per project);
 projects without it are skipped. Only reads the task's title; changes nothing."
 
 ### A check script that starts one agent per item

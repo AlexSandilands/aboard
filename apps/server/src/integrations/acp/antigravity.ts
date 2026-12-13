@@ -10,7 +10,7 @@ import { mcpServerKey } from "../userMcp.ts";
 import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
 // Antigravity over ACP (`agy acp`), checked on agy 1.5.21, 1.5.24 and 1.5.27
-// (docs/features/autopilot.md#headless-drivers; the recorded sessions are
+// (docs/features/sail.md#headless-drivers; the recorded sessions are
 // integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
 // read-only or no-tools run's is fresh, so none of the user's MCP servers, settings or conversations load; only their
 // login is linked in, where agy keeps it in a file rather than the system keyring (linkLogin). An edit's links the

@@ -338,10 +338,10 @@ export function createSessionUsageRepo(sql: Sql) {
       }
       return owners;
     },
-    /** The automation each Autopilot run's session belongs to, keyed by session id (lowercase), latest run first. */
+    /** The automation each Sail run's session belongs to, keyed by session id (lowercase), latest run first. */
     runAutomations(): Map<string, string> {
       const rows = sql.all<{ session_id: string; automation: string }>(
-        `SELECT lower(session_id) AS session_id, automation FROM autopilot_runs
+        `SELECT lower(session_id) AS session_id, automation FROM sail_runs
          WHERE session_id IS NOT NULL AND session_id <> '' ORDER BY created_at DESC, rowid DESC`,
       );
       const map = new Map<string, string>();

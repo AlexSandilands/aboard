@@ -9,12 +9,12 @@ import {
 } from "@repo/contracts";
 import { formatLabelFilter, parseLabelFilter } from "~/components/labels/labels.logic";
 
-/** A task's Autopilot flag as the `?autopilot=` filter names it: true is `on`, false is `off`, null is `default`. */
-export type AutopilotChoice = "on" | "off" | "default";
+/** A task's Sail flag as the `?sail=` filter names it: true is `on`, false is `off`, null is `default`. */
+export type SailChoice = "on" | "off" | "default";
 /** A task's suggested model tier, or `none` for a task with no tier. */
 export type TierChoice = ModelTier | "none";
 
-export const AUTOPILOT_CHOICES: ReadonlyArray<{ value: AutopilotChoice; label: string }> = [
+export const SAIL_CHOICES: ReadonlyArray<{ value: SailChoice; label: string }> = [
   { value: "on", label: "On" },
   { value: "off", label: "Off" },
   { value: "default", label: "Default" },
@@ -32,7 +32,7 @@ export const TIER_CHOICES: ReadonlyArray<{ value: TierChoice; label: string }> =
 export interface FilterState {
   statuses: ReadonlyArray<TaskStatus>;
   tiers: ReadonlyArray<TierChoice>;
-  autopilot: ReadonlyArray<AutopilotChoice>;
+  sail: ReadonlyArray<SailChoice>;
   labels: ReadonlyArray<string>;
   epicId: string | null;
   /** Free text: title, `#number`, ticket key or label. */
@@ -49,7 +49,7 @@ export interface FilterState {
 export const EMPTY_FILTERS: FilterState = {
   statuses: [],
   tiers: [],
-  autopilot: [],
+  sail: [],
   labels: [],
   epicId: null,
   text: "",
@@ -68,7 +68,7 @@ export const FILTER_PARAM_KEYS = [
   "labels",
   "status",
   "tier",
-  "autopilot",
+  "sail",
   "q",
   "attention",
   "pr",
@@ -80,7 +80,7 @@ export const FILTER_PARAM_KEYS = [
 
 const STATUS_VALUES = TASK_STATUSES.map((s) => s.value);
 const TIER_VALUES = TIER_CHOICES.map((c) => c.value);
-const AUTOPILOT_VALUES = AUTOPILOT_CHOICES.map((c) => c.value);
+const SAIL_VALUES = SAIL_CHOICES.map((c) => c.value);
 
 /** The listed choices that `value` names, in the list's order. Unknown and repeated names are dropped. */
 function parseChoices<T extends string>(value: string | undefined, choices: ReadonlyArray<T>): T[] {
@@ -97,7 +97,7 @@ export function readFilters(params: BoardFilterParams): FilterState {
   return {
     statuses: parseChoices(params.status, STATUS_VALUES),
     tiers: parseChoices(params.tier, TIER_VALUES),
-    autopilot: parseChoices(params.autopilot, AUTOPILOT_VALUES),
+    sail: parseChoices(params.sail, SAIL_VALUES),
     labels: parseLabelFilter(params.labels),
     epicId: params.epic || null,
     text: params.q?.trim() ?? "",
@@ -121,7 +121,7 @@ export function filterParams(filters: FilterState, project?: string | null): Boa
     labels: formatLabelFilter(filters.labels),
     status: formatChoices(filters.statuses),
     tier: formatChoices(filters.tiers),
-    autopilot: formatChoices(filters.autopilot),
+    sail: formatChoices(filters.sail),
     q: filters.text || undefined,
     attention: filters.attention || undefined,
     pr: filters.hasPr || undefined,
@@ -157,7 +157,7 @@ export function activeFilterCount(filters: FilterState): number {
   return [
     filters.statuses.length > 0,
     filters.tiers.length > 0,
-    filters.autopilot.length > 0,
+    filters.sail.length > 0,
     filters.labels.length > 0,
     filters.epicId !== null,
     filters.text !== "",
@@ -186,22 +186,22 @@ export function toggleChoice<T extends string>(chosen: ReadonlyArray<T>, choice:
   return choices.filter((c) => next.includes(c));
 }
 
-/** The choice a task's Autopilot flag stands for. */
-export function autopilotChoice(task: Pick<TaskSummary, "autopilot">): AutopilotChoice {
-  return task.autopilot === true ? "on" : task.autopilot === false ? "off" : "default";
+/** The choice a task's Sail flag stands for. */
+export function sailChoice(task: Pick<TaskSummary, "sail">): SailChoice {
+  return task.sail === true ? "on" : task.sail === false ? "off" : "default";
 }
 
 /**
- * The filters that look at a task itself, never at its epic: its status, tier, Autopilot flag, blocked and priority.
+ * The filters that look at a task itself, never at its epic: its status, tier, Sail flag, blocked and priority.
  * (The text, attention, PR and label filters also match a task through its epic.)
  */
-export type TaskOwnFilters = Pick<FilterState, "statuses" | "tiers" | "autopilot" | "blocked" | "priority">;
+export type TaskOwnFilters = Pick<FilterState, "statuses" | "tiers" | "sail" | "blocked" | "priority">;
 
 export function hasTaskOwnFilters(filters: TaskOwnFilters): boolean {
   return (
     filters.statuses.length > 0 ||
     filters.tiers.length > 0 ||
-    filters.autopilot.length > 0 ||
+    filters.sail.length > 0 ||
     filters.blocked ||
     filters.priority
   );
@@ -215,7 +215,7 @@ export function hasNonStatusTaskFilters(filters: TaskOwnFilters): boolean {
 export function matchesTaskOwnFilters(task: TaskSummary, filters: TaskOwnFilters): boolean {
   if (filters.statuses.length > 0 && !filters.statuses.includes(task.status)) return false;
   if (filters.tiers.length > 0 && !filters.tiers.includes(task.suggestedModel?.tier ?? "none")) return false;
-  if (filters.autopilot.length > 0 && !filters.autopilot.includes(autopilotChoice(task))) return false;
+  if (filters.sail.length > 0 && !filters.sail.includes(sailChoice(task))) return false;
   if (filters.blocked && !task.blocked) return false;
   if (filters.priority && !task.priority) return false;
   return true;

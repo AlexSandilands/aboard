@@ -11,7 +11,7 @@ import type { EventBus } from "../bus.ts";
 import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
-import { loadAutopilotStatus } from "./autopilot.ts";
+import { loadSailStatus } from "./sail.ts";
 import { endQuietNotice, unreadNotifications } from "./notifications.ts";
 import { storedProviderList } from "./settings.ts";
 import { assembleSummaries } from "./summaries.ts";
@@ -27,8 +27,8 @@ export interface Effects {
   taskDeleted(id: string): void;
   /** Label colour overrides changed (publishes labels.colors_changed). */
   labelColors(): void;
-  /** Autopilot runs, settings or pause changed (publishes autopilot.changed). */
-  autopilot(): void;
+  /** Sail runs, settings or pause changed (publishes sail.changed). */
+  sail(): void;
   /** A notification was recorded; `popup` is false when quiet hours keep it to the inbox (publishes notification.created). */
   notified(notification: InboxNotification, popup: boolean): void;
   /** Notifications were read (publishes notifications.changed). */
@@ -37,11 +37,11 @@ export interface Effects {
   suggestions(): void;
   /** The added providers changed (publishes providers.changed). */
   providers(): void;
-  /** Appends a task_events row and marks the task's card changed. */
+  /** Appends a logbook_entries row and marks the task's card changed. */
   log(taskId: string, actor: string, type: string, payload?: Record<string, unknown>): void;
   /**
-   * Appends an activity entry that happened elsewhere, at its own time: what a machine holding the task logged
-   * (remote-machines.md#held-tasks). Otherwise as `log`.
+   * Appends a Logbook entry that happened elsewhere, at its own time: what a machine holding the task logged
+   * (fleet.md#held-tasks). Otherwise as `log`.
    */
   replay(taskId: string, event: { at: string; actor: string; type: string; payload: Record<string, unknown> }): void;
 }
@@ -62,7 +62,7 @@ interface Pending {
   deletedProjects: Set<string>;
   deletedTasks: Set<string>;
   labelColors: boolean;
-  autopilot: boolean;
+  sail: boolean;
   /** Tasks logged as moved, closed or archived in this write: the ones that may have just finished. */
   finishing: Set<string>;
   notified: Array<{ notification: InboxNotification; popup: boolean }>;
@@ -125,8 +125,8 @@ export function createCore(deps: {
     labelColors: () => {
       p.labelColors = true;
     },
-    autopilot: () => {
-      p.autopilot = true;
+    sail: () => {
+      p.sail = true;
     },
     notified: (notification, popup) => {
       p.notified.push({ notification, popup });
@@ -141,13 +141,13 @@ export function createCore(deps: {
       p.providers = true;
     },
     log: (taskId, actor, type, payload) => {
-      repos.events.append(taskId, nowIso(), actor, type, payload);
+      repos.logbook.append(taskId, nowIso(), actor, type, payload);
       if (FINISHING_EVENTS.has(type)) p.finishing.add(taskId);
       if (endQuietNotice(repos, taskId, actor, nowIso())) p.notificationsChanged = true;
       p.tasks.add(taskId);
     },
     replay: (taskId, event) => {
-      repos.events.append(taskId, event.at, event.actor, event.type, event.payload);
+      repos.logbook.append(taskId, event.at, event.actor, event.type, event.payload);
       if (FINISHING_EVENTS.has(event.type)) p.finishing.add(taskId);
       if (endQuietNotice(repos, taskId, event.actor, event.at)) p.notificationsChanged = true;
       p.tasks.add(taskId);
@@ -242,7 +242,7 @@ export function createCore(deps: {
       if (!p.tasks.has(taskId) && !p.deletedTasks.has(taskId)) events.push({ type: "task.detail_changed", taskId });
     }
     if (p.labelColors) events.push({ type: "labels.colors_changed", labelColors: repos.labels.colors() });
-    if (p.autopilot) events.push({ type: "autopilot.changed", autopilot: loadAutopilotStatus(repos) });
+    if (p.sail) events.push({ type: "sail.changed", sail: loadSailStatus(repos) });
     if (p.suggestions) events.push({ type: "suggestions.changed", open: repos.suggestions.openCount() });
     if (p.providers) {
       events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.all().get("providers")) });
@@ -276,7 +276,7 @@ export function createCore(deps: {
         deletedProjects: new Set(),
         deletedTasks: new Set(),
         labelColors: false,
-        autopilot: false,
+        sail: false,
         finishing: new Set(),
         notified: [],
         notificationsChanged: false,

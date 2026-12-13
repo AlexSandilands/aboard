@@ -14,16 +14,16 @@ On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes
 | Answer                              | Shell does                                                        |
 | ----------------------------------- | ----------------------------------------------------------------- |
 | Our board's health (`id` matches `BRAND.id`, `role` is `board` or missing) | Attaches. It never stops a server it didn't start |
-| Our runner's health (`role` is `runner`, [remote machines](remote-machines.md)) | Fails like something else: a runner has no board to show |
+| Our runner's health (`role` is `runner`, [Fleet](fleet.md)) | Fails like something else: a runner has no board to show |
 | Something else                      | Fails: the port is used by another app                            |
 | Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: start the app with `pnpm desktop`                  |
 | Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
 in an Electron `utilityProcess`, with no arguments, so in the board role. The same bundle, on a Node of its own,
-is the headless server for remote machines ([remote machines](remote-machines.md)). It gets the port through env vars (and, when packaged, the
+is the headless server for remote machines ([Fleet](fleet.md)). It gets the port through env vars (and, when packaged, the
 bundled web dist), plus `NODE_NO_WARNINGS`. Its output goes to `server.log` in the app's logs folder, each line stamped with the time in ISO UTC by the server
-(a runner it hosts marks its lines `[runner]`; [logs](remote-machines.md#logs)); startup failures show the
+(a runner it hosts marks its lines `[runner]`; [logs](fleet.md#logs)); startup failures show the
 last 40 lines in a dialog.
 
 ### The server's side
@@ -38,7 +38,7 @@ last 40 lines in a dialog.
 An unexpected exit after startup shows an error and quits the app.
 
 The same process runs the runner that lets another board run tasks on this machine, when Settings turns it on
-([remote machines](remote-machines.md#a-board-that-is-also-a-runner)): it is part of the app, starts and stops with
+([Fleet](fleet.md#a-board-that-is-also-a-runner)): it is part of the app, starts and stops with
 its server (Restart server restarts both), and updates when the app does. A board elsewhere never updates it.
 
 ### Window and tray

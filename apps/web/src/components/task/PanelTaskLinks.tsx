@@ -5,7 +5,7 @@ import { useTaskLinks } from "~/components/markdown/useTaskLinks";
 const PanelTaskLinksContext = createContext<TaskLinks | undefined>(undefined);
 
 /**
- * Builds the "#N" links once for the whole task panel. The rows inside it (every plan step, every activity entry) read
+ * Builds the "#N" links once for the whole task panel. The rows inside it (every plan step, every Logbook entry) read
  * them with `usePanelTaskLinks` instead of each subscribing to the board and mapping its tasks.
  */
 export function PanelTaskLinksProvider({ children }: { children: ReactNode }) {

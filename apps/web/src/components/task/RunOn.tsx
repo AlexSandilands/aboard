@@ -21,7 +21,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachineProjects, useMachines, useProjectCheckouts } from "~/state/machines";
+import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations";
 import { useBoard, useTaskActiveRun } from "~/state/queries";
 import {
@@ -50,7 +50,7 @@ import {
 } from "./runOn.logic";
 import { useRunOnSetUp } from "./RunOnSetUp";
 
-// Where a task runs (docs/features/remote-machines.md#choosing-the-machine): the chip in the task panel's header,
+// Where a task runs (docs/features/fleet.md#choosing-the-machine): the chip in the task panel's header,
 // the control in the hand-off window, the card's number and the callout for a machine that can't be reached.
 
 type RunOnTask = Pick<
@@ -80,7 +80,7 @@ function useRunFolder(
 
 /** The machines, the task's project and where the task is, read from the live queries. */
 export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn">) {
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const boardProject = useBoard().data?.projects.find((p) => p.id === task.projectId);
   const project = projectOverride ?? boardProject;
   return {
@@ -176,7 +176,7 @@ function useTaskRunOnMenu(
     ...(handOver ? { errorTitle: `${label} wasn't handed over` } : {}),
   });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
-  // refetches on each machines.changed, and the server reads every project's remote for it.
+  // refetches on each fleet.changed, and the server reads every project's remote for it.
   const [warm, setWarm] = useState(false);
   const { checkoutOf, loading } = useProjectCheckouts(
     task.projectId,
@@ -408,8 +408,8 @@ function HeldChip({
               disabledReason={
                 run
                   ? run.status === "queued"
-                    ? "Autopilot has a run queued for this task. Pull it back once that finishes."
-                    : `Autopilot is running on ${placement.machineName} for this task. Pull it back once that finishes.`
+                    ? "Sail has a run queued for this task. Pull it back once that finishes."
+                    : `Sail is running on ${placement.machineName} for this task. Pull it back once that finishes.`
                   : placement.offline
                     ? `${placement.machineName} has to be reached to give the task back with its last changes.`
                     : null
@@ -477,7 +477,7 @@ function PullBackAction({
 
 /** Whether RunOnStripControl shows anything for this task, so the strip knows to put a separator after it. */
 export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
   if (!task) return false;
   return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines));
@@ -634,7 +634,7 @@ export function StepWaitingMark({ stepId }: { stepId: string }) {
   );
 }
 
-/** In place of an activity entry's age while the edit that wrote it waits for the machine. */
+/** In place of a Logbook entry's age while the edit that wrote it waits for the machine. */
 export function EventWaitingMark({ machineName }: { machineName: string }) {
   return (
     <span
@@ -653,7 +653,7 @@ export function EventWaitingMark({ machineName }: { machineName: string }) {
  * the pick is where the code already is, or when the window doesn't offer a move (a session that doesn't write code).
  */
 export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
   const [picked, setPicked] = useState<string | null>(null);
   const offered = !!task && canMoveForSession(task, project, machines, writesCode);

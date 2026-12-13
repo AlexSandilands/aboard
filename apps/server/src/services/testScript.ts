@@ -24,7 +24,7 @@ import { InterpreterMissingError, type RunScript } from "../integrations/scriptR
 type Draft = z.output<typeof TestScriptInput>;
 
 /**
- * Runs a draft script once from the settings editor (docs/features/autopilot.md#test-runs). It really executes, in the
+ * Runs a draft script once from the settings editor (docs/features/sail.md#test-runs). It really executes, in the
  * project's folder with the values and stdin a scheduled or task-triggered run would give it, so it can act: nothing
  * about it is a dry run. Nothing is recorded, and one test runs at a time, so a double click can't act twice.
  */

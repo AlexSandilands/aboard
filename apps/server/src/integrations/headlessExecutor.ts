@@ -20,8 +20,8 @@ import {
 import { headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
 import { messageOf, type Logger } from "./util.ts";
 
-// The single seam every headless agent call runs through (docs/features/autopilot.md#headless-drivers). Built once
-// in integrations/index.ts with the process runner and run-tool minting, and handed to the Autopilot runner, the
+// The single seam every headless agent call runs through (docs/features/sail.md#headless-drivers). Built once
+// in integrations/index.ts with the process runner and run-tool minting, and handed to the Sail runner, the
 // board reviewer, issue import, Ask and project checklists. Argv drivers keep their `args` and `parse`; a driver
 // that holds a conversation (ACP, or a test double) implements `run(job)` itself.
 

@@ -56,7 +56,7 @@ const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
   keybindings: KeyboardIcon,
   tasks: ListTodoIcon,
   agents: BotIcon,
-  autopilot: ZapIcon,
+  sail: ZapIcon,
   integrations: BlocksIcon,
   project: FolderIcon,
 };
@@ -106,8 +106,8 @@ const selectProviders = (settings: AppSettings) => settings.providers;
  */
 function SettingsRail() {
   const { group: path, inEditor } = useSettingsLocation();
-  // The rule editor keeps its old path under project/, but recurring rules belong to Autopilot now.
-  const current = path === "project" && inEditor ? "autopilot" : path;
+  // The rule editor keeps its old path under project/, but recurring rules belong to Sail now.
+  const current = path === "project" && inEditor ? "sail" : path;
   const active = useSettingsNav((s) => s.activeSection);
   const openSettings = useOpenSettings();
   const [expanded, setExpanded] = useState(false);

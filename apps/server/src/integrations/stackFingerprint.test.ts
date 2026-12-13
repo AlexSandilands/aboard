@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { stackFingerprint } from "./stackFingerprint.ts";
 
-// What a checklist was made from (docs/features/remote-machines.md#a-projects-checklist): what changes the tools a
+// What a checklist was made from (docs/features/fleet.md#a-projects-checklist): what changes the tools a
 // project needs changes it; a dependency bump doesn't.
 
 const dirs: string[] = [];

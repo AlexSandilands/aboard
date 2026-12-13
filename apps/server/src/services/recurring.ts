@@ -20,7 +20,7 @@ export interface RecurringHandled {
   taskId?: string;
 }
 
-/** The rules of the Recurring tasks automation, per project (docs/features/autopilot.md). Edited by the user only. */
+/** The rules of the Recurring tasks automation, per project (docs/features/sail.md). Edited by the user only. */
 export interface RecurringService {
   /** A project's rules, oldest first, with when each is next due. */
   list(projectId: string): RecurringRuleView[];
@@ -34,7 +34,7 @@ export interface RecurringService {
   delete(id: string): void;
   /**
    * Starts the enabled rules of these projects from now, so slots that passed while the automation was off or
-   * Autopilot paused aren't caught up. Only downtime of the board itself gets a catch-up.
+   * Sail paused aren't caught up. Only downtime of the board itself gets a catch-up.
    */
   restart(projectIds: readonly string[]): void;
   /** Records that the automation dealt with a slot (created a task, skipped it or failed), so the next one is after it. */
@@ -67,7 +67,7 @@ export function createRecurringService(
   };
 
   const get = (id: string): RecurringRule => {
-    const rule = repos.autopilotRecurring.get(id);
+    const rule = repos.sailRecurring.get(id);
     if (!rule) throw notFound("Recurring rule", id);
     return rule;
   };
@@ -87,14 +87,14 @@ export function createRecurringService(
   };
 
   const assertNameFree = (projectId: string, name: string, selfId?: string) => {
-    const taken = repos.autopilotRecurring.byName(projectId, name);
+    const taken = repos.sailRecurring.byName(projectId, name);
     if (taken && taken.id !== selfId) {
       throw new AppError("CONFLICT", `This project already has a recurring rule called "${taken.name}"`);
     }
   };
 
   return {
-    list: (projectId) => repos.autopilotRecurring.forProject(deps.projects.get(projectId).id).map(viewOf),
+    list: (projectId) => repos.sailRecurring.forProject(deps.projects.get(projectId).id).map(viewOf),
 
     get,
 
@@ -110,15 +110,15 @@ export function createRecurringService(
           name: input.name,
           templateId: input.templateId,
           schedule: input.schedule,
-          flagAutopilot: input.flagAutopilot ?? false,
+          flagSail: input.flagSail ?? false,
           enabled: input.enabled ?? true,
           lastDueAt: localStamp(new Date()),
           lastTaskId: null,
           createdAt: now,
           updatedAt: now,
         };
-        repos.autopilotRecurring.insert(rule);
-        fx.autopilot();
+        repos.sailRecurring.insert(rule);
+        fx.sail();
         return viewOf(rule);
       });
     },
@@ -138,7 +138,7 @@ export function createRecurringService(
           name,
           templateId,
           schedule,
-          flagAutopilot: input.flagAutopilot ?? current.flagAutopilot,
+          flagSail: input.flagSail ?? current.flagSail,
           enabled,
           // Slots that passed while the rule was off, or under another schedule, aren't owed.
           lastDueAt:
@@ -147,8 +147,8 @@ export function createRecurringService(
               : current.lastDueAt,
           updatedAt: now,
         };
-        repos.autopilotRecurring.update(next);
-        fx.autopilot();
+        repos.sailRecurring.update(next);
+        fx.sail();
         return viewOf(next);
       });
     },
@@ -156,8 +156,8 @@ export function createRecurringService(
     delete(id) {
       core.write((fx) => {
         get(id);
-        repos.autopilotRecurring.delete(id);
-        fx.autopilot();
+        repos.sailRecurring.delete(id);
+        fx.sail();
       });
     },
 
@@ -165,28 +165,28 @@ export function createRecurringService(
       core.write((fx) => {
         const stamp = localStamp(new Date());
         for (const projectId of projectIds) {
-          for (const rule of repos.autopilotRecurring.forProject(projectId)) {
+          for (const rule of repos.sailRecurring.forProject(projectId)) {
             if (!rule.enabled || rule.lastDueAt >= stamp) continue;
-            repos.autopilotRecurring.update({ ...rule, lastDueAt: stamp, updatedAt: nowIso() });
+            repos.sailRecurring.update({ ...rule, lastDueAt: stamp, updatedAt: nowIso() });
           }
         }
-        fx.autopilot();
+        fx.sail();
       });
     },
 
     handled(id, done) {
       core.write((fx) => {
-        const current = repos.autopilotRecurring.get(id);
+        const current = repos.sailRecurring.get(id);
         if (!current) return;
         // Never backwards: a slot handled late must not reopen the ones after it.
         const lastDueAt = done.dueAt > current.lastDueAt ? done.dueAt : current.lastDueAt;
-        repos.autopilotRecurring.update({
+        repos.sailRecurring.update({
           ...current,
           lastDueAt,
           lastTaskId: done.taskId ?? current.lastTaskId,
           updatedAt: nowIso(),
         });
-        fx.autopilot();
+        fx.sail();
       });
     },
   };

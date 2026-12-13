@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Only GitHub's own modules touch GitHub (docs/decisions/0014-git-hosts.md): everything else reaches it through a
-// GitHost from the GitHosts registry, so another host can plug in without touching the poller, merges or Autopilot.
+// GitHost from the GitHosts registry, so another host can plug in without touching the poller, merges or Sail.
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 

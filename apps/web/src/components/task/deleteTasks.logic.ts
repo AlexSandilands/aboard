@@ -13,7 +13,7 @@ export function deleteConfirmText(
   const one = tasks.length === 1 ? tasks[0]! : null;
   const days = `${retentionDays} day${retentionDays === 1 ? "" : "s"}`;
   const restore = `You can restore ${one ? "it" : "them"} from Settings → Recently deleted for ${days}.`;
-  // A task a machine holds goes once the machine gives it back (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+  // A task a machine holds goes once the machine gives it back (fleet.md#archiving-deleting-and-moving-a-held-task).
   const holder = one?.hold?.machineName;
   const heldCount = tasks.filter((t) => t.hold).length;
   return {
@@ -21,14 +21,14 @@ export function deleteConfirmText(
     description: one
       ? holder
         ? holderOffline && force
-          ? `${holder} holds "${one.title}" and can't be reached now. It's taken back as this board last saw it, then goes to the trash with its plan, links and activity. ${restore}`
+          ? `${holder} holds "${one.title}" and can't be reached now. It's taken back as this board last saw it, then goes to the trash with its plan, links and Logbook. ${restore}`
           : holderOffline
             ? `${holder} holds "${one.title}" and can't be reached now. It's deleted once ${holder} gives it back, with everything it did. ${restore}`
-            : `${holder} gives "${one.title}" back first, with everything it did. Then it goes to the trash with its plan, links and activity. ${restore}`
+            : `${holder} gives "${one.title}" back first, with everything it did. Then it goes to the trash with its plan, links and Logbook. ${restore}`
         : one.kind === "epic"
-          ? `"${one.title}" goes to the trash with its links and activity; its tasks stay on the board unless they go with it. ${restore}`
-          : `"${one.title}" goes to the trash with its plan, links and activity. ${restore}`
-      : `They go to the trash with their plans, links and activity.${
+          ? `"${one.title}" goes to the trash with its links and Logbook; its tasks stay on the board unless they go with it. ${restore}`
+          : `"${one.title}" goes to the trash with its plan, links and Logbook. ${restore}`
+      : `They go to the trash with their plans, links and Logbook.${
           heldCount === 0
             ? ""
             : heldCount === 1

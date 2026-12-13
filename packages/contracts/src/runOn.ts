@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Where a task runs (docs/features/remote-machines.md#choosing-the-machine): this machine, or a connected machine
+// Where a task runs (docs/features/fleet.md#choosing-the-machine): this machine, or a connected machine
 // that the task is handed to when it starts. The task's own choice wins, then its project's default, then this machine.
 
 /** `runOn` for this machine, said outright: a task set to it doesn't follow its project's default. */
@@ -52,7 +52,7 @@ export function runOnLocked(task: { status: string; hold?: unknown }): boolean {
 
 /**
  * Whether a session started on the task hands it to the machine it is set to run on first (ADR 0020): a code task in
- * Backlog that no machine holds. A Planned task starts the normal way (Autopilot's Start planned), and a started one
+ * Backlog that no machine holds. A Planned task starts the normal way (Sail's Start planned), and a started one
  * stays where it started.
  */
 export function handsOverAtLaunch(task: {
@@ -109,7 +109,7 @@ export const MoveCheck = z.object({
 export type MoveCheck = z.infer<typeof MoveCheck>;
 
 /**
- * `GET /machine/tasks/:id/code` (a runner, for a task it holds), and the board's own look when the code is here: what
+ * `GET /fleet/tasks/:id/code` (a runner, for a task it holds), and the board's own look when the code is here: what
  * the machine with the task's code has that origin doesn't. A move waits until both lists are empty.
  */
 export const TaskCodeState = z.object({

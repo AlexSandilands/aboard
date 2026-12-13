@@ -113,11 +113,11 @@ describe("scrubbing", () => {
     const { lines, target } = fakeConsole();
     undo = installLogStamp(target, () => NOW);
     const leaky = `https://u:${SECRETS[1]}@host Bearer ${SECRETS[3]} t3code://app/pair#token=${SECRETS[2]} ${SECRETS[0]} ${SECRETS[4]} ${SECRETS[5]}`;
-    logInfo(target, "machines", leaky);
+    logInfo(target, "fleet", leaky);
     target.warn(leaky);
     target.error("[api] unhandled error", new Error(`git clone failed: ${leaky}`));
     const out = lines.flat().map(String).join("\n");
-    expect(out).toContain("[machines]");
+    expect(out).toContain("[fleet]");
     for (const secret of SECRETS) expect(out).not.toContain(secret);
   });
 });

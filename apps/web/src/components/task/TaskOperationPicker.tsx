@@ -1,6 +1,6 @@
 import {
-  AUTOPILOT_FIX_PRS,
-  AUTOPILOT_START_PLANNED,
+  SAIL_FIX_PRS,
+  SAIL_START_PLANNED,
   ModelChoice as ModelChoiceSchema,
   RunnerChoice,
   sameTaskOperationChoice,
@@ -9,16 +9,16 @@ import {
   type TaskOperationId,
 } from "@repo/contracts";
 import { useState } from "react";
-import { entryFor } from "~/components/autopilot/autopilot.logic";
+import { entryFor } from "~/components/sail/sail.logic";
 import { setOption } from "~/components/handoff/handoff.logic";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { EffortColumn } from "~/components/models/EffortColumn";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { t3EffortColumn, t3PickerModel, t3SelectionForKey } from "~/components/models/t3Picker.logic";
 import {
-  useAutopilotEpicScope,
-  useAutopilotOverview,
-  useAutopilotScope,
+  useSailEpicScope,
+  useSailOverview,
+  useSailScope,
   useIntegrationsStatus,
   useOperationSettings,
   useSettingsSelect,
@@ -36,17 +36,17 @@ import {
 
 /** The automation whose runs an operation is, when one is: custom automations each have their own. */
 const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
-  taskRun: AUTOPILOT_START_PLANNED,
-  prFix: AUTOPILOT_FIX_PRS,
+  taskRun: SAIL_START_PLANNED,
+  prFix: SAIL_FIX_PRS,
   customTask: null,
 };
 
 /** The automation's config where the server reads it for the task: its epic's scope, else its project's. */
 function useAutomationConfig(task: TaskDetail, key: string | null): Record<string, unknown> | null {
-  const automation = useAutopilotOverview().data?.automations.find((a) => a.key === key);
+  const automation = useSailOverview().data?.automations.find((a) => a.key === key);
   const epicId = task.parent?.id ?? null;
-  const projectScope = useAutopilotScope(task.projectId, key !== null && epicId === null).data;
-  const epicScope = useAutopilotEpicScope(task.projectId, epicId ?? "", key !== null && epicId !== null).data;
+  const projectScope = useSailScope(task.projectId, key !== null && epicId === null).data;
+  const epicScope = useSailEpicScope(task.projectId, epicId ?? "", key !== null && epicId !== null).data;
   if (!automation) return null;
   return {
     ...automation.defaults,
@@ -55,7 +55,7 @@ function useAutomationConfig(task: TaskDetail, key: string | null): Record<strin
 }
 
 /**
- * The task's own pick for one of Autopilot's operations on it: the board's model picker, whose CLI models add where they
+ * The task's own pick for one of Sail's operations on it: the board's model picker, whose CLI models add where they
  * run (headless or in a terminal), and a T3 Code tab that opens T3's own picker in the popup's place. Inherit takes the
  * automation's model and runner at the task's scope.
  */

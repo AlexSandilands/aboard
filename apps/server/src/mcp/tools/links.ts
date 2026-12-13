@@ -37,7 +37,7 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         "for, a t3code:// thread link, a T3 thread ID, or any URL. " +
         "Link the task's ticket when the task is created or picked up, and the PR once you have opened it: with " +
         "auto-review on that is after the local review loop ends (move_task to review and finish the loop first; " +
-        "Autopilot's PR review waits for it, and a PR opened earlier is reviewed on GitHub too), otherwise before " +
+        "Sail's PR review waits for it, and a PR opened earlier is reviewed on GitHub too), otherwise before " +
         `move_task to review. ${SELF_LINK_WHEN} ${selfLinkHostLine("t3-code", null, "")} It lets the user jump back to ` +
         `your thread. In ${HARNESS_NAMES} ` +
         "(inside T3 Code too, except Antigravity, which links only its T3 thread there), also pass `agentSession` with your own session: the board can reopen it in a terminal and " +
@@ -139,11 +139,11 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         if (link.kind === "agent_session") void ctx.integrations.refreshLink(link.id).catch(() => {});
         if (link.kind === "pr") ctx.integrations.prLinked(link.id);
         const summary = services.tasks.summary(id);
-        // Autopilot leaves a PR alone until its task starts; say so, since the agent may expect it to be fixed.
+        // Sail leaves a PR alone until its task starts; say so, since the agent may expect it to be fixed.
         const waiting = link.kind === "pr" && summary.kind !== "epic" && !prAutomationsApply(summary.status);
         const notStarted =
           waiting && summary.status !== "done"
-            ? `\nNote: ${taskLabel(summary)} is in ${STATUS_LABELS[summary.status]}, so Autopilot won't review or fix this PR until the task starts (In Progress).`
+            ? `\nNote: ${taskLabel(summary)} is in ${STATUS_LABELS[summary.status]}, so Sail won't review or fix this PR until the task starts (In Progress).`
             : "";
         // A PR linked before the loop ended is reviewed on GitHub too once the task reaches Review; say so, but link anyway.
         const early =

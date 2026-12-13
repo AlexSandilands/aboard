@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { errorResult, textResult } from "./shared.ts";
 import type { ResultSlice } from "./runTokens.ts";
 
-// The result slice (docs/features/autopilot.md#the-result-tool): a run's answer handed in as a tool call, for a
+// The result slice (docs/features/sail.md#the-result-tool): a run's answer handed in as a tool call, for a
 // driver whose CLI takes no output schema of its own (Antigravity over ACP). The tool's input schema is the run's
 // output schema, so the agent's own CLI checks a call before it is made, and the board checks it again here.
 

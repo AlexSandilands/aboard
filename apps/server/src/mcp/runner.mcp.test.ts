@@ -41,7 +41,7 @@ async function setup() {
   const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
   const held = board.services.tasks.create({ projectId: project.id, title: "Held here", plan });
   const other = board.services.tasks.create({ projectId: project.id, title: "Stays on the board", plan });
-  await board.integrations.machineSync.handOver(held.id, machine.id, "user");
+  await board.integrations.fleetSync.handOver(held.id, machine.id, "user");
   // The board's first read of the log: the machine now knows its board is there.
   await pair.sync();
   const agent = await connect(pair.runner);
@@ -175,7 +175,7 @@ describe("a run's board tools on a machine", () => {
       "standby-run",
       {
         board: {
-          tools: ["get_task", "add_note", "message_task_thread", "retry_autopilot_run"],
+          tools: ["get_task", "add_note", "message_task_thread", "retry_sail_run"],
           projectId: local,
           actor: "orchestrate",
         },
@@ -189,8 +189,8 @@ describe("a run's board tools on a machine", () => {
     });
     expect(thread.isError).toBe(true);
     expect(text(thread)).toContain("message_task_thread works on the user's board, not on engine");
-    const retry = await agent.callTool({ name: "retry_autopilot_run", arguments: { task: `#${held.number}` } });
-    expect(text(retry)).toContain("retry_autopilot_run works on the user's board");
+    const retry = await agent.callTool({ name: "retry_sail_run", arguments: { task: `#${held.number}` } });
+    expect(text(retry)).toContain("retry_sail_run works on the user's board");
     const elsewhere = await agent.callTool({
       name: "add_note",
       arguments: { task: `#${other.number}`, text: "x" },
@@ -247,7 +247,7 @@ describe("a task made on a machine", () => {
     expect(onBoard.hold?.machineId).toBe(machine.id);
     expect(board.services.tasks.resolveId("E2")).toBe(board.services.tasks.resolveId("#e2"));
     // A task carries the prefix now, so it can't change, and the board knows how far the counter got.
-    expect(board.services.machines.get(machine.id).prefixFixed).toBe(true);
+    expect(board.services.fleet.get(machine.id).prefixFixed).toBe(true);
     expect(board.services.holds.position(machine.id).counter).toBe(2);
   });
 

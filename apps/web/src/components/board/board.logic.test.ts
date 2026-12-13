@@ -70,7 +70,7 @@ function task(id: string, overrides: Partial<TaskSummary> = {}): TaskSummary {
     lastNote: null,
     autoReview: null,
     reviewModel: null,
-    autopilot: null,
+    sail: null,
     autoMerge: null,
     priority: false,
     manual: false,
@@ -95,7 +95,7 @@ function board(tasks: TaskSummary[], projects = [project("p"), project("q")]): B
     integrations: {
       t3: { detected: false, origin: null, environmentId: null, label: null, liveStatus: "off", error: null },
     },
-    autopilot: { paused: false, active: [] },
+    sail: { paused: false, active: [] },
   };
 }
 
@@ -665,11 +665,11 @@ describe("buildLanes: in progress only", () => {
 describe("buildLanes: task filters", () => {
   const ids = (lanes: ReturnType<typeof buildLanes>) =>
     lanes.flatMap((l) => STATUS_ALL.flatMap((s) => l.cells[s].map((t) => t.id)));
-  const own: TaskOwnFilters = { statuses: [], tiers: [], autopilot: [], blocked: false, priority: false };
+  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], blocked: false, priority: false };
 
-  it("filters by status, tier, Autopilot flag and blocked", () => {
+  it("filters by status, tier, Sail flag and blocked", () => {
     const tasks = [
-      task("a", { status: "review", blocked: true, autopilot: true, suggestedModel: { tier: "deep", reason: null } }),
+      task("a", { status: "review", blocked: true, sail: true, suggestedModel: { tier: "deep", reason: null } }),
       task("b", { status: "review" }),
       task("c", { status: "planned", blocked: true }),
     ];
@@ -679,7 +679,7 @@ describe("buildLanes: task filters", () => {
     expect(run({ blocked: true })).toEqual(["c", "a"]);
     expect(run({ tiers: ["deep"] })).toEqual(["a"]);
     expect(run({ tiers: ["none"] })).toEqual(["c", "b"]);
-    expect(run({ autopilot: ["on"] })).toEqual(["a"]);
+    expect(run({ sail: ["on"] })).toEqual(["a"]);
     expect(run({ statuses: ["review"], blocked: true })).toEqual(["a"]);
   });
 
@@ -693,14 +693,14 @@ describe("buildLanes: task filters", () => {
     expect(ids(lanes)).toEqual(["a"]);
   });
 
-  it("leaves no empty band for tier, Autopilot, blocked or priority filters, which describe tasks, not epics", () => {
+  it("leaves no empty band for tier, Sail, blocked or priority filters, which describe tasks, not epics", () => {
     const epic = task("e", { kind: "epic" });
     const deep = { tier: "deep", reason: null } as const;
-    const child = task("a", { parent: { id: "e", number: 1, title: "e" }, suggestedModel: deep, autopilot: true });
+    const child = task("a", { parent: { id: "e", number: 1, title: "e" }, suggestedModel: deep, sail: true });
     const lanes = (taskFilters: Partial<TaskOwnFilters>) =>
       buildLanes(board([epic, child]), { ...noFilters, taskFilters: { ...own, ...taskFilters } });
     expect(lanes({ tiers: ["none"] })).toEqual([]);
-    expect(lanes({ autopilot: ["default"] })).toEqual([]);
+    expect(lanes({ sail: ["default"] })).toEqual([]);
     expect(lanes({ blocked: true })).toEqual([]);
     expect(lanes({ tiers: ["deep"] })[0]!.bands.map((b) => b.id)).toEqual(["e"]);
   });

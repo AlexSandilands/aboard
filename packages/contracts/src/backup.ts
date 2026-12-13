@@ -130,12 +130,12 @@ export const BoardDump = z.object({
   task_templates: z.array(BackupRow).default([]),
   /** Blocks / blocked-by pairs. Backups from before relations existed have none. */
   task_relations: z.array(BackupRow).default([]),
-  /** Autopilot switches and config per scope. Dumps taken before Autopilot have none. */
-  autopilot_settings: z.array(BackupRow).default([]),
+  /** Sail switches and config per scope. Dumps taken before Sail have none. */
+  sail_settings: z.array(BackupRow).default([]),
   /** Recurring-task rules. Dumps taken before Recurring tasks have none. */
-  autopilot_recurring: z.array(BackupRow).default([]),
+  sail_recurring: z.array(BackupRow).default([]),
   /** Custom automations. Dumps taken before them have none. */
-  autopilot_custom: z.array(BackupRow).default([]),
+  sail_custom: z.array(BackupRow).default([]),
   /** Suggested changes to prompts and skills. Dumps taken before them have none. */
   suggestions: z.array(BackupRow).default([]),
   /** Tasks this board moved in from other machines (`transfers.json`, read by them). Dumps from before have none. */
@@ -143,7 +143,7 @@ export const BoardDump = z.object({
   /** Other boards' moves of this board's tasks it has acted on. Dumps from before moves have none. */
   applied_transfers: z.array(BackupRow).default([]),
   tasks: z.array(TaskBundle),
-  task_events: z.array(BackupRow),
+  logbook_entries: z.array(BackupRow),
   /**
    * Token usage read from agent sessions, with the cursors that say how far each file was read and the sessions behind
    * T3 threads. Kept because the session files don't last; restored together so a later read doesn't count it again.
@@ -447,7 +447,7 @@ export const ImportTask = z.object({
    * away, or archived by hand), which a move or copy replaces and unarchives.
    */
   onBoard: z.enum(["no", "here", "archived"]),
-  /** An agent session or Autopilot run was going on it at that machine's backup: it can be copied, not moved. */
+  /** An agent session or Sail run was going on it at that machine's backup: it can be copied, not moved. */
   busy: z.boolean(),
   /** The machine that holds it on that board, which has to give it back there before it can move; null otherwise. */
   heldBy: z.string().nullable().optional(),
@@ -505,7 +505,7 @@ export type ImportTasksResult = z.infer<typeof ImportTasksResult>;
 export const MachineInfo = z.object({
   /** Each project's repo origin (normalizeRemote), by project id, for matching projects on another machine. */
   remotes: z.record(z.string(), z.string()).default({}),
-  /** Tasks with an agent session or Autopilot run going at backup time, which another machine may copy, not move. */
+  /** Tasks with an agent session or Sail run going at backup time, which another machine may copy, not move. */
   busyTaskIds: z.array(z.string()).default([]),
   /** Of those, the ones one of its machines holds, with that machine's name: it has to be taken back there first. */
   heldBy: z.record(z.string(), z.string()).optional(),

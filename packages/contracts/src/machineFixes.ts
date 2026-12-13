@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
 import { defineMachineOperation } from "./machineJobs.ts";
-import type { MachineFix, MachineOs, PackageManager } from "./machines.ts";
+import type { MachineFix, MachineOs, PackageManager } from "./fleet.ts";
 
-// Fixing what a machine is missing (docs/features/remote-machines.md#fixing-from-the-board): the one table of fix
+// Fixing what a machine is missing (docs/features/fleet.md#fixing-from-the-board): the one table of fix
 // commands the card shows, and which of them the board may have the machine run. The board names a fix by its id,
 // never a command; the runner looks the id up here with its own OS and runs only what `fixPlan` allows.
 
@@ -202,7 +202,7 @@ export type MachineFixResult = z.infer<typeof MachineFixResult>;
 export const FixMode = z.enum(["command", "agent"]);
 export type FixMode = z.infer<typeof FixMode>;
 
-/** `POST /api/machines/:id/fixes`. */
+/** `POST /api/fleet/:id/fixes`. */
 export const StartMachineFixInput = z.object({ fix: MachineFixId, mode: FixMode });
 export type StartMachineFixInput = z.infer<typeof StartMachineFixInput>;
 
@@ -227,6 +227,6 @@ export const MachineFixProgress = z.object({
 });
 export type MachineFixProgress = z.infer<typeof MachineFixProgress>;
 
-/** `GET /api/machines/:id/fixes`. */
+/** `GET /api/fleet/:id/fixes`. */
 export const MachineFixesResponse = z.object({ fixes: z.array(MachineFixProgress) });
 export type MachineFixesResponse = z.infer<typeof MachineFixesResponse>;

@@ -28,7 +28,7 @@ say so. A ticket's children must be tickets of its own system; others are skippe
 in at most 50 tasks; its notes say when the ticket has more.
 
 The task stays a task, with a note saying why, if it can't be an epic by the time the import finishes: you gave
-it a plan, put it in an epic, flagged it for Autopilot or marked it a priority.
+it a plan, put it in an epic, flagged it for Sail or marked it a priority.
 
 ## Milestones
 

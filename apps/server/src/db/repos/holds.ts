@@ -12,7 +12,7 @@ export interface HoldRecord {
 }
 
 /** How far the board has applied a machine's change log. */
-export interface MachineSyncRecord {
+export interface FleetSyncRecord {
   machineId: string;
   epoch: string | null;
   appliedLogId: number;
@@ -28,7 +28,7 @@ export interface HeldEditRecord {
   args: unknown[];
   ids: string[];
   references: TaskReference[];
-  /** The activity entries the board wrote when it showed the edit; the machine's own replace them. */
+  /** The Logbook entries the board wrote when it showed the edit; the machine's own replace them. */
   eventIds: number[];
   /** The machine's log position carrying the outcome; null while the edit hasn't reached it. */
   settledHead: number | null;
@@ -181,16 +181,16 @@ export function createHoldsRepo(sql: Sql) {
       return Number(sql.run("DELETE FROM task_holds WHERE task_id = ?", taskId).changes) > 0;
     },
 
-    sync(machineId: string): MachineSyncRecord {
+    sync(machineId: string): FleetSyncRecord {
       const row = sql.get<{ epoch: string | null; applied_log_id: number }>(
-        "SELECT epoch, applied_log_id FROM machine_sync WHERE machine_id = ?",
+        "SELECT epoch, applied_log_id FROM fleet_sync WHERE machine_id = ?",
         machineId,
       );
       return { machineId, epoch: row?.epoch ?? null, appliedLogId: row?.applied_log_id ?? 0 };
     },
-    setSync(record: MachineSyncRecord): void {
+    setSync(record: FleetSyncRecord): void {
       sql.run(
-        `INSERT INTO machine_sync (machine_id, epoch, applied_log_id) VALUES (?, ?, ?)
+        `INSERT INTO fleet_sync (machine_id, epoch, applied_log_id) VALUES (?, ?, ?)
          ON CONFLICT (machine_id) DO UPDATE SET epoch = excluded.epoch, applied_log_id = excluded.applied_log_id`,
         record.machineId,
         record.epoch,
@@ -241,7 +241,7 @@ export function createHoldsRepo(sql: Sql) {
       sql.run("DELETE FROM held_edits WHERE id = ?", id);
     },
     deleteEvents(ids: readonly number[]): void {
-      sql.run("DELETE FROM task_events WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids));
+      sql.run("DELETE FROM logbook_entries WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids));
     },
 
     intent(id: string): HeldIntentRecord | null {

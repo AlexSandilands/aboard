@@ -5,7 +5,7 @@ import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settings
 import { RunOnItems } from "~/components/task/RunOn";
 import { machineUsable, runOnOptions, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
-import { useMachines, useProjectCheckouts } from "~/state/machines";
+import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
 
 const HERE = RUN_HERE;
@@ -13,12 +13,12 @@ const NO_MACHINES: Machine[] = [];
 
 /**
  * Project settings › Runs on: the machine its tasks run on unless a task picks another
- * (docs/features/remote-machines.md#choosing-the-machine). Only once a machine is connected and the project has a
+ * (docs/features/fleet.md#choosing-the-machine). Only once a machine is connected and the project has a
  * folder, a repository a machine can clone. Machines sit under Ready, Needs setting up and Can't be reached, as in the
  * task's own menu; one under Needs setting up opens Set up, and is chosen once its folder is set.
  */
 export function ProjectRunOnRow({ project }: { project: Project }) {
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const updateProject = useUpdateProject();
   const { checkoutOf, loading } = useProjectCheckouts(
     project.id,

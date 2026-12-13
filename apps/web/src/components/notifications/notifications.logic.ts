@@ -95,9 +95,9 @@ export function isDeliveringTab(state: TabState, me: string, holdsLock: boolean)
   return state.current === me || (state.current === null && holdsLock);
 }
 
-/** The window the mute setting follows, in words; Autopilot's settings own it. */
+/** The window the mute setting follows, in words; Sail's settings own it. */
 export function describeQuietHours(quiet: { enabled: boolean; start: string; end: string }): string {
   if (!quiet.enabled || quiet.start === quiet.end)
-    return "Quiet hours are off in Autopilot's settings, so nothing is muted yet.";
-  return `Quiet hours are ${quiet.start} to ${quiet.end} (set in Autopilot's settings).`;
+    return "Quiet hours are off in Sail's settings, so nothing is muted yet.";
+  return `Quiet hours are ${quiet.start} to ${quiet.end} (set in Sail's settings).`;
 }

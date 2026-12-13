@@ -1,10 +1,10 @@
-import { MachineT3Offer, type BoardSnapshot, type MachinesResponse } from "@repo/contracts";
+import { MachineT3Offer, type BoardSnapshot, type FleetResponse } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError, api } from "~/lib/api";
-import { useMachineFocus } from "~/state/machines";
+import { useMachineFocus } from "~/state/fleet";
 import { queryKeys } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { t3OfferAction, type T3OfferAction } from "./t3Offer.logic";
@@ -24,16 +24,16 @@ export function useT3OfferToast() {
       const details = error instanceof ApiError ? error.details : null;
       if (!MachineT3Offer.safeParse(details).success) return null;
       const hold = queryClient.getQueryData<BoardSnapshot>(queryKeys.board)?.tasks.find((t) => t.id === taskId)?.hold;
-      // The machines are read only on the Machines page; a recent read is enough to tell whether T3 Code is connected.
-      let machines: MachinesResponse | null = null;
+      // The machines are read only on the Fleet page; a recent read is enough to tell whether T3 Code is connected.
+      let machines: FleetResponse | null = null;
       try {
         machines = await queryClient.fetchQuery({
-          queryKey: queryKeys.machines,
-          queryFn: ({ signal }) => api<MachinesResponse>("/api/machines", { signal }),
+          queryKey: queryKeys.fleet,
+          queryFn: ({ signal }) => api<FleetResponse>("/api/fleet", { signal }),
           staleTime: 10_000,
         });
       } catch {
-        // Not known: the action connects it, where the Machines page says how it stands.
+        // Not known: the action connects it, where the Fleet page says how it stands.
       }
       const offer = MachineT3Offer.parse(details);
       return t3OfferAction(
@@ -55,7 +55,7 @@ export function useT3OfferToast() {
           openT3Launch(taskId);
         } else if (action) {
           useMachineFocus.getState().focus(action.machineId);
-          openSettings("integrations.machines.list");
+          openSettings("integrations.fleet.list");
         }
       };
       const toastId: string = toastManager.add({

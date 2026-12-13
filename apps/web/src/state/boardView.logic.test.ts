@@ -36,4 +36,10 @@ describe("migrateBoardView", () => {
       cellOverrides: { "p:backlog": false, "p:done": true },
     });
   });
+
+  it("keeps a v2 view, with the lane countdown under its new name", () => {
+    const view = { showPriorityLane: false, collapsedColumns: { done: false }, cellOverrides: {} };
+    expect(migrateBoardView({ ...view, showAutopilotTimer: false }, 2)).toEqual({ ...view, showSailTimer: false });
+    expect(migrateBoardView(view, 2)).toEqual(view);
+  });
 });

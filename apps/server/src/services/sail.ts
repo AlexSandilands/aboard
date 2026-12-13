@@ -1,0 +1,1732 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import {
+  taskLabel,
+  AUTOMATION_WEEK_DAYS,
+  AUTOMATION_WEEK_LAST_RUNS,
+  SAIL_ACTIVE_STATUSES,
+  SAIL_ACTOR,
+  SAIL_AUTO_PAUSE_FAILURES,
+  SAIL_START_PLANNED,
+  automationHints,
+  automationTitleOf,
+  autoPauseReason,
+  engineHints,
+  SAIL_ORCHESTRATE,
+  failureStreak,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
+  BOARD_RESTARTED_ERROR,
+  CUSTOM_AUTOMATION_PREFIX,
+  SailEngineSettings,
+  SailKeptReason,
+  capHandover,
+  DEFAULT_SAIL_ENGINE,
+  CHECK_FAILED_KEY_PREFIX,
+  FIX_GAVE_UP_KEY_PREFIX,
+  FIX_VERDICT_KEY_PREFIX,
+  FIX_RESOLVE_KEY_PREFIX,
+  isRetried,
+  isSupersededRun,
+  parseLogins,
+  resolveSail,
+  RateLimitDeferralOutput,
+  RETRIED_PREFIX,
+  RUN_DELETE_MIN_AGE_MS,
+  RUN_PAGE_DEFAULT,
+  ScheduledAgentRunOutput,
+  unretiredKey,
+  type AutomationWeek,
+  type SailAutoPause,
+  type SailAutomation,
+  type SailModeSource,
+  type SailHint,
+  type SailNeed,
+  type SailOverview,
+  type SailRun,
+  type SailRunPage,
+  type RunMachine,
+  AutomationVariables,
+  type SailLimits,
+  type MachineSailConfig,
+  type UpdateSailLimitsInput,
+  SailLimits as SailLimitsSchema,
+  limitsOf,
+  type SailModeRow,
+  type SailScopeEntry,
+  type SailScopeKind,
+  type SailSetting,
+  type SailStatus,
+  type DeleteSailRunsInput,
+  type DeleteSailRunsResult,
+  type ListSailRunsQuery,
+  type UpdateSailEngineInput,
+  type TaskSummary,
+  type UpdateSailSettingInput,
+  isOnMode,
+  PREVIEW_WINDOW_MS,
+} from "@repo/contracts";
+import { SAIL_AUTO_ARCHIVE } from "../sail/automations/autoArchive.ts";
+import { startOfDay } from "../sail/limits.ts";
+import { agentDefaultsFor } from "../sail/runnerOptions.ts";
+import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
+import { nowIso } from "../db/database.ts";
+import type { Repos } from "../db/repos/index.ts";
+import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
+import { AppError } from "../errors.ts";
+import type { Core, Effects } from "./core.ts";
+import { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import type { NotificationsService } from "./notifications.ts";
+import type { Services } from "./types.ts";
+
+export { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY };
+/** The tuning hints the user dismissed, by id, newest last. Machine state like pause: not in backups. */
+export const SAIL_DISMISSED_HINTS_KEY = "sailDismissedHints";
+const DISMISSED_HINTS_MAX = 200;
+
+/** The engine settings stored, over the defaults; a value that no longer parses falls back to them. */
+export function loadSailEngine(repos: Repos): SailEngineSettings {
+  // One row, not the whole table: the service reads it on every resolve, for the agent defaults.
+  const raw = repos.settings.get(SAIL_ENGINE_KEY);
+  const stored = raw && typeof raw === "object" ? (raw as Partial<Record<keyof SailEngineSettings, unknown>>) : {};
+  const agentDefaults = stored.agentDefaults && typeof stored.agentDefaults === "object" ? stored.agentDefaults : {};
+  const parsed = SailEngineSettings.safeParse({
+    ...DEFAULT_SAIL_ENGINE,
+    ...stored,
+    agentDefaults: { ...DEFAULT_SAIL_ENGINE.agentDefaults, ...agentDefaults },
+  });
+  return parsed.success ? parsed.data : DEFAULT_SAIL_ENGINE;
+}
+
+/** The epic a run on this task belongs to: its parent, or itself for an epic (Auto-archive runs on epic cards). */
+const epicOf = (task: { id: string; kind: string; parentId: string | null } | null | undefined): string | null =>
+  (task?.kind === "epic" ? task.id : task?.parentId) || null;
+
+/** Pause and the runs in flight: what sail.changed and the board snapshot carry. */
+export function loadSailStatus(repos: Repos): SailStatus {
+  return {
+    paused: repos.settings.all().get(SAIL_PAUSED_KEY) === true,
+    active: repos.sailRuns
+      .withStatus(SAIL_ACTIVE_STATUSES)
+      .map(({ id, automation, taskId, projectId, status, machine }) => ({
+        id,
+        automation,
+        taskId,
+        projectId,
+        status,
+        machine: machine ?? null,
+        epicId: taskId ? epicOf(repos.tasks.get(taskId)) : null,
+      })),
+  };
+}
+
+/** `defaults`: what applies where no scope sets a key, the board's agent defaults included. */
+export const describeAutomation = (
+  a: Automation,
+  needs: string | null = null,
+  defaults: SailAutomation["defaults"] = a.defaults,
+): SailAutomation => ({
+  key: a.key,
+  title: a.title,
+  description: a.description,
+  needsAgent: a.needsAgent,
+  epicScope: a.epicScope ?? true,
+  needsRepo: a.needsRepo ?? false,
+  alwaysOn: a.alwaysOn ?? false,
+  group: a.group ?? "yours",
+  blocked: a.blocked ?? null,
+  needs,
+  fields: a.fields,
+  defaults,
+});
+
+/** An automation's effective state for one project (or the board, with null). */
+export interface ResolvedAutomation {
+  /** On or in Preview. */
+  enabled: boolean;
+  /** In Preview: its runs here are dry runs. */
+  preview: boolean;
+  /** The scope whose switch decided it. */
+  source: SailModeSource;
+  /** Parsed over the automation's defaults; null when the stored config no longer parses. */
+  config: AutomationConfig | null;
+}
+
+export interface RecordRunInput {
+  automation: string;
+  candidate: Candidate;
+  dryRun: boolean;
+}
+
+/** Sail settings, the engine's limits and pause, and the run history (docs/features/sail.md). */
+export interface SailService {
+  overview(): SailOverview;
+  status(): SailStatus;
+  automations(): readonly Automation[];
+  engine(): SailEngineSettings;
+  updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
+  /** Pause Sail: no new runs start; runs already going finish. */
+  setPaused(paused: boolean): SailStatus;
+  /**
+   * Every automation as seen from a scope: its setting there and what it resolves to. An epic scope needs the
+   * project it must be in (`projectId`); any other epic is not found.
+   */
+  scope(kind: SailScopeKind, id: string | null, projectId?: string): SailScopeEntry[];
+  /**
+   * Every switch that is set (not Inherit) at any scope, for the Where it runs widget: one read instead of a scope per
+   * project and epic. Rows of an archived epic or project are listed too; the UI shows only scopes it has.
+   */
+  modes(): SailModeRow[];
+  /** Sets one automation's mode and/or config at a scope. Inherit with no config removes the row. */
+  setScope(
+    kind: SailScopeKind,
+    id: string | null,
+    automation: string,
+    input: UpdateSailSettingInput,
+    projectId?: string,
+  ): SailScopeEntry[];
+  /**
+   * What the engine uses: on or off, and the config, for the board (null), a project, or a task of the project in
+   * `epicId` (an epic that is archived or in another project doesn't count).
+   */
+  resolve(automation: Automation, projectId: string | null, epicId?: string | null): ResolvedAutomation;
+  /**
+   * Projects with an epic, not archived, that switches the automation on (or, unless `live`, into Preview): the engine
+   * must look there even when the project is off.
+   */
+  projectsWithEpicOn(automation: Automation, live?: boolean): ReadonlySet<string>;
+  /** Epics with a setting of their own for the automation: their tasks follow the epic, not the project. */
+  epicsWithOwnSetting(automation: Pick<Automation, "key" | "epicScope">): ReadonlySet<string>;
+  /** Newest first. */
+  runsForTask(taskId: string, limit?: number): SailRun[];
+  /** Newest first. */
+  runsForProject(projectId: string, limit?: number): SailRun[];
+  /** One automation's runs in a project, newest first. */
+  automationRunsForProject(automation: string, projectId: string, limit?: number): SailRun[];
+  /** An automation's last seven days, for its This week section. */
+  week(automation: string): AutomationWeek;
+  /** Hides a tuning hint until its situation changes (its id with it). */
+  dismissHint(id: string): void;
+  /** Whether the automation paused itself in the project after failing there in a row. */
+  isAutoPaused(automation: string, projectId: string): boolean;
+  /** Lifts an auto-pause; failures count again from now. Publishes sail.changed. */
+  resumeAutoPause(automation: string, projectId: string): void;
+  /** One page of an automation's (or every automation's) runs for the history page, newest first. */
+  history(query: ListSailRunsQuery): SailRunPage;
+  /**
+   * Deletes runs by hand (the history page: nothing deletes them automatically), or with `preview` only counts what
+   * would go. Runs the engine still reads, or may redo work without, are kept and reported with why: those still
+   * queued or running, with a worktree on disk, on a task that isn't done, the latest answer of a scheduled agent in
+   * its project, and any under a day old. One transaction; publishes sail.changed.
+   */
+  deleteRuns(input: DeleteSailRunsInput): DeleteSailRunsResult;
+  hasRun(automation: string, dedupeKey: string, dryRun: boolean): boolean;
+  /**
+   * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
+   * none yet. A failed run leaves none, so the one before it is passed on. With `own`, only this server's own runs
+   * count, not those kept from a machine's log (Orchestrate's standby on a machine, whose look covered only its tasks).
+   */
+  lastHandover(automation: string, projectId: string, options?: { own?: boolean }): string | null;
+  /** The run that made this headless session; null when Sail didn't. */
+  runForSession(sessionId: string): SailRun | null;
+  /**
+   * When the board's setting for an automation (its switch or config) last changed; null when it has none. With a
+   * project, the latest of the board's and that project's.
+   */
+  settingChangedAt(automation: string, projectId?: string): string | null;
+  /** Finished headless runs that made a worktree, oldest first. */
+  finishedWithWorktree(): SailRun[];
+  /** Real agent runs started and spend since `since`, and agent runs going now. */
+  /**
+   * Agent runs started and spent since `since`, and agent runs going now: this server's own, or with `machineId` the
+   * ones replayed from that machine, so each machine's limits count only its own runs.
+   */
+  usage(
+    agentAutomations: readonly string[],
+    since: string,
+    machineId?: string | null,
+  ): { started: number; spendUsd: number; active: number };
+  /**
+   * On a board: keeps a run a machine's own Sail made, as the machine's log says it stands, under its id and
+   * tagged with the machine. A run that newly failed counts toward pausing its automation in the project, as one
+   * made here would. Its task's Logbook and notifications travel on their own.
+   */
+  keepFromMachine(run: SailRun, machine: RunMachine): void;
+  /**
+   * Ends, as failed, the runs a machine's own Sail has going as the board last heard: the machine was removed, or
+   * its database replaced, so nothing will end them. Returns how many.
+   */
+  endMachineRuns(machineId: string, error: string): number;
+  /** Says Sail changed without changing anything here: what a connected machine has of it did. */
+  touch(): void;
+  /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
+  machineLimits(machineId: string): { limits: SailLimits; own: boolean };
+  /** Sets a machine's limits, partially over what it has now; `reset` goes back to the board's. */
+  setMachineLimits(machineId: string, input: UpdateSailLimitsInput): { limits: SailLimits; own: boolean };
+  /**
+   * What a connected machine runs Sail by: the board's switches, engine settings with the machine's limits,
+   * custom automations (pins as the machine's instance id), Pause Sail and the auto-pauses; with the projects a
+   * scheduled automation pinned to it is on in, which the caller turns into what the machine clones.
+   */
+  machineConfig(machineId: string): Omit<MachineSailConfig, "revision" | "projects" | "history"> & {
+    history: SailRun[];
+    pinnedProjects: string[];
+  };
+  /**
+   * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
+   * has one (another pass got there first).
+   */
+  record(input: RecordRunInput): SailRun | null;
+  /**
+   * Lets the engine try a finished run's work again: a run that failed (a board restart strands runs as failed) or
+   * was skipped. The run stays as history under a retired dedupe key (`retried:<id>:<key>`), so the automation no
+   * longer sees it, and its attention flag is lifted. The next pass decides whether there is still work: switches,
+   * pause, quiet hours and the caps apply as usual.
+   */
+  retry(runId: string, actor: string): SailRun;
+  /**
+   * Lifts the needs-attention flag the user has dealt with, without redoing anything: the run stays as it was (failed
+   * or skipped, dedupe key kept), so the engine doesn't act on it again. Covers every flagged run of the task, so an
+   * older flag doesn't surface in its place. Only a flagged run on a task, whose flag still stands, can be dismissed; dismissing again changes nothing.
+   */
+  dismiss(runId: string, actor: string): SailRun;
+  /** queued → running. */
+  start(runId: string): SailRun;
+  /** Runner details on a run in flight. */
+  update(runId: string, patch: RunPatch): SailRun;
+  /**
+   * Gives a run another dedupe key: Start planned's run takes a hand-over key while it hands its task to a machine
+   * that starts it itself, and its own key back when the hand-over fails. CONFLICT when another run has that key.
+   */
+  rekey(runId: string, dedupeKey: string): SailRun;
+  /** Ends a run with the action's result, logging it on the task. */
+  finish(runId: string, result: ActionResult): SailRun;
+  /**
+   * The runs deferred for a host's API rate limit (`rate_limited`, RateLimitDeferralOutput): each whose `retryAt` has
+   * come is retired as by `retry` (unflagged), so the engine does its work again. Returns the hosts the rest still
+   * hold, each with the latest `retryAt` among its runs.
+   */
+  releaseRateLimited(now: Date): Map<string, string>;
+  /**
+   * Records that a run's job was given up on because `machineId` couldn't be reached, so that once it is reached
+   * again how the job really ended can be read there (fleet.md#a-machine-that-couldnt-be-reached).
+   */
+  markUnreachable(runId: string, machineId: string): void;
+  /**
+   * The runs given up on because `machineId` couldn't be reached that can still be corrected: failed, and neither
+   * retried nor made history by a later run of the same work since. A marked run past correcting loses its mark.
+   */
+  unreachableOn(machineId: string): SailRun[];
+  /** Takes the mark `markUnreachable` set off a run whose job can no longer say how it ended. */
+  clearUnreachable(runId: string): void;
+  /**
+   * Rewrites a run failed because its machine couldn't be reached with how its job really ended, read from that
+   * machine once it could be: status, summary, error and what the runner recorded. The flag goes unless the real
+   * outcome raises it, and with a success its inbox entry is marked read and an auto-pause this run caused is lifted.
+   * One activity line on the task says so; nothing new is notified. Returns the run as it now stands.
+   */
+  correctOutcome(runId: string, result: ActionResult, machineName: string): SailRun;
+  /**
+   * On a runner: keeps a run its board started and sent here, under the board's id, as running. It is the board's run:
+   * nothing here logs it on the task, flags it or notifies anyone, since the board does when it ends. Kept so the
+   * runner counts it as in flight, finds its session, and cleans up its worktree later.
+   */
+  adopt(run: SailRun, projectId: string | null): SailRun;
+  /** On a runner: a run its board sent here (see `adopt`), by the board's id; null when it never came. */
+  adopted(runId: string): SailRun | null;
+  /** Ends an adopted run, as quietly as it was kept. */
+  settle(runId: string, status: "succeeded" | "failed", patch: RunPatch & { error?: string | null }): void;
+  /**
+   * Ends the runs a restart left queued or running as failed. A Review PRs or Fix PRs run is retried once, as by
+   * `retry` (its key retired, no flag), so the engine redoes the work; a run whose work a restart already cut short
+   * is flagged instead, which stops a loop when the run itself restarts the board. Any other run is flagged, since
+   * redoing it could launch an agent twice.
+   *
+   * A run that was going on a machine (its task held there) is left running instead, saying so, and returned in
+   * `reattach`: its job may still be going there, and the board reads it again (remoteWork.reattach).
+   */
+  recover(): SailRecovery;
+  /**
+   * Ends a run `recover` left running for re-attaching, whose machine says it never got it: nothing ran, so its key
+   * is retired as by `retry` (no flag) and the engine does the work again; unless a restart already cut the same work
+   * short, when it is flagged as a stranded run is. Returns the run as it ended.
+   */
+  retireUnstarted(runId: string): SailRun;
+  /**
+   * Asks for a run of an automation in a project now (Orchestrate's Run now), publishing sail.changed so the
+   * engine looks at once. The automation's `check` turns it into a candidate and clears it. Kept in memory: a restart
+   * drops it. Returns when it was asked for; asking again while one is waiting keeps the first.
+   */
+  requestRun(automation: string, projectId: string): string;
+  /** When a run was asked for and not yet cleared; null when none is waiting or it is older than RUN_REQUEST_TTL_MS. */
+  runRequest(automation: string, projectId: string): string | null;
+  clearRunRequest(automation: string, projectId: string): void;
+}
+
+/** What `recover` did with the runs a restart left going. */
+export interface SailRecovery {
+  /** How many it ended. */
+  ended: number;
+  /** The runs left running for the board to re-attach to on the machine that holds their task. */
+  reattach: Array<{ run: SailRun; machineId: string }>;
+}
+
+const RUN_LIMIT = 50;
+
+/** Why a hand delete leaves this run alone, if it does (see `SailService.deleteRuns`). */
+function keptReason(run: RunDeleteFacts, now: number): SailKeptReason | null {
+  if (SAIL_ACTIVE_STATUSES.includes(run.status)) return "active";
+  // The worktree cleanup finds a run's worktree through its row, so the row stays while the folder does.
+  if (run.worktreePath && existsSync(run.worktreePath)) return "worktree";
+  if (run.openTask) return "open_task";
+  // These key their runs by the task's own state, so a deleted run lets them act on it again: Auto-archive on a task
+  // someone unarchived, a custom trigger that still holds. (Other automations' keys follow a PR head, a slot or a
+  // cursor that has moved on, or sit on tasks that are open while they matter.)
+  if (run.taskId && (run.automation === SAIL_AUTO_ARCHIVE || run.automation.startsWith(CUSTOM_AUTOMATION_PREFIX))) {
+    return "task_key";
+  }
+  if (run.latestAnswer) return "latest_answer";
+  if (now - Date.parse(run.createdAt) < RUN_DELETE_MIN_AGE_MS) return "recent";
+  return null;
+}
+/** How long a Run now request waits for the engine before it is dropped. */
+export const RUN_REQUEST_TTL_MS = 60 * 60_000;
+
+/** How many of a pinned automation's runs per project go to its machine as history. */
+const PINNED_HISTORY = 200;
+/** How long a retry of a machine's task-less run keeps being sent to it, for a machine that is away a while. */
+const RETRY_SYNC_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The dedupe key of a run a runner keeps for its board (see `adopt`). */
+const ADOPTED_PREFIX = "machine:";
+
+/** The automations whose run a restart cut short is retried once (see `recover`). */
+const RETRIED_AFTER_RESTART: ReadonlySet<string> = new Set([SAIL_REVIEW_PRS, SAIL_FIX_PRS]);
+
+export function createSailService(
+  core: Core,
+  deps: {
+    /** The catalogue, read on every call: custom automations come and go. */
+    automations: () => readonly Automation[];
+    notifications: NotificationsService;
+    /**
+     * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
+     * For automations that keep their own schedule and must not catch up on what passed meanwhile.
+     */
+    onEnabled?: (automation: string, projectIds: readonly string[]) => void;
+    /** The same for epics with a setting of their own, when the automation turned on for their tasks. */
+    onEpicEnabled?: (automation: string, epicIds: readonly string[]) => void;
+    /**
+     * These epics just got a setting of their own, so their tasks stop following the project's switch. Called before
+     * onEpicEnabled, so an epic that was on through its project can carry over the project's state.
+     */
+    onEpicOwnSetting?: (automation: string, epicIds: readonly string[]) => void;
+    /** Planned tasks in these projects, for Start planned's hint about tasks nobody flagged. */
+    plannedTasks?: (projectIds: readonly string[]) => readonly TaskSummary[];
+    /**
+     * On a runner: one of its own runs was written (made, started, updated, ended), inside the write, so the board
+     * gets it through the log. Not called for a run the board sent here (`adopt`): the board has that one.
+     */
+    runWritten?: (run: SailRun) => void;
+    /**
+     * Whether failures in a row pause an automation here. A runner leaves it to its board, which counts the runs it
+     * replays and sends the pause back with its settings, so there is one place the user resumes it.
+     */
+    autoPause?: boolean;
+    /** The board's services, for an automation's `retryRefusal` that reads beyond the runs (Task sessions). */
+    services?: () => Services;
+  },
+): SailService {
+  const { repos } = core;
+  /** Run now requests by `automation:projectId`, with when they were made. */
+  const requests = new Map<string, string>();
+  const requestKey = (automation: string, projectId: string) => `${automation}:${projectId}`;
+  const runRequest = (automation: string, projectId: string): string | null => {
+    const key = requestKey(automation, projectId);
+    const at = requests.get(key);
+    if (!at) return null;
+    // A request the engine couldn't act on for this long (no free slot all that time) is dropped rather than started
+    // out of the blue later.
+    if (Date.now() - new Date(at).getTime() > RUN_REQUEST_TTL_MS) {
+      requests.delete(key);
+      return null;
+    }
+    return at;
+  };
+  const find = (key: string) => deps.automations().find((a) => a.key === key);
+  const titleOf = (key: string) => automationTitleOf(deps.automations(), key);
+
+  const epicScoped = (a: Pick<Automation, "epicScope">) => a.epicScope ?? true;
+
+  // Built-in parts (Task sessions) never change, and no custom automation is one, so the map is made once.
+  let partsOf: ReadonlyMap<string, string> | null = null;
+  /** The key whose settings an automation goes by: its own, or for a part (`partOf`) the automation it is part of. */
+  const switchKey = (key: string): string => {
+    partsOf ??= new Map(deps.automations().flatMap((a) => (a.partOf ? [[a.key, a.partOf] as const] : [])));
+    return partsOf.get(key) ?? key;
+  };
+
+  const automationOf = (key: string): Automation => {
+    const automation = find(key);
+    if (!automation) throw new AppError("NOT_FOUND", `No automation ${key}`);
+    return automation;
+  };
+
+  const runOf = (id: string): SailRun => {
+    const run = repos.sailRuns.get(id);
+    if (!run) throw new AppError("NOT_FOUND", `Sail run ${id} not found`);
+    return run;
+  };
+
+  /** Checks the scope exists and returns its id as stored (null for the board). An epic must be one in `projectId`. */
+  const checkScope = (kind: SailScopeKind, id: string | null, projectId?: string): string | null => {
+    if (kind === "board") {
+      if (id) throw new AppError("VALIDATION", "The board scope has no id");
+      return null;
+    }
+    if (kind === "epic") {
+      const epic = id ? repos.tasks.get(id) : undefined;
+      if (!epic || epic.kind !== "epic" || epic.projectId !== projectId) {
+        throw new AppError("NOT_FOUND", `Epic ${id ?? ""} not found in this project`);
+      }
+      return epic.id;
+    }
+    if (!id || !repos.projects.get(id)) throw new AppError("NOT_FOUND", `Project ${id ?? ""} not found`);
+    return id;
+  };
+
+  /** Whether an epic is a scope for its tasks: one in the project, and not archived. */
+  const countsAsScope = (epicId: string | null | undefined, projectId: string | null): epicId is string => {
+    if (!epicId || projectId === null) return false;
+    const epic = repos.tasks.get(epicId);
+    return epic?.kind === "epic" && epic.projectId === projectId && epic.archivedAt === null;
+  };
+
+  /** Settings from least to most specific scope for a project (or just the board), and for an epic in it. */
+  const chainFor = (
+    all: readonly SailSetting[],
+    key: string,
+    projectId: string | null,
+    epicId: string | null = null,
+  ) => {
+    const automation = switchKey(key);
+    const at = (kind: SailScopeKind, id: string) =>
+      all.find((s) => s.scopeKind === kind && s.scopeId === id && s.automation === automation);
+    return [
+      all.find((s) => s.scopeKind === "board" && s.automation === automation),
+      projectId === null ? undefined : at("project", projectId),
+      epicId === null ? undefined : at("epic", epicId),
+    ];
+  };
+
+  /** The automation's defaults with the board's agent defaults laid over them: what applies where no scope sets a key. */
+  const defaultsOf = (automation: Automation, board = loadSailEngine(repos).agentDefaults): AutomationConfig => ({
+    ...automation.defaults,
+    ...agentDefaultsFor(automation, board),
+  });
+
+  const parseConfig = (automation: Automation, config: AutomationConfig, defaults = defaultsOf(automation)) =>
+    automation.schema.safeParse({ ...defaults, ...config });
+
+  const entries = (kind: SailScopeKind, id: string | null, projectId?: string): SailScopeEntry[] => {
+    const all = repos.sailSettings.all();
+    const board = loadSailEngine(repos).agentDefaults;
+    return deps
+      .automations()
+      .filter((automation) => !automation.partOf && (kind !== "epic" || epicScoped(automation)))
+      .map((automation) => {
+        const own = all.find((s) => s.scopeKind === kind && s.scopeId === id && s.automation === automation.key);
+        const resolved = resolveSail(
+          chainFor(all, automation.key, kind === "board" ? null : (projectId ?? id), kind === "epic" ? id : null),
+        );
+        const defaults = defaultsOf(automation, board);
+        const parsed = parseConfig(automation, resolved.config, defaults);
+        return {
+          automation: automation.key,
+          mode: own?.mode ?? "inherit",
+          config: own?.config ?? {},
+          lastOnMode: own?.lastOnMode ?? null,
+          enabled: resolved.enabled,
+          preview: resolved.preview,
+          source: resolved.source,
+          effectiveConfig: parsed.success ? parsed.data : { ...defaults, ...resolved.config },
+        };
+      });
+  };
+
+  /**
+   * Epics with a setting of their own for the automation (any mode, or config), that count as a scope. A row kept only
+   * to remember its last on-mode (Inherit, no config) is no setting: the epic follows its project.
+   */
+  const epicsWithOwnSetting = (automation: Pick<Automation, "key" | "epicScope">): string[] => {
+    if (!epicScoped(automation)) return [];
+    return repos.sailSettings
+      .all()
+      .filter((s) => s.scopeKind === "epic" && s.automation === automation.key)
+      .filter((s) => s.mode !== "inherit" || Object.keys(s.config).length > 0)
+      .map((s) => repos.tasks.get(s.scopeId!))
+      .filter((epic) => epic && countsAsScope(epic.id, epic.projectId))
+      .map((epic) => epic!.id);
+  };
+
+  /** Whether the automation is on (in Preview too) and live for each of these epics' tasks, as the engine resolves it. */
+  const epicStates = (
+    automation: Automation,
+    epicIds: Iterable<string>,
+  ): Map<string, { on: boolean; live: boolean }> => {
+    const all = repos.sailSettings.all();
+    const states = new Map<string, { on: boolean; live: boolean }>();
+    for (const epicId of epicIds) {
+      const epic = repos.tasks.get(epicId);
+      if (!epic || !countsAsScope(epic.id, epic.projectId)) continue;
+      const resolved = resolveSail(chainFor(all, automation.key, epic.projectId, epic.id));
+      states.set(epicId, { on: resolved.enabled, live: resolved.enabled && !resolved.preview });
+    }
+    return states;
+  };
+
+  /**
+   * The projects an automation is on for (in Preview too), with the board's setting and any project's own taken into
+   * account; with `live`, only those where it runs for real.
+   */
+  const enabledProjects = (key: string, live = false): string[] => {
+    const all = repos.sailSettings.all();
+    const always = find(key)?.alwaysOn === true;
+    return repos.projects
+      .list()
+      .filter((p) => {
+        if (always) return true;
+        const resolved = resolveSail(chainFor(all, key, p.id));
+        return resolved.enabled && (!live || !resolved.preview);
+      })
+      .map((p) => p.id);
+  };
+
+  const logRun = (fx: Effects, run: SailRun) => {
+    if (!run.taskId) return;
+    fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+      automation: run.automation,
+      title: titleOf(run.automation),
+      status: run.status,
+      summary: run.summary,
+      ...(run.dryRun ? { dryRun: true } : {}),
+      ...(run.error ? { error: run.error } : {}),
+    });
+  };
+
+  /** A real run that failed, or that ended asking for the user, goes to the inbox once. */
+  const notifyEnded = (run: SailRun) => {
+    if (run.dryRun || (run.status !== "failed" && !run.needsAttention)) return;
+    const task = run.taskId ? repos.tasks.get(run.taskId) : null;
+    const title = titleOf(run.automation);
+    deps.notifications.notify({
+      kind: "sail_failed",
+      taskId: run.taskId,
+      title: run.status === "failed" ? `${title} failed` : `${title} needs you`,
+      body: [task ? `${taskLabel(task)} ${task.title}` : null, run.error ?? run.summary].filter(Boolean).join("\n"),
+      dedupeKey: `sail:${run.id}`,
+    });
+  };
+
+  /** The runs on the same task (or, without one, in the same project), newest first. */
+  const runsAround = (run: SailRun): SailRun[] =>
+    run.taskId
+      ? repos.sailRuns.forTask(run.taskId, 500)
+      : run.projectId
+        ? repos.sailRuns.forProject(run.projectId, 500)
+        : [];
+
+  const retiredKey = (run: SailRun) => `${RETRIED_PREFIX}${run.id}:${run.dedupeKey}`;
+
+  /** Whether a restart already cut short an earlier run of the same work (same automation and key). */
+  const restartedBefore = (run: SailRun): boolean =>
+    runsAround(run).some(
+      (o) =>
+        o.automation === run.automation &&
+        !o.dryRun &&
+        isRetried(o.dedupeKey) &&
+        unretiredKey(o.dedupeKey) === run.dedupeKey &&
+        (o.error ?? "").startsWith(BOARD_RESTARTED_ERROR),
+    );
+
+  /** Tells a runner's log about one of its own runs, inside the write that changed it. */
+  const written = (run: SailRun) => {
+    if (!run.dedupeKey.startsWith(ADOPTED_PREFIX)) deps.runWritten?.(run);
+  };
+
+  /** Fails a run a restart cut short with its key retired as by `retry`, unflagged, so the engine does it again. */
+  const retireRestarted = (fx: Effects, run: SailRun, error: string, at: string): SailRun => {
+    const retired: SailRun = {
+      ...run,
+      status: "failed",
+      error,
+      dedupeKey: retiredKey(run),
+      needsAttention: false,
+      finishedAt: at,
+      updatedAt: at,
+    };
+    repos.sailRuns.update(retired);
+    written(retired);
+    if (run.taskId) {
+      fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+        automation: run.automation,
+        title: titleOf(run.automation),
+        status: "retried",
+        reason: "restart",
+        summary: run.summary,
+      });
+    }
+    return retired;
+  };
+
+  const save = (run: SailRun, opts: { log?: boolean } = {}): SailRun => {
+    core.write((fx) => {
+      repos.sailRuns.update(run);
+      written(run);
+      if (opts.log) logRun(fx, run);
+      // The card's attention reason may change with the run.
+      else if (run.taskId) fx.task(run.taskId);
+      if (run.finishedAt) notifyEnded(run);
+      fx.sail();
+    });
+    return run;
+  };
+
+  /** Which of the projects an automation is on in (or one of whose epics it is on in) won't run it, and why, or null. */
+  const needsOf = (automation: Automation): string | null => {
+    if (!automation.needs) return null;
+    const settings = repos.sailSettings.all();
+    const withEpicOn = new Set(
+      epicScoped(automation)
+        ? settings.flatMap((s) => {
+            if (s.scopeKind !== "epic" || !isOnMode(s.mode) || s.automation !== automation.key) return [];
+            const epic = repos.tasks.get(s.scopeId!);
+            return epic && countsAsScope(epic.id, epic.projectId) ? [epic.projectId] : [];
+          })
+        : [],
+    );
+    const on = repos.projects
+      .list()
+      .filter((p) => withEpicOn.has(p.id) || resolveSail(chainFor(settings, automation.key, p.id, null)).enabled);
+    return automation.needs(on);
+  };
+
+  const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
+    const agents = new Set(agentAutomations);
+    return {
+      started: repos.sailRuns.startedSince(agentAutomations, since, machineId),
+      spendUsd: repos.sailRuns.spendSince(since, machineId),
+      active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
+        (r) =>
+          // Each machine's limits count its own runs: one replayed from a machine is that machine's.
+          (r.machine?.id ?? null) === machineId &&
+          !r.dryRun &&
+          agents.has(r.automation) &&
+          !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
+          !r.dedupeKey.startsWith(FIX_RESOLVE_KEY_PREFIX) &&
+          !r.dedupeKey.startsWith(FIX_VERDICT_KEY_PREFIX) &&
+          !r.dedupeKey.startsWith(CHECK_FAILED_KEY_PREFIX),
+      ).length,
+    };
+  };
+
+  /**
+   * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
+   * for review, then automations that can't run as set up. Only a run on a task is flagged (and can be dismissed), so
+   * a task-less failure (a digest's) shows on its automation's row instead.
+   */
+  const needsYou = (described: readonly SailAutomation[]): SailNeed[] => {
+    const seen = new Set<string>();
+    const failed = repos.sailRuns.standingFailures(50).flatMap((run): SailNeed[] => {
+      const taskId = run.taskId!;
+      if (seen.has(taskId)) return [];
+      seen.add(taskId);
+      const task = repos.tasks.get(taskId);
+      if (!task || task.archivedAt) return [];
+      return [
+        {
+          kind: "failed_run",
+          run,
+          title: titleOf(run.automation),
+          task: `${taskLabel(task)} ${task.title}`,
+        },
+      ];
+    });
+    const now = core.now().getTime();
+    const drafts = repos.sailDrafts
+      .all()
+      .filter((d) => Date.parse(d.expiresAt) > now)
+      .map((d): SailNeed => ({
+        kind: "draft",
+        draftId: d.id,
+        name: d.bundle.name,
+        replaces: d.replaces ? { id: d.replaces, name: repos.sailCustom.get(d.replaces)?.name ?? d.bundle.name } : null,
+        createdBy: d.createdBy,
+        createdAt: d.createdAt,
+      }));
+    const setup = described.flatMap((a): SailNeed[] =>
+      a.blocked || a.needs
+        ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
+        : [],
+    );
+    // Other people's PRs Review PRs found clean that only the user can approve, while it still reviews them there: a row
+    // left from before the source (or the author) was switched off would never be lifted by a poll.
+    const sailSettings = repos.sailSettings.all();
+    const reviewPrs = deps.automations().find((a) => a.key === SAIL_REVIEW_PRS);
+    const stillReviewed = (projectId: string, author: string | null): boolean => {
+      if (!reviewPrs) return false;
+      const resolved = resolveSail(chainFor(sailSettings, SAIL_REVIEW_PRS, projectId, null));
+      const config = { ...reviewPrs.defaults, ...resolved.config };
+      return resolved.enabled && config.otherPrs === true && parseLogins(config.otherAuthors).includes(author ?? "");
+    };
+    const approvals = repos.repoPrReviews
+      .ready()
+      .filter((r) => stillReviewed(r.projectId, r.author))
+      .map((r): SailNeed => ({
+        kind: "pr_approval",
+        url: r.url,
+        pr: `${r.repo}${taskLabel(r)}`,
+        title: r.title,
+        author: r.author,
+        reason: r.reasonDetail ?? "ready for your approval",
+        since: r.readySince!,
+      }));
+    return [...failed, ...approvals, ...drafts, ...setup];
+  };
+
+  /** Local midnight `days` days before today's. */
+  const dayStart = (now: Date, days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  const localDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  const week = (automation: string): AutomationWeek => {
+    const now = core.now();
+    const days = Array.from({ length: AUTOMATION_WEEK_DAYS }, (_, i) => dayStart(now, AUTOMATION_WEEK_DAYS - 1 - i));
+    const since = days[0]!.toISOString();
+    const runs = repos.sailRuns.automationSince(automation, since);
+    const real = runs.filter((r) => !r.dryRun);
+    const acted = real.filter((r) => r.status !== "skipped");
+    // Newest first, as the repo lists them.
+    const gaveUpRuns = (budget: string) =>
+      real.filter((r) => {
+        const k = unretiredKey(r.dedupeKey);
+        return k.startsWith(FIX_GAVE_UP_KEY_PREFIX) && k.endsWith(`:${budget}`);
+      });
+    const gaveUp = (budget: string) => new Set(gaveUpRuns(budget).map((r) => unretiredKey(r.dedupeKey))).size;
+    return {
+      automation,
+      since,
+      runs: acted.length,
+      failed: acted.filter((r) => r.status === "failed").length,
+      deferred: real.filter((r) => r.status === "skipped" && r.deferred !== null).length,
+      spendUsd: real.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
+      wouldRun: runs.length - real.length,
+      gaveUp: { review: gaveUp("review"), comments: gaveUp("comments") },
+      lastGaveUp: { review: gaveUpRuns("review")[0]?.id ?? null, comments: gaveUpRuns("comments")[0]?.id ?? null },
+      days: days.map((day, i) => {
+        const end = days[i + 1]?.toISOString() ?? "\uffff";
+        const start = day.toISOString();
+        const inDay = acted.filter((r) => r.createdAt >= start && r.createdAt < end);
+        return {
+          date: localDate(day),
+          runs: inDay.length,
+          failed: inDay.filter((r) => r.status === "failed").length,
+        };
+      }),
+      lastRuns: repos.sailRuns.latestFinishedOf(automation, AUTOMATION_WEEK_LAST_RUNS),
+    };
+  };
+
+  /** When the automation's setting last changed at the board, or at the board or the project when one is given. */
+  const settingChangedAt = (automation: string, projectId?: string): string | null =>
+    repos.sailSettings
+      .all()
+      .filter(
+        (s) =>
+          s.automation === automation &&
+          (s.scopeKind === "board" ||
+            (projectId !== undefined && s.scopeKind === "project" && s.scopeId === projectId)),
+      )
+      .map((s) => s.updatedAt)
+      .sort()
+      .at(-1) ?? null;
+
+  const dismissedHints = (): string[] => {
+    const stored = repos.settings.all().get(SAIL_DISMISSED_HINTS_KEY);
+    return Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
+  };
+
+  /** Every tuning hint the user hasn't dismissed: Sail-wide first, then each automation's that is on somewhere. */
+  const hints = (today: { agentRuns: number; spendUsd: number }): SailHint[] => {
+    const engine = loadSailEngine(repos);
+    const dismissed = new Set(dismissedHints());
+    const all = [...engineHints({ engine, today, date: localDate(core.now()) })];
+    for (const automation of deps.automations()) {
+      // A part's hints would point at settings it doesn't have.
+      if (automation.partOf) continue;
+      const projects = enabledProjects(automation.key);
+      const board = resolveSail(chainFor(repos.sailSettings.all(), automation.key, null));
+      if (projects.length === 0 && !board.enabled) continue;
+      const parsed = parseConfig(automation, board.config);
+      let planned: { flagged: number; unflagged: { id: string; number: number }[] } | undefined;
+      if (automation.key === SAIL_START_PLANNED && deps.plannedTasks) {
+        const ready = deps
+          .plannedTasks(projects)
+          .filter(
+            (t) =>
+              t.kind !== "epic" &&
+              !t.manual &&
+              t.archivedAt === null &&
+              t.status === "planned" &&
+              t.progress.total > 0 &&
+              !t.blocked,
+          );
+        planned = {
+          flagged: ready.filter((t) => t.sail === true).length,
+          unflagged: ready.filter((t) => t.sail === null).map((t) => ({ id: t.id, number: t.number })),
+        };
+      }
+      const thisWeek = week(automation.key);
+      const changedAt = settingChangedAt(automation.key);
+      const runsSinceConfigChange = repos.sailRuns
+        .automationSince(automation.key, changedAt && changedAt > thisWeek.since ? changedAt : thisWeek.since)
+        .filter((r) => !r.dryRun && r.status !== "skipped").length;
+      all.push(
+        ...automationHints({
+          automation,
+          week: thisWeek,
+          runsSinceConfigChange,
+          boardConfig: parsed.success ? parsed.data : automation.defaults,
+          planned,
+        }),
+      );
+    }
+    return all.filter((h) => !dismissed.has(h.id));
+  };
+
+  const autoPaused = (): SailAutoPause[] =>
+    repos.sailAutoPauses.paused().flatMap((p) => {
+      const project = repos.projects.get(p.projectId);
+      if (!project || !find(p.automation)) return [];
+      return [
+        {
+          automation: p.automation,
+          projectId: p.projectId,
+          projectTitle: project.title,
+          reason: p.reason ?? "",
+          pausedAt: p.pausedAt!,
+        },
+      ];
+    });
+
+  /**
+   * After a real run in a project fails: when it is the automation's SAIL_AUTO_PAUSE_FAILURES-th failure there in
+   * a row (since it was last resumed), pauses the automation in that project and tells the user.
+   */
+  const autoPauseAfter = (run: SailRun) => {
+    if (deps.autoPause === false || run.dryRun || !run.projectId) return;
+    // A part has no switch to resume it from; each failure is flagged on its task instead.
+    if (find(run.automation)?.partOf) return;
+    // A machine's Orchestrate is its standby while the board was away: its failures say something about that machine,
+    // not about the board's own looks, which they mustn't pause just as the board takes over again (orchestrate.ts).
+    const standbyRun = (r: SailRun) => r.automation === SAIL_ORCHESTRATE && r.machine !== null;
+    if (standbyRun(run)) return;
+    const current = repos.sailAutoPauses.get(run.automation, run.projectId);
+    if (current?.pausedAt) return;
+    const streak = failureStreak(
+      repos.sailRuns
+        .finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20)
+        .filter((r) => !standbyRun(r)),
+    );
+    if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
+    const project = repos.projects.get(run.projectId);
+    if (!project) return;
+    const at = nowIso();
+    const reason = autoPauseReason(streak.count, streak.last);
+    const title = titleOf(run.automation);
+    core.write((fx) => {
+      repos.sailAutoPauses.pause(run.automation, run.projectId!, at, reason, run.id);
+      fx.sail();
+    });
+    deps.notifications.notify({
+      kind: "sail_failed",
+      taskId: null,
+      title: `${title} paused in ${project.title}`,
+      body: `${reason}\nIt stays paused there until you resume it in Settings → Sail.`,
+      dedupeKey: `sail-paused:${run.automation}:${run.projectId}:${at}`,
+    });
+  };
+
+  const machineLimitsOf = (machineId: string): { limits: SailLimits; own: boolean } => {
+    if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
+    const own = repos.fleet.sailLimits(machineId);
+    return own ? { limits: own, own: true } : { limits: limitsOf(loadSailEngine(repos)), own: false };
+  };
+
+  return {
+    overview: () => {
+      const engine = loadSailEngine(repos);
+      const automations = deps
+        .automations()
+        .filter((automation) => !automation.partOf)
+        .map((automation) =>
+          describeAutomation(automation, needsOf(automation), defaultsOf(automation, engine.agentDefaults)),
+        );
+      const parts = deps
+        .automations()
+        .flatMap((a) =>
+          a.partOf ? [{ key: a.key, title: a.title, description: a.description, partOf: a.partOf }] : [],
+        );
+      const agents = deps
+        .automations()
+        .filter((a) => a.needsAgent)
+        .map((a) => a.key);
+      const { started, spendUsd } = usage(agents, startOfDay(core.now()));
+      return {
+        paused: loadSailStatus(repos).paused,
+        engine,
+        automations,
+        parts,
+        today: { agentRuns: started, spendUsd },
+        needsYou: needsYou(automations),
+        autoPaused: autoPaused(),
+        hints: hints({ agentRuns: started, spendUsd }),
+        lastRuns: repos.sailRuns.latestFinished(),
+        previewRuns: repos.sailRuns.dryRunCountsSince(new Date(core.now().getTime() - PREVIEW_WINDOW_MS).toISOString()),
+      };
+    },
+    status: () => loadSailStatus(repos),
+    automations: () => deps.automations(),
+    engine: () => loadSailEngine(repos),
+    updateEngine(input) {
+      const current = loadSailEngine(repos);
+      const next = SailEngineSettings.safeParse({
+        ...current,
+        ...input,
+        quietHours: { ...current.quietHours, ...input.quietHours },
+        agentDefaults: { ...current.agentDefaults, ...input.agentDefaults },
+      });
+      if (!next.success) throw new AppError("VALIDATION", "Invalid Sail settings", next.error.issues);
+      core.write((fx) => {
+        repos.settings.set(SAIL_ENGINE_KEY, next.data);
+        fx.sail();
+      });
+      return next.data;
+    },
+    setPaused(paused) {
+      const wasPaused = loadSailStatus(repos).paused;
+      core.write((fx) => {
+        repos.settings.set(SAIL_PAUSED_KEY, paused);
+        fx.sail();
+      });
+      if (wasPaused && !paused) {
+        for (const a of deps.automations()) {
+          deps.onEnabled?.(a.key, enabledProjects(a.key));
+          const epics = [...epicStates(a, epicsWithOwnSetting(a))].filter(([, state]) => state.on).map(([id]) => id);
+          if (epics.length > 0) deps.onEpicEnabled?.(a.key, epics);
+        }
+      }
+      return loadSailStatus(repos);
+    },
+    scope(kind, id, projectId) {
+      return entries(kind, checkScope(kind, id, projectId), projectId);
+    },
+    modes() {
+      return repos.sailSettings
+        .all()
+        .filter((s) => s.mode !== "inherit")
+        .map((s) => ({ scopeKind: s.scopeKind, scopeId: s.scopeId, automation: s.automation, mode: s.mode }));
+    },
+    setScope(kind, id, key, input, projectId) {
+      const scopeId = checkScope(kind, id, projectId);
+      const automation = automationOf(key);
+      if (kind === "epic" && !epicScoped(automation)) {
+        throw new AppError("VALIDATION", `${automation.title} doesn't apply to epics`);
+      }
+      if (automation.alwaysOn) throw new AppError("VALIDATION", `${automation.title} has no switch: its rules do`);
+      if (automation.partOf) {
+        throw new AppError(
+          "VALIDATION",
+          `${automation.title} is part of ${titleOf(automation.partOf)}: set that instead`,
+        );
+      }
+      if (input.mode && isOnMode(input.mode) && automation.blocked) {
+        throw new AppError("VALIDATION", automation.blocked);
+      }
+      const own = repos.sailSettings.forScope(kind, scopeId).find((s) => s.automation === key);
+      const mode = input.mode ?? own?.mode ?? "inherit";
+      // Kept through Off and Inherit, so the switch can bring back the mode it was last on in.
+      const lastOnMode = isOnMode(mode) ? mode : (own?.lastOnMode ?? null);
+      const known = new Set(automation.fields.map((f) => f.key));
+      const stored = own?.config ?? {};
+      // A key the automation has since dropped (Unstick's `nudge`) may still be in the stored row, and the forms send
+      // the whole config back. It is tolerated, and gone from what is saved; a key never stored is still an error.
+      const unknown = Object.keys(input.config ?? {}).find((k) => !known.has(k) && !Object.hasOwn(stored, k));
+      if (unknown) throw new AppError("VALIDATION", `${automation.title} has no setting ${unknown}`);
+      const config = Object.fromEntries(Object.entries(input.config ?? stored).filter(([k]) => known.has(k)));
+      const parsed = parseConfig(automation, config);
+      if (!parsed.success) {
+        throw new AppError("VALIDATION", `Invalid settings for ${automation.title}`, parsed.error.issues);
+      }
+      const before = new Set(enabledProjects(key));
+      const liveBefore = new Set(enabledProjects(key, true));
+      // Epics with their own setting follow it rather than the project, so their switching on is tracked apart.
+      const ownBefore = new Set(epicsWithOwnSetting(automation));
+      const watched = new Set([...ownBefore, ...(kind === "epic" && scopeId ? [scopeId] : [])]);
+      const epicsBefore = epicStates(automation, watched);
+      core.write((fx) => {
+        if (mode === "inherit" && Object.keys(config).length === 0 && lastOnMode === null) {
+          repos.sailSettings.delete(kind, scopeId, key);
+        } else {
+          repos.sailSettings.upsert({
+            scopeKind: kind,
+            scopeId,
+            automation: key,
+            mode,
+            config,
+            lastOnMode,
+            updatedAt: nowIso(),
+          });
+        }
+        fx.sail();
+      });
+      const enabledNow = new Set(enabledProjects(key));
+      // Run now requests where the automation just went off are dropped, not kept for when it's back on.
+      for (const wasOn of before) if (!enabledNow.has(wasOn)) requests.delete(requestKey(key, wasOn));
+      // Going from Preview to On starts it too: what Preview only recorded isn't caught up on.
+      const liveNow = new Set(enabledProjects(key, true));
+      const started = [...enabledNow].filter(
+        (enabledId) => !before.has(enabledId) || (liveNow.has(enabledId) && !liveBefore.has(enabledId)),
+      );
+      if (started.length > 0) deps.onEnabled?.(key, started);
+      const gainedOwn = epicsWithOwnSetting(automation).filter((epicId) => !ownBefore.has(epicId));
+      if (gainedOwn.length > 0) deps.onEpicOwnSetting?.(key, gainedOwn);
+      const epicsStarted = [...epicStates(automation, watched)]
+        .filter(([epicId, now]) => {
+          const was = epicsBefore.get(epicId);
+          return (now.on && !was?.on) || (now.live && !was?.live);
+        })
+        .map(([epicId]) => epicId);
+      if (epicsStarted.length > 0) deps.onEpicEnabled?.(key, epicsStarted);
+      return entries(kind, scopeId, projectId);
+    },
+    resolve(automation, projectId, epicId = null) {
+      const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
+      const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
+      const parsed = parseConfig(automation, resolved.config);
+      return {
+        enabled: automation.alwaysOn ? true : resolved.enabled,
+        preview: automation.alwaysOn ? false : resolved.preview,
+        source: resolved.source,
+        config: parsed.success ? parsed.data : null,
+      };
+    },
+    epicsWithOwnSetting: (automation) => new Set(epicsWithOwnSetting(automation)),
+    projectsWithEpicOn(automation, live = false) {
+      const projects = new Set<string>();
+      if (!epicScoped(automation)) return projects;
+      for (const s of repos.sailSettings.all()) {
+        if (s.scopeKind !== "epic" || s.automation !== automation.key) continue;
+        if (!(live ? s.mode === "on" : isOnMode(s.mode))) continue;
+        const epic = repos.tasks.get(s.scopeId!);
+        if (epic && countsAsScope(epic.id, epic.projectId)) projects.add(epic.projectId);
+      }
+      return projects;
+    },
+    runsForTask: (taskId, limit = RUN_LIMIT) => repos.sailRuns.forTask(taskId, limit),
+    runsForProject: (projectId, limit = RUN_LIMIT) => repos.sailRuns.forProject(projectId, limit),
+    automationRunsForProject: (automation, projectId, limit = RUN_LIMIT) =>
+      repos.sailRuns.forProjectAutomation(projectId, automation, limit),
+    week(key) {
+      automationOf(key);
+      return week(key);
+    },
+    dismissHint(id) {
+      const kept = dismissedHints().filter((d) => d !== id);
+      core.write((fx) => {
+        repos.settings.set(SAIL_DISMISSED_HINTS_KEY, [...kept, id].slice(-DISMISSED_HINTS_MAX));
+        fx.sail();
+      });
+    },
+    isAutoPaused: (automation, projectId) => !!repos.sailAutoPauses.get(automation, projectId)?.pausedAt,
+    resumeAutoPause(automation, projectId) {
+      if (!repos.projects.get(projectId)) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
+      if (!repos.sailAutoPauses.get(automation, projectId)?.pausedAt) {
+        throw new AppError("CONFLICT", `${titleOf(automation)} isn't paused in this project`);
+      }
+      core.write((fx) => {
+        repos.sailAutoPauses.resume(automation, projectId, nowIso());
+        deps.notifications.resolve({ keyPrefix: `sail-paused:${automation}:${projectId}:` });
+        fx.sail();
+      });
+      // Like lifting Pause Sail: what keeps its own schedule doesn't catch up on what passed while paused.
+      deps.onEnabled?.(automation, [projectId]);
+    },
+    history({ cursor, limit = RUN_PAGE_DEFAULT, ...filter }) {
+      const page = repos.sailRuns.history(filter, cursor, limit);
+      if (page === "invalid") throw new AppError("VALIDATION", "Invalid cursor");
+      return page;
+    },
+    deleteRuns({ ids, filter, preview = false }) {
+      const weigh = (): { deletable: string[]; kept: Map<SailKeptReason, number> } => {
+        const asked = ids ?? repos.sailRuns.idsMatching(filter!);
+        const now = Date.now();
+        const deletable: string[] = [];
+        const kept = new Map<SailKeptReason, number>();
+        for (const facts of repos.sailRuns.deleteFacts(asked)) {
+          const reason = keptReason(facts, now);
+          if (reason) kept.set(reason, (kept.get(reason) ?? 0) + 1);
+          else deletable.push(facts.id);
+        }
+        return { deletable, kept };
+      };
+      const result = ({ kept }: ReturnType<typeof weigh>, deleted: number): DeleteSailRunsResult => ({
+        preview,
+        deleted,
+        kept: [...kept.values()].reduce((sum, n) => sum + n, 0),
+        keptReasons: SailKeptReason.options.flatMap((reason) =>
+          kept.has(reason) ? [{ reason, count: kept.get(reason)! }] : [],
+        ),
+      });
+      if (preview) {
+        const weighed = weigh();
+        return result(weighed, weighed.deletable.length);
+      }
+      // Weighed inside the write, so a run that starts between the preview and the confirm is still kept.
+      return core.write((fx) => {
+        const weighed = weigh();
+        const deleted = repos.sailRuns.deleteIds(weighed.deletable);
+        if (deleted > 0) fx.sail();
+        return result(weighed, deleted);
+      });
+    },
+    hasRun: (automation, dedupeKey, dryRun) => repos.sailRuns.exists(automation, dedupeKey, dryRun),
+    lastHandover(automation, projectId, options) {
+      const parsed = ScheduledAgentRunOutput.safeParse(
+        repos.sailRuns.lastScheduledAnswer(automation, projectId, options)?.output,
+      );
+      return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
+    },
+    runForSession: (sessionId) => repos.sailRuns.forSession(sessionId),
+    settingChangedAt,
+    finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
+    usage,
+    record({ automation, candidate, dryRun }) {
+      const at = nowIso();
+      const run: SailRun = {
+        id: randomUUID(),
+        automation,
+        taskId: candidate.taskId ?? null,
+        projectId: candidate.projectId ?? null,
+        dedupeKey: candidate.dedupeKey,
+        status: dryRun ? "skipped" : "queued",
+        summary: dryRun ? `Would ${candidate.summary}` : candidate.summary,
+        dryRun,
+        runner: null,
+        sessionId: null,
+        threadUrl: null,
+        worktreePath: null,
+        costUsd: null,
+        detail: dryRun ? (candidate.preview ?? null) : null,
+        exitCode: null,
+        error: null,
+        deferred: null,
+        needsAttention: false,
+        dismissedAt: null,
+        output: candidate.output ?? null,
+        model: null,
+        createdAt: at,
+        startedAt: null,
+        finishedAt: dryRun ? at : null,
+        updatedAt: at,
+      };
+      return core.write((fx) => {
+        if (repos.sailRuns.exists(automation, candidate.dedupeKey, dryRun)) return null;
+        repos.sailRuns.insert(run);
+        written(run);
+        if (dryRun) logRun(fx, run);
+        fx.sail();
+        return run;
+      });
+    },
+    retry(runId, actor) {
+      const run = runOf(runId);
+      if (run.dryRun) throw new AppError("VALIDATION", "A dry run did nothing, so there is nothing to retry");
+      if (isRetried(run.dedupeKey)) throw new AppError("CONFLICT", "This run has already been retried");
+      if (run.status !== "failed" && run.status !== "skipped") {
+        throw new AppError(
+          "CONFLICT",
+          run.status === "succeeded" ? "This run succeeded, so there is nothing to retry" : "This run is still going",
+        );
+      }
+      const around = runsAround(run);
+      if (isSupersededRun(run, around)) {
+        throw new AppError("CONFLICT", "The automation has run again since, so this run's work is history");
+      }
+      const refusal = find(run.automation)?.retryRefusal?.(run, around, deps.services?.()) ?? null;
+      if (refusal) throw new AppError("CONFLICT", refusal);
+      const retired: SailRun = {
+        ...run,
+        dedupeKey: retiredKey(run),
+        needsAttention: false,
+        updatedAt: nowIso(),
+      };
+      core.write((fx) => {
+        repos.sailRuns.update(retired);
+        if (run.taskId) {
+          fx.log(run.taskId, actor, "sail_run", {
+            automation: run.automation,
+            title: titleOf(run.automation),
+            status: "retried",
+            summary: run.summary,
+          });
+        }
+        fx.sail();
+      });
+      return retired;
+    },
+    dismiss(runId, actor) {
+      const run = runOf(runId);
+      // Dismissing twice (a second tab, a double click) already did what was asked.
+      if (run.dismissedAt) return run;
+      if (!run.taskId || !run.needsAttention) throw new AppError("CONFLICT", "This run isn't flagged for attention");
+      if (!repos.sailRuns.attentionFor([run.taskId]).has(run.taskId)) {
+        throw new AppError("CONFLICT", "This run's flag no longer stands, so there is nothing to dismiss");
+      }
+      const at = nowIso();
+      core.write((fx) => {
+        repos.sailRuns.dismissFlagged(run.taskId!, at);
+        fx.log(run.taskId!, actor, "sail_run", {
+          automation: run.automation,
+          title: titleOf(run.automation),
+          status: "dismissed",
+          summary: run.summary,
+        });
+        fx.sail();
+      });
+      return runOf(runId);
+    },
+    start(runId) {
+      const run = runOf(runId);
+      if (run.status !== "queued") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not queued`);
+      const at = nowIso();
+      // The folder it works from, as the project has it now: on a runner that is the checkout the user chose there.
+      const projectId = run.projectId ?? (run.taskId ? (repos.tasks.get(run.taskId)?.projectId ?? null) : null);
+      const checkoutPath = (projectId ? repos.projects.get(projectId)?.workspaceRoot : null) ?? null;
+      return save({ ...run, status: "running", startedAt: at, updatedAt: at, checkoutPath }, { log: true });
+    },
+    update(runId, patch) {
+      return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });
+    },
+    rekey(runId, dedupeKey) {
+      const run = runOf(runId);
+      if (run.dedupeKey === dedupeKey) return run;
+      if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) {
+        throw new AppError("CONFLICT", `Another ${run.automation} run already has the key ${dedupeKey}`);
+      }
+      return save({ ...run, dedupeKey, updatedAt: nowIso() });
+    },
+    finish(runId, result) {
+      const run = runOf(runId);
+      const { status = "succeeded", summary, error, needsAttention, release, ...patch } = result;
+      const at = nowIso();
+      const finished = save(
+        {
+          ...run,
+          ...patch,
+          ...(release ? { dedupeKey: retiredKey(run) } : {}),
+          status,
+          summary: summary ?? run.summary,
+          error: error ?? null,
+          // A flag the runner raised while the run went on (a replaced push guard) stands whatever the action says.
+          needsAttention: Boolean(needsAttention) || run.needsAttention,
+          finishedAt: at,
+          updatedAt: at,
+        },
+        { log: true },
+      );
+      if (finished.status === "failed") autoPauseAfter(finished);
+      return finished;
+    },
+    releaseRateLimited(now) {
+      const held = new Map<string, string>();
+      const due: SailRun[] = [];
+      for (const run of repos.sailRuns.deferredBy("rate_limited")) {
+        const parsed = RateLimitDeferralOutput.safeParse(run.output);
+        // A run without a time to wait for (written by hand, or by another version) waits no longer.
+        const retryAt = parsed.success ? Date.parse(parsed.data.retryAt) : NaN;
+        if (!parsed.success || !(retryAt > now.getTime())) {
+          due.push(run);
+          continue;
+        }
+        const host = parsed.data.rateLimitedHost;
+        const until = held.get(host);
+        if (!until || Date.parse(until) < retryAt) held.set(host, parsed.data.retryAt);
+      }
+      if (due.length > 0) {
+        const at = nowIso();
+        core.write((fx) => {
+          for (const run of due) {
+            const retired: SailRun = { ...run, dedupeKey: retiredKey(run), needsAttention: false, updatedAt: at };
+            repos.sailRuns.update(retired);
+            written(retired);
+            if (run.taskId) {
+              fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+                automation: run.automation,
+                title: titleOf(run.automation),
+                status: "retried",
+                reason: "rate_limit",
+                summary: run.summary,
+              });
+            }
+          }
+          fx.sail();
+        });
+      }
+      return held;
+    },
+    markUnreachable(runId, machineId) {
+      runOf(runId);
+      repos.sailRuns.markUnreachable(runId, machineId);
+    },
+    unreachableOn(machineId) {
+      return repos.sailRuns.unreachableOn(machineId).filter((run) => {
+        if (!isRetried(run.dedupeKey) && !isSupersededRun(run, runsAround(run))) return true;
+        // Tried again, or done again since: the run is history, which a late answer mustn't rewrite.
+        repos.sailRuns.clearUnreachable(run.id);
+        return false;
+      });
+    },
+    clearUnreachable(runId) {
+      repos.sailRuns.clearUnreachable(runId);
+    },
+    correctOutcome(runId, result, machineName) {
+      const run = runOf(runId);
+      if (run.status !== "failed") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not failed`);
+      const { status = "succeeded", summary, error, needsAttention, release: _release, ...patch } = result;
+      const corrected: SailRun = {
+        ...run,
+        ...patch,
+        status,
+        summary: summary ?? run.summary,
+        error: status === "failed" ? (error ?? run.error) : (error ?? null),
+        // The flag was raised for an outcome that wasn't known; what is known now decides it.
+        needsAttention: Boolean(needsAttention),
+        updatedAt: nowIso(),
+      };
+      let lifted: string | null = null;
+      core.write((fx) => {
+        repos.sailRuns.update(corrected);
+        repos.sailRuns.clearUnreachable(run.id);
+        written(corrected);
+        if (run.taskId) {
+          fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+            automation: run.automation,
+            title: titleOf(run.automation),
+            status: "corrected",
+            outcome: corrected.status,
+            machine: machineName,
+            summary: corrected.summary,
+            ...(corrected.error ? { error: corrected.error } : {}),
+          });
+          fx.task(run.taskId);
+        }
+        if (corrected.status !== "failed") {
+          deps.notifications.resolve({ keyPrefix: `sail:${run.id}` });
+          const pause = run.projectId ? repos.sailAutoPauses.get(run.automation, run.projectId) : null;
+          // Only the pause this run's failure caused: another failure's stands, whatever this one turned out to be.
+          if (pause?.pausedAt && pause.runId === run.id) {
+            repos.sailAutoPauses.unpause(run.automation, pause.projectId);
+            deps.notifications.resolve({ keyPrefix: `sail-paused:${run.automation}:${pause.projectId}:` });
+            lifted = pause.projectId;
+          }
+        }
+        fx.sail();
+      });
+      // As for a resume: what keeps its own schedule doesn't catch up on what passed while paused.
+      if (lifted) deps.onEnabled?.(run.automation, [lifted]);
+      return runOf(runId);
+    },
+    machineLimits: (machineId) => machineLimitsOf(machineId),
+    touch: () => core.write((fx) => fx.sail()),
+    endMachineRuns(machineId, error) {
+      const stranded = repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter((r) => r.machine?.id === machineId);
+      if (stranded.length === 0) return 0;
+      core.write((fx) => {
+        const at = nowIso();
+        for (const run of stranded) {
+          const failed: SailRun = {
+            ...run,
+            status: "failed",
+            error,
+            needsAttention: run.taskId !== null,
+            finishedAt: at,
+            updatedAt: at,
+          };
+          repos.sailRuns.update(failed);
+          logRun(fx, failed);
+          notifyEnded(failed);
+        }
+        fx.sail();
+      });
+      return stranded.length;
+    },
+    setMachineLimits(machineId, input) {
+      const { reset, ...patch } = input;
+      const current = machineLimitsOf(machineId).limits;
+      if (reset) {
+        core.write((fx) => {
+          repos.fleet.setSailLimits(machineId, null);
+          fx.sail();
+        });
+        return machineLimitsOf(machineId);
+      }
+      const next = SailLimitsSchema.safeParse({
+        ...current,
+        ...patch,
+        quietHours: { ...current.quietHours, ...patch.quietHours },
+      });
+      if (!next.success) throw new AppError("VALIDATION", "Invalid Sail limits", next.error.issues);
+      core.write((fx) => {
+        repos.fleet.setSailLimits(machineId, next.data);
+        fx.sail();
+      });
+      return { limits: next.data, own: true };
+    },
+    machineConfig(machineId) {
+      const engine = loadSailEngine(repos);
+      const { limits } = machineLimitsOf(machineId);
+      const instanceOf = new Map(repos.fleet.all().map((m) => [m.id, m.instanceId]));
+      const custom = repos.sailCustom.all();
+      const pinnedHere = custom.filter((c) => c.machineId === machineId).map((c) => `custom:${c.id}`);
+      const pinnedProjects = [...new Set(pinnedHere.flatMap((key) => enabledProjects(key)))];
+      return {
+        paused: loadSailStatus(repos).paused,
+        engine: { ...engine, ...limits },
+        settings: repos.sailSettings.all(),
+        custom: custom.map((c) => ({
+          ...c,
+          machineId: c.machineId ? (instanceOf.get(c.machineId) ?? null) : null,
+        })),
+        autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
+        variables: {
+          // Read here, not through the settings service, which reads this one.
+          board: AutomationVariables.catch([]).parse(repos.settings.get("automationVariables") ?? []),
+          projects: Object.fromEntries(
+            repos.projects
+              .list()
+              .filter((p) => p.variables.length > 0)
+              .map((p) => [p.id, p.variables]),
+          ),
+        },
+        pinnedProjects,
+        // What the pinned automations did here, so the machine doesn't do a slot or a check item again.
+        history: pinnedHere.flatMap((key) =>
+          pinnedProjects.flatMap((projectId) =>
+            repos.sailRuns
+              .forProjectAutomation(projectId, key, PINNED_HISTORY)
+              // Its own runs it has: sending them would change the config after every run.
+              .filter((run) => !run.dryRun && run.finishedAt !== null && run.taskId === null)
+              .filter((run) => run.machine?.id !== machineId)
+              .map(({ machine: _machine, ...run }) => run),
+          ),
+        ),
+        // Task-less runs of the automations pinned to it retried here lately, its own or the history it was sent: it
+        // retires them too, so its engine acts on the work again.
+        retried: repos.sailRuns
+          .retriedTaskless(pinnedHere, new Date(core.now().getTime() - RETRY_SYNC_MS).toISOString())
+          .map((run) => run.id),
+      };
+    },
+    keepFromMachine(run, machine) {
+      const kept = core.write((fx) => {
+        const before = repos.sailRuns.get(run.id);
+        // A run is the board's own when it has no machine: one with the same id here was never this machine's.
+        if (before && before.machine?.id !== machine.id) return null;
+        const taskId = run.taskId && repos.tasks.get(run.taskId) ? run.taskId : null;
+        const projectId = run.projectId && repos.projects.get(run.projectId) ? run.projectId : null;
+        let next: SailRun = { ...run, taskId, projectId, machine };
+        if (before) {
+          // Kept as history when it arrived (below): it stays so while the machine reports it under the same key.
+          if (isRetried(before.dedupeKey) && unretiredKey(before.dedupeKey) === run.dedupeKey) {
+            next = { ...next, dedupeKey: before.dedupeKey };
+          }
+          repos.sailRuns.update(next);
+        } else {
+          const holder = repos.sailRuns.byKey(run.automation, run.dedupeKey, run.dryRun);
+          if (holder && SAIL_ACTIVE_STATUSES.includes(holder.status)) {
+            // A run of the board's is doing the same work now: it is never retired under the run that is working.
+            // A start handed to a machine gives up its key first (startOn.ts), so this is only a run gone astray.
+            next = { ...next, dedupeKey: retiredKey(next) };
+          } else if (holder) {
+            // The board tried the same work before handing the task over (a start that failed, say): the machine has
+            // done it since, so the board's run becomes history, as a retry would make it.
+            repos.sailRuns.update({ ...holder, dedupeKey: retiredKey(holder), updatedAt: nowIso() });
+          }
+          repos.sailRuns.insert(next);
+        }
+        if (taskId) fx.task(taskId);
+        fx.sail();
+        return {
+          next,
+          newlyFailed: next.status === "failed" && before?.status !== "failed",
+        };
+      });
+      if (kept?.newlyFailed) autoPauseAfter(kept.next);
+    },
+    adopt(run, projectId) {
+      const at = nowIso();
+      const adopted: SailRun = {
+        ...run,
+        projectId,
+        // The board's key is the board's: a run it retries arrives under a new id with the same key.
+        dedupeKey: `${ADOPTED_PREFIX}${run.id}`,
+        status: "running",
+        dryRun: false,
+        error: null,
+        needsAttention: false,
+        dismissedAt: null,
+        finishedAt: null,
+        startedAt: run.startedAt ?? at,
+        updatedAt: at,
+      };
+      core.write((fx) => {
+        if (repos.sailRuns.get(run.id)) repos.sailRuns.update(adopted);
+        else repos.sailRuns.insert(adopted);
+        fx.sail();
+      });
+      return adopted;
+    },
+    adopted(runId) {
+      const run = repos.sailRuns.get(runId);
+      return run?.dedupeKey.startsWith(ADOPTED_PREFIX) ? run : null;
+    },
+    settle(runId, status, patch) {
+      const at = nowIso();
+      core.write((fx) => {
+        const run = repos.sailRuns.get(runId);
+        if (!run) return;
+        repos.sailRuns.update({
+          ...run,
+          ...patch,
+          error: patch.error ?? null,
+          status,
+          finishedAt: at,
+          updatedAt: at,
+        });
+        fx.sail();
+      });
+    },
+    recover() {
+      // A run replayed from a machine is that machine's to end: its restart wasn't this one.
+      const stranded = repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter((r) => !r.machine);
+      const reattach: SailRecovery["reattach"] = [];
+      if (stranded.length === 0) return { ended: 0, reattach };
+      const strandedIds = new Set(stranded.map((r) => r.id));
+      core.write((fx) => {
+        const at = nowIso();
+        for (const run of stranded) {
+          const error = `${BOARD_RESTARTED_ERROR} while this run was going`;
+          // A run the board sent here is the board's to report: it fails it when this runner no longer knows the job.
+          if (run.dedupeKey.startsWith(ADOPTED_PREFIX)) {
+            repos.sailRuns.update({ ...run, status: "failed", error, finishedAt: at, updatedAt: at });
+            continue;
+          }
+          const onMachine = run.taskId ? repos.holds.get(run.taskId) : null;
+          // Sent to the machine as a job under the run's id, which goes on there: the board reads it again rather than
+          // fail it. A queued run was never sent, a T3 one (a nudge) went to this machine's T3 Code, and a command or
+          // script goes as a job of its own id, which the machine can't be asked about by the run's.
+          if (
+            onMachine &&
+            run.status === "running" &&
+            !run.dryRun &&
+            run.runner !== "t3" &&
+            find(run.automation)?.needsAgent === true
+          ) {
+            const name = repos.fleet.get(onMachine.machineId)?.name ?? "the machine";
+            const waiting: SailRun = {
+              ...run,
+              detail: `Re-attaching to ${name} after a board restart`,
+              updatedAt: at,
+            };
+            repos.sailRuns.update(waiting);
+            written(waiting);
+            if (run.taskId) fx.task(run.taskId);
+            reattach.push({ run: waiting, machineId: onMachine.machineId });
+            continue;
+          }
+          // Only the PR automations are handed back (their keys follow the PR's head, so the engine re-checks that
+          // the work is still needed; a Fix PRs run killed after its agent pushed may leave a second session to push
+          // again, within its attempt cap). An agent launch (Start planned, Orchestrate) may have started something
+          // nothing re-checks, so it is flagged for the user.
+          // The key is retired as by `retry`, unless this work was cut short before: a run that itself restarts the
+          // board must not loop. Runs stranded together don't make each other history.
+          // A run for a task a machine holds that isn't re-attached may still have done something there (a nudge into
+          // a thread): redoing it is left to the user, like any other launch.
+          if (
+            RETRIED_AFTER_RESTART.has(run.automation) &&
+            !onMachine &&
+            !run.dryRun &&
+            !isSupersededRun(
+              run,
+              runsAround(run).filter((o) => o.id === run.id || !strandedIds.has(o.id)),
+            ) &&
+            !restartedBefore(run)
+          ) {
+            retireRestarted(fx, run, error, at);
+            continue;
+          }
+          const failed: SailRun = {
+            ...run,
+            status: "failed",
+            error: onMachine
+              ? `${error}. It ran on ${repos.fleet.get(onMachine.machineId)?.name ?? "a machine"}, where its agent may still be working: look at the task before retrying`
+              : error,
+            needsAttention: run.taskId !== null,
+            finishedAt: at,
+            updatedAt: at,
+          };
+          repos.sailRuns.update(failed);
+          written(failed);
+          logRun(fx, failed);
+          notifyEnded(failed);
+        }
+        fx.sail();
+      });
+      return { ended: stranded.length - reattach.length, reattach };
+    },
+    retireUnstarted(runId) {
+      const run = runOf(runId);
+      if (!SAIL_ACTIVE_STATUSES.includes(run.status)) {
+        throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not going`);
+      }
+      const error = `${BOARD_RESTARTED_ERROR} before this run reached the machine`;
+      if (!restartedBefore(run)) {
+        return core.write((fx) => {
+          const retired = retireRestarted(fx, run, error, nowIso());
+          fx.sail();
+          return retired;
+        });
+      }
+      // The same work was cut short by a restart before: a run that restarts the board itself mustn't loop.
+      const at = nowIso();
+      return save(
+        { ...run, status: "failed", error, needsAttention: run.taskId !== null, finishedAt: at, updatedAt: at },
+        { log: true },
+      );
+    },
+    requestRun(automation, projectId) {
+      const key = requestKey(automation, projectId);
+      const waiting = runRequest(automation, projectId);
+      if (waiting) return waiting;
+      const at = nowIso();
+      requests.set(key, at);
+      core.write((fx) => fx.sail());
+      return at;
+    },
+    runRequest,
+    clearRunRequest(automation, projectId) {
+      requests.delete(requestKey(automation, projectId));
+    },
+  };
+}

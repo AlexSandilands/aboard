@@ -291,7 +291,7 @@ export function createLinksService(
   };
 
   const service: LinksService = {
-    threadsLinked: (taskId) => repos.events.linksAdded(taskId, "t3_thread"),
+    threadsLinked: (taskId) => repos.logbook.linksAdded(taskId, "t3_thread"),
 
     add(taskId, input, actor, opts = {}) {
       return core.write((fx) => {

@@ -16,7 +16,7 @@ import {
   type CustomDefinition,
 } from "./customAutomations.ts";
 
-// A custom automation as a file someone can share and anyone can import (docs/features/autopilot.md#sharing-automations). The
+// A custom automation as a file someone can share and anyone can import (docs/features/sail.md#sharing-automations). The
 // file holds the definition without what is the sharer's own: their projects, their epic, when it was armed, and the
 // tools they filled its slots with (people use different MCP servers). It declares the inputs the importer fills in and
 // the tool slots they fill with tools of their own.
@@ -248,7 +248,7 @@ export const ImportAutomationInput = z.object({
   installSkill: z.boolean().default(false),
   /** The importer has read the file's scripts and agrees they run on their machine. Required when it has one. */
   confirmScript: z.boolean().default(false),
-  /** The agent's draft this file came from, deleted once it is imported (docs/features/autopilot.md#drafts). */
+  /** The agent's draft this file came from, deleted once it is imported (docs/features/sail.md#drafts). */
   draftId: z.string().min(1).optional(),
 });
 export type ImportAutomationInput = z.input<typeof ImportAutomationInput>;

@@ -16,7 +16,7 @@ import { messageOf } from "./util.ts";
 import type { CommitMessage } from "./squashMessage.ts";
 
 // Everything the board does on a git host, behind one interface so another host (GitLab, Bitbucket, Gitea) can plug in
-// without touching the poller, merges, Autopilot, prompts or the run tools (docs/decisions/0014-git-hosts.md). GitHub
+// without touching the poller, merges, Sail, prompts or the run tools (docs/decisions/0014-git-hosts.md). GitHub
 // is the only implementation (githubHost.ts); the GitHosts registry (gitHosts.ts) picks the host for a PR or issue.
 
 // ── Errors ───────────────────────────────────────────────────────────────
@@ -258,7 +258,7 @@ interface RepoPrPost {
 }
 
 /**
- * Another person's open PR, read in full for Review PRs (docs/features/autopilot.md#other-peoples-prs): its history,
+ * Another person's open PR, read in full for Review PRs (docs/features/sail.md#other-peoples-prs): its history,
  * threads and checks, which the review's mode and approval gate are worked out from. Logins are lower-cased. Reads
  * the host's newest 100 of each list; `files.total` says when there were more files than read.
  */
@@ -273,7 +273,7 @@ export interface RepoPr {
   headRef: string;
   baseRef: string;
   isCrossRepository: boolean;
-  /** The signed-in account, which Autopilot posts as. */
+  /** The signed-in account, which Sail posts as. */
   viewer: string;
   /** Issues the PR closes (`Closes #n`). */
   closingIssues: number[];
@@ -310,7 +310,7 @@ export interface RepoPr {
   }>;
 }
 
-/** A conversation comment Autopilot posted or edited. */
+/** A conversation comment Sail posted or edited. */
 export interface PostedComment {
   id: number;
   nodeId: string;
@@ -338,7 +338,7 @@ export interface PostReviewInput {
   event?: "comment" | "approve" | "request_changes";
   /**
    * The review's first line, which a post the host answered with an error is found again by (so one reviewer's retry
-   * can't take another's review for its own). Autopilot's plain header when left out.
+   * can't take another's review for its own). Sail's plain header when left out.
    */
   header?: string;
 }
@@ -365,10 +365,10 @@ export class StaleReviewError extends AppError {
 
 /** An unresolved thread read fresh, with what the poll leaves out. */
 export interface ReviewThreadDetail extends PrReviewThreadInfo {
-  /** The thread's first comment and the review it was posted in, to tell Autopilot's own review threads. */
+  /** The thread's first comment and the review it was posted in, to tell Sail's own review threads. */
   rootCommentId: number | null;
   rootReviewId: number | null;
-  /** Who started the thread, to resolve a listed review bot's thread once Autopilot declines its point. */
+  /** Who started the thread, to resolve a listed review bot's thread once Sail declines its point. */
   rootAuthor: string | null;
   /**
    * The logins of everyone but the signed-in account who commented: the root and the newest comments read. A listed
@@ -376,8 +376,8 @@ export interface ReviewThreadDetail extends PrReviewThreadInfo {
    */
   speakers: string[];
   /**
-   * The newest comment is Autopilot's (the signed-in account, starting with its mark): a reply saying it was fixed
-   * (`fixedIn` is the commit) or declined, or something else of Autopilot's, such as its own review comment. Null when
+   * The newest comment is Sail's (the signed-in account, starting with its mark): a reply saying it was fixed
+   * (`fixedIn` is the commit) or declined, or something else of Sail's, such as its own review comment. Null when
    * someone else spoke last.
    */
   reply: "fixed" | "declined" | "other" | null;
@@ -393,7 +393,7 @@ export interface PrThreadState {
   threads: ReviewThreadDetail[];
 }
 
-/** What Autopilot merges: a task's PR into its epic's integration branch, at the commit it checked. */
+/** What Sail merges: a task's PR into its epic's integration branch, at the commit it checked. */
 export interface EpicMergeInput {
   /** The epic's integration branch the PR must target. */
   base: string;
@@ -480,7 +480,7 @@ export interface GitHostCapabilities {
 }
 
 /**
- * One git host kind, signed in with its CLI: the reads headless runs make, the poll, merges and the writes Autopilot
+ * One git host kind, signed in with its CLI: the reads headless runs make, the poll, merges and the writes Sail
  * makes. A method for a host the CLI isn't signed in to throws an AppError saying how to sign in. Failures are
  * GitHostError (or AppError), with messages safe to show.
  */

@@ -11,7 +11,7 @@ code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|autopilot|crowded|branches|machine|handback|none]`. This checkout's server on
+- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|none]`. This checkout's server on
   a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
   web, server or contracts changes, and anything that writes.
 - **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
@@ -23,9 +23,9 @@ code. One command does all of it; don't rebuild it by hand.
   (the headless server a remote machine runs, no web app) on its own port and data dir, for work on running tasks
   on another machine. The ready line has `runner: {url, port, home}`; `curl <runner.url>/api/health` answers with
   `"role":"runner"`. Not combinable with `--live`, and not added to a running sandbox: stop it first.
-- **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Autopilot's engine, the
+- **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
   review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
-  sandbox's own data dirs: for trying an Autopilot run or a board review end to end. Nothing is enabled until you
+  sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you
   switch an automation on, and GitHub is read with your own `gh` login. Not combinable with `--live`.
 - **Production build:** add `--prod` to any mode. Builds the web app and serves it with `vite preview` instead of
   the dev server, so no hot reload (restart to pick up edits). Use it to judge performance: React's development
@@ -47,11 +47,11 @@ Seeds (`apps/server/src/dev/seeds.ts`):
   dependency chain. The README demo is recorded from it (`pnpm demo:record`), using the sandbox-only `/api/demo`.
 - `social`: the showcase board with the agents' social network on: threads, SVG and HTML art, and a
   `sandbox-probe` post that prints what a hostile piece can and can't do (open it at `/social`).
-- `stats`: the showcase board with twelve weeks of finished tasks and Autopilot runs, for the stats page (`/stats`).
+- `stats`: the showcase board with twelve weeks of finished tasks and Sail runs, for the stats page (`/stats`).
   No PRs, sessions or review rounds are backdated, so those charts stay flat.
-- `autopilot`: the showcase board with Autopilot set up for Settings → Autopilot: five automations on for the board
+- `sail`: the showcase board with Sail set up for Settings → Sail: five automations on for the board
   in dry run (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
-- `crowded`: the `autopilot` board plus eighteen empty projects, past the eight Where it runs shows without a search
+- `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search
   box, so its rows scroll and it shows the search.
 - `dense`: for checking rendering cost. A project with twenty cards in every column, one with an epic whose children
   span every column, fifteen cards spread across the columns beside the same fifteen in backlog, and a single card.
@@ -61,7 +61,7 @@ Seeds (`apps/server/src/dev/seeds.ts`):
 - `machine`: for work on a connected machine, with `--runner --pollers`. One project whose repository the sandbox's
   runner already has a clone of (a bare `origin` in the data dir, no network), three planned tasks, and two custom
   automations in Preview: an agent on In progress and a script on Review. Pair the runner
-  ([remote machines](../../../docs/features/remote-machines.md#running-a-runner-while-developing)), hand a task over,
+  ([Fleet](../../../docs/features/fleet.md#running-a-runner-while-developing)), hand a task over,
   switch the automations on, and the runs happen on the runner. Agents need a `claude` on the runner's `PATH`, or a
   stand-in set as the provider's CLI path in the runner's settings.
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by

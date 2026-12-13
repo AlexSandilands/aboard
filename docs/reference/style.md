@@ -71,7 +71,7 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 - Popups enter/exit via `data-starting-style:`/`data-ending-style:` `scale-98 opacity-0`.
 - Theme-only rules use `@variant dark/light`, never `.dark` selectors in CSS.
 - **No continuously repainting animations.** Spinners use `motion-safe:visible-animate-spin`; pulses are `steps()`.
-  The one exception is the Autopilot pill (`.autopilot-pill` in `index.css`): a conic-gradient arc circles its border
+  The one exception is the Sail pill (`.sail-pill` in `index.css`): a conic-gradient arc circles its border
   and a glow breathes while a run is going, so it reads as alive. It is a deliberate product choice, runs only while
   a run is active, and is off under `prefers-reduced-motion`.
 
@@ -94,7 +94,7 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 | Panel rows ("Open in T3 Code", PR rows) | `W/components/chat/threadDetailsPanelStyles.ts`, `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` |
 | Settings-style grouped card | `W/components/settings/SettingsGroup.tsx`, `settingsLayout.tsx` |
 | Plan step icons/colours, segmented progress | `W/components/chat/ComposerTasksBadge.tsx` (`TaskSegments`) |
-| Activity log lines | `W/components/chat/WorkLog.tsx` |
+| Logbook lines      | `W/components/chat/WorkLog.tsx` |
 | Rich Markdown editor (`components/editor/`) | `W/components/ComposerPromptEditorTiptap.tsx`, `W/composer-rich-text-doc.ts`, `W/composer-rich-text.ts`, `C:\Code\t3code\docs\internals\composer-editors.md` |
 | Plan card look | `W/components/chat/ProposedPlanCard.tsx` |
 | PR state icons/colours | `W/components/pullRequest/pullRequestIcons.tsx`, `PullRequestRow.tsx` |
@@ -110,7 +110,7 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 ## 5. Key class strings (quick copy)
 
 - Settings row: title, one short `description` line, optional `info` (`InfoHover`: `InfoIcon` in a hover popover beside the title, for detail that would crowd the row) and `status` (`StatusLine`: badge + detail on one compact line under the description). The page column is `max-w-4xl`.
-- Settings controls share one right edge and three widths (`settingsLayout.tsx`): `SETTINGS_NUMBER_WIDTH` for numbers, times and anything with a unit, `SETTINGS_TEXT_WIDTH` for free text and selects, `SETTINGS_PICKER_WIDTH` for model pickers (a catalog name plus its effort needs the extra room). A number's unit is a trailing addon inside the field (`UnitInput`, an `InputGroup`: `[ 30 | minutes ]`), never text beside it. Autopilot's number fields also pass `stepper`, small up and down arrows after the unit (the arrow keys do the same); they step within the field's range and save once the clicking stops. A multiline field passes no `control` and puts its textarea in the row's children, full width under the title; a reset goes beside the title (`SettingResetButton` in `resetAction`). Section-heading actions are `size="xs"` buttons; loading and error text is `SettingsNote`.
+- Settings controls share one right edge and three widths (`settingsLayout.tsx`): `SETTINGS_NUMBER_WIDTH` for numbers, times and anything with a unit, `SETTINGS_TEXT_WIDTH` for free text and selects, `SETTINGS_PICKER_WIDTH` for model pickers (a catalog name plus its effort needs the extra room). A number's unit is a trailing addon inside the field (`UnitInput`, an `InputGroup`: `[ 30 | minutes ]`), never text beside it. Sail's number fields also pass `stepper`, small up and down arrows after the unit (the arrow keys do the same); they step within the field's range and save once the clicking stops. A multiline field passes no `control` and puts its textarea in the row's children, full width under the title; a reset goes beside the title (`SettingResetButton` in `resetAction`). Section-heading actions are `size="xs"` buttons; loading and error text is `SettingsNote`.
 - Card surface: `rounded-xl border border-border/60 bg-card/40` (settings group); plan card `rounded-3xl border border-border/80 bg-card/70`.
 - Sidebar row surface: `group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring` + idle `hover:bg-sidebar-row-hover`, selected `bg-sidebar-row-selected`.
 - Panel row: `h-8 min-w-0 rounded-lg border-transparent gap-2.5 px-2.5 text-left text-[13px] font-medium text-foreground/80 w-full justify-start` + hover `hover:!bg-black/[0.035] dark:hover:!bg-white/[0.08]`; icon `size-4 shrink-0 text-muted-foreground`.

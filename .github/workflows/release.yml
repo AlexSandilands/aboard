@@ -2,7 +2,7 @@ name: Release
 
 # Publishing a release on GitHub starts this: give it a new semver tag (v1.4.2) and let GitHub
 # generate the notes. It builds the Windows installer, the Linux packages and the headless server's tarballs (for
-# remote machines, docs/features/remote-machines.md), attaches them to the release, then
+# remote machines, docs/features/fleet.md), attaches them to the release, then
 # updates the pacman repo (the `pacman` release) and the AUR package. An Insiders pre-release (v1.5.0-rc.1, published
 # with "Set as a pre-release" ticked) builds the same files but reaches only the pacman repo's -insiders package, and
 # installs that opted in. To rebuild a release's files, run it by hand with the release's tag.

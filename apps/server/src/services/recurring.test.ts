@@ -37,7 +37,7 @@ describe("recurring rules", () => {
       projectId: project.id,
       name: "Weekly bump",
       templateId: template.id,
-      flagAutopilot: false,
+      flagSail: false,
       enabled: true,
       lastTaskId: null,
       lastDueAt: localStamp(new Date(2026, 9, 16, 12, 0)),
@@ -47,17 +47,13 @@ describe("recurring rules", () => {
     expect(s.recurring.list(project.id)).toEqual([rule]);
   });
 
-  it("publishes autopilot.changed when rules change, so open boards refresh", () => {
+  it("publishes sail.changed when rules change, so open boards refresh", () => {
     const { s, project, template, events } = setup();
     const before = events.length;
     const rule = s.recurring.create(project.id, { name: "A", templateId: template.id, schedule: mondays });
-    s.recurring.update(rule.id, { flagAutopilot: true });
+    s.recurring.update(rule.id, { flagSail: true });
     s.recurring.delete(rule.id);
-    expect(events.slice(before).map((e) => e.type)).toEqual([
-      "autopilot.changed",
-      "autopilot.changed",
-      "autopilot.changed",
-    ]);
+    expect(events.slice(before).map((e) => e.type)).toEqual(["sail.changed", "sail.changed", "sail.changed"]);
   });
 
   it("checks the template: it must exist, belong to the project or the board, and have a title pattern", () => {
@@ -97,7 +93,7 @@ describe("recurring rules", () => {
     const created = rule.lastDueAt;
 
     vi.setSystemTime(new Date(2026, 9, 10, 12, 0));
-    expect(s.recurring.update(rule.id, { name: "B", flagAutopilot: true }).lastDueAt).toBe(created);
+    expect(s.recurring.update(rule.id, { name: "B", flagSail: true }).lastDueAt).toBe(created);
     s.recurring.update(rule.id, { enabled: false });
     expect(s.recurring.get(rule.id).lastDueAt).toBe(created);
 
@@ -160,7 +156,7 @@ describe("recurring rules", () => {
     expect(s.recurring.get(rule.id).lastTaskId).toBeNull();
 
     s.projects.delete(project.id);
-    expect(db.prepare("SELECT count(*) AS n FROM autopilot_recurring").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM sail_recurring").get()).toEqual({ n: 0 });
   });
 });
 
@@ -173,12 +169,12 @@ describe("recurring REST routes", () => {
         name: "Weekly bump",
         templateId: template.id,
         schedule: { kind: "weekly", days: [5, 1], time: "09:30" },
-        flagAutopilot: true,
+        flagSail: true,
       },
     });
     expect(created.status).toBe(201);
     const rule = (await created.json()) as RecurringRuleView;
-    expect(rule).toMatchObject({ name: "Weekly bump", schedule: { days: [1, 5], time: "09:30" }, flagAutopilot: true });
+    expect(rule).toMatchObject({ name: "Weekly bump", schedule: { days: [1, 5], time: "09:30" }, flagSail: true });
     expect(rule.nextDueAt).toEqual(expect.any(String));
 
     const list = (await (await request(`/api/projects/${project.id}/recurring`)).json()) as RecurringRuleView[];

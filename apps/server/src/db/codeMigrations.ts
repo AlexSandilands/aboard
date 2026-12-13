@@ -1,18 +1,27 @@
 import {
   AgentHarness,
-  AUTOPILOT_DIGEST,
-  AUTOPILOT_FIX_PRS,
-  AUTOPILOT_MERGE_EPIC_PRS,
-  AUTOPILOT_ORCHESTRATE,
-  AUTOPILOT_RECURRING,
-  AUTOPILOT_REVIEW_PRS,
-  AUTOPILOT_UNBLOCK_DEPENDENTS,
-  AUTOPILOT_UNSTICK,
+  SAIL_DIGEST,
+  SAIL_FIX_PRS,
+  SAIL_MERGE_EPIC_PRS,
+  SAIL_ORCHESTRATE,
+  SAIL_RECURRING,
+  SAIL_REVIEW_PRS,
+  SAIL_UNBLOCK_DEPENDENTS,
+  SAIL_UNSTICK,
   classifyLink,
   INHERIT,
   type ModelChoice,
   type OperationModels,
   readLegacyModelChoice,
+  renamedActor,
+  renamedConfigKey,
+  renamedEntryPayload,
+  renamedEntryType,
+  renamedNotificationKey,
+  renamedNotificationKind,
+  renamedSailKey,
+  renamedSettingKey,
+  renameKeys,
   CustomToolRule,
   JIRA_PRESET_INSTRUCTIONS,
   ProviderId,
@@ -37,6 +46,7 @@ export const CODE_MIGRATIONS: Readonly<Record<string, (db: Db) => void>> = {
   "048_recurring_without_switch": recurringWithoutSwitch,
   "049_custom_filters_to_scopes": customFiltersToScopes,
   "067_mcp_provider": mcpProvider,
+  "069_sail_fleet_logbook_values": sailNames,
 };
 
 /**
@@ -248,7 +258,7 @@ function operationModels(db: Db): void {
     const harness = AgentHarness.safeParse((setting as { headless?: unknown } | null | undefined)?.headless);
     return harness.success ? harness.data : "claude-code";
   };
-  const claudeOnly = new Set([AUTOPILOT_REVIEW_PRS, AUTOPILOT_ORCHESTRATE, AUTOPILOT_DIGEST]);
+  const claudeOnly = new Set([SAIL_REVIEW_PRS, SAIL_ORCHESTRATE, SAIL_DIGEST]);
   const configs = db
     .prepare("SELECT scope_kind, scope_id, automation, config_json FROM autopilot_settings")
     .all() as Array<{ scope_kind: string; scope_id: string; automation: string; config_json: string }>;
@@ -323,7 +333,7 @@ function mergeReadyPrs(db: Db): void {
     }
   };
   const now = new Date().toISOString();
-  const merges = rows(AUTOPILOT_MERGE_EPIC_PRS);
+  const merges = rows(SAIL_MERGE_EPIC_PRS);
   const setMerge = (kind: string, id: string, intoMain: boolean, switchOn: boolean) => {
     const existing = merges.find((r) => r.scope_kind === kind && r.scope_id === id);
     const mode = existing?.mode === "off" ? "off" : switchOn ? "on" : (existing?.mode ?? "inherit");
@@ -333,10 +343,10 @@ function mergeReadyPrs(db: Db): void {
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (scope_kind, scope_id, automation) DO UPDATE SET mode = excluded.mode,
          config_json = excluded.config_json, updated_at = excluded.updated_at`,
-    ).run(kind, id, AUTOPILOT_MERGE_EPIC_PRS, mode, config, now);
+    ).run(kind, id, SAIL_MERGE_EPIC_PRS, mode, config, now);
   };
 
-  const orchestrate = rows(AUTOPILOT_ORCHESTRATE);
+  const orchestrate = rows(SAIL_ORCHESTRATE);
   const board = orchestrate.find((r) => r.scope_kind === "board");
   const boardOn = board?.mode === "on";
   const boardMay = configOf(board).mayMerge !== false;
@@ -359,7 +369,7 @@ function mergeReadyPrs(db: Db): void {
   );
   for (const row of orchestrate) {
     const { mayMerge: _dropped, ...rest } = configOf(row);
-    strip.run(JSON.stringify(rest), AUTOPILOT_ORCHESTRATE, row.scope_kind, row.scope_id);
+    strip.run(JSON.stringify(rest), SAIL_ORCHESTRATE, row.scope_kind, row.scope_id);
   }
 }
 
@@ -400,10 +410,10 @@ function autopilotAgentDefaults(db: Db): void {
   };
 
   const ownLimits: Array<[string, { budgetUsd: number; timeoutMinutes: number }]> = [
-    [AUTOPILOT_REVIEW_PRS, { budgetUsd: 2, timeoutMinutes: 20 }],
-    [AUTOPILOT_FIX_PRS, { budgetUsd: 3, timeoutMinutes: 30 }],
-    [AUTOPILOT_ORCHESTRATE, { budgetUsd: 3, timeoutMinutes: 30 }],
-    [AUTOPILOT_DIGEST, { budgetUsd: 1, timeoutMinutes: 15 }],
+    [SAIL_REVIEW_PRS, { budgetUsd: 2, timeoutMinutes: 20 }],
+    [SAIL_FIX_PRS, { budgetUsd: 3, timeoutMinutes: 30 }],
+    [SAIL_ORCHESTRATE, { budgetUsd: 3, timeoutMinutes: 30 }],
+    [SAIL_DIGEST, { budgetUsd: 1, timeoutMinutes: 15 }],
   ];
   // Before anything below adds a row.
   const inUse = new Set(ownLimits.map(([automation]) => automation).filter((a) => anyRow.get(a) !== undefined));
@@ -423,8 +433,8 @@ function autopilotAgentDefaults(db: Db): void {
     }
     if (changed(prCommentRounds, 5)) fix.commentAttempts = prCommentRounds;
     if (changed(prFixThreshold, "major")) fix.fixThreshold = prFixThreshold;
-    setBoardKeys(AUTOPILOT_REVIEW_PRS, review);
-    setBoardKeys(AUTOPILOT_FIX_PRS, fix);
+    setBoardKeys(SAIL_REVIEW_PRS, review);
+    setBoardKeys(SAIL_FIX_PRS, fix);
     upsertSetting.run("autopilotEngine", JSON.stringify(rest));
   }
 
@@ -434,7 +444,7 @@ function autopilotAgentDefaults(db: Db): void {
 }
 
 /**
- * The projects an automation was effectively on in, by the rule in docs/features/autopilot.md: the project's own mode
+ * The projects an automation was effectively on in, by the rule in docs/features/sail.md: the project's own mode
  * if it set one, else the board's, and also a project with an unarchived epic that switched it on (when epics can). Only
  * On counts: an automation in Preview recorded what it would do and acted on nothing, so it wasn't on.
  */
@@ -476,8 +486,8 @@ function reminderNotifications(db: Db): void {
   // A new install has nothing to carry over, and takes the settings' defaults.
   const used = db.prepare("SELECT 1 FROM projects UNION ALL SELECT 1 FROM autopilot_settings LIMIT 1").get();
   if (!used) return;
-  const unstickOn = projectsWhereOn(db, AUTOPILOT_UNSTICK, true).length > 0;
-  const unblockOn = projectsWhereOn(db, AUTOPILOT_UNBLOCK_DEPENDENTS, true).length > 0;
+  const unstickOn = projectsWhereOn(db, SAIL_UNSTICK, true).length > 0;
+  const unblockOn = projectsWhereOn(db, SAIL_UNBLOCK_DEPENDENTS, true).length > 0;
   const row = db.prepare("SELECT value_json FROM settings WHERE key = 'notifications'").get() as
     | { value_json: string }
     | undefined;
@@ -489,10 +499,7 @@ function reminderNotifications(db: Db): void {
   db.prepare(
     "INSERT INTO settings (key, value_json) VALUES ('notifications', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
   ).run(JSON.stringify(next));
-  db.prepare("DELETE FROM autopilot_settings WHERE automation IN (?, ?)").run(
-    AUTOPILOT_UNSTICK,
-    AUTOPILOT_UNBLOCK_DEPENDENTS,
-  );
+  db.prepare("DELETE FROM autopilot_settings WHERE automation IN (?, ?)").run(SAIL_UNSTICK, SAIL_UNBLOCK_DEPENDENTS);
 }
 
 /**
@@ -501,12 +508,12 @@ function reminderNotifications(db: Db): void {
  * settings go with the switch.
  */
 function recurringWithoutSwitch(db: Db): void {
-  const on = new Set(projectsWhereOn(db, AUTOPILOT_RECURRING, false));
+  const on = new Set(projectsWhereOn(db, SAIL_RECURRING, false));
   const disable = db.prepare("UPDATE autopilot_recurring SET enabled = 0 WHERE project_id = ? AND enabled = 1");
   for (const { id } of db.prepare("SELECT id FROM projects").all() as Array<{ id: string }>) {
     if (!on.has(id)) disable.run(id);
   }
-  db.prepare("DELETE FROM autopilot_settings WHERE automation = ?").run(AUTOPILOT_RECURRING);
+  db.prepare("DELETE FROM autopilot_settings WHERE automation = ?").run(SAIL_RECURRING);
 }
 
 /**
@@ -621,4 +628,137 @@ function mcpProvider(db: Db): void {
   db.prepare("INSERT INTO settings (key, value_json) VALUES ('mcpProvider', ?) ON CONFLICT(key) DO NOTHING").run(
     JSON.stringify("claude-code"),
   );
+}
+
+/** Where an actor is stored: what Sail did is under its own name. */
+const ACTOR_COLUMNS = [
+  ["logbook_entries", "actor"],
+  ["tasks", "created_by"],
+  ["tasks", "attention_actor"],
+  ["task_relations", "actor"],
+  ["task_reviews", "opened_by"],
+  ["task_reviews", "reviewer"],
+  ["review_findings", "resolved_by"],
+  ["attention_dismissals", "actor"],
+  ["task_session_requests", "actor"],
+  ["held_intents", "actor"],
+  ["suggestions", "actor"],
+  ["suggestions", "resolved_by"],
+  ["sail_drafts", "created_by"],
+] as const;
+
+/**
+ * What 069_sail_fleet_logbook.sql can't rename: the values that name Autopilot or a renamed tool. A machine's
+ * change log stays as it is, since its entries say which format they are in and the board upgrades them as it reads.
+ */
+function sailNames(db: Db): void {
+  const json = (text: string): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+  };
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+
+  /** Puts every value of `column` through `rename`, writing only the ones it changes. */
+  const rewrite = (table: string, column: string, rename: (value: string) => string): void => {
+    const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`);
+    const values = db.prepare(`SELECT DISTINCT ${column} AS v FROM ${table} WHERE ${column} IS NOT NULL`).all();
+    for (const { v } of values as Array<{ v: string }>) {
+      const now = rename(v);
+      if (now !== v) update.run(now, v);
+    }
+  };
+
+  for (const [table, column] of ACTOR_COLUMNS) rewrite(table, column, renamedActor);
+  rewrite("attention_dismissals", "key", renamedSailKey);
+  rewrite("settings", "key", renamedSettingKey);
+  rewrite("runner_state", "key", renamedSailKey);
+  rewrite("notifications", "kind", renamedNotificationKind);
+  rewrite("notifications", "dedupe_key", renamedNotificationKey);
+
+  // An `updated` entry lists the fields it changed, so its payload goes first, by the type it still has.
+  const entries = db
+    .prepare(
+      "SELECT id, type, payload_json FROM logbook_entries WHERE type = 'updated' AND payload_json LIKE '%autopilot%'",
+    )
+    .all() as Array<{ id: number; type: string; payload_json: string }>;
+  const setPayload = db.prepare("UPDATE logbook_entries SET payload_json = ? WHERE id = ?");
+  for (const entry of entries) {
+    const payload = json(entry.payload_json);
+    if (payload !== undefined) setPayload.run(JSON.stringify(renamedEntryPayload(entry.type, payload)), entry.id);
+  }
+  rewrite("logbook_entries", "type", renamedEntryType);
+
+  const setting = (key: string, change: (value: unknown) => unknown): void => {
+    const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as
+      | { value_json: string }
+      | undefined;
+    const value = row && json(row.value_json);
+    if (value !== undefined) {
+      db.prepare("UPDATE settings SET value_json = ? WHERE key = ?").run(JSON.stringify(change(value)), key);
+    }
+  };
+  setting("notifications", (value) =>
+    isObject(value) && isObject(value.kinds)
+      ? { ...value, kinds: renameKeys(value.kinds, renamedNotificationKind) }
+      : value,
+  );
+  // A view's filter for Sail's flag.
+  setting("savedViews", (value) =>
+    Array.isArray(value)
+      ? value.map((view: unknown) =>
+          isObject(view) && isObject(view.filters)
+            ? { ...view, filters: renameKeys(view.filters, renamedSailKey) }
+            : view,
+        )
+      : value,
+  );
+
+  // Edits waiting for a machine, which takes them by their present names: the operation, a task's flag among the
+  // fields it sets, and the actor, which is an argument of its own.
+  const edits = db.prepare("SELECT seq, op, args_json FROM held_edits").all() as Array<{
+    seq: number;
+    op: string;
+    args_json: string;
+  }>;
+  const setEdit = db.prepare("UPDATE held_edits SET op = ?, args_json = ? WHERE seq = ?");
+  for (const edit of edits) {
+    const args = json(edit.args_json);
+    const op = edit.op.replace(/^autopilot\./, "sail.");
+    const renamed = Array.isArray(args)
+      ? args.map((arg: unknown) =>
+          typeof arg === "string" ? renamedActor(arg) : isObject(arg) ? renameKeys(arg, renamedSailKey) : arg,
+        )
+      : args;
+    if (renamed !== undefined) setEdit.run(op, JSON.stringify(renamed), edit.seq);
+  }
+
+  // An automation's settings keep what the user switched off by its name, which would otherwise read as the default, on.
+  rewrite("sail_settings", "config_json", (text) => {
+    const config = json(text);
+    return isObject(config) ? JSON.stringify(renameKeys(config, renamedConfigKey)) : text;
+  });
+
+  // The prompts the user keeps tell agents which tools to call, and these two are gone under their old names: custom
+  // automations, the drafts still waiting to be imported as one, and the hand-offs of their own. Each string is read
+  // out of its JSON first, where a line break before a name would be a letter. A client's prefix may come before one:
+  // mcp__<server>__board_activity.
+  const withTools = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner: unknown) =>
+      typeof inner === "string"
+        ? inner
+            .replace(/(?<=\b|__)retry_autopilot_run\b/g, "retry_sail_run")
+            .replace(/(?<=\b|__)board_activity\b/g, "board_logbook")
+        : inner,
+    );
+  const prompts = (text: string): string => {
+    const value = json(text);
+    return value === undefined ? text : withTools(value);
+  };
+  rewrite("sail_custom", "action_json", prompts);
+  rewrite("sail_drafts", "bundle_json", prompts);
+  setting("customHandoffs", (value) => JSON.parse(withTools(value)));
 }

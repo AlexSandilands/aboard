@@ -49,11 +49,11 @@ export function useBulkActions() {
     );
   };
 
-  // Off clears Autopilot and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
-  const setAutopilot = async (tasks: readonly TaskSummary[], on: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, autopilot: on ? true : null }));
+  // Off clears Sail and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
+  const setSail = async (tasks: readonly TaskSummary[], on: boolean) => {
+    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, sail: on ? true : null }));
     toast(
-      bulkSummary((n) => `Turned Autopilot ${on ? "on" : "off"} for ${n}`, { ok, failed }),
+      bulkSummary((n) => `Turned Sail ${on ? "on" : "off"} for ${n}`, { ok, failed }),
       { ok, failed },
     );
   };
@@ -130,7 +130,7 @@ export function useBulkActions() {
   return {
     move,
     setPriority,
-    setAutopilot,
+    setSail,
     setAutoMerge,
     setAutoReview,
     archive,

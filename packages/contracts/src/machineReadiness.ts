@@ -1,5 +1,5 @@
 import { AGENT_HARNESSES, type AgentHarness } from "./agentSessions.ts";
-import type { RunnerChoice } from "./autopilot.ts";
+import type { RunnerChoice } from "./sail.ts";
 import {
   fixPlan,
   installFix,
@@ -16,15 +16,15 @@ import type {
   MachinePush,
   MachineReadinessGroup,
   MachineReadinessItem,
-} from "./machines.ts";
-import { MACHINE_PUSH_CHECKING } from "./machines.ts";
+} from "./fleet.ts";
+import { MACHINE_PUSH_CHECKING } from "./fleet.ts";
 import type { ModelChoice } from "./modelProfiles.ts";
 import { MODEL_TIERS } from "./modelTiers.ts";
 import { OPERATIONS, resolveOperationModel, type OperationId, type OperationNeed } from "./operations.ts";
 import { OFFERED_HARNESSES, PROVIDERS, type ProviderId } from "./providers.ts";
 import type { AppSettings } from "./schemas.ts";
 
-// What a connected machine is ready for (docs/features/remote-machines.md#ready-for): which providers are worth
+// What a connected machine is ready for (docs/features/fleet.md#ready-for): which providers are worth
 // checking there, the fix command for what is missing, and the card's three groups (headless runs, T3 Code threads,
 // CLI sessions) built from what the machine reported and the board's own ssh check. The hand-off menu and the launch
 // options read the CLI sessions group to stop offering a session that would fail.
@@ -126,7 +126,7 @@ export interface ReadinessRow {
   detail: string | null;
   fix: MachineFix | null;
   /**
-   * The fix the board can name for it (docs/features/remote-machines.md#fixing-from-the-board), whether or not it may
+   * The fix the board can name for it (docs/features/fleet.md#fixing-from-the-board), whether or not it may
    * run it there (fixOffer says); null for one only the user can do (a login in a browser, ssh-copy-id).
    */
   fixId: MachineFixId | null;
@@ -161,7 +161,7 @@ type ReadinessMachine = Pick<
 >;
 
 const GROUP_INFO: Record<MachineReadinessGroup, { title: string; what: string }> = {
-  headless: { title: "Headless runs", what: "Autopilot and automations" },
+  headless: { title: "Headless runs", what: "Sail and automations" },
   t3: { title: "T3 Code threads", what: "New T3 Code thread" },
   cli: { title: "CLI sessions", what: "A CLI session in a terminal" },
 };
@@ -456,7 +456,7 @@ export function cliSessionAvailability(
 
 // ── Fixing from the board ────────────────────────────────────────────────
 
-/** What the card offers on a row that needs the user (docs/features/remote-machines.md#fixing-from-the-board). */
+/** What the card offers on a row that needs the user (docs/features/fleet.md#fixing-from-the-board). */
 export interface FixOffer {
   /** Fix: the allow-listed command the board can have the machine run; null when it can't. */
   command: string | null;

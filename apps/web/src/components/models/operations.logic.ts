@@ -11,7 +11,7 @@ import {
 import { inheritDetail } from "./choicePicker.logic";
 
 export interface OperationGroup {
-  id: "review" | "autopilot" | "board";
+  id: "review" | "sail" | "board";
   title: string;
   operations: readonly OperationId[];
 }
@@ -20,8 +20,8 @@ export interface OperationGroup {
 export const OPERATION_GROUPS: readonly OperationGroup[] = [
   { id: "review", title: "Review", operations: ["reviewer", "boardReviewer", "prReview", "prFix"] },
   {
-    id: "autopilot",
-    title: "Autopilot",
+    id: "sail",
+    title: "Sail",
     operations: ["taskRun", "orchestrate", "improve", "digest", "customTask", "customDetached"],
   },
   { id: "board", title: "Board tools", operations: ["launch", "issueImport", "ask", "projectChecklist"] },
@@ -29,7 +29,7 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
 
 /** What each operation is, in a line under its name. */
 export const OPERATION_DESCRIPTIONS: Record<OperationId, string> = {
-  taskRun: "Autopilot's agent working on a task: Start planned tasks, Unstick and Orchestrate's restarts.",
+  taskRun: "Sail's agent working on a task: Start planned tasks, Unstick and Orchestrate's restarts.",
   launch: "A new T3 Code thread or CLI session started from a task's hand-off menu.",
   reviewer: "The subagent the implementing agent starts for a local review round.",
   boardReviewer: "The board's own read-only review, for a round no agent picks up.",

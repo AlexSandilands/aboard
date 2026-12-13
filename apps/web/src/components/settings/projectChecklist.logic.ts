@@ -11,7 +11,7 @@ import {
   type SetProjectChecklistInput,
 } from "@repo/contracts";
 
-// A project's checklist (docs/features/remote-machines.md#a-projects-checklist): the editor on the project's settings
+// A project's checklist (docs/features/fleet.md#a-projects-checklist): the editor on the project's settings
 // page and what the machine card shows of it.
 
 /** A check as the edit form holds it: text fields, read back with readForm. */

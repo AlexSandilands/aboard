@@ -52,7 +52,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   "claude-code": {
     label: "Claude Code",
-    blurb: "New sessions from a task, the board reviewer, issue import and headless Autopilot runs.",
+    blurb: "New sessions from a task, the board reviewer, issue import and headless Sail runs.",
     cli: "claude",
     harness: "claude-code",
     handoff: "claude-code",
@@ -64,7 +64,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   codex: {
     label: "Codex",
-    blurb: "New Codex sessions from a task, headless Autopilot runs on a Codex model, and reopening Codex sessions.",
+    blurb: "New Codex sessions from a task, headless Sail runs on a Codex model, and reopening Codex sessions.",
     cli: "codex",
     harness: "codex",
     handoff: "codex",
@@ -89,8 +89,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   antigravity: {
     label: "Antigravity",
-    blurb:
-      "Antigravity's agy CLI: headless Autopilot runs on an Antigravity model, the board's skills and its MCP server.",
+    blurb: "Antigravity's agy CLI: headless Sail runs on an Antigravity model, the board's skills and its MCP server.",
     cli: "agy",
     harness: "antigravity",
     handoff: "antigravity",

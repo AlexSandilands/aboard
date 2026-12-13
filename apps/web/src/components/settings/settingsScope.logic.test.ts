@@ -16,7 +16,7 @@ describe("isScopedGroup", () => {
     expect(isScopedGroup("project")).toBe(true);
     expect(isScopedGroup("tasks")).toBe(false);
     expect(isScopedGroup("agents")).toBe(false);
-    expect(isScopedGroup("autopilot")).toBe(false);
+    expect(isScopedGroup("sail")).toBe(false);
     expect(isScopedGroup("board")).toBe(false);
     expect(isScopedGroup("keybindings")).toBe(false);
     expect(isScopedGroup("integrations")).toBe(false);

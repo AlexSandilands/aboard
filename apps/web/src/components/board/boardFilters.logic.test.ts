@@ -2,7 +2,7 @@ import { BoardFilterParams, type TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeFilterCount,
-  autopilotChoice,
+  sailChoice,
   clearedParams,
   EMPTY_FILTERS,
   filterParams,
@@ -17,7 +17,7 @@ const task = (overrides: Partial<TaskSummary> = {}) =>
   ({
     status: "backlog",
     suggestedModel: null,
-    autopilot: null,
+    sail: null,
     blocked: false,
     priority: false,
     ...overrides,
@@ -31,7 +31,7 @@ describe("readFilters / filterParams", () => {
       labels: "ui,backend",
       status: "planned,review",
       tier: "light,none",
-      autopilot: "on,default",
+      sail: "on,default",
       q: "login",
       attention: true,
       pr: true,
@@ -44,17 +44,17 @@ describe("readFilters / filterParams", () => {
   });
 
   it("writes lists in the order of their choices, so the same filters make the same URL", () => {
-    const filters = readFilters({ status: "done,backlog", tier: "none,deep", autopilot: "default,off,on" });
+    const filters = readFilters({ status: "done,backlog", tier: "none,deep", sail: "default,off,on" });
     expect(filters.statuses).toEqual(["backlog", "done"]);
     expect(filters.tiers).toEqual(["deep", "none"]);
-    expect(filters.autopilot).toEqual(["on", "off", "default"]);
+    expect(filters.sail).toEqual(["on", "off", "default"]);
   });
 
   it("drops values it does not know and flags that are not set", () => {
-    const filters = readFilters({ status: "review,nonsense", tier: "huge", autopilot: "maybe", q: "  hi  " });
+    const filters = readFilters({ status: "review,nonsense", tier: "huge", sail: "maybe", q: "  hi  " });
     expect(filters.statuses).toEqual(["review"]);
     expect(filters.tiers).toEqual([]);
-    expect(filters.autopilot).toEqual([]);
+    expect(filters.sail).toEqual([]);
     expect(filters.text).toBe("hi");
     expect(readFilters({})).toEqual(EMPTY_FILTERS);
   });
@@ -140,13 +140,13 @@ describe("matchesTaskOwnFilters", () => {
     expect(matchesTaskOwnFilters(task({ suggestedModel: { tier: "light", reason: null } }), filters)).toBe(false);
   });
 
-  it("filters by Autopilot flag: on, off or default", () => {
-    expect(autopilotChoice(task({ autopilot: true }))).toBe("on");
-    expect(autopilotChoice(task({ autopilot: false }))).toBe("off");
-    expect(autopilotChoice(task())).toBe("default");
-    const on = readFilters({ autopilot: "on" });
-    expect(matchesTaskOwnFilters(task({ autopilot: true }), on)).toBe(true);
-    expect(matchesTaskOwnFilters(task({ autopilot: false }), on)).toBe(false);
+  it("filters by Sail flag: on, off or default", () => {
+    expect(sailChoice(task({ sail: true }))).toBe("on");
+    expect(sailChoice(task({ sail: false }))).toBe("off");
+    expect(sailChoice(task())).toBe("default");
+    const on = readFilters({ sail: "on" });
+    expect(matchesTaskOwnFilters(task({ sail: true }), on)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ sail: false }), on)).toBe(false);
     expect(matchesTaskOwnFilters(task(), on)).toBe(false);
   });
 

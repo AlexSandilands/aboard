@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   folderName,
   harnessAvailable,
-  isAutopilotSession,
+  isSailSession,
   machineLabelText,
   sessionName,
   sessionStatusPresentation,
@@ -37,7 +37,7 @@ describe("sessions", () => {
     expect(machineLabelText("Engine", "/home/engine/work/shop/")).toBe("on Engine · shop");
     expect(machineLabelText("Engine", "C:\\Code\\aboard")).toBe("on Engine · aboard");
     expect(sessionTitle(link())).toBe("Claude Code session in aboard");
-    expect(sessionTitle(link({ harness: "copilot-cli" }, "Autopilot run"))).toBe("Autopilot run");
+    expect(sessionTitle(link({ harness: "copilot-cli" }, "Sail run"))).toBe("Sail run");
   });
 
   it("names a session by its label, else by the title its harness keeps", () => {
@@ -52,17 +52,17 @@ describe("sessions", () => {
     expect(sessionName(link())).toBeNull();
   });
 
-  it("tells an Autopilot session by its run's status or its name", () => {
-    expect(isAutopilotSession(link())).toBe(false);
-    expect(isAutopilotSession(link({}, "Implementing #7"))).toBe(false);
-    expect(isAutopilotSession(link({}, "Autopilot · Review #7"))).toBe(true);
-    expect(isAutopilotSession(link({}, "Autopilot session"))).toBe(true);
-    expect(isAutopilotSession(link({}, "#7 Add a cart · Autopilot: Review PRs · PR #9"))).toBe(true);
-    expect(isAutopilotSession({ ...link(), snapshot: { status: "failed", inApp: false } })).toBe(true);
-    expect(isAutopilotSession({ ...link(), snapshot: { status: "idle", inApp: false } })).toBe(false);
+  it("tells a Sail session by its run's status or its name", () => {
+    expect(isSailSession(link())).toBe(false);
+    expect(isSailSession(link({}, "Implementing #7"))).toBe(false);
+    expect(isSailSession(link({}, "Sail · Review #7"))).toBe(true);
+    expect(isSailSession(link({}, "Sail session"))).toBe(true);
+    expect(isSailSession(link({}, "#7 Add a cart · Sail: Review PRs · PR #9"))).toBe(true);
+    expect(isSailSession({ ...link(), snapshot: { status: "failed", inApp: false } })).toBe(true);
+    expect(isSailSession({ ...link(), snapshot: { status: "idle", inApp: false } })).toBe(false);
   });
 
-  it("shows an Autopilot session as finished or failed, with when it ended", () => {
+  it("shows a Sail session as finished or failed, with when it ended", () => {
     const endedAt = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(sessionStatusPresentation({ status: "finished", inApp: false, endedAt }).label).toBe("Finished 5m ago");
     expect(sessionStatusPresentation({ status: "failed", inApp: false, endedAt }).label).toBe("Failed 5m ago");

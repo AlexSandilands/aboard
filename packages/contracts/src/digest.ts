@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { latestDue, localStamp } from "./recurring.ts";
 
-// Digest of what changed: an Autopilot automation that writes a board-wide summary of the period since the last one
-// (docs/features/autopilot.md#automations).
+// Digest of what changed: a Sail automation that writes a board-wide summary of the period since the last one
+// (docs/features/sail.md#automations).
 
 /** The automation's key. Stored in settings and runs, so never renamed. */
-export const AUTOPILOT_DIGEST = "digest";
+export const SAIL_DIGEST = "digest";
 
 /** Plain is built by the board; summarised is plain handed to an agent to write up. */
 export const DigestMode = z.enum(["plain", "summarised"]);

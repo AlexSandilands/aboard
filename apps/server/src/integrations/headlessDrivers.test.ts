@@ -346,7 +346,7 @@ describe("the Codex driver", () => {
 
 describe("the Copilot CLI driver", () => {
   it("allows edits, the shell and the board, and refuses merging", () => {
-    expect(copilotArgs(input({ model: "gpt-5.4", name: "Autopilot · #1" }))).toEqual([
+    expect(copilotArgs(input({ model: "gpt-5.4", name: "Sail · #1" }))).toEqual([
       "--output-format",
       "json",
       "--no-ask-user",
@@ -363,7 +363,7 @@ describe("the Copilot CLI driver", () => {
       "--model",
       "gpt-5.4",
       "--name",
-      "Autopilot · #1",
+      "Sail · #1",
     ]);
   });
 

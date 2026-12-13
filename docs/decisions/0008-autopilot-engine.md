@@ -81,7 +81,7 @@ scheduled agent run, or rules inside the server that start an agent only when an
   switches, automations and Pause all (sent to it), with limits of its own, so chains go on while the board is off.
   Exactly one engine owns each candidate (`autopilot/placement.ts`); the board's leaves held tasks and pinned
   scheduled automations to their machine. The machine's runs and notifications come back through its change log, and
-  auto-pause stays the board's ([remote machines](../features/remote-machines.md#autopilot-on-the-machine)).
+  auto-pause stays the board's ([remote machines](../features/fleet.md#sail-on-the-machine)).
 - **REST only.** Autopilot settings, pause and resume are REST routes for the UI. There is no MCP tool for
   them, so an agent can't turn Autopilot on, raise its limits or unpause it.
 - **The review watchdog stays separate.** `apps/server/src/integrations/reviewFallbacks.ts` is a fallback

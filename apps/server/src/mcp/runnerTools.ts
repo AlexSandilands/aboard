@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
-// The tools on a runner (docs/features/remote-machines.md#tools-on-a-machine). Agents there call 127.0.0.1 as on a
+// The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1 as on a
 // board, and the tools are the same ones: they act on the tasks the runner holds. What differs is decided here,
 // before a tool runs: a read of anything else is passed to the board, a change to anything else is refused, and a
 // new task gets its number from the board when the board can be reached.
@@ -14,7 +14,7 @@ import { errorResult, findProject, textResult, type ToolContext } from "./shared
  */
 export const RUNNER_READ_TOOLS: ReadonlySet<string> = new Set([
   "board_overview",
-  "board_activity",
+  "board_logbook",
   "list_projects",
   "list_templates",
   "list_tasks",
@@ -26,18 +26,18 @@ export const RUNNER_READ_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** The read tools that list tasks: answered here, they show only what this machine holds, and say so. */
-const TASK_LISTS: ReadonlySet<string> = new Set(["board_overview", "board_activity", "list_tasks"]);
+const TASK_LISTS: ReadonlySet<string> = new Set(["board_overview", "board_logbook", "list_tasks"]);
 
 /** Tools that make a task, which takes a number. */
 const CREATING_TOOLS: ReadonlySet<string> = new Set(["add_to_backlog", "create_task"]);
 
-/** Tools that act on the board itself (its threads, Autopilot, pull requests, prompts), which a runner has none of. */
+/** Tools that act on the board itself (its threads, Sail, pull requests, prompts), which a runner has none of. */
 const BOARD_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "create_epic",
   "merge_task_pr",
   "start_task_thread",
   "message_task_thread",
-  "retry_autopilot_run",
+  "retry_sail_run",
   "draft_automation",
   "suggest_change",
   "get_session_transcript",
@@ -50,7 +50,7 @@ export const RUNNER_INSTRUCTIONS =
   "until the board hands it over: when work starts on it, or when the user picks this machine under Run on in the " +
   "task's panel. A task you create here belongs to this " +
   "machine until the board takes it back; made while the board can't be reached, it gets the machine's prefix in " +
-  'its number ("#E7"), which it keeps. Epics, Autopilot, starting or messaging threads and merging are the ' +
+  'its number ("#E7"), which it keeps. Epics, Sail, starting or messaging threads and merging are the ' +
   "board's. Link your own session or T3 Code thread with link as usual: the link records that it is on this " +
   "machine, so the board opens it here. A task that is finished (Done, Won't do or archived) goes back to the board " +
   "by itself once nothing works on it here, and this machine then removes its worktrees that hold nothing unpushed: " +

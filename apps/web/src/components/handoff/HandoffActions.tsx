@@ -196,7 +196,7 @@ export function PlanTasksMenuItems({ project, canStartT3 }: { project: Project; 
 
 /**
  * "New T3 Code thread on <machine>…" for a task a machine holds: off, with why, until that machine's T3 Code has the
- * project's checkout there (remote-machines.md#its-project-in-t3-code).
+ * project's checkout there (fleet.md#its-project-in-t3-code).
  */
 function HeldT3Item({ task, on }: { task: TaskSummary; on: { machineId: string; machineName: string } }) {
   const entry = useHeldT3Entry({ hold: on, projectId: task.projectId });
@@ -338,7 +338,7 @@ export function HandoffMenu({
 }
 
 /**
- * "Ask an agent" on Settings → Autopilot: hands a prompt the board built (see automationPrompts.ts) to the user's own
+ * "Ask an agent" on Settings → Sail: hands a prompt the board built (see automationPrompts.ts) to the user's own
  * agent, as a new T3 Code thread in a project (one item per project that can start one) or a prompt to paste. There is
  * no chat box: the agent already has the board's MCP tools, and what it makes lands as a draft to review.
  */

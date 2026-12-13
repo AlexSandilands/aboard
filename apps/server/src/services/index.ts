@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
-  AUTOPILOT_RECURRING,
+  SAIL_RECURRING,
   automationTitleOf,
   customAutomationId,
   effectiveVariables,
@@ -12,19 +12,19 @@ import {
   type T3IntegrationStatus,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { createRunnerAutopilotService } from "./runnerAutopilot.ts";
+import { createRunnerSailService } from "./runnerSail.ts";
 import type { Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
-import { AUTOMATIONS } from "../autopilot/automations/index.ts";
-import { createCheckRuns, customAutomation } from "../autopilot/custom.ts";
-import type { Automation } from "../autopilot/types.ts";
+import { AUTOMATIONS } from "../sail/automations/index.ts";
+import { createCheckRuns, customAutomation } from "../sail/custom.ts";
+import type { Automation } from "../sail/types.ts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { createRepoUrls } from "../integrations/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import { runShellCommand, type RunShell, type ShellRequest, type ShellResult } from "../integrations/shellCommand.ts";
-import { createActivityService } from "./activity.ts";
+import { createLogbookService } from "./logbook.ts";
 import { createAttentionService } from "./attention.ts";
-import { createAutopilotService } from "./autopilot.ts";
+import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
@@ -38,8 +38,8 @@ import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
-import { createMachineAuthService } from "./machineAuth.ts";
-import { createMachinesService } from "./machines.ts";
+import { createFleetAuthService } from "./fleetAuth.ts";
+import { createFleetService } from "./fleet.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
 import { createProjectsService } from "./projects.ts";
@@ -66,7 +66,7 @@ export interface ServiceDeps {
   t3Status: () => T3IntegrationStatus;
   /** Whether an unfinished PR on a host keeps a Review task from Done. Defaults to github.com only. */
   prHostHoldsTasks?: (host: string) => boolean;
-  /** The built-in Autopilot catalogue; tests swap in their own. Custom automations are added to it. */
+  /** The built-in Sail catalogue; tests swap in their own. Custom automations are added to it. */
   automations?: readonly Automation[];
   /** Runs custom automations' shell commands; tests swap in a fake. */
   /**
@@ -98,10 +98,10 @@ export interface ServiceDeps {
   fetchThreadUsage?: (threadId: string) => Promise<T3ThreadUsage | null>;
   /** LiteLLM's fetched prices and where prices come from; the built-in table only when unset. */
   modelPrices?: ModelPrices;
-  /** `runner` for a server that holds tasks for a board (remote-machines.md); a board otherwise. */
+  /** `runner` for a server that holds tasks for a board (fleet.md); a board otherwise. */
   role?: "board" | "runner";
-  /** Whether a connected machine runs Autopilot for the tasks it holds (null until it has said). */
-  machineRunsAutopilot?: (machineId: string) => boolean | null;
+  /** Whether a connected machine runs Sail for the tasks it holds (null until it has said). */
+  machineRunsSail?: (machineId: string) => boolean | null;
   /** Whether a connected machine said it can do `capability` (null until it has said). */
   machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   /**
@@ -282,44 +282,44 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     social: createSocialService(core, { resolveTask: (ref) => tasks.service.resolveId(ref) }),
     attention,
-    machineAuth: createMachineAuthService(core),
-    machines: createMachinesService(core),
+    fleetAuth: createFleetAuthService(core),
+    fleet: createFleetService(core),
     holds: createHoldsService(core, {
       projects,
       detail: (id) => tasks.service.detail(id),
       keepUsage: (machineId, taskId, rows) => usage.keepFromMachine(machineId, taskId, rows),
-      keepRun: (run, machine) => all!.autopilot.keepFromMachine(run, machine),
+      keepRun: (run, machine) => all!.sail.keepFromMachine(run, machine),
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
-      endMachineRuns: (machineId, error) => void all!.autopilot.endMachineRuns(machineId, error),
+      endMachineRuns: (machineId, error) => void all!.sail.endMachineRuns(machineId, error),
       automationTitle: (key) => automationTitleOf(automations(), key),
       takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     heldIntents: createHeldIntentsService(core, () => all!),
     workingCopies,
-    runnerAutopilot: createRunnerAutopilotService(core, { logRun: (run) => workingCopies.logRun(run) }),
+    runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
     repoPrReviews: createRepoPrReviewsService(core, { notifications }),
     taskSessions: createTaskSessionsService(core, {
       tasks: () => all!.tasks,
       projects,
-      runsForTask: (taskId) => all!.autopilot.runsForTask(taskId, 20),
-      // As boardPlacement: a machine whose answer is unknown counts as running Autopilot itself.
+      runsForTask: (taskId) => all!.sail.runsForTask(taskId, 20),
+      // As boardPlacement: a machine whose answer is unknown counts as running Sail itself.
       holder: (taskId) => {
         const hold = all!.holds.get(taskId);
-        if (!hold || (deps.machineRunsAutopilot?.(hold.machineId) ?? null) === false) return null;
-        const name = all!.machines.list().find((m) => m.id === hold.machineId)?.name ?? "a connected machine";
+        if (!hold || (deps.machineRunsSail?.(hold.machineId) ?? null) === false) return null;
+        const name = all!.fleet.list().find((m) => m.id === hold.machineId)?.name ?? "a connected machine";
         return { id: hold.machineId, name };
       },
       ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
-    autopilot: createAutopilotService(core, {
+    sail: createSailService(core, {
       automations,
       notifications,
       services: () => all!,
       // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
-      // one on, or lifting Pause all, doesn't catch up.
+      // one on, or lifting Pause Sail, doesn't catch up.
       onEnabled: (automation, projectIds) => {
-        if (automation === AUTOPILOT_RECURRING) recurring.restart(projectIds);
+        if (automation === SAIL_RECURRING) recurring.restart(projectIds);
         const customId = customAutomationId(automation);
         if (customId) customAutomations.rearm(customId, projectIds);
       },
@@ -346,7 +346,7 @@ export function createServices(deps: ServiceDeps): Services {
       userHome: deps.userHome,
     }),
     skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),
-    activity: createActivityService(core, {
+    logbook: createLogbookService(core, {
       automationTitle: (key) => automationTitleOf(automations(), key),
       usage,
     }),
@@ -361,7 +361,7 @@ export function createServices(deps: ServiceDeps): Services {
   routeHeldEdits(core, all, {
     role,
     onQueued: (machineId) => deps.onHeldEdit?.(machineId),
-    ...(deps.machineRunsAutopilot ? { runsAutopilot: deps.machineRunsAutopilot } : {}),
+    ...(deps.machineRunsSail ? { runsSail: deps.machineRunsSail } : {}),
     ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
   });
   return all;

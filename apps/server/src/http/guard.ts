@@ -1,8 +1,8 @@
-import { MACHINE_DESCRIPTOR_PATH, MACHINE_PAIR_PATH } from "@repo/contracts";
+import { FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH } from "@repo/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { isIP } from "node:net";
 import type { Config } from "../config.ts";
-import type { MachinePairing } from "../services/machineAuth.ts";
+import type { MachinePairing } from "../services/fleetAuth.ts";
 import { addressKind } from "./addresses.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -35,16 +35,17 @@ export function peerAddress(c: Context): string | null {
   return env?.incoming?.socket?.remoteAddress ?? null;
 }
 
-const isMachinePath = (path: string) => path.startsWith("/machine/");
+/** `/machine/` is where the machine API was before protocol 2, and where its three paths that never move still are. */
+const isFleetPath = (path: string) => path.startsWith("/fleet/") || path.startsWith("/machine/");
 
 /** The machine API's two routes that take no token: who the runner is, and trading a pairing code for a token. */
-const isPublicMachinePath = (path: string) => path === MACHINE_DESCRIPTOR_PATH || path === MACHINE_PAIR_PATH;
+const isPublicFleetPath = (path: string) => path === FLEET_DESCRIPTOR_PATH || path === FLEET_PAIR_PATH;
 
 /**
  * A Host a runner's machine API answers to: an IP address, a local name or a Tailscale name. A board reaches a
  * runner by address, so its Host isn't a local name, but DNS rebinding needs a name of the attacker's own.
  */
-function isMachineHost(hostHeader: string): boolean {
+function isFleetHost(hostHeader: string): boolean {
   const host = hostname(hostHeader);
   return LOCAL_HOSTS.has(host) || isIP(host.replace(/^\[(.*)\]$/, "$1")) !== 0 || host.endsWith(".ts.net");
 }
@@ -63,8 +64,8 @@ export function machinePairingOf(c: Context): MachinePairing {
 
 export interface GuardOptions {
   config: Pick<Config, "token" | "port" | "webPort"> & Partial<Pick<Config, "role" | "bind">>;
-  /** The pairing a machine token belongs to (services.machineAuth.verify). */
-  verifyMachineToken: (token: string) => MachinePairing | null;
+  /** The pairing a machine token belongs to (services.fleetAuth.verify). */
+  verifyFleetToken: (token: string) => MachinePairing | null;
 }
 
 /**
@@ -77,22 +78,22 @@ export interface GuardOptions {
  * bearer token on /api, /mcp and /events. `/mcp/run` (run tools, and its hook) is not behind the board's token: a run's own token is
  * the credential, so an agent reading untrusted text never holds the board's.
  *
- * A runner's machine API (`/machine/*`) is what a board on another machine calls. It never answers a browser, and
+ * A runner's machine API (`/fleet/*`, and the few `/machine/*` paths) is what a board on another machine calls. It never answers a browser, and
  * everything but the descriptor and the pairing exchange needs a paired board's token, loopback included: an SSH
  * tunnel arrives from loopback too. A machine token is good for nothing else.
  */
-export function guard({ config, verifyMachineToken }: GuardOptions): MiddlewareHandler {
+export function guard({ config, verifyFleetToken }: GuardOptions): MiddlewareHandler {
   return async (c, next) => {
     const path = c.req.path;
     const host = c.req.header("host");
     const origin = c.req.header("origin");
 
-    if (config.role === "runner" && isMachinePath(path)) {
+    if (config.role === "runner" && isFleetPath(path)) {
       if (origin !== undefined) return forbidden(c, "Forbidden origin");
-      if (host && !isMachineHost(host)) return forbidden(c, "Forbidden host");
-      if (!isPublicMachinePath(path)) {
+      if (host && !isFleetHost(host)) return forbidden(c, "Forbidden host");
+      if (!isPublicFleetPath(path)) {
         const token = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1];
-        const pairing = token ? verifyMachineToken(token) : null;
+        const pairing = token ? verifyFleetToken(token) : null;
         if (!pairing) return unauthorized(c);
         pairings.set(c.req.raw, pairing);
       }

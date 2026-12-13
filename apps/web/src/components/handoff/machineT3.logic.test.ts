@@ -25,7 +25,7 @@ describe("heldT3Entry", () => {
   it("is off, with where to add it, while the project isn't in T3 Code there", () => {
     expect(heldT3Entry(hold, machine(), project("not-in-t3"), "App")).toEqual({
       enabled: false,
-      reason: "App isn't a project in T3 Code on engine yet; add it under Settings › Machines › engine › Projects",
+      reason: "App isn't a project in T3 Code on engine yet; add it under Settings › Fleet › engine › Projects",
     });
     expect(heldT3Entry(hold, machine(), project("gone"), "App").reason).toMatch(/was removed; add it again/);
   });

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
-import { PR_AUTOPILOT_LABEL } from "~/components/handoff/fixPr.logic";
+import { PR_SAIL_LABEL } from "~/components/handoff/fixPr.logic";
 import { mergeButtonLabel } from "~/components/merge/merge.logic";
 import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import { sessionStatusPresentation, sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
@@ -71,7 +71,7 @@ export function hasCardLinks(links: ReadonlyArray<TaskLink>): boolean {
 }
 
 /**
- * Card line 4: PR chips (with the one action the PR offers: merge, fix in a session, or Autopilot's state), "Open in T3
+ * Card line 4: PR chips (with the one action the PR offers: merge, fix in a session, or Sail's state), "Open in T3
  * Code" buttons for active threads and agent sessions, whose menu opens them in a terminal.
  */
 export function CardLinks({ task }: { task: TaskSummary }) {
@@ -145,7 +145,7 @@ export function PrStatusChip({
   );
 }
 
-/** "Fix in →" on a card, or Autopilot's state with Fix in → in its menu; the menu also holds the Merge that gave way. */
+/** "Fix in →" on a card, or Sail's state with Fix in → in its menu; the menu also holds the Merge that gave way. */
 function FixChip({
   task,
   link,
@@ -156,8 +156,8 @@ function FixChip({
   slot: PrRowSlot;
 }) {
   const openMergePr = useDialogs((s) => s.openMergePr);
-  const autopilot = slot.primary?.kind === "autopilot" ? slot.primary.state : null;
-  const label = autopilot ? `${PR_AUTOPILOT_LABEL[autopilot]}: fix it in a session instead` : "Fix in a session";
+  const sail = slot.primary?.kind === "sail" ? slot.primary.state : null;
+  const label = sail ? `${PR_SAIL_LABEL[sail]}: fix it in a session instead` : "Fix in a session";
   return (
     <Menu>
       <Tooltip>
@@ -168,20 +168,16 @@ function FixChip({
                 <button
                   type="button"
                   aria-label={label}
-                  className={cn(
-                    chipClassName,
-                    "data-popup-open:bg-accent",
-                    !autopilot && "text-primary hover:text-primary",
-                  )}
+                  className={cn(chipClassName, "data-popup-open:bg-accent", !sail && "text-primary hover:text-primary")}
                   {...linkHandlers}
                 />
               }
             />
           }
         >
-          {autopilot === "fixing" ? (
+          {sail === "fixing" ? (
             <Spinner size="xs" aria-hidden role="presentation" />
-          ) : autopilot === "gave_up" ? (
+          ) : sail === "gave_up" ? (
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
           ) : (
             <WrenchIcon aria-hidden className="size-3.5 shrink-0" />

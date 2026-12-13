@@ -79,8 +79,8 @@ export interface AttentionInput {
   status?: TaskStatus;
   review?: TaskReviewSummary | null;
   issueImport?: TaskImport | null;
-  /** Why an Autopilot run on the task needs the user (see the autopilot_runs repo); null when none does. */
-  autopilot?: string | null;
+  /** Why a Sail run on the task needs the user (see the sail_runs repo); null when none does. */
+  sail?: string | null;
   /** An agent's standing request for the user (request_attention); null when none. */
   request?: AttentionRequest | null;
   /** What the user dismissed on this task. One hides a reason only while its fingerprint still matches. */
@@ -89,7 +89,7 @@ export interface AttentionInput {
 
 /** Keys of the two reasons with a dismissal of their own (clearing the request, dismissing the runs). */
 export const ATTENTION_REQUEST_KEY = "request";
-export const ATTENTION_AUTOPILOT_KEY = "autopilot";
+export const ATTENTION_SAIL_KEY = "sail";
 
 /**
  * What needs the user on a task, and what would if they hadn't dismissed it. Every reason carries a `key` (what
@@ -99,7 +99,7 @@ export function deriveAttention(input: AttentionInput): {
   attention: AttentionReason[];
   dismissed: DismissedAttention[];
 } {
-  const { phases, links, status, review = null, issueImport = null, autopilot = null, request = null } = input;
+  const { phases, links, status, review = null, issueImport = null, sail = null, request = null } = input;
   const reasons: AttentionReason[] = [];
   if (request) {
     reasons.push({
@@ -110,13 +110,13 @@ export function deriveAttention(input: AttentionInput): {
       fingerprint: request.requestedAt,
     });
   }
-  if (autopilot) {
+  if (sail) {
     reasons.push({
-      kind: "autopilot",
+      kind: "sail",
       severity: "warning",
-      message: autopilot,
-      key: ATTENTION_AUTOPILOT_KEY,
-      fingerprint: autopilot,
+      message: sail,
+      key: ATTENTION_SAIL_KEY,
+      fingerprint: sail,
     });
   }
   if (issueImport?.status === "failed") {
@@ -176,7 +176,7 @@ export function deriveAttention(input: AttentionInput): {
       }
     }
     const health = sessionHealth(link);
-    if (health && !health.autopilotRun) {
+    if (health && !health.sailRun) {
       const identity = { key: sessionReasonKey(link.id), fingerprint: `${health.status}@${health.activityAt ?? ""}` };
       if (health.state === "waiting") {
         reasons.push({

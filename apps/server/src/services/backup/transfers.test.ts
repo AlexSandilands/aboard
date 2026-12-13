@@ -88,7 +88,7 @@ describe("importing tasks from another machine", () => {
     const projectMap = { [fromProject.id]: toProject.id };
     expect(to.services.backup.offer(dump, busy)[0]).toMatchObject({ busy: true, onBoard: "no" });
     const [moved] = to.services.backup.importTasks(dump, [task.id], options({ info: busy, projectMap }));
-    expect(moved).toMatchObject({ ok: false, error: expect.stringMatching(/Autopilot run was going on it/) });
+    expect(moved).toMatchObject({ ok: false, error: expect.stringMatching(/Sail run was going on it/) });
     const [copied] = to.services.backup.importTasks(dump, [task.id], options({ mode: "copy", info: busy, projectMap }));
     expect(copied).toMatchObject({ ok: true, warning: expect.stringMatching(/carries on there/) });
   });

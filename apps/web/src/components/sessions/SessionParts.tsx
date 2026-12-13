@@ -4,7 +4,7 @@ import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/
 import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
-import { useMachines } from "~/state/machines";
+import { useFleet } from "~/state/fleet";
 import { useAgentClis, useSettings } from "~/state/queries";
 import { harnessAvailable, type SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
@@ -52,7 +52,7 @@ export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "
   const held = task.hold ?? null;
   const settings = useSettings().data;
   const local = useHandoffClis();
-  const machines = useMachines(held !== null).data?.machines;
+  const machines = useFleet(held !== null).data?.machines;
   if (!held)
     return { clis: local.length ? local.map((harness) => ({ harness, unavailable: null })) : ALWAYS, machine: null };
   const machine = machines?.find((m) => m.id === held.machineId);

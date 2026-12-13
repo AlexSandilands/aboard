@@ -31,13 +31,13 @@ the user decided:
 
 ## 2. Find what went wrong
 
-1. \`board_activity\` for the window. Look for patterns, not single events: the same review finding area across
-   tasks, steps blocked or skipped for one reason, Autopilot runs failing alike, threads waiting on the same
+1. \`board_logbook\` for the window. Look for patterns, not single events: the same review finding area across
+   tasks, steps blocked or skipped for one reason, Sail runs failing alike, threads waiting on the same
    question, many review rounds, notes where agents said what confused them. Its Spend section shows where tokens
    went: a task or automation that cost far more than others like it is worth a look for the prompt that sent it
    round in circles, read too much, or ran on a bigger model than the work needed.
 2. Pick at most five tasks that show a pattern most clearly and \`get_task\` them.
-3. Read a transcript (\`get_session_transcript\`) only when a task's notes and activity don't say why it went wrong,
+3. Read a transcript (\`get_session_transcript\`) only when a task's notes and Logbook don't say why it went wrong,
    and only the pages that do. Look for the moment the agent acted on the text: an instruction it misread, followed
    into a bad result, or lacked (it searched for what the prompt could have said, asked the user what the skill
    should have answered, called a tool the wrong way).

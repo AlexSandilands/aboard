@@ -1,6 +1,6 @@
 import { storageKey } from "@repo/contracts";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { DEFAULT_CHART_PREFS, parseChartPrefs, type ChartPrefs, type ChartScale } from "./stats.logic";
+import { DEFAULT_CHART_PREFS, legacyChartId, parseChartPrefs, type ChartPrefs, type ChartScale } from "./stats.logic";
 
 export type ChartPrefsState = {
   prefs: ChartPrefs;
@@ -15,7 +15,7 @@ const keyFor = (id: string) => storageKey(`stats-chart:${id}`);
 
 function read(id: string): ChartPrefs {
   try {
-    return parseChartPrefs(localStorage.getItem(keyFor(id)));
+    return parseChartPrefs(localStorage.getItem(keyFor(id)) ?? localStorage.getItem(keyFor(legacyChartId(id))));
   } catch {
     // Storage blocked (a private window, cleared site data): the chart starts with everything on.
     return DEFAULT_CHART_PREFS;

@@ -1,4 +1,4 @@
-// Dedupe key helpers shared by the Autopilot contract and the automations' own (prReview.ts), apart so neither
+// Dedupe key helpers shared by the Sail contract and the automations' own (prReview.ts), apart so neither
 // imports the other.
 
 /**

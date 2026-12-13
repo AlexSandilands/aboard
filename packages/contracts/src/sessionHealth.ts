@@ -15,10 +15,10 @@ export interface SessionHealth {
   /** When the session last did something, if known: with the status, it tells one failure from the next. */
   activityAt: string | null;
   /**
-   * A session Autopilot ran. Its failure is the run's, which the `autopilot` flag already reports, so it raises no
+   * A session Sail ran. Its failure is the run's, which the `sail` flag already reports, so it raises no
    * session flag of its own.
    */
-  autopilotRun: boolean;
+  sailRun: boolean;
   /** The provider's own status word, for fingerprints. */
   status: string;
 }
@@ -46,7 +46,7 @@ const READERS: { [K in SessionLink["kind"]]: (link: Extract<TaskLink, { kind: K 
       noun: "Thread",
       ...(status === "input" || status === "approval" ? { waitingFor: status } : {}),
       activityAt: snapshot.lastActivityAt ?? null,
-      autopilotRun: false,
+      sailRun: false,
       status,
     };
   },
@@ -68,8 +68,8 @@ const READERS: { [K in SessionLink["kind"]]: (link: Extract<TaskLink, { kind: K 
       noun: "Session",
       ...(status === "input" || status === "approval" ? { waitingFor: status } : {}),
       activityAt: snapshot.endedAt ?? snapshot.lastActivityAt ?? null,
-      // finished and failed only ever come from an Autopilot run (see AgentSessionStatus).
-      autopilotRun: status === "finished" || status === "failed",
+      // finished and failed only ever come from a Sail run (see AgentSessionStatus).
+      sailRun: status === "finished" || status === "failed",
       status,
     };
   },

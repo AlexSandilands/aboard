@@ -310,7 +310,7 @@ function ProjectSections({ project }: { project: Project }) {
             <DialogDescription>
               {taskCount === 0
                 ? "The project will be deleted. This can't be undone."
-                : `The project and its ${taskCount === 1 ? "1 task" : `${taskCount} tasks`} will be deleted, including plans, links and activity. This can't be undone.`}
+                : `The project and its ${taskCount === 1 ? "1 task" : `${taskCount} tasks`} will be deleted, including plans, links and Logbook. This can't be undone.`}
               {heldDeleteNote(held) ? ` ${heldDeleteNote(held)}` : null}
             </DialogDescription>
           </DialogHeader>

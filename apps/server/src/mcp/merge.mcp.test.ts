@@ -194,7 +194,7 @@ describe("merge_task_pr", () => {
       "it still needs an approving review, and 2 unresolved review threads may be holding it back: 2 waiting on a reply",
     );
 
-    // With who spoke last read, the reason names them and tells the threads Autopilot answered apart.
+    // With who spoke last read, the reason names them and tells the threads Sail answered apart.
     const comment = (id: number, login: string, own = false) => ({
       databaseId: id,
       createdAt: "2026-01-01T00:00:00Z",
@@ -286,13 +286,13 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("leaves a task in an integration epic to Autopilot's merge into the epic's branch", async () => {
+  it("leaves a task in an integration epic to Sail's merge into the epic's branch", async () => {
     const task = await reviewTask({ autoMerge: true });
     const s = h.services;
     const epic = s.tasks.createEpic({ projectId: task.projectId, title: "Checkout" }, [task.id], "user");
     s.tasks.setDelivery(epic.id, "integration", "epic/2-checkout", "user");
     const result = await call("merge_task_pr", { task: `#${task.number}` });
-    expect(result.text).toContain("Autopilot merges its pull request there");
+    expect(result.text).toContain("Sail merges its pull request there");
     expect(merges()).toEqual([]);
   });
 

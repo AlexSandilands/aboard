@@ -40,7 +40,7 @@ describe("archiving a finished epic", () => {
     s.tasks.move(a.id, { status: "done" }, "agent");
     s.tasks.move(b.id, { status: "done" }, "agent");
     const done = s.tasks.summary(epic.id);
-    expect(s.tasks.archiveFinishedEpic(epic.id, "autopilot")).toBe(2);
+    expect(s.tasks.archiveFinishedEpic(epic.id, "sail")).toBe(2);
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", position: done.position });
     expect([epic.id, a.id, b.id].map((id) => s.tasks.summary(id).archivedAt !== null)).toEqual([true, true, true]);
   });
@@ -48,15 +48,15 @@ describe("archiving a finished epic", () => {
   it("refuses a task that isn't an epic, an archived epic, an open task and an epic that isn't Done", () => {
     const { s, epic, child } = setup();
     const a = child("A");
-    expect(() => s.tasks.archiveFinishedEpic(a.id, "autopilot")).toThrow(/not an epic/);
-    expect(() => s.tasks.archiveFinishedEpic(epic.id, "autopilot")).toThrow(/open tasks/);
+    expect(() => s.tasks.archiveFinishedEpic(a.id, "sail")).toThrow(/not an epic/);
+    expect(() => s.tasks.archiveFinishedEpic(epic.id, "sail")).toThrow(/open tasks/);
     s.tasks.move(a.id, { status: "done" }, "agent");
     s.tasks.update(a.id, { archived: true }, "user");
     // No unarchived tasks left: Backlog by derivation, so not finished.
-    expect(() => s.tasks.archiveFinishedEpic(epic.id, "autopilot")).toThrow(/isn't finished/);
+    expect(() => s.tasks.archiveFinishedEpic(epic.id, "sail")).toThrow(/isn't finished/);
     s.tasks.update(a.id, { archived: false }, "user");
-    s.tasks.archiveFinishedEpic(epic.id, "autopilot");
-    expect(() => s.tasks.archiveFinishedEpic(epic.id, "autopilot")).toThrow(/already archived/);
+    s.tasks.archiveFinishedEpic(epic.id, "sail");
+    expect(() => s.tasks.archiveFinishedEpic(epic.id, "sail")).toThrow(/already archived/);
   });
 });
 
@@ -509,7 +509,7 @@ describe("closing an epic", () => {
     // Closed, it no longer waits for the branch: no badge, no Mark merged, no merge hint for agents.
     expect(awaitingBranchMerge(s.tasks.summary(epic.id))).toBe(false);
     // A link change re-derives the epic, which stays closed.
-    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/9" }, "autopilot");
+    s.links.add(epic.id, { value: "https://github.com/acme/app/pull/9" }, "sail");
     expect(s.tasks.summary(epic.id).status).toBe("done");
   });
 
@@ -593,7 +593,7 @@ describe("integration epics", () => {
     const [a, b] = [ctx.child("A"), ctx.child("B")];
     ctx.s.tasks.move(a.id, { status: "done" }, "agent");
     ctx.s.tasks.move(b.id, { status: "done" }, "agent");
-    const pr = ctx.s.links.add(ctx.epic.id, { value: "https://github.com/acme/app/pull/9" }, "autopilot");
+    const pr = ctx.s.links.add(ctx.epic.id, { value: "https://github.com/acme/app/pull/9" }, "sail");
     return { ...ctx, branch, a, b, pr };
   }
 

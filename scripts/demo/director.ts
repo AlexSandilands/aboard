@@ -2,7 +2,7 @@
  * Records the README demo GIF from a fresh showcase sandbox: `pnpm demo:record`.
  *
  * It restarts this checkout's sandbox (`pnpm sandbox --seed showcase`), opens Chromium at 1600x960 with a device
- * scale of 2, and plays the beats below with a drawn cursor. What the GitHub poller and the Autopilot engine would
+ * scale of 2, and plays the beats below with a drawn cursor. What the GitHub poller and the Sail engine would
  * do goes through the sandbox's /api/demo routes; everything else is the real UI or plain REST. The take (frames
  * and timeline.json) stays in a temp folder, so encode.ts can re-encode it without recording again.
  *
@@ -280,7 +280,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await page.keyboard.up("Shift");
   await sleep(200);
 
-  // Beat 3: the chain moves. The task is dragged to Done, the locks drop off all three, and Autopilot starts each,
+  // Beat 3: the chain moves. The task is dragged to Done, the locks drop off all three, and Sail starts each,
   // sliding them into In Progress.
   const doneColumn = await pointOf(page.locator("header[data-task-card]").first(), 0.92, 4);
   await drag(page, await pointOf(card(page, ids.blocker), 0.45, 0.4), doneColumn, 800);
@@ -290,7 +290,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   const runs: { id: string }[] = [];
   for (const task of ids.freed) {
     runs.push(
-      await call<{ id: string }>("POST", "/api/demo/autopilot/runs", {
+      await call<{ id: string }>("POST", "/api/demo/sail/runs", {
         automation: "start_planned",
         taskId: task.id,
         summary: `start ${task.title}`,
@@ -304,17 +304,17 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
     await sleep(300);
   }
   await sleep(700);
-  await snap("autopilot");
+  await snap("sail");
   for (const run of runs) {
-    await call("POST", `/api/demo/autopilot/runs/${run.id}/finish`, { summary: "Started a Claude Code session" });
+    await call("POST", `/api/demo/sail/runs/${run.id}/finish`, { summary: "Started a Claude Code session" });
   }
 
-  // Beat 4: a failing PR. Push in on the card; Autopilot's fix run takes the checks from red to amber to green.
+  // Beat 4: a failing PR. Push in on the card; Sail's fix run takes the checks from red to amber to green.
   const prCard = card(page, ids.merging);
   zoomTo(await rectOf(prCard), 900);
   await glide(page, await pointOf(prCard.getByText("#91"), 0.5, 0.5), 600);
   await sleep(600);
-  const fix = await call<{ id: string }>("POST", "/api/demo/autopilot/runs", {
+  const fix = await call<{ id: string }>("POST", "/api/demo/sail/runs", {
     automation: "fix_prs",
     taskId: ids.merging.id,
     summary: "fix the failing checks on PR #91",
@@ -323,7 +323,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await call("POST", `/api/demo/links/${ids.prLinkId}/pr`, { checks: "pending" });
   await sleep(1100);
   await call("POST", `/api/demo/links/${ids.prLinkId}/pr`, { checks: "passing" });
-  await call("POST", `/api/demo/autopilot/runs/${fix.id}/finish`, { summary: "Pushed a fix; checks pass" });
+  await call("POST", `/api/demo/sail/runs/${fix.id}/finish`, { summary: "Pushed a fix; checks pass" });
   await sleep(1000);
   await snap("pr");
 

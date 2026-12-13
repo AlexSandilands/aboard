@@ -1,5 +1,5 @@
 import { linkBranches, type TaskBranch, type TaskSummary } from "@repo/contracts";
-import { canonicalPath, isInside } from "../autopilot/worktrees.ts";
+import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { RunGit } from "./backup.ts";
 
 // The task's own branches for the hand-off dialogs' pickers: its links' branches (contracts' linkBranches), the

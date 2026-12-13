@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// What a project's checklist was made from (docs/features/remote-machines.md#a-projects-checklist): which lockfiles
+// What a project's checklist was made from (docs/features/fleet.md#a-projects-checklist): which lockfiles
 // it has, its version files and CI workflows, and the toolchain fields of package.json. When it changes, the
 // checklist may be out of date; the board says so and never makes it again by itself. Read the same way in the
 // board's checkout and in each machine's.

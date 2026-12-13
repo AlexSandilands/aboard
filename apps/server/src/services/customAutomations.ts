@@ -40,8 +40,8 @@ import type { NotificationsService } from "./notifications.ts";
 import { createTestScript } from "./testScript.ts";
 
 /**
- * The automations the user defines (docs/features/autopilot.md#custom-automations). Each is a catalogue entry
- * `custom:<id>`; its switches are ordinary Autopilot settings. Edited over REST only; over MCP an agent can only
+ * The automations the user defines (docs/features/sail.md#custom-automations). Each is a catalogue entry
+ * `custom:<id>`; its switches are ordinary Sail settings. Edited over REST only; over MCP an agent can only
  * draft one, which the user imports.
  */
 export interface CustomAutomationsService {
@@ -61,7 +61,7 @@ export interface CustomAutomationsService {
    */
   importBundle(input: ImportAutomationInput, installSkill?: (skill: BundleSkill) => InstalledSkill): ImportedAutomation;
   /**
-   * Keeps an automation an agent drafted for the user to review and import (docs/features/autopilot.md#drafts). Saves
+   * Keeps an automation an agent drafted for the user to review and import (docs/features/sail.md#drafts). Saves
    * no automation: only the user's import does. Throws VALIDATION listing every problem, so the agent can fix them all.
    */
   draft(input: DraftAutomationInput, createdBy: string): AutomationDraft;
@@ -86,7 +86,7 @@ export interface CustomAutomationsService {
   /** Its switches go with it; its runs stay as history. */
   delete(id: string): void;
   /**
-   * Pins a scheduled automation to a connected machine, whose Autopilot then runs it there (null: the board). Throws
+   * Pins a scheduled automation to a connected machine, whose Sail then runs it there (null: the board). Throws
    * VALIDATION for one without a schedule (a task's automation runs where the task is), NOT_FOUND for an unknown
    * machine.
    */
@@ -99,7 +99,7 @@ export interface CustomAutomationsService {
   testScript(input: TestScriptInput): Promise<TestScriptResult>;
   /**
    * Ignores events before now in these scopes (project ids, or `epicArmKey(epicId)`): the automation was just
-   * switched on there, or Autopilot resumed. Other scopes keep events they haven't acted on yet (held for quiet hours
+   * switched on there, or Sail resumed. Other scopes keep events they haven't acted on yet (held for quiet hours
    * or a cap).
    */
   rearm(id: string, scopeKeys: readonly string[]): void;
@@ -149,7 +149,7 @@ export function createCustomAutomationsService(
   });
 
   const get = (id: string): CustomAutomation => {
-    const custom = repos.autopilotCustom.get(id);
+    const custom = repos.sailCustom.get(id);
     if (!custom) throw notFound("Custom automation", id);
     return custom;
   };
@@ -165,7 +165,7 @@ export function createCustomAutomationsService(
     const next = { ...def, filters: { ...def.filters, labels } };
     const problem = checkCustomDefinition(next);
     if (problem) throw new AppError("VALIDATION", problem);
-    const taken = repos.autopilotCustom.byName(next.name);
+    const taken = repos.sailCustom.byName(next.name);
     if (taken && taken.id !== selfId) {
       throw new AppError("CONFLICT", `There is already a custom automation called "${taken.name}"`);
     }
@@ -180,7 +180,7 @@ export function createCustomAutomationsService(
 
   /**
    * Saves a checked definition as a new automation, armed from now, in Preview for the board (or for `projectIds`
-   * only): it records what it would do until the user turns it on (docs/features/autopilot.md#preview).
+   * only): it records what it would do until the user turns it on (docs/features/sail.md#preview).
    */
   const insert = (input: CustomDefinition & { projectIds?: readonly string[] }): CustomAutomation =>
     core.write((fx) => {
@@ -195,13 +195,13 @@ export function createCustomAutomationsService(
         createdAt: now,
         updatedAt: now,
       };
-      repos.autopilotCustom.insert(custom);
+      repos.sailCustom.insert(custom);
       // Everywhere is the board in Preview; Only in… is those projects in Preview with the board off, as the Where it
       // runs widget writes it.
       const scopes =
         projectIds.length > 0 ? projectIds.map((id) => ["project", id] as const) : [["board", null] as const];
       for (const [scopeKind, scopeId] of new Map(scopes.map((s) => [s[1], s])).values()) {
-        repos.autopilotSettings.upsert({
+        repos.sailSettings.upsert({
           scopeKind,
           scopeId,
           automation: customAutomationKey(custom.id),
@@ -211,7 +211,7 @@ export function createCustomAutomationsService(
           updatedAt: now,
         });
       }
-      fx.autopilot();
+      fx.sail();
       return custom;
     });
 
@@ -220,7 +220,7 @@ export function createCustomAutomationsService(
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? "" : ` (${n})`;
       const candidate = `${name.slice(0, CUSTOM_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
-      if (!repos.autopilotCustom.byName(candidate)) return candidate;
+      if (!repos.sailCustom.byName(candidate)) return candidate;
     }
   };
 
@@ -228,7 +228,7 @@ export function createCustomAutomationsService(
     draft !== null && Date.parse(draft.expiresAt) > core.now().getTime();
 
   const getDraft = (id: string): AutomationDraft => {
-    const draft = repos.autopilotDrafts.get(id);
+    const draft = repos.sailDrafts.get(id);
     if (!unexpired(draft)) {
       throw new AppError("NOT_FOUND", "This draft is gone: it was imported or dismissed, or it expired");
     }
@@ -238,7 +238,7 @@ export function createCustomAutomationsService(
   /** The custom automation a draft's `replaces` names: by id, `custom:<id>` key or name. Refuses a built-in one. */
   const replaced = (ref: string): CustomAutomation => {
     const id = customAutomationId(ref) ?? ref;
-    const found = repos.autopilotCustom.get(id) ?? repos.autopilotCustom.byName(ref);
+    const found = repos.sailCustom.get(id) ?? repos.sailCustom.byName(ref);
     if (found) return found;
     const builtIn = deps.builtIn?.().find((a) => a.key === ref || a.title.toLowerCase() === ref.toLowerCase());
     if (builtIn) {
@@ -254,7 +254,7 @@ export function createCustomAutomationsService(
   };
 
   const service: CustomAutomationsService = {
-    list: () => repos.autopilotCustom.all(),
+    list: () => repos.sailCustom.all(),
 
     testScript,
 
@@ -295,7 +295,7 @@ export function createCustomAutomationsService(
       const automation = insert(named(installed?.name));
       if (draftId) {
         core.write((fx) => {
-          if (repos.autopilotDrafts.delete(draftId)) fx.autopilot();
+          if (repos.sailDrafts.delete(draftId)) fx.sail();
         });
       }
       return { automation, skill: installed };
@@ -325,9 +325,9 @@ export function createCustomAutomationsService(
           createdAt: now.toISOString(),
           expiresAt: new Date(now.getTime() + AUTOMATION_DRAFT_TTL_DAYS * 86_400_000).toISOString(),
         };
-        repos.autopilotDrafts.insert(draft);
+        repos.sailDrafts.insert(draft);
         // Pruned here rather than on a timer: nothing is added without passing through, and reads skip expired rows.
-        repos.autopilotDrafts.prune(draft.createdAt, AUTOMATION_DRAFTS_MAX);
+        repos.sailDrafts.prune(draft.createdAt, AUTOMATION_DRAFTS_MAX);
         deps.notifications?.notify({
           kind: "automation_draft",
           title: target ? `Change proposed to ${target.name}` : `Automation drafted: ${draft.bundle.name}`,
@@ -336,20 +336,20 @@ export function createCustomAutomationsService(
             : `${createdBy} drafted it for you to review. Nothing runs until you import it.`,
           dedupeKey: `automation_draft:${draft.id}`,
         });
-        fx.autopilot();
+        fx.sail();
         return draft;
       });
     },
 
-    drafts: () => repos.autopilotDrafts.all().filter(unexpired),
+    drafts: () => repos.sailDrafts.all().filter(unexpired),
 
     getDraft,
 
     dismissDraft(id) {
       core.write((fx) => {
         getDraft(id);
-        repos.autopilotDrafts.delete(id);
-        fx.autopilot();
+        repos.sailDrafts.delete(id);
+        fx.sail();
       });
     },
 
@@ -359,7 +359,7 @@ export function createCustomAutomationsService(
       if (!draft.replaces) {
         throw new AppError("VALIDATION", "This draft is a new automation, not a change: import it instead");
       }
-      const current = repos.autopilotCustom.get(draft.replaces);
+      const current = repos.sailCustom.get(draft.replaces);
       if (!current) {
         throw new AppError(
           "NOT_FOUND",
@@ -413,7 +413,7 @@ export function createCustomAutomationsService(
       const def = define(installed ? installed.name : keepSkill ? bundle.skill!.name : undefined);
       const automation = service.update(current.id, def);
       core.write((fx) => {
-        if (repos.autopilotDrafts.delete(draft.id)) fx.autopilot();
+        if (repos.sailDrafts.delete(draft.id)) fx.sail();
       });
       return { automation, skill: installed };
     },
@@ -428,15 +428,15 @@ export function createCustomAutomationsService(
               `${current.name} runs on tasks, so it runs wherever each task is; only a scheduled automation is pinned`,
             );
           }
-          if (!repos.machines.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
+          if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
         }
         const next = {
           ...current,
           machineId,
           updatedAt: core.now().toISOString(),
         };
-        repos.autopilotCustom.update(next);
-        fx.autopilot();
+        repos.sailCustom.update(next);
+        fx.sail();
         return next;
       });
     },
@@ -467,16 +467,16 @@ export function createCustomAutomationsService(
           ...(rearmed ? { armedAt: now, armedProjects: {} } : {}),
           updatedAt: now,
         };
-        repos.autopilotCustom.update(next);
+        repos.sailCustom.update(next);
         // A schedule has no task, so epics have no say: drop their switches rather than leave them hidden, to come back
         // if the trigger changes again.
         if (def.trigger.kind === "schedule") {
           const key = customAutomationKey(id);
-          for (const s of repos.autopilotSettings.all()) {
-            if (s.scopeKind === "epic" && s.automation === key) repos.autopilotSettings.delete("epic", s.scopeId, key);
+          for (const s of repos.sailSettings.all()) {
+            if (s.scopeKind === "epic" && s.automation === key) repos.sailSettings.delete("epic", s.scopeId, key);
           }
         }
-        fx.autopilot();
+        fx.sail();
         return next;
       });
     },
@@ -485,26 +485,26 @@ export function createCustomAutomationsService(
       core.write((fx) => {
         get(id);
         // The table's trigger deletes its settings rows.
-        repos.autopilotCustom.delete(id);
-        fx.autopilot();
+        repos.sailCustom.delete(id);
+        fx.sail();
       });
     },
 
     rearm(id, scopeKeys) {
       if (scopeKeys.length === 0) return;
       core.write((fx) => {
-        const current = repos.autopilotCustom.get(id);
+        const current = repos.sailCustom.get(id);
         if (!current) return;
         const now = nowIso();
         const armedProjects = { ...current.armedProjects };
         for (const key of scopeKeys) armedProjects[key] = now;
-        repos.autopilotCustom.update({ ...current, armedProjects });
-        fx.autopilot();
+        repos.sailCustom.update({ ...current, armedProjects });
+        fx.sail();
       });
     },
 
     rearmWhereFilled(before, after) {
-      for (const custom of repos.autopilotCustom.all()) {
+      for (const custom of repos.sailCustom.all()) {
         const named = variablesNamedBy(custom.action);
         if (named.length === 0) continue;
         const filled = [...after].flatMap(([projectId, vars]) =>
@@ -517,7 +517,7 @@ export function createCustomAutomationsService(
         // An epic with a setting or arming of its own reads its own time instead of the project's, so it starts afresh too.
         const key = customAutomationKey(custom.id);
         const epicIds = new Set([
-          ...repos.autopilotSettings
+          ...repos.sailSettings
             .all()
             .filter((s) => s.scopeKind === "epic" && s.automation === key && s.scopeId)
             .map((s) => s.scopeId!),
@@ -535,7 +535,7 @@ export function createCustomAutomationsService(
 
     inheritEpicArming(id, epicIds) {
       core.write(() => {
-        const current = repos.autopilotCustom.get(id);
+        const current = repos.sailCustom.get(id);
         if (!current) return;
         const armedProjects = { ...current.armedProjects };
         let changed = false;
@@ -548,14 +548,14 @@ export function createCustomAutomationsService(
             changed = true;
           }
         }
-        if (changed) repos.autopilotCustom.update({ ...current, armedProjects });
+        if (changed) repos.sailCustom.update({ ...current, armedProjects });
       });
     },
 
     scopeChangedAt(ids) {
       return new Map(
         // `archived` matters for an epic: once archived it no longer counts, and its tasks follow the project.
-        repos.events
+        repos.logbook
           .latestOfType(ids, ["epic_changed", "moved_project", "unarchived", "archived"])
           .map((e) => [e.taskId, e.at]),
       );
@@ -564,7 +564,7 @@ export function createCustomAutomationsService(
     statusFrom(taskIds) {
       return new Map(
         // Closing a task moves it to Done with a `closed` event, which carries `from` too.
-        repos.events.latestOfType(taskIds, ["status_changed", "closed"]).map((e) => {
+        repos.logbook.latestOfType(taskIds, ["status_changed", "closed"]).map((e) => {
           const from = TaskStatus.safeParse(e.payload.from);
           return [e.taskId, from.success ? from.data : null];
         }),

@@ -22,7 +22,7 @@ export interface RuleForm {
   everyDays: string;
   /** YYYY-MM-DD. */
   startDate: string;
-  flagAutopilot: boolean;
+  flagSail: boolean;
   enabled: boolean;
 }
 
@@ -46,7 +46,7 @@ export function emptyRuleForm(today: Date = new Date()): RuleForm {
     time: "09:00",
     everyDays: "14",
     startDate: isoDate(today),
-    flagAutopilot: false,
+    flagSail: false,
     enabled: true,
   };
 }
@@ -62,7 +62,7 @@ export function formFromRule(rule: RecurringRuleView, today: Date = new Date()):
       ? { days: rule.schedule.days }
       : { everyDays: String(rule.schedule.everyDays), startDate: rule.schedule.startDate }),
     time: rule.schedule.time,
-    flagAutopilot: rule.flagAutopilot,
+    flagSail: rule.flagSail,
     enabled: rule.enabled,
   };
 }
@@ -102,7 +102,7 @@ export function formToInput(form: RuleForm): RuleFormResult {
       name,
       templateId: form.templateId,
       schedule: schedule.schedule,
-      flagAutopilot: form.flagAutopilot,
+      flagSail: form.flagSail,
       enabled: form.enabled,
     },
   };
@@ -122,7 +122,7 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
 
 /**
  * "Mon, 19 Oct, 09:00", or what is happening when the slot has already come. `running` is whether the rules of the
- * project act at all (the automation on, Autopilot not paused); without it a slot that came stays "Not running"
+ * project act at all (the automation on, Sail not paused); without it a slot that came stays "Not running"
  * rather than "Due now".
  */
 export function nextDueLabel(rule: RecurringRuleView, running: boolean, now: Date = new Date()): string {

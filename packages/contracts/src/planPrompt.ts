@@ -34,7 +34,7 @@ labels. Don't implement anything.
    context. Pick the suggested model tier (light, standard or deep) with a one-line reason, and 1-3 labels,
    preferring ones the board already uses (\`board_overview\` lists them). Note any task it depends on.
    A step only the user can do (open a desktop app window, install or sign in to a tool, try something by
-   hand) stops an unattended Autopilot run when it reaches it: settle it while planning if you can, otherwise
+   hand) stops an unattended Sail run when it reaches it: settle it while planning if you can, otherwise
    put it last, after the PR step, as a check for the user. A Screen capture step isn't one; the agent takes
    it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: publish
    the mockup and get the user's pick while planning, and put the pick and the mockup link in the plan context.
@@ -85,8 +85,8 @@ Once the user agrees to a task's plan:
 2. If the task has no labels, apply the agreed ones with \`update_task(task, labels)\`.
 3. Record dependencies on other tasks with \`update_task(task, addBlockedBy)\`.
 4. If it is in Backlog, \`move_task(task, "planned")\`. A task already in progress without a plan stays where it is.
-5. If the result says the Autopilot flag isn't set, ask the user whether to flag the task (one question can
-   cover a whole set), and set it with \`update_task(task, autopilot: "on" | "off")\` only once they answer.
+5. If the result says the Sail flag isn't set, ask the user whether to flag the task (one question can
+   cover a whole set), and set it with \`update_task(task, sail: "on" | "off")\` only once they answer.
    Never set it on your own.
 
 Tasks the user wants to drop or merge into another: \`close_task\` with \`wont_do\` or \`duplicate\`, once they
@@ -95,7 +95,7 @@ with \`add_to_backlog\` (or make an epic with \`create_epic\`).
 
 ## Finishing
 
-End with a table of every task: its plan in a line, tier, labels, Autopilot flag and status, and anything
+End with a table of every task: its plan in a line, tier, labels, Sail flag and status, and anything
 left undecided. Add an \`add_note\` to any task you couldn't finish planning, saying where it got to.
 `;
 

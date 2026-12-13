@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BRAND, TICKET_SYSTEM_PRESETS, type BoardDump, type PlanInput } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
+import { dumpBeforeSail, SCHEMA_BEFORE_SAIL, seedBoardBeforeSail } from "../../test/boardBeforeSail.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { DISK_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { EXPORTED_SETTINGS, loadSettings } from "../settings.ts";
@@ -45,7 +46,7 @@ function seed() {
     plan,
     template: "Bug",
     labels: ["ui", "backend"],
-    autopilot: true,
+    sail: true,
     autoMerge: true,
     links: [{ value: "ABC-1" }, { value: "https://github.com/o/r/pull/7" }],
   });
@@ -56,7 +57,7 @@ function seed() {
     labels: ["ops"],
     phases: [{ title: "Review", steps: [{ title: "Read the board" }] }],
   });
-  const b = s.tasks.create({ projectId: project.id, title: "Duplicate", plan, autopilot: false, autoMerge: false });
+  const b = s.tasks.create({ projectId: project.id, title: "Duplicate", plan, sail: false, autoMerge: false });
   s.tasks.close(b.id, { resolution: "duplicate", byTaskId: a.id }, "agent");
   const idea = s.tasks.create({ projectId: project.id, title: "Idea", blockedBy: [a.id] });
   const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [idea.id], "agent");
@@ -78,7 +79,7 @@ function seed() {
     name: "Weekly review",
     templateId: weekly.id,
     schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
-    flagAutopilot: true,
+    flagSail: true,
   });
   s.recurring.handled(rule.id, { dueAt: "2026-10-12T09:00:00", taskId: a.id });
   // A custom automation and its switch: the switch is an ordinary settings row.
@@ -88,7 +89,7 @@ function seed() {
     projectIds: [project.id],
     action: { kind: "shell", command: "./notify.sh" },
   });
-  s.autopilot.setScope("board", null, `custom:${custom.id}`, { mode: "on" });
+  s.sail.setScope("board", null, `custom:${custom.id}`, { mode: "on" });
   s.customAutomations.create({
     name: "Check",
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
@@ -105,13 +106,13 @@ function seed() {
     },
     "improver",
   );
-  // Autopilot settings are exported; its runs are history and stay out.
-  h.db.exec(`INSERT INTO autopilot_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
+  // Sail settings are exported; its runs are history and stay out.
+  h.db.exec(`INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
     ('board', '', 'noop', 'on', '{}', '2026-10-16T00:00:00.000Z'),
     ('project', '${project.id}', 'noop', 'off', '{"days":3}', '2026-10-16T00:00:00.000Z')`);
-  s.autopilot.updateEngine({ maxConcurrent: 2, quietHours: { enabled: true } });
-  s.autopilot.setPaused(true);
-  s.autopilot.record({
+  s.sail.updateEngine({ maxConcurrent: 2, quietHours: { enabled: true } });
+  s.sail.setPaused(true);
+  s.sail.record({
     automation: "noop",
     candidate: { dedupeKey: "k", summary: "do it", taskId: a.id },
     dryRun: false,
@@ -143,9 +144,9 @@ const PRIMARY_KEYS: Record<string, string> = {
   label_colors: "label",
   counters: "name",
   task_templates: "id",
-  autopilot_settings: "scope_kind, scope_id, automation",
-  autopilot_recurring: "id",
-  autopilot_custom: "id",
+  sail_settings: "scope_kind, scope_id, automation",
+  sail_recurring: "id",
+  sail_custom: "id",
   suggestions: "id",
   tasks: "id",
   plan_phases: "id",
@@ -157,7 +158,7 @@ const PRIMARY_KEYS: Record<string, string> = {
   task_reviews: "id",
   review_findings: "id",
   attention_dismissals: "task_id, key",
-  task_events: "id",
+  logbook_entries: "id",
   session_usage: "harness, session_id, source_file, day, model",
   session_usage_cursor: "harness, session_id, source_file",
   session_usage_thread: "thread_id, harness, session_id",
@@ -239,7 +240,7 @@ describe("dump", () => {
         "labels.json",
         "relations.json",
         "counters.json",
-        "autopilot.json",
+        "sail.json",
         `tasks/${a.createdAt.slice(0, 7)}/task-${a.number}.json`,
         `events/${a.createdAt.slice(0, 7)}.json`,
       ]),
@@ -309,12 +310,12 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       const general = s.projects.findGeneral();
       expect(general).not.toBeNull();
       expect(createRepos(restored).settings.all().get("generalProjectId")).toBe(general!.id);
-      // The Autopilot and auto-merge flags survive: On, Off, and Default (null) for the tasks that never had one.
-      expect(restored.prepare("SELECT autopilot, auto_merge FROM tasks ORDER BY number").all()).toEqual([
-        { autopilot: 1, auto_merge: 1 },
-        { autopilot: 0, auto_merge: 0 },
-        { autopilot: null, auto_merge: null },
-        { autopilot: null, auto_merge: null },
+      // The Sail and auto-merge flags survive: On, Off, and Default (null) for the tasks that never had one.
+      expect(restored.prepare("SELECT sail, auto_merge FROM tasks ORDER BY number").all()).toEqual([
+        { sail: 1, auto_merge: 1 },
+        { sail: 0, auto_merge: 0 },
+        { sail: null, auto_merge: null },
+        { sail: null, auto_merge: null },
       ]);
       // An agent's request for attention survives.
       expect(restored.prepare("SELECT attention_message, attention_actor FROM tasks WHERE id = ?").get(a.id)).toEqual({
@@ -339,9 +340,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       ).toEqual([{ name: "jira_key", value: "ALP" }]);
       // The two rows above, the first custom automation's Preview in Alpha (it was made Only in Alpha) and its On, and
       // the second's Preview (new ones save in Preview).
-      expect(restored.prepare("SELECT count(*) AS n FROM autopilot_settings").get()).toEqual({ n: 5 });
+      expect(restored.prepare("SELECT count(*) AS n FROM sail_settings").get()).toEqual({ n: 5 });
       // By name: the two are made in the same millisecond, so their stored order is their random ids'.
-      expect(restored.prepare("SELECT name, action_json FROM autopilot_custom ORDER BY name DESC").all()).toEqual([
+      expect(restored.prepare("SELECT name, action_json FROM sail_custom ORDER BY name DESC").all()).toEqual([
         {
           name: "Notify",
           action_json: JSON.stringify({ kind: "shell", command: "./notify.sh", timeoutSeconds: 300, inputs: [] }),
@@ -357,14 +358,14 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           }),
         },
       ]);
-      expect(restored.prepare("SELECT flag_autopilot, last_task_id FROM autopilot_recurring").all()).toEqual([
-        { flag_autopilot: 1, last_task_id: a.id },
+      expect(restored.prepare("SELECT flag_sail, last_task_id FROM sail_recurring").all()).toEqual([
+        { flag_sail: 1, last_task_id: a.id },
       ]);
-      expect(restored.prepare("SELECT count(*) AS n FROM autopilot_runs").get()).toEqual({ n: 0 });
+      expect(restored.prepare("SELECT count(*) AS n FROM sail_runs").get()).toEqual({ n: 0 });
       const restoredRepos = createRepos(restored);
       // Pause stays with the machine: a restore can't lift it, or set it.
-      expect(restoredRepos.settings.all().has("autopilotPaused")).toBe(false);
-      expect(restoredRepos.settings.all().get("autopilotEngine")).toMatchObject({ maxConcurrent: 2 });
+      expect(restoredRepos.settings.all().has("sailPaused")).toBe(false);
+      expect(restoredRepos.settings.all().get("sailEngine")).toMatchObject({ maxConcurrent: 2 });
     } finally {
       restored.close();
     }
@@ -388,9 +389,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     const { s } = seed();
     const dir = tempDir();
     writeDumpDir(dir, s.backup.dump());
-    expect(readDumpDir(dir).autopilot_recurring).toHaveLength(1);
+    expect(readDumpDir(dir).sail_recurring).toHaveLength(1);
     rmSync(join(dir, "recurring.json"));
-    expect(readDumpDir(dir).autopilot_recurring).toEqual([]);
+    expect(readDumpDir(dir).sail_recurring).toEqual([]);
   });
 
   it("reads a folder written before suggestions, which has no suggestions.json", () => {
@@ -407,7 +408,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     const dir = tempDir();
     const dump = s.backup.dump();
     writeDumpDir(dir, dump);
-    const actions = (rows: BoardDump["autopilot_custom"]) => rows.map((row) => JSON.parse(String(row.action_json)));
+    const actions = (rows: BoardDump["sail_custom"]) => rows.map((row) => JSON.parse(String(row.action_json)));
     const script = {
       kind: "script",
       language: "python",
@@ -415,27 +416,27 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       timeoutSeconds: 300,
       inputs: [],
     };
-    expect(actions(readDumpDir(dir).autopilot_custom)).toContainEqual(script);
+    expect(actions(readDumpDir(dir).sail_custom)).toContainEqual(script);
     const file = join(tempDir(), "dump.json");
     writeFileSync(file, dumpFileJson(dump));
-    expect(actions(readDump(file).autopilot_custom)).toContainEqual(script);
+    expect(actions(readDump(file).sail_custom)).toContainEqual(script);
   });
 
   it("reads a folder written before custom automations, which has no custom-automations.json", () => {
     const { s } = seed();
     const dir = tempDir();
     writeDumpDir(dir, s.backup.dump());
-    expect(readDumpDir(dir).autopilot_custom).toHaveLength(2);
+    expect(readDumpDir(dir).sail_custom).toHaveLength(2);
     rmSync(join(dir, "custom-automations.json"));
-    expect(readDumpDir(dir).autopilot_custom).toEqual([]);
+    expect(readDumpDir(dir).sail_custom).toEqual([]);
   });
 
-  it("reads a folder written before Autopilot, which has no autopilot.json", () => {
+  it("reads a folder written before Sail, which has no sail.json", () => {
     const { s } = seed();
     const dir = tempDir();
     writeDumpDir(dir, s.backup.dump());
-    rmSync(join(dir, "autopilot.json"));
-    expect(readDumpDir(dir).autopilot_settings).toEqual([]);
+    rmSync(join(dir, "sail.json"));
+    expect(readDumpDir(dir).sail_settings).toEqual([]);
   });
 
   it("refuses to replace a board without force, and keeps machine settings and the old file when forced", () => {
@@ -493,9 +494,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(dump.task_templates).toEqual([]);
     const dbPath = join(tempDir(), "data.sqlite");
     // An older manifest doesn't count templates, and its tasks and recurring rules don't point at any.
-    const { task_templates: _n, autopilot_recurring: _r, ...counts } = dump.manifest.counts;
+    const { task_templates: _n, sail_recurring: _r, ...counts } = dump.manifest.counts;
     const tasks = dump.tasks.map((b) => ({ ...b, task: { ...b.task, template_id: null } }));
-    restoreBoard(dbPath, { ...dump, manifest: { ...dump.manifest, counts }, autopilot_recurring: [], tasks });
+    restoreBoard(dbPath, { ...dump, manifest: { ...dump.manifest, counts }, sail_recurring: [], tasks });
     const restored = openDatabase(dbPath);
     try {
       expect(restored.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual(
@@ -509,12 +510,12 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("restores a dump taken at an older schema and migrates it forward", () => {
     const { s, a } = seed();
     const dump = s.backup.dump();
-    // The board as 005 had it: "idea" instead of "backlog", no suggested model, epic, Autopilot flag, auto-merge,
-    // priority, manual or attention request columns, no project planning skill, no relations, no Autopilot settings.
+    // The board as 005 had it: "idea" instead of "backlog", no suggested model, epic, Sail flag, auto-merge,
+    // priority, manual or attention request columns, no project planning skill, no relations, no Sail settings.
     const {
-      autopilot_settings: _a,
-      autopilot_recurring: _rc,
-      autopilot_custom: _cu,
+      sail_settings: _a,
+      sail_recurring: _rc,
+      sail_custom: _cu,
       suggestions: _sg,
       task_relations: _rel,
       task_transfers: _tt,
@@ -530,9 +531,9 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       manifest: { ...dump.manifest, schemaVersion: "005_task_labels.sql", counts },
       task_templates: [],
       task_relations: [],
-      autopilot_settings: [],
-      autopilot_recurring: [],
-      autopilot_custom: [],
+      sail_settings: [],
+      sail_recurring: [],
+      sail_custom: [],
       suggestions: [],
       task_transfers: [],
       applied_transfers: [],
@@ -555,7 +556,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           suggested_reason: _r,
           kind: _k,
           parent_id: _p,
-          autopilot: _f,
+          sail: _f,
           priority: _pr,
           manual: _mn,
           due_date: _dd,
@@ -584,7 +585,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           task: { ...task, status: task.status === "backlog" ? "idea" : (task.status ?? null) },
         };
       }),
-      task_events: dump.task_events.map((e) =>
+      logbook_entries: dump.logbook_entries.map((e) =>
         e.type === "created" ? { ...e, payload_json: String(e.payload_json).replace('"backlog"', '"idea"') } : e,
       ),
     };
@@ -616,7 +617,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       const names = restored.prepare("SELECT name FROM task_templates ORDER BY name").all();
       expect(names).toEqual([{ name: "Bug" }, { name: "Feature" }, { name: "Spike" }]);
       const created = restored
-        .prepare("SELECT payload_json FROM task_events WHERE task_id = ? AND type = 'created'")
+        .prepare("SELECT payload_json FROM logbook_entries WHERE task_id = ? AND type = 'created'")
         .get(a.id) as { payload_json: string };
       expect(created.payload_json).not.toContain("idea");
       expect(
@@ -674,6 +675,96 @@ describe("backups from before relations existed", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }, () => {
+  const oldDump = (): Record<string, unknown> => {
+    const db = openDatabase(":memory:", { migrateTo: SCHEMA_BEFORE_SAIL });
+    try {
+      seedBoardBeforeSail(db);
+      return dumpBeforeSail(db);
+    } finally {
+      db.close();
+    }
+  };
+
+  /** What the restored board has of it, under the present names. */
+  const expectRestored = (db: Db) => {
+    const all = (sql: string) => db.prepare(sql).all();
+    expect(all("SELECT id, sail FROM tasks ORDER BY number")).toEqual([
+      { id: "epic", sail: null },
+      { id: "flagged", sail: 1 },
+      { id: "off", sail: 0 },
+      { id: "plain", sail: null },
+    ]);
+    expect(all("SELECT scope_kind, mode FROM sail_settings ORDER BY scope_kind")).toEqual([
+      { scope_kind: "board", mode: "on" },
+      { scope_kind: "epic", mode: "on" },
+      { scope_kind: "project", mode: "preview" },
+    ]);
+    expect(all("SELECT name, flag_sail FROM sail_recurring")).toEqual([{ name: "Weekly", flag_sail: 1 }]);
+    expect(all("SELECT name FROM sail_custom")).toEqual([{ name: "Look back" }]);
+    expect(all("SELECT actor, type FROM logbook_entries ORDER BY id DESC LIMIT 1")).toEqual([
+      { actor: "sail", type: "sail_run" },
+    ]);
+    expect(all("SELECT key, actor FROM attention_dismissals")).toEqual([{ key: "sail", actor: "user" }]);
+    const settings = loadSettings(createRepos(db));
+    expect(settings.savedViews[0]!.filters).toEqual({ sail: "on", labels: "autopilot" });
+    expect(createRepos(db).settings.all().get("sailEngine")).toEqual({ maxRuns: 3, intervalSeconds: 90 });
+    expect(all("SELECT key FROM settings WHERE key LIKE 'autopilot%'")).toEqual([]);
+  };
+
+  it("restores the single file, keeping the replaced board's own settings under their present names", () => {
+    const file = join(tempDir(), "board.json");
+    writeFileSync(file, JSON.stringify(oldDump()));
+    // The database it replaces is from before the rename too, and was paused.
+    const dbPath = join(tempDir(), "data.sqlite");
+    const replaced = openDatabase(dbPath, { migrateTo: SCHEMA_BEFORE_SAIL });
+    replaced.exec("INSERT INTO settings (key, value_json) VALUES ('autopilotPaused', 'true')");
+    replaced.close();
+    restoreBoard(dbPath, readDump(file), { force: true });
+    const db = openDatabase(dbPath);
+    try {
+      expectRestored(db);
+      expect(createRepos(db).settings.all().get("sailPaused")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("restores a folder with autopilot.json onto a running board", () => {
+    const { db, s } = seed();
+    const dump = oldDump();
+    const dir = tempDir();
+    const files: Record<string, unknown> = {
+      "manifest.json": dump.manifest,
+      "settings.json": dump.settings,
+      "projects.json": dump.projects,
+      "labels.json": dump.label_colors,
+      "relations.json": dump.task_relations,
+      "counters.json": dump.counters,
+      "templates.json": dump.task_templates,
+      "autopilot.json": dump.autopilot_settings,
+      "recurring.json": dump.autopilot_recurring,
+      "custom-automations.json": dump.autopilot_custom,
+      "events/2026-12.json": dump.task_events,
+    };
+    for (const bundle of dump.tasks as Array<{ task: { number: number } }>) {
+      files[`tasks/2026-12/task-${bundle.task.number}.json`] = bundle;
+    }
+    for (const [name, rows] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), JSON.stringify(rows));
+    }
+    restoreBoardLive(db, readDumpDir(dir));
+    expectRestored(db);
+
+    // The next backup into the folder has the file under its present name only.
+    const { written, removed } = writeDumpDir(dir, s.backup.dump());
+    expect(written).toContain("sail.json");
+    expect(removed).toContain("autopilot.json");
+    expect(readdirSync(dir)).not.toContain("autopilot.json");
   });
 });
 

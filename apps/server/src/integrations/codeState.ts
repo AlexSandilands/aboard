@@ -5,7 +5,7 @@ import { taskBranches } from "./taskBranches.ts";
 
 // What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
 // pushed, since machines share only what is pushed (ADR 0020). The board looks in its own checkout when the code is
-// here; a runner answers `GET /machine/tasks/:id/code` for a task it holds.
+// here; a runner answers `GET /fleet/tasks/:id/code` for a task it holds.
 
 export async function taskCodeState(input: {
   task: Pick<TaskSummary, "links" | "integrationBranch">;
@@ -13,7 +13,7 @@ export async function taskCodeState(input: {
   root: string | null;
   defaultBranch: string | null;
   runGit: RunGit;
-  /** Worktrees this machine made for the task that its links may not name (a runner's Autopilot runs). */
+  /** Worktrees this machine made for the task that its links may not name (a runner's Sail runs). */
   worktrees?: readonly string[];
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;

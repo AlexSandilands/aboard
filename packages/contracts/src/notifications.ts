@@ -13,8 +13,8 @@ export const NotificationKind = z.enum([
   "pr_changes_requested",
   "pr_ready",
   "review_finished",
-  "autopilot_failed",
-  "autopilot_notice",
+  "sail_failed",
+  "sail_notice",
   "suggestion",
   "agent_request",
   "automation_draft",
@@ -53,15 +53,15 @@ export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: 
   {
     kind: "pr_ready",
     label: "Ready for your approval",
-    description: "Autopilot found someone else's pull request clean, but only you can approve it",
+    description: "Sail found someone else's pull request clean, but only you can approve it",
   },
   {
     kind: "review_finished",
     label: "Review needs you",
     description: "A local review ended Stuck, Review failed or Needs review",
   },
-  { kind: "autopilot_failed", label: "Autopilot failed", description: "An Autopilot run failed or gave up" },
-  { kind: "autopilot_notice", label: "Autopilot updates", description: "Other things Autopilot wants you to know" },
+  { kind: "sail_failed", label: "Sail failed", description: "A Sail run failed or gave up" },
+  { kind: "sail_notice", label: "Sail updates", description: "Other things Sail wants you to know" },
   { kind: "suggestion", label: "Suggested changes", description: "An agent suggested a change to a prompt or skill" },
   { kind: "agent_request", label: "Agent requests", description: "An agent asked you to look at a task" },
   {
@@ -73,7 +73,7 @@ export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: 
 ];
 
 /** The inbox filter's chips: related kinds share one, so the row stays short however many kinds there are. */
-export const NOTIFICATION_GROUPS = ["agents", "tasks", "prs", "reviews", "autopilot", "suggestions", "backup"] as const;
+export const NOTIFICATION_GROUPS = ["agents", "tasks", "prs", "reviews", "sail", "suggestions", "backup"] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
 
 export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroup, string> = {
@@ -81,7 +81,7 @@ export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroup, string> = {
   tasks: "Tasks",
   prs: "PRs",
   reviews: "Reviews",
-  autopilot: "Autopilot",
+  sail: "Sail",
   suggestions: "Suggestions",
   backup: "Backup",
 };
@@ -98,9 +98,9 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   pr_changes_requested: "prs",
   pr_ready: "prs",
   review_finished: "reviews",
-  autopilot_failed: "autopilot",
-  autopilot_notice: "autopilot",
-  automation_draft: "autopilot",
+  sail_failed: "sail",
+  sail_notice: "sail",
+  automation_draft: "sail",
   suggestion: "suggestions",
   backup_notice: "backup",
 };
@@ -133,7 +133,7 @@ export interface NotifyInput {
   dedupeKey: string;
 }
 
-/** A switch per kind, and whether quiet hours (Autopilot's window) keep popups quiet. */
+/** A switch per kind, and whether quiet hours (Sail's window) keep popups quiet. */
 export const NotificationSettings = z.object({
   kinds: z.record(NotificationKind, z.boolean()),
   /** During quiet hours a notification goes to the inbox only: no OS popup. */
@@ -153,8 +153,8 @@ export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
   pr_changes_requested: true,
   pr_ready: true,
   review_finished: true,
-  autopilot_failed: true,
-  autopilot_notice: false,
+  sail_failed: true,
+  sail_notice: false,
   suggestion: true,
   agent_request: true,
   automation_draft: true,

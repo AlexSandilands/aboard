@@ -6,7 +6,7 @@ import { machineLabelText } from "./sessions.logic";
 /**
  * Where something ran, when that's a connected machine rather than this board: "on Engine", or "on Engine · aboard"
  * with the folder it used there (its last segment; the full path is in the tooltip). Used on session and T3 thread
- * rows and, with its own tooltip, on Autopilot run rows. Violet like the machine letter on a task card's number.
+ * rows and, with its own tooltip, on Sail run rows. Violet like the machine letter on a task card's number.
  */
 export function MachineLabel({
   name,

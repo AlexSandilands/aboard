@@ -158,12 +158,12 @@ export type StatsModelComparison = z.infer<typeof StatsModelComparison>;
 
 /**
  * Where the period's work ran: one row for this board (`id` null) and one per connected machine. Empty when the board
- * has no machines set up, so a client shows no Machines section at all.
+ * has no machines set up, so a client shows no Fleet section at all.
  */
 export const StatsMachineRow = z.object({
   /**
    * The machine's id; null for this board. A machine no longer set up keeps its row while it has work in the period:
-   * its id from its runs, or `name:<name>` for tasks it finished, since the activity log names machines only.
+   * its id from its runs, or `name:<name>` for tasks it finished, since the Logbook names machines only.
    */
   id: z.string().nullable(),
   name: z.string(),
@@ -171,15 +171,15 @@ export const StatsMachineRow = z.object({
   tasksFinished: z.number().int(),
   /** API-equivalent cost of the token usage it read, priced as `cost_usd.estimated`. */
   costUsd: z.number(),
-  /** Real Autopilot runs it made, as `autopilot.runs` counts them, and how many of those failed. */
-  autopilotRuns: z.number().int(),
+  /** Real Sail runs it made, as `sail.runs` counts them, and how many of those failed. */
+  sailRuns: z.number().int(),
   failedRuns: z.number().int(),
 });
 export type StatsMachineRow = z.infer<typeof StatsMachineRow>;
 
 /**
  * Stats by week, or by day for a one-week period. `series` is a map by name, so a new metric is a new key and never a change to the shape. Names are
- * stable ids (`tasks_completed`, `autopilot.runs.<automation>.<status>`); labels are the client's to write. Fixed
+ * stable ids (`tasks_completed`, `sail.runs.<automation>.<status>`); labels are the client's to write. Fixed
  * series are always present; per-automation ones only when the automation ran in the two periods. `breakdowns` is
  * the same idea for splits of the period by category (`completed_by_label`), also keyed by stable name.
  */

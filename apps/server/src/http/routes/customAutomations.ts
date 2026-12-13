@@ -30,7 +30,7 @@ function assertShellFromBrowser(c: Context, action: CustomAction | undefined): v
 }
 
 /**
- * Custom automations (docs/features/autopilot.md#custom-automations). REST only, like the rest of Autopilot: over MCP an
+ * Custom automations (docs/features/sail.md#custom-automations). REST only, like the rest of Sail: over MCP an
  * agent can only draft one (draft_automation), which the user reviews and imports here, so it can't define work for
  * itself or a command to run.
  */
@@ -38,12 +38,12 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
   const custom = services.customAutomations;
 
   app.get(
-    "/api/autopilot/custom",
+    "/api/sail/custom",
     handle((c) => c.json(custom.list())),
   );
   // Runs a draft script for real, so, like writing one, only the board's page may ask for it.
   app.post(
-    "/api/autopilot/custom/test-script",
+    "/api/sail/custom/test-script",
     handle(async (c) => {
       const input = await parseBody(c, TestScriptInput);
       if (!c.req.header("origin")) {
@@ -53,31 +53,31 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     }),
   );
   app.post(
-    "/api/autopilot/custom",
+    "/api/sail/custom",
     handle(async (c) => {
       const input = await parseBody(c, CreateCustomAutomationInput);
       assertShellFromBrowser(c, input.action);
       return c.json(custom.create(input), 201);
     }),
   );
-  // A shared file (docs/features/autopilot.md#sharing-automations): the definition without the sharer's projects, epic and slot
+  // A shared file (docs/features/sail.md#sharing-automations): the definition without the sharer's projects, epic and slot
   // tools, and the skill it names when that is one of the user's own.
-  // Where a scheduled automation runs: the board, or a connected machine (remote-machines.md#autopilot-on-the-machine).
+  // Where a scheduled automation runs: the board, or a connected machine (fleet.md#sail-on-the-machine).
   app.put(
-    "/api/autopilot/custom/:id/machine",
+    "/api/sail/custom/:id/machine",
     handle(async (c) => {
       const { machineId } = await parseBody(c, z.object({ machineId: z.string().min(1).nullable() }));
-      if (machineId && integrations.machines.can(machineId, "autopilot") === false) {
+      if (machineId && integrations.fleet.can(machineId, "sail") === false) {
         throw new AppError(
           "CONFLICT",
-          `${services.machines.get(machineId).name} runs a version from before Autopilot ran on machines; update it first`,
+          `${services.fleet.get(machineId).name} runs a version from before Sail ran on machines; update it first`,
         );
       }
       return c.json(custom.setMachine(idParam(c), machineId));
     }),
   );
   app.get(
-    "/api/autopilot/custom/:id/export",
+    "/api/sail/custom/:id/export",
     handle((c) => {
       const automation = custom.get(idParam(c));
       const name = automation.action.kind === "agent" ? automation.action.skill : "";
@@ -87,7 +87,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     }),
   );
   app.post(
-    "/api/autopilot/custom/import",
+    "/api/sail/custom/import",
     handle(async (c) => {
       const input = await parseBody(c, ImportAutomationInput);
       // A file's shell command or script runs on this machine, so, as when writing one by hand, only the board's page may import it.
@@ -103,20 +103,20 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       );
     }),
   );
-  // Drafts agents wrote (docs/features/autopilot.md#drafts). Reading and dismissing one saves nothing; importing goes
+  // Drafts agents wrote (docs/features/sail.md#drafts). Reading and dismissing one saves nothing; importing goes
   // through the import route above, with its guards, and deletes the draft.
   app.get(
-    "/api/autopilot/drafts",
+    "/api/sail/drafts",
     handle((c) => c.json(custom.drafts())),
   );
   app.get(
-    "/api/autopilot/drafts/:id",
+    "/api/sail/drafts/:id",
     handle((c) => c.json(custom.getDraft(idParam(c)))),
   );
   // A draft that replaces an automation, applied in place. The same rails as an import: its scripts and skill run as the
   // user, so only the board's page may apply one that has them.
   app.post(
-    "/api/autopilot/drafts/:id/apply",
+    "/api/sail/drafts/:id/apply",
     handle(async (c) => {
       const input = await parseBody(c, ApplyAutomationDraftInput);
       const { bundle } = custom.getDraft(idParam(c));
@@ -128,14 +128,14 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     }),
   );
   app.delete(
-    "/api/autopilot/drafts/:id",
+    "/api/sail/drafts/:id",
     handle((c) => {
       custom.dismissDraft(idParam(c));
       return noContent(c);
     }),
   );
   app.patch(
-    "/api/autopilot/custom/:id",
+    "/api/sail/custom/:id",
     handle(async (c) => {
       const input = await parseBody(c, UpdateCustomAutomationInput);
       // Any change to a shell or script automation changes what runs or when.
@@ -144,7 +144,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
     }),
   );
   app.delete(
-    "/api/autopilot/custom/:id",
+    "/api/sail/custom/:id",
     handle((c) => {
       custom.delete(idParam(c));
       return noContent(c);

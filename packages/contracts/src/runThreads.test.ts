@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AutopilotRun } from "./autopilot.ts";
+import type { SailRun } from "./sail.ts";
 import type { TaskReviewSummary } from "./reviews.ts";
 import {
   AGENT_WAIT_CEILING_MS,
@@ -144,7 +144,7 @@ function session(id: string, status: "busy" | "idle" | "running"): TaskLink {
   };
 }
 
-function run(extra: Partial<AutopilotRun>): AutopilotRun {
+function run(extra: Partial<SailRun>): SailRun {
   return {
     id: "run",
     automation: "start_planned",
@@ -195,7 +195,7 @@ describe("busyLinks and agentAtWorkOn", () => {
 describe("terminalRunWorking", () => {
   const SESSION_ID = "00000000-0000-4000-8000-000000000000";
   /** A terminal run that ended (its session opened) at 11:00. */
-  const opened = (extra: Partial<AutopilotRun> = {}) => run({ runner: "terminal", sessionId: SESSION_ID, ...extra });
+  const opened = (extra: Partial<SailRun> = {}) => run({ runner: "terminal", sessionId: SESSION_ID, ...extra });
   /** The run's session as the board last read it. */
   const read = (status: "busy" | "idle" | "running" | "not_running", syncedAt: string | null, id = "s"): TaskLink => {
     const link = session(id, "idle") as Extract<TaskLink, { kind: "agent_session" }>;

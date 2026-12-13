@@ -19,7 +19,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { useUpdateTask } from "~/state/mutations";
 import { useSettings } from "~/state/queries";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "./dueDate.logic";
-import { Row } from "./AutopilotFlags";
+import { Row } from "./SailFlags";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { TaskSection } from "./TaskSection";
 import { useReadsLarge } from "./taskLayout";
@@ -111,12 +111,12 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
   );
 }
 
-/** Priority and For a person: properties of the task itself, not of what Autopilot may do with it. */
+/** Priority and For a person: properties of the task itself, not of what Sail may do with it. */
 function TaskSwitches({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
   return (
     <div className="flex flex-col gap-1 px-1.5 pb-1">
-      <Row label="Priority" hint="Show the task in the priority lane above every project; Autopilot starts it first">
+      <Row label="Priority" hint="Show the task in the priority lane above every project; Sail starts it first">
         <Switch
           size="sm"
           checked={task.priority}
@@ -126,7 +126,7 @@ function TaskSwitches({ task }: { task: TaskDetail }) {
           onCheckedChange={(priority) => updateTask({ id: task.id, priority })}
         />
       </Row>
-      <Row label="For a person" hint="A to-do for a person: it needs no plan, and agents and Autopilot leave it alone">
+      <Row label="For a person" hint="A to-do for a person: it needs no plan, and agents and Sail leave it alone">
         <Switch
           size="sm"
           checked={task.manual}

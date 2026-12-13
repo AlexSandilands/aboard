@@ -6,7 +6,7 @@ its PR, or turn on auto-merge, from the board. The board calls GitHub's GraphQL 
 user's `gh` CLI holds, so it needs no token of its own
 ([ADR 0006](../decisions/0006-github-graphql-via-gh-token.md)). GitHub is one git host kind behind the `GitHost`
 interface and the `GitHosts` registry ([ADR 0014](../decisions/0014-git-hosts.md)): the poller, the merges and
-Autopilot are host-neutral and reach GitHub only through it.
+Sail are host-neutral and reach GitHub only through it.
 
 ## How it works
 
@@ -72,18 +72,18 @@ of every answer to the board's own requests, per host and resource (REST spends 
 - **Easing off.** Below a tenth of the poll's limit left (`LOW_WATER`, `GitHost.pollBudgetLow`), the poller reads only
   hot PRs until the reset, and logs once that it is doing so.
 - A rate-limit failure carries when the limit resets (`GitHostError.resetAt`, from `retry-after` or
-  `x-ratelimit-reset`), and wrappers keep it (`toAppError`). `rateLimitOf(error)` finds it, which is how Autopilot
-  defers the run to the reset rather than fail it ([autopilot.md](autopilot.md#runs)).
+  `x-ratelimit-reset`), and wrappers keep it (`toAppError`). `rateLimitOf(error)` finds it, which is how Sail
+  defers the run to the reset rather than fail it ([sail.md](sail.md#runs)).
 
 ### Polling
 
 `apps/server/src/integrations/prPoller.ts`, which reads each batch with the host's `readSnapshots` (GitHub's GraphQL
 query and mapping are `githubSnapshot.ts`):
 
-- **A task a connected machine holds** and whose machine runs Autopilot isn't polled by the board (`polledElsewhere`):
+- **A task a connected machine holds** and whose machine runs Sail isn't polled by the board (`polledElsewhere`):
   the machine polls its PRs with its own `gh` login, reviews, fixes and merges them, and its log carries the snapshots
   it read, so the card shows the same thing. One writer, so a merged PR moves the task once and notifies once
-  ([remote machines](remote-machines.md#autopilot-on-the-machine)).
+  ([Fleet](fleet.md#sail-on-the-machine)).
 
 - A tick every 20 seconds picks the `pr` links that are due (`prIsDue`, `integrations/prPolling.ts`), groups them
   by host and repo, and reads each group with one aliased query (`pollQuery`: `pr0`, `pr1`, … with numbers as
@@ -129,8 +129,8 @@ query and mapping are `githubSnapshot.ts`):
 | `autoMergeAllowed` | Whether the repo allows auto-merge                                                                 |
 | `canMerge`         | The signed-in account has `WRITE`, `MAINTAIN` or `ADMIN` on the repo                               |
 | `headOid`          | The head commit, checked again before merging                                                      |
-| `isCrossRepository` | Whether the head branch is in a fork; Autopilot's PR review skips those                           |
-| `reviews`          | The last 20 submitted reviews, oldest first: `id` (databaseId), `author`, `state`, `submittedAt`, `own` (`viewerDidAuthor`), `trusted`, `hasBody` (it has a summary: a reply on a thread is an empty commented review), `marked` (its first line carries Autopilot's or a fix session's mark, `isAutopilotMarked`) and `commitOid` (the head it was submitted on) |
+| `isCrossRepository` | Whether the head branch is in a fork; Sail's PR review skips those                           |
+| `reviews`          | The last 20 submitted reviews, oldest first: `id` (databaseId), `author`, `state`, `submittedAt`, `own` (`viewerDidAuthor`), `trusted`, `hasBody` (it has a summary: a reply on a thread is an empty commented review), `marked` (its first line carries Sail's or a fix session's mark, `isSailMarked`) and `commitOid` (the head it was submitted on) |
 | `reviewComments`   | Comments on the last 30 review threads that aren't resolved and that the signed-in account didn't answer last (the last 5 of each), oldest first: `id`, `author`, `createdAt`, `reviewId`, `own`, `trusted` |
 | `reviewThreads`    | Those threads that aren't resolved: `id` (node id), `canResolve`, `lastCommentId`, `ownLast`, `lastReviewId`, `lastAuthor` and `lastTrusted` (the newest comment, whether it is the signed-in account's, the review it is in, who wrote it, `""` for a deleted account, and whether they are `trusted`). `unansweredThreads` (contracts) lists the ones whose newest comment isn't the account's, counting Fix PRs' trusted bots as trusted; `get_task`'s PR line shows them, `isStalledPr` reads them, and `approvalBlock` says why an approval is missing |
 | `unresolvedThreads` | How many of the threads read aren't resolved                                                     |
@@ -143,31 +143,31 @@ poll reads up to 25 PRs every 20 seconds. It reads the bodies of reviews and con
 `hasBody` and `marked`, and never keeps them; it reads no thread bodies. Bodies cost no rate-limit points, only
 download: measured on this repository's PRs, one PR costs 1 point before and after, ten cost 3 before and 4 after,
 and 25 cost 9 either way, while the answer for 25 grew from about 43 KB to 141 KB, mostly long review summaries. What resolving a thread needs (its first comment, its newest comment's body to match
-Autopilot's marked reply with `parseAutopilotReply`, the PR's newest 100 commits) is read fresh by `reviewThreads(ref)`
+Sail's marked reply with `parseSailReply`, the PR's newest 100 commits) is read fresh by `reviewThreads(ref)`
 (`ReviewThreadDetail`), only when there is a thread to look at, and never goes into a prompt.
 
 `optionalChecks`, `mergeState` and the last twelve are optional, so snapshots stored by the old `gh pr view` poller still parse (and offer
 no merge until the next poll). `links.setSnapshot` stores the snapshot, and publishes the card only
 when it changed.
 
-### Reviews by Autopilot
+### Reviews by Sail
 
 The poller's snapshot (`state`, `headRef`, `headOid`, `isCrossRepository`) is what the **Review PRs** automation
 reads: it reviews an open (or, if asked, draft) PR once per head commit. The reviewer reads the PR (its overview,
-files, paged diff and comments) through the board's [run tools](autopilot.md#run-tools), which read GitHub's REST API
+files, paged diff and comments) through the board's [run tools](sail.md#run-tools), which read GitHub's REST API
 with the same `gh` token through `GitHost` (`integrations/githubReads.ts`); it has no `gh` of its own. `postReview` posts the result with the
 `gh` token as one review with `event: COMMENT` (`addPullRequestReview`), after checking the PR's live head is the
 commit that was reviewed; inline comments GitHub refuses (a line outside the diff) go into the body. When GitHub
 answers a post with an error, `postReview` looks for the review among the account's own at that head
 (`findPostedReview`, starting with the review header) before reporting the failure, so a review that landed counts as
 posted. Its errors read "GitHub couldn't post the review: …" and keep their reason (`GitHostError`), which
-`isTransientHostError` (also used by the epic merge) reads to tell what is worth another try. Autopilot reaches all of
+`isTransientHostError` (also used by the epic merge) reads to tell what is worth another try. Sail reaches all of
 this through `ctx.gitHosts` (`gitHostActions`), which sends each call to the host the PR is on. See
-[Autopilot](autopilot.md#automations).
+[Sail](sail.md#automations).
 
 **Fix PRs** reads `checks`, `mergeable`, `reviewDecision`, `reviews`, `reviewComments`, `conversationComments` and
-`headCommittedAt` to decide when a PR needs fixing. Autopilot posts under the same login, so it leaves out what `own`
-marks, except the user's own words in summaries and conversation comments, which `marked` tells from Autopilot's. It reads `reviewThreads` to find
+`headCommittedAt` to decide when a PR needs fixing. Sail posts under the same login, so it leaves out what `own`
+marks, except the user's own words in summaries and conversation comments, which `marked` tells from Sail's. It reads `reviewThreads` to find
 threads the account answered last, then `reviewThreads(ref)` and `resolveReviewThread` to resolve the ones it replied
 it fixed; Review PRs resolves its own threads a later round confirms fixed the same way.
 
@@ -178,7 +178,7 @@ missing approval.
 When the approval is what's missing, the threads are often why: a reviewer bot won't approve while its points are
 open. `approvalBlock` (contracts, `prThreads.ts`) reads `reviewThreads` of an open PR whose `reviewDecision` is
 `review_required` and splits them into **waiting on a reply** (the newest comment is someone else's) and **answered,
-waiting on the reviewer** (`ownLast`: Autopilot or the user replied), naming who spoke last on the waiting ones, three
+waiting on the reviewer** (`ownLast`: Sail or the user replied), naming who spoke last on the waiting ones, three
 then "and N more". `approvalBlockReason` puts it in words, and every place uses it: merge_task_pr's refusal ("it still
 needs an approving review, and 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a
 reply, 1 answered and waiting on the reviewer"), `get_task`'s PR line (which adds ", N answered review threads waiting
@@ -189,7 +189,7 @@ on the reviewer" after the unanswered ones), and the card's PR chip tooltip and 
 
 An open or draft PR puts the task under **Needs attention** when checks fail (error), changes are
 requested, or it conflicts (warnings). "Checks fail" is the `checks` verdict, so a failing optional check
-(`optionalChecks`) doesn't raise it when others are required; nor does it hold back Autopilot's merges or start Fix PRs. Merged and closed PRs never do. The user can [dismiss](task-lifecycle.md#dismissing-flags) each of
+(`optionalChecks`) doesn't raise it when others are required; nor does it hold back Sail's merges or start Fix PRs. Merged and closed PRs never do. The user can [dismiss](task-lifecycle.md#dismissing-flags) each of
 the three; a dismissed one comes back when the PR's head commit changes.
 
 ### Merging
@@ -233,7 +233,7 @@ Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task
 
 GitHub's default squash message stacks every commit's message, so `Co-Authored-By` trailers land in the middle of
 it, and an `epic/…` branch is rebase-merged into `main` with those messages as they are. Every squash the board makes
-(the panel's Merge and auto-merge, [`merge_task_pr`](#merge_task_pr), Autopilot's merge into an epic's branch) sends
+(the panel's Merge and auto-merge, [`merge_task_pr`](#merge_task_pr), Sail's merge into an epic's branch) sends
 its own `commitHeadline` and `commitBody` instead, built by `squashCommitMessage`
 (`apps/server/src/integrations/squashMessage.ts`) from the PR's commits as the host's `mergeTarget` read gives them:
 
@@ -254,22 +254,22 @@ This repo's own `main` requires green checks but no approval ([GitHub setup](git
 
 The MCP tool `merge_task_pr(task, method?)` lets an agent (the orchestrator of an epic, say) merge a task's PR into
 the default branch, for tasks the user allowed to be merged that way ([ADR 0008](../decisions/0008-autopilot-engine.md)).
-Autopilot's Merge ready PRs, with **Into main** on, merges through the same `mergeTaskPr` (with `expectedHeadOid`, so
-only at the head it checked), one PR at a time per repository ([Autopilot](autopilot.md#merge-ready-prs)). The rules
+Sail's Merge ready PRs, with **Into main** on, merges through the same `mergeTaskPr` (with `expectedHeadOid`, so
+only at the head it checked), one PR at a time per repository ([Sail](sail.md#merge-ready-prs)). The rules
 below are `autoMergeVerdict`, which both share.
 
 - **The flag.** `tasks.auto_merge`: null (Default) and 0 (Off) refuse, 1 (On) allows. Set in the REST task update
   (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`autoMerge: "default" | "on" | "off"`),
   only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
-  trusted like the Autopilot flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Autopilot section sets it (the **merge it** chip).
+  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (the **merge it** chip).
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
-  task without the flag On, a task in an epic delivered through an integration branch (Autopilot merges those), a
+  task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, and whenever `notMergeable`
-  ([Autopilot's gate](autopilot.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
+  ([Sail's gate](sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
-  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](autopilot.md#several-reviewers)), changes requested, checks not passing (or none for 10 minutes), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
+  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none for 10 minutes), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
-- **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkAutopilotMergeTarget` with
+- **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,
   `HAS_HOOKS` or `UNSTABLE` (so an admin's account never merges past a branch rule such as a required approval), then calls `mergePullRequest` with `expectedHeadOid` and the
@@ -286,30 +286,30 @@ or draft PR in the base repository (`isCrossRepository` is false) with a `headRe
 | ------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | nothing to fix                              | Merge, as above (`prMergeAction`)        |                                              |
 | a problem                                   | **Fix in →** (a menu: the targets below) | the Merge or Enable auto-merge that gave way |
-| a problem, Fix PRs on for the task, running | **Autopilot is fixing**                  | Fix in →, and that Merge                     |
-| a problem, Fix PRs on for the task, gave up | **Autopilot gave up**                    | Fix in →, and that Merge                     |
+| a problem, Fix PRs on for the task, running | **Sail is fixing**                  | Fix in →, and that Merge                     |
+| a problem, Fix PRs on for the task, gave up | **Sail gave up**                    | Fix in →, and that Merge                     |
 
-No Fix in → on a Done task (Autopilot skips them too), an epic (its sessions start from its tasks) or a link with no
+No Fix in → on a Done task (Sail skips them too), an epic (its sessions start from its tasks) or a link with no
 repository and number. **Fix PRs on for the task** is its resolution at the task's epic, project or board
-(`useAutopilotScope`, `useAutopilotEpicScope`), read only while the PR has a problem. **Running** is a `fix_prs` run for
+(`useSailScope`, `useSailEpicScope`), read only while the PR has a problem. **Running** is a `fix_prs` run for
 this link (`fixRunKeyPrefix`, from the task's runs) that is queued or running, or that handed the fix to a T3 thread, a
 new one or a nudge into the task's own, which is still working: those runs end at once, so `t3RunWorking` (shared with
 Fix PRs, in `packages/contracts/src/runThreads.ts`) reads the thread. **Gave up** is the task's Needs attention reason `fixGaveUpPrefix(n)`. The board can't tell
-"Autopilot is about to fix it" from "Autopilot has done all it will" without redoing the automation's check in the
+"Sail is about to fix it" from "Sail has done all it will" without redoing the automation's check in the
 browser, so in those states Fix in → stays the primary action.
 
 **Fix in →** offers **T3 Code thread…** (as in the hand-off menu), **Claude Code session…** and **Copilot CLI session…**,
 each opening its launch dialog with `fixLinkId` set (`useDialogs().openT3Launch(taskId, fixLinkId)`,
 `openSessionLaunch(taskId, harness, fixLinkId)`), and **Copy fix prompt**. The dialogs read `GET /api/links/:id/fix`:
 
-- `manualFix` (`autopilot/automations/fixPrs.ts`) builds Fix PRs' prompt (`fixPrompt` with `manual: true`) for every
-  problem the PR has now, whoever raised it and whether or not Autopilot has tried it. Review comments and Autopilot's
+- `manualFix` (`sail/automations/fixPrs.ts`) builds Fix PRs' prompt (`fixPrompt` with `manual: true`) for every
+  problem the PR has now, whoever raised it and whether or not Sail has tried it. Review comments and Sail's
   own review aren't listed: the user points the agent at those. Changes requested read the newest trusted review, or tell
   the agent to find it with `gh pr view --comments` when there is none. The scope's **Fix skill** is followed, as for
-  Autopilot's attempts. The response also carries the PR's `branch`, `headOid`, `number` and `problems`. It is a 400 for a
+  Sail's attempts. The response also carries the PR's `branch`, `headOid`, `number` and `problems`. It is a 400 for a
   PR with nothing to fix, as `prProblems` says.
-- The prompt differs from Autopilot's for a user who is watching: no "Autopilot sent you" or attempt count, the agent may
-  ask instead of stopping, replies carry no Autopilot marker (the reply file is `fix-reply.md`), the agent is told the
+- The prompt differs from Sail's for a user who is watching: no "Sail sent you" or attempt count, the agent may
+  ask instead of stopping, replies carry no Sail marker (the reply file is `fix-reply.md`), the agent is told the
   board linked the session, and the push is `git push origin HEAD:<branch>` since the worktree's own branch is a new one.
   The safety rules are the same: never force-push, never push to the default branch, never merge, conflicts by merge.
 - **CLI sessions** use the workspace `{mode: "pr_branch", branch}` ([agent sessions](agent-sessions.md#starting-a-session)):
@@ -317,7 +317,7 @@ each opening its launch dialog with `fixLinkId` set (`useDialogs().openT3Launch(
   git repository. The session is labelled "Fixing the PR of #N" and linked to the task.
 - **Fix PRs doesn't know about these sessions.** Its check defers only to its own runs and to the T3 threads they started
   (`t3RunWorking`). If a session you started pushes and the checks fail again at the new head while Fix PRs is on, it may
-  start an attempt of its own on the same branch. Turn Fix PRs off for the task, or Pause all, while you work by hand.
+  start an attempt of its own on the same branch. Turn Fix PRs off for the task, or Pause Sail, while you work by hand.
 - **T3 threads** start in a new worktree from `origin/<branch>` (the dialog's initial choice, as for an integration epic's
   branch). The dialog never starts a fix in your checkout or an existing worktree (the launch is blocked), since the
   prompt has the agent fast-forward its branch to the PR's when the worktree lacks the head commit. It warns when T3 lists
@@ -351,7 +351,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | File                                                     | What it does                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------- |
 | `apps/server/src/integrations/githubApi.ts`              | API URLs, `gh` tokens, auth status (rate-limited and unreachable logins), GraphQL with error and rate-limit handling |
-| `apps/server/src/integrations/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Autopilot's actions |
+| `apps/server/src/integrations/gitHost.ts`, `gitHosts.ts` | The `GitHost` interface, `GitHostError`, the registry and Sail's actions |
 | `apps/server/src/integrations/prPoller.ts`               | Polling, back-off, `viewTask`, `pollLink`, `refresh`            |
 | `apps/server/src/integrations/prMerge.ts`                | The panel merge, the epic and default-branch merges and their guards |
 | `apps/server/src/integrations/githubHost.ts`             | GitHub's `GitHost`: merges, reviews, threads, epic PRs, `agentHints` |
@@ -365,7 +365,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
 | `apps/server/src/integrations/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
-| `apps/server/src/autopilot/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
+| `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |
 | `apps/server/src/services/links.ts`                      | Adding links, `setSnapshot`, `completeOnMerge`                  |
 | `apps/server/src/db/codeMigrations.ts`                   | Re-classifying stored PR links                                  |
@@ -377,6 +377,6 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/web/src/components/merge/MergePrDialog.tsx`        | The merge dialog                                                |
 | `packages/contracts/src/prFix.ts`                        | `prProblems`, `prRowSlot`, `PrFixInfo`                          |
 | `apps/web/src/components/handoff/FixPrMenu.tsx`          | The slot hook (`usePrSlot`) and the Fix in → menu items         |
-| `apps/web/src/components/handoff/fixPr.logic.ts`         | `prAutopilotState`: Fix PRs' state for the slot                 |
-| `apps/server/src/autopilot/automations/fixPrs.ts`        | `manualFix` and `fixPrompt`, which Fix PRs and Fix in → share   |
+| `apps/web/src/components/handoff/fixPr.logic.ts`         | `prSailState`: Fix PRs' state for the slot                 |
+| `apps/server/src/sail/automations/fixPrs.ts`        | `manualFix` and `fixPrompt`, which Fix PRs and Fix in → share   |
 | `apps/web/src/components/settings/IntegrationsSections.tsx` | The GitHub section in Settings → Integrations                |

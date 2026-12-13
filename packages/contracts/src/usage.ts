@@ -64,7 +64,7 @@ export const UsageHarness = z.enum(["claude-code", "codex", "copilot-cli", "anti
 export type UsageHarness = z.infer<typeof UsageHarness>;
 
 /**
- * Why a board run spent tokens, for run_output rows: an Autopilot automation's id (review_prs, fix_prs, improve,
+ * Why a board run spent tokens, for run_output rows: a Sail automation's id (review_prs, fix_prs, improve,
  * ...), or one of the board's own runs (review, import, ask, digest). Free text so a new automation needs no change.
  */
 export const UsagePurpose = z.string().min(1);

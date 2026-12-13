@@ -15,7 +15,7 @@ disk is read. Each stored row says where it came from (`source`):
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `transcript` | Claude Code: `<claudeDir>/projects/<folder>/<id>.jsonl` and `<id>/subagents/*.jsonl` (subagents count toward the session). Codex: `rollout-*-<id>.jsonl` in `$CODEX_HOME/sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`.                                                                            |
 | `t3_turn`    | A T3 Code thread's per-turn usage (`GET /api/orchestration/threads/:id`), for each provider thread behind it that has no transcript here: a remote T3, a cleaned-up file, or a driver the board has no reader for (OpenCode, ACP agents).                                                                                |
-| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Autopilot runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost; Antigravity (over ACP) reports each turn's usage in `session/prompt`'s result and no cost. |
+| `run_output` | A headless run's own JSON output, for runs that keep no transcript: the board reviewer, issue import, settings questions and Sail runs with no session file. Claude Code reports `modelUsage` and `total_cost_usd`; Codex reports usage on `turn.completed` and no cost; Antigravity (over ACP) reports each turn's usage in `session/prompt`'s result and no cost. |
 
 A session is counted from one source only. A transcript wins: reading one drops any run rows stored for the same
 session, and a run whose session has a transcript is read from the transcript instead of its output.
@@ -44,7 +44,7 @@ on Gemini and Claude alike; any it reports count as 5-minute writes. agy names a
 (`gemini-4-neon-high`), which prices at its base model's entry. Runs carry no cost of their own, so theirs is estimated.
 A run that ends by timing out or being stopped has no outcome to carry the sum, so its tokens aren't counted: Claude
 Code's and Codex's are found again in their transcripts, but ACP's usage is Antigravity's only record. An edit run
-links its conversation to the task ([ACP edits](autopilot.md#acp-edits)), and its usage is stored under that session id,
+links its conversation to the task ([ACP edits](sail.md#acp-edits)), and its usage is stored under that session id,
 so the linked session shows the run's tokens rather than "not tracked"; an edit's re-prompts after a refusal count too.
 
 An Antigravity session linked by hand (the interactive CLI) is still not read: its only record is agy's undocumented
@@ -185,9 +185,9 @@ under the thread once the read lands.
 Stats count each session once, under the task that linked it first (directly or through a thread), like
 `agent_sessions_started`. Its harness bucket is "T3 threads" when any live task links a thread it ran behind, whichever
 link came first, so Stats and the panel agree; past weeks re-bucket on read. A run counts under the task it was for, and a task-less run only on the whole
-board. A session an Autopilot run kept (`autopilot_runs.session_id`) also counts under that run's automation. "Autopilot
+board. A session a Sail run kept (`sail_runs.session_id`) also counts under that run's automation. "Sail
 overhead" counts only automations; the board's own runs (`review`, `import`, `ask`) show beside them in the cost by
-run, never in Autopilot's figure. An import that fails after spending tokens records nothing: its output is lost
+run, never in Sail's figure. An import that fails after spending tokens records nothing: its output is lost
 with the error. The stats' model comparison takes the same attribution and splits a task's rows further, by the
 phase of its life each went to (planning, build, review, fixes), from the run that made it or the task's status when
 its session was linked ([stats.md](stats.md#phases)); `attributed` names the link each row counts through (`linkId`)
@@ -203,7 +203,7 @@ carries the task's rows whole (`usage`: the rows of the sessions it links and of
 board writes them over what that machine sent before (`replaceFromMachine`), so an entry applied twice changes
 nothing. They are stored with `machine_id`, the board's machine they came from; `TaskUsageRow.machine` is its name,
 which the panel shows as "on devbox". The rows are priced on the board, like its own. Nothing on the board rereads
-them: their files aren't here ([remote machines](remote-machines.md#sessions-usage-and-transcripts)).
+them: their files aren't here ([Fleet](fleet.md#sessions-usage-and-transcripts)).
 
 ## Decisions
 
@@ -211,8 +211,8 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
   departure from the stats' "nothing recorded for the purpose", and why backups include `session_usage` with its
   cursors and thread map: restoring rows without cursors would read the files again and count them twice.
 - **The transcript always wins over a run's reported cost.** The plan once kept a run's reported cost unless the
-  transcript showed later use; reading the transcript is simpler and is never too low when a user carries on an
-  Autopilot session by hand.
+  transcript showed later use; reading the transcript is simpler and is never too low when a user carries on a
+  Sail session by hand.
 - **Prices are fetched from LiteLLM.** #152 shipped with a hand-kept table and no network access; it went stale within
   a month (missing models, a cache-read rate twice the real one) and providers announce price changes ahead. #155
   reversed that on purpose: LiteLLM's list is fetched daily, as T3 Code does, with the built-in table kept as the
@@ -233,7 +233,7 @@ them: their files aren't here ([remote machines](remote-machines.md#sessions-usa
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
-| Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_activity`'s Spend in `services/activity.ts`  |
+| Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_logbook`'s Spend in `services/logbook.ts`  |
 | Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                            |
 | `get_task` line                              | `apps/server/src/mcp/format.ts` (`usageLine`)                                            |
 | Panel section                                | `apps/web/src/components/task/UsageSection.tsx`, `usage.logic.ts`                        |

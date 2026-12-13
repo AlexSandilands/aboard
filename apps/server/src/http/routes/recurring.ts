@@ -4,7 +4,7 @@ import type { AppContext } from "../../app.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
 
 /**
- * Recurring-task rules (docs/features/autopilot.md). REST only, like the rest of Autopilot: an agent can't schedule
+ * Recurring-task rules (docs/features/sail.md). REST only, like the rest of Sail: an agent can't schedule
  * work for itself.
  */
 export function registerRecurringRoutes(app: Hono, { services }: AppContext): void {

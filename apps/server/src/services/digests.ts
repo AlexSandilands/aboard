@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  AUTOPILOT_DIGEST,
+  SAIL_DIGEST,
   DIGEST_FIRST_PERIOD_MS,
   DIGEST_KEEP,
   type Digest,
@@ -17,7 +17,7 @@ import {
   type DigestMove,
   type DigestProjectData,
   type DigestRunProblem,
-} from "../autopilot/digestBuilder.ts";
+} from "../sail/digestBuilder.ts";
 import { notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -42,7 +42,7 @@ export interface CreateDigestInput {
   headline: string;
 }
 
-/** The digests Autopilot has made (docs/features/autopilot.md#automations). */
+/** The digests Sail has made (docs/features/sail.md#automations). */
 export interface DigestsService {
   /** Newest first, and how many are unread. */
   list(limit?: number): DigestList;
@@ -64,32 +64,32 @@ export function createDigestsService(
   const { repos } = core;
 
   const get = (id: string): Digest => {
-    const digest = repos.autopilotDigests.get(id);
+    const digest = repos.sailDigests.get(id);
     if (!digest) throw notFound("Digest", id);
     return digest;
   };
 
   return {
     list: (limit = DIGEST_KEEP) => ({
-      items: repos.autopilotDigests.list(limit),
-      unread: repos.autopilotDigests.unread(),
+      items: repos.sailDigests.list(limit),
+      unread: repos.sailDigests.unread(),
     }),
 
     get,
 
-    latest: () => repos.autopilotDigests.latest(),
+    latest: () => repos.sailDigests.latest(),
 
     markRead(id) {
       return core.write((fx) => {
         const digest = get(id);
-        if (!repos.autopilotDigests.markRead(id, core.now().toISOString())) return digest;
-        fx.autopilot();
+        if (!repos.sailDigests.markRead(id, core.now().toISOString())) return digest;
+        fx.sail();
         return get(id);
       });
     },
 
     period(now) {
-      const previous = repos.autopilotDigests.latest();
+      const previous = repos.sailDigests.latest();
       const end = previous ? new Date(previous.to) : null;
       return { from: end && end < now ? end : new Date(now.getTime() - DIGEST_FIRST_PERIOD_MS), to: now };
     },
@@ -98,9 +98,9 @@ export function createDigestsService(
       const [start, end] = [from.toISOString(), to.toISOString()];
       // A project with the digest switched Off at its own scope is left out; the board's switch is the schedule's.
       const off = new Set(
-        repos.autopilotSettings
+        repos.sailSettings
           .all()
-          .filter((s) => s.scopeKind === "project" && s.automation === AUTOPILOT_DIGEST && s.mode === "off")
+          .filter((s) => s.scopeKind === "project" && s.automation === SAIL_DIGEST && s.mode === "off")
           .map((s) => s.scopeId),
       );
       const projects = new Map<string, DigestProjectData>(
@@ -125,7 +125,7 @@ export function createDigestsService(
         string,
         { project: string; number: number; title: string; from: TaskStatus; to: TaskStatus; pr: string | null }
       >();
-      for (const e of repos.events.between(["status_changed"], start, end)) {
+      for (const e of repos.logbook.between(["status_changed"], start, end)) {
         const moved = e.payload.to as TaskStatus;
         const pr = typeof e.payload.mergedPr === "string" ? e.payload.mergedPr : null;
         const seen = moves.get(e.taskId);
@@ -159,7 +159,7 @@ export function createDigestsService(
       // Runs count in the period they finished in, so a long one that fails later is reported then. The digest's
       // own runs would only describe themselves.
       let costUsd = 0;
-      for (const run of repos.autopilotRuns.between(start, end, [AUTOPILOT_DIGEST])) {
+      for (const run of repos.sailRuns.between(start, end, [SAIL_DIGEST])) {
         costUsd += run.costUsd ?? 0;
         const project = run.projectId ? projects.get(run.projectId) : null;
         if (!project) continue;
@@ -195,15 +195,15 @@ export function createDigestsService(
           note: input.note,
           readAt: null,
         };
-        repos.autopilotDigests.insert(digest);
-        repos.autopilotDigests.prune(DIGEST_KEEP);
+        repos.sailDigests.insert(digest);
+        repos.sailDigests.prune(DIGEST_KEEP);
         deps.notifications.notify({
-          kind: "autopilot_notice",
+          kind: "sail_notice",
           title: "Digest of what changed",
           body: input.headline,
           dedupeKey: `digest:${digest.id}`,
         });
-        fx.autopilot();
+        fx.sail();
         return digest;
       });
     },

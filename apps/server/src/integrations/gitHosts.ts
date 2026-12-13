@@ -78,8 +78,8 @@ export function createGitHosts(hosts: readonly GitHost[]): GitHosts {
 }
 
 /**
- * What an Autopilot action may do on a git host, as the user's signed-in account: post a review, resolve review
- * threads Autopilot answered, merge a task's PR into its epic's integration branch (checkAutopilotMergeTarget), merge
+ * What a Sail action may do on a git host, as the user's signed-in account: post a review, resolve review
+ * threads Sail answered, merge a task's PR into its epic's integration branch (checkSailMergeTarget), merge
  * a task flagged for auto-merge into the default branch through merge_task_pr's own path (mergeAutoMergeTask: the
  * flag and the gate are checked there, so no automation can merge any other PR into the default branch), and open and
  * describe the epic's draft PR (never merge it). Each call goes to the host the PR or repository is on.

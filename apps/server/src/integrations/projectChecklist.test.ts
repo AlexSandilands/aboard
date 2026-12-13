@@ -7,7 +7,7 @@ import { createTestHarness } from "../test/harness.ts";
 import type { AgentJob, RunAgent } from "./headlessAgent.ts";
 import { checklistPrompt, readProposal } from "./projectChecklist.ts";
 
-// The agent that reads a project's repository for its checklist (docs/features/remote-machines.md#a-projects-checklist):
+// The agent that reads a project's repository for its checklist (docs/features/fleet.md#a-projects-checklist):
 // what it returns is checked row by row, kept as drafts, and only the user's route writes the list.
 
 const folder = mkdtempSync(join(tmpdir(), "checklist-"));

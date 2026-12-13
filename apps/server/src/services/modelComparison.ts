@@ -1,8 +1,8 @@
 import {
-  AUTOPILOT_FIX_PRS,
-  AUTOPILOT_REVIEW_PRS,
-  AUTOPILOT_START_PLANNED,
-  AUTOPILOT_TASK_SESSIONS,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+  SAIL_TASK_SESSIONS,
   MODEL_PHASES,
   normalizeModelName,
   sessionLabel,
@@ -12,7 +12,7 @@ import {
   type StatsModelComparison,
   type TaskStatus,
 } from "@repo/contracts";
-import type { StatusStay } from "./activity.ts";
+import type { StatusStay } from "./logbook.ts";
 
 // Finished tasks compared by the model that built them (docs/features/stats.md#model-comparison): which phase of a
 // task's life its usage went to, and the groups the stats page compares.
@@ -33,14 +33,14 @@ const mean = (xs: readonly number[]): number => (xs.length ? xs.reduce((a, b) =>
  */
 export function runPhase(purpose: string): ModelPhase | null {
   switch (purpose) {
-    case AUTOPILOT_START_PLANNED:
+    case SAIL_START_PLANNED:
       return "build";
-    case AUTOPILOT_REVIEW_PRS:
+    case SAIL_REVIEW_PRS:
     case "review":
       return "review";
-    case AUTOPILOT_FIX_PRS:
+    case SAIL_FIX_PRS:
       return "fixes";
-    case AUTOPILOT_TASK_SESSIONS:
+    case SAIL_TASK_SESSIONS:
       return null;
     default:
       return "other";
@@ -64,7 +64,7 @@ export function statusPhase(status: TaskStatus): ModelPhase {
   }
 }
 
-/** Where a task was at `at`, from its stays (activity.ts `statusStays`). A move at that very instant has happened. */
+/** Where a task was at `at`, from its stays (logbook.ts `statusStays`). A move at that very instant has happened. */
 export function statusAt(stays: readonly StatusStay[], at: string): TaskStatus {
   return stayAt(stays, at).stay.status;
 }
@@ -127,7 +127,7 @@ export function modelKey(model: string | null | undefined): string | null {
 }
 
 /**
- * The model an Autopilot run recorded, when it names one. A bare family or setting (`opus`, `inherit`, `default`)
+ * The model a Sail run recorded, when it names one. A bare family or setting (`opus`, `inherit`, `default`)
  * says nothing about which generation ran, so the task's usage decides instead.
  */
 export function recordedModel(model: string | null | undefined): string | null {
@@ -150,7 +150,7 @@ export interface ComparedTask {
   /** The model its Start planned run recorded, when it named one (`recordedModel`). */
   recordedBuildModel: string | null;
   /** Whether a Start planned run worked on it, which makes a build phase even with no usage read. */
-  builtByAutopilot: boolean;
+  builtBySail: boolean;
   spend: readonly PhaseSpend[];
   inProgressToDoneMs: number | null;
   reviewRounds: number;
@@ -262,7 +262,7 @@ export function compareModels(tasks: readonly ComparedTask[]): StatsModelCompari
   let skipped = 0;
   for (const t of tasks) {
     const build = t.spend.filter((s) => s.phase === "build");
-    if (!t.builtByAutopilot && build.length === 0) {
+    if (!t.builtBySail && build.length === 0) {
       skipped += 1;
       continue;
     }

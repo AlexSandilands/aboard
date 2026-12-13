@@ -96,7 +96,7 @@ function waitingOf(sql: Sql, projectIds: readonly string[]): Map<string, Project
     `SELECT json_extract(i.args_json, '$.projectId') AS project_id, i.action, i.task_id, t.number, t.number_prefix,
        m.name AS machine, i.requested_at
      FROM held_intents i JOIN tasks t ON t.id = i.task_id
-     LEFT JOIN task_holds h ON h.task_id = i.task_id LEFT JOIN machines m ON m.id = h.machine_id
+     LEFT JOIN task_holds h ON h.task_id = i.task_id LEFT JOIN fleet m ON m.id = h.machine_id
      WHERE i.action IN ('archive_project', 'delete_project')
        AND json_extract(i.args_json, '$.projectId') IN (SELECT value FROM json_each(?))
      ORDER BY i.seq`,

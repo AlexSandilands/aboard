@@ -10,8 +10,10 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-// Templates hold placeholder links such as `NNNN-title.md`.
-const skipped = (file: string) => file.startsWith("docs/templates/");
+// Templates hold placeholder links such as `NNNN-title.md`. A shipped migration is never edited, so the doc a comment in
+// one names may since have moved.
+const skipped = (file: string) =>
+  file.startsWith("docs/templates/") || file.startsWith("apps/server/src/db/migrations/");
 const textFile = /\.(md|ts|tsx|js|mjs|css|html|json|ya?ml|sql)$/;
 // A `docs/` path that isn't the tail of a URL or of a longer path.
 const docsPath = /(?<![\w./-])docs\/[\w./-]+\.md\b/g;

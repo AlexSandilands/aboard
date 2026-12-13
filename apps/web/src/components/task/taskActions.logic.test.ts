@@ -87,7 +87,25 @@ describe("migrateTaskPanelPrefs", () => {
   });
   it("leaves a current save alone, so an unpinned jump stays unpinned", () => {
     const saved = { pinnedActions: ["plan"], sections: {} };
-    expect(migrateTaskPanelPrefs(saved, 2)).toBe(saved);
+    expect(migrateTaskPanelPrefs(saved, 3)).toBe(saved);
+  });
+  it("renames the Autopilot and Activity sections everywhere a layout names them", () => {
+    const sections = {
+      order: ["activity", "plan", "autopilot"],
+      hidden: ["autopilot"],
+      collapsed: { activity: false, plan: true },
+      columns: { autopilot: "main" },
+    };
+    expect(migrateTaskPanelPrefs({ pinnedActions: ["plan"], sections, runsFolded: true }, 2)).toEqual({
+      pinnedActions: ["plan"],
+      sections: {
+        order: ["logbook", "plan", "sail"],
+        hidden: ["sail"],
+        collapsed: { logbook: false, plan: true },
+        columns: { sail: "main" },
+      },
+      runsFolded: true,
+    });
   });
   it("keeps the old section order for a layout saved without one, and any order the user saved", () => {
     expect(migrateTaskPanelPrefs({ pinnedActions: ["plan"] }, 1)).toEqual({

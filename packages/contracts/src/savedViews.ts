@@ -32,8 +32,8 @@ export const BoardFilterParams = z.object({
   status: text,
   /** Suggested model tiers, any of them; `none` is a task with no tier. */
   tier: text,
-  /** Autopilot flags, any of them: `on`, `off` or `default`. */
-  autopilot: text,
+  /** Sail flags, any of them: `on`, `off` or `default`. */
+  sail: text,
   /** Free text: title, number, ticket key or label. */
   q: text,
   /** Only tasks that need attention. */

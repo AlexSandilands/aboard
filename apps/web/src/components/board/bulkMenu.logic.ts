@@ -50,9 +50,9 @@ export const bulkPriority = (tasks: readonly TaskSummary[], on: boolean): TaskSu
  */
 export const automationEligible = (t: TaskSummary): boolean => isOpenTask(t) && !t.manual;
 
-/** Tasks whose Autopilot flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. */
-export const bulkAutopilot = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
-  tasks.filter((t) => automationEligible(t) && (t.autopilot === true) !== on);
+/** Tasks whose Sail flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. */
+export const bulkSail = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
+  tasks.filter((t) => automationEligible(t) && (t.sail === true) !== on);
 
 /** Tasks whose auto-merge flag isn't `on` (Default and Off both don't merge). */
 export const bulkAutoMerge = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
@@ -117,7 +117,7 @@ export function bulkSummary(
 
 /**
  * The bulk archive's toast: what was archived, and what waits for the machine holding it to give it back first
- * (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+ * (fleet.md#archiving-deleting-and-moving-a-held-task).
  */
 export function archiveSummary(counts: { ok: number; waiting: number; failed: number }): string {
   const parts = counts.ok > 0 || counts.waiting === 0 ? [`Archived ${taskCount(counts.ok)}`] : [];

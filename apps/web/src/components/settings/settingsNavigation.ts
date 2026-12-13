@@ -1,10 +1,10 @@
-import { AUTOPILOT_ALL_RUNS } from "@repo/contracts";
+import { SAIL_ALL_RUNS } from "@repo/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { useSettingsNav } from "~/state/ui";
 import {
   automationOfTarget,
-  autopilotTabOf,
+  sailTabOf,
   editorListSection,
   parseSettingsTarget,
   providerOfTarget,
@@ -16,8 +16,8 @@ import { scopeSearch } from "./settingsScope.logic";
 export const FROM_SETTINGS_LIST = { settingsEditorFromList: true } as const;
 
 /**
- * Opens Settings at a target: a group (`"autopilot"`), a section (`"project.overrides"`) or a row
- * (`"autopilot.limits.quiet-hours"`). `project` picks the project (`?project=`; null is All projects): the one the
+ * Opens Settings at a target: a group (`"sail"`), a section (`"project.overrides"`) or a row
+ * (`"sail.limits.quiet-hours"`). `project` picks the project (`?project=`; null is All projects): the one the
  * Projects page shows, the one a board row it overrides opens on there, or the run history's filter. Without it the
  * Projects page keeps the one it showed, like T3's `retainSettingsScope`; a Providers target
  * (`"agents.providers.codex.cli-path"`) picks the provider. The anchor goes in the URL hash
@@ -38,13 +38,13 @@ export function useOpenSettings() {
           : undefined;
       const scope = scopeSearch(options.project === undefined ? current : options.project);
       useSettingsNav.getState().requestScroll(parsed.anchor ?? parsed.group, options.highlight);
-      // The Autopilot page's Runs and Limits tabs have paths of their own.
-      if (parsed.group === "autopilot" && autopilotTabOf(parsed.anchor) !== "automations") {
+      // The Sail page's Runs and Limits tabs have paths of their own.
+      if (parsed.group === "sail" && sailTabOf(parsed.anchor) !== "automations") {
         const hash = parsed.anchor ?? "";
-        if (autopilotTabOf(parsed.anchor) === "runs") {
+        if (sailTabOf(parsed.anchor) === "runs") {
           void navigate({
-            to: "/settings/autopilot/runs/$automation",
-            params: { automation: AUTOPILOT_ALL_RUNS },
+            to: "/settings/sail/runs/$automation",
+            params: { automation: SAIL_ALL_RUNS },
             search: scope,
             hash,
             hashScrollIntoView: false,
@@ -52,7 +52,7 @@ export function useOpenSettings() {
           });
         } else {
           void navigate({
-            to: "/settings/autopilot/limits",
+            to: "/settings/sail/limits",
             search: scope,
             hash,
             hashScrollIntoView: false,

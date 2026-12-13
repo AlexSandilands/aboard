@@ -7,7 +7,7 @@ import type {
   PrReviewThreadInfo,
   PrSnapshot,
 } from "@repo/contracts";
-import { PrMergeState, isAutopilotMarked, parseAutopilotReply } from "@repo/contracts";
+import { PrMergeState, isSailMarked, parseSailReply } from "@repo/contracts";
 import { z } from "zod";
 import type { ReviewThreadDetail } from "./gitHost.ts";
 
@@ -40,7 +40,7 @@ const MergeMethodJson = z.string().transform((m) => m.toLowerCase());
 
 const Author = z.object({ login: z.string() }).nullish();
 
-/** A review. Its body is read only to tell whether it has one and carries Autopilot's mark: it is never kept. */
+/** A review. Its body is read only to tell whether it has one and carries Sail's mark: it is never kept. */
 const ReviewNode = z.object({
   databaseId: z.number().nullish(),
   state: z.string(),
@@ -52,7 +52,7 @@ const ReviewNode = z.object({
   commit: z.object({ oid: z.string().nullish() }).nullish(),
 });
 
-/** A comment on the PR's conversation. Its body is read only for Autopilot's mark, as a review's is. */
+/** A comment on the PR's conversation. Its body is read only for Sail's mark, as a review's is. */
 const ConversationCommentNode = z.object({
   databaseId: z.number().nullish(),
   createdAt: z.string(),
@@ -91,7 +91,7 @@ const ReviewThreadNode = z.object({
     })
     .nullish(),
   comments: z.object({ nodes: z.array(ReviewCommentNode.nullable()) }),
-  /** The newest comment's body, only to match Autopilot's marked reply: it is never put in a prompt. */
+  /** The newest comment's body, only to match Sail's marked reply: it is never put in a prompt. */
   latest: z
     .object({
       nodes: z.array(z.object({ body: z.string().nullish(), viewerDidAuthor: z.boolean().nullish() }).nullable()),
@@ -173,7 +173,7 @@ function mapReviews(nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | un
         own: node.viewerDidAuthor ?? false,
         trusted: TRUSTED.has(node.authorAssociation?.toUpperCase() ?? ""),
         hasBody: (node.body ?? "").trim() !== "",
-        marked: isAutopilotMarked(node.body),
+        marked: isSailMarked(node.body),
         commitOid: node.commit?.oid ?? null,
       },
     ];
@@ -193,7 +193,7 @@ function mapConversationComments(
             createdAt: c.createdAt,
             own: c.viewerDidAuthor ?? false,
             trusted: TRUSTED.has(c.authorAssociation?.toUpperCase() ?? ""),
-            marked: isAutopilotMarked(c.body),
+            marked: isSailMarked(c.body),
           },
         ]
       : [],
@@ -203,15 +203,15 @@ function mapConversationComments(
 /** The thread's newest comment the poll read (GitHub lists them oldest first). */
 const newestComment = (thread: ReviewThreadNode) => thread.comments.nodes.findLast((c) => c !== null) ?? null;
 
-/** What Autopilot's reply as the newest comment of the thread says, or null when someone else spoke last. */
-function threadReply(thread: ReviewThreadNode): ReturnType<typeof parseAutopilotReply> {
+/** What Sail's reply as the newest comment of the thread says, or null when someone else spoke last. */
+function threadReply(thread: ReviewThreadNode): ReturnType<typeof parseSailReply> {
   const latest = thread.latest?.nodes.at(-1);
-  return latest?.viewerDidAuthor === true ? parseAutopilotReply(latest.body ?? "") : null;
+  return latest?.viewerDidAuthor === true ? parseSailReply(latest.body ?? "") : null;
 }
 
 /**
  * Comments on unresolved threads, oldest first. A resolved thread's feedback has been dealt with, and so has one the
- * signed-in account answered last: Autopilot posts as the user, and its reply said what it fixed or declined, so
+ * signed-in account answered last: Sail posts as the user, and its reply said what it fixed or declined, so
  * asking again would only let two review bots ping-pong.
  */
 function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"]): PrReviewCommentInfo[] {
@@ -255,7 +255,7 @@ export function mapReviewThreads(nodes: ReadonlyArray<ReviewThreadNode | null> |
   });
 }
 
-/** The unresolved threads of the fresh read, with their first comment and what Autopilot's newest reply says. */
+/** The unresolved threads of the fresh read, with their first comment and what Sail's newest reply says. */
 export function mapReviewThreadDetails(nodes: ReadonlyArray<ReviewThreadNode | null>): ReviewThreadDetail[] {
   const byId = new Map(nodes.flatMap((t) => (t?.id ? [[t.id, t] as const] : [])));
   return mapReviewThreads(nodes).map((info) => {
@@ -434,7 +434,7 @@ const THREAD_FIELDS = `reviewThreads(last: 30) { nodes { id isResolved viewerCan
       } }`;
 /**
  * The fresh read before resolving anything: the newest 100 threads (GitHub's most per page), each with its first
- * comment and its newest one's body, only to match Autopilot's marked reply. Never put in a prompt.
+ * comment and its newest one's body, only to match Sail's marked reply. Never put in a prompt.
  */
 const THREAD_DETAIL_FIELDS = `reviewThreads(last: 100) { nodes { id isResolved viewerCanResolve
         root: comments(first: 1) { nodes { databaseId author { login } pullRequestReview { databaseId } } }

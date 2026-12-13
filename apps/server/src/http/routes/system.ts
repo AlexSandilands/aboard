@@ -12,7 +12,7 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { manualFix } from "../../autopilot/automations/fixPrs.ts";
+import { manualFix } from "../../sail/automations/fixPrs.ts";
 import { browseDirectory } from "../../fs.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 

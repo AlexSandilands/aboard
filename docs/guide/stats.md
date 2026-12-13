@@ -1,7 +1,7 @@
 # Stats
 
 The stats page shows how work on the board has gone, week by week: how much was created and finished, how long
-it took, how often reviews looped, how many pull requests merged, what Autopilot and agent sessions did, and where agents got stuck.
+it took, how often reviews looped, how many pull requests merged, what Sail and agent sessions did, and where agents got stuck.
 Nothing is set up for it; the board works it out from the history it already keeps, so it covers your whole
 past, not just the time since you opened the page.
 
@@ -39,15 +39,15 @@ such as PRs merged or runs are shown neutrally, since more or fewer isn't good o
 - **PRs and reviews**: pull requests the board saw merge, review rounds per finished task, and review findings
   by severity.
 - **PR flow**: for the PRs that merged, how long they were open (from when the PR was linked to a task to when the
-  board saw it merge), how many rounds of Autopilot review and how many Autopilot fix attempts they took, and how
-  often Autopilot gave up on a PR.
-- **Autopilot**: runs by outcome, by automation, and what they cost.
+  board saw it merge), how many rounds of Sail review and how many Sail fix attempts they took, and how
+  often Sail gave up on a PR.
+- **Sail**: runs by outcome, by automation, and what they cost.
 - **Sessions**: agent sessions, by the week they were first linked to a task.
 - **Friction**: where agents got stuck or needed you: steps marked blocked or skipped, requests for your attention
-  and Autopilot flags, tasks that stalled (quiet for too long, or waiting on input), and runs cut short because
+  and Sail flags, tasks that stalled (quiet for too long, or waiting on input), and runs cut short because
   the board restarted. A blocked step is often an agent doing the right thing, so a rise isn't marked as bad.
 - **Tokens & cost**: what agents used on the board's tasks and runs: an estimated cost at API list prices (a
-  subscription may cost less), tokens, cost per finished task, Autopilot's own runs, and how much input was read
+  subscription may cost less), tokens, cost per finished task, Sail's own runs, and how much input was read
   from cache. Charts split cost by harness and tokens by kind, then cost by model, harness, automation and task. A
   session two tasks share counts once, and one that ran in a T3 Code thread counts as T3 Code even when its agent
   also linked its own session. Tokens on a model with no known price aren't in the cost. Prices come from

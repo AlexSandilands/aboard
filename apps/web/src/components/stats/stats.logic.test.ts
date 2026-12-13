@@ -13,6 +13,7 @@ import {
   niceDurationScale,
   formatLogDurationTick,
   keepUndrawnHidden,
+  legacyChartId,
   niceLogDurationScale,
   niceScale,
   parseChartPrefs,
@@ -127,6 +128,14 @@ describe("chart series", () => {
     expect(parseChartPrefs("{bad")).toEqual({ hidden: [], scale: "linear" });
     expect(parseChartPrefs('{"hidden":["a",3],"scale":"log"}')).toEqual({ hidden: ["a"], scale: "log" });
   });
+  it("finds what was chosen before Autopilot became Sail: the chart's old id, and its series' old names", () => {
+    expect(legacyChartId("stats.sail.cost")).toBe("stats.autopilot.cost");
+    expect(legacyChartId("stats.pr-flow.sail-rounds")).toBe("stats.pr-flow.autopilot-rounds");
+    expect(legacyChartId("stats.pr-flow.gave-up")).toBe("stats.pr-flow.gave-up");
+    expect(
+      parseChartPrefs('{"hidden":["autopilot.fix_attempts_per_pr","friction.autopilot_flags","merged"]}').hidden,
+    ).toEqual(["sail.fix_attempts_per_pr", "friction.sail_flags", "merged"]);
+  });
 });
 
 describe("formatDuration", () => {
@@ -230,25 +239,25 @@ describe("parseStatsPeriod", () => {
 
 describe("runs by automation", () => {
   const series = {
-    "autopilot.runs": {
+    "sail.runs": {
       unit: "count" as const,
       values: [3, 1],
       total: 4,
       previousTotal: 0,
     },
-    "autopilot.runs.review_prs.succeeded": {
+    "sail.runs.review_prs.succeeded": {
       unit: "count" as const,
       values: [2, 1],
       total: 3,
       previousTotal: 0,
     },
-    "autopilot.runs.review_prs.failed": {
+    "sail.runs.review_prs.failed": {
       unit: "count" as const,
       values: [1, 0],
       total: 1,
       previousTotal: 0,
     },
-    "autopilot.runs.custom.a.b.succeeded": {
+    "sail.runs.custom.a.b.succeeded": {
       unit: "count" as const,
       values: [0, 5],
       total: 5,
@@ -272,8 +281,8 @@ describe("runs by automation", () => {
   it("groups queued and running runs as in progress, so columns add up to the total", () => {
     const withActive = {
       ...series,
-      "autopilot.runs.review_prs.running": { unit: "count" as const, values: [0, 2], total: 2, previousTotal: 0 },
-      "autopilot.runs.review_prs.queued": { unit: "count" as const, values: [0, 1], total: 1, previousTotal: 0 },
+      "sail.runs.review_prs.running": { unit: "count" as const, values: [0, 2], total: 2, previousTotal: 0 },
+      "sail.runs.review_prs.queued": { unit: "count" as const, values: [0, 1], total: 1, previousTotal: 0 },
     };
     expect(runsByStatusWeekly(withActive, ["queued", "running"], 2)).toEqual([0, 3]);
     const row = runsByAutomation(withActive).find((r) => r.automation === "review_prs")!;

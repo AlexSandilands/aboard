@@ -64,8 +64,8 @@ export const STATS_SECTIONS = [
     label: "PR flow",
     cards: [
       { id: "stats.pr-flow.open-to-merged", label: "Open to merged" },
-      { id: "stats.pr-flow.autopilot-rounds", label: "Autopilot rounds" },
-      { id: "stats.pr-flow.gave-up", label: "Autopilot gave up" },
+      { id: "stats.pr-flow.sail-rounds", label: "Sail rounds" },
+      { id: "stats.pr-flow.gave-up", label: "Sail gave up" },
     ],
   },
   {
@@ -77,18 +77,18 @@ export const STATS_SECTIONS = [
     ],
   },
   {
-    id: "stats.autopilot",
-    label: "Autopilot",
+    id: "stats.sail",
+    label: "Sail",
     cards: [
-      { id: "stats.autopilot.outcomes", label: "Runs by outcome" },
-      { id: "stats.autopilot.by-automation", label: "Runs by automation" },
-      { id: "stats.autopilot.cost", label: "Cost" },
+      { id: "stats.sail.outcomes", label: "Runs by outcome" },
+      { id: "stats.sail.by-automation", label: "Runs by automation" },
+      { id: "stats.sail.cost", label: "Cost" },
     ],
   },
   {
-    id: "stats.machines",
-    label: "Machines",
-    cards: [{ id: "stats.machines.where", label: "Where work ran" }],
+    id: "stats.fleet",
+    label: "Fleet",
+    cards: [{ id: "stats.fleet.where", label: "Where work ran" }],
   },
   {
     id: "stats.friction",
@@ -126,7 +126,7 @@ export interface StatsNavExtras {
 }
 
 /**
- * The sections the page has for this response, in page order: Plan limits only when a provider is enabled, Machines
+ * The sections the page has for this response, in page order: Plan limits only when a provider is enabled, Fleet
  * only when the board has machines set up (and so not while the stats load). The rail lists these, and search looks
  * through them.
  */
@@ -136,7 +136,7 @@ export function visibleStatsSections(
 ): ReadonlyArray<StatsSection> {
   return STATS_SECTIONS.filter((section) => {
     if (section.id === "stats.limits") return planLimits;
-    return section.id !== "stats.machines" || (data?.machines.length ?? 0) > 0;
+    return section.id !== "stats.fleet" || (data?.machines.length ?? 0) > 0;
   });
 }
 
@@ -147,16 +147,16 @@ export function hasStatsCharts(data: Pick<StatsResponse, "series"> | null | unde
 
 /**
  * The cards the page draws in a section for this response, for the rail to list: none when it draws no charts,
- * Runs by automation only when some automation ran, and none for Machines on a board without machines.
+ * Runs by automation only when some automation ran, and none for Fleet on a board without machines.
  */
 export function visibleStatsCards(
   section: StatsSection,
   data: Pick<StatsResponse, "series" | "machines"> | null | undefined,
 ): ReadonlyArray<StatsCard> {
   if (!data || !hasStatsCharts(data)) return [];
-  if (section.id === "stats.machines" && data.machines.length === 0) return [];
+  if (section.id === "stats.fleet" && data.machines.length === 0) return [];
   return section.cards.filter(
-    (card) => card.id !== "stats.autopilot.by-automation" || runsByAutomation(data.series).length > 0,
+    (card) => card.id !== "stats.sail.by-automation" || runsByAutomation(data.series).length > 0,
   );
 }
 

@@ -53,15 +53,15 @@ export interface TaskRecord {
   reviewModel: ModelChoice | null;
   /** Review PRs' reviewers for this task's PRs; null follows the automation. */
   prReviewers: TaskPrReviewers | null;
-  /** The task's own model per operation Autopilot runs on it; empty follows the automation, then the board. */
+  /** The task's own model per operation Sail runs on it; empty follows the automation, then the board. */
   operationModels: TaskOperationModels;
-  /** Autopilot flag: null is Default, which never auto-starts the task. */
-  autopilot: boolean | null;
+  /** Sail flag: null is Default, which never auto-starts the task. */
+  sail: boolean | null;
   /** Auto-merge flag: null is Default, which, like false, never lets merge_task_pr merge the task's PR. */
   autoMerge: boolean | null;
   /** Shows in the priority lane above every project. */
   priority: boolean;
-  /** A task for people to track, which agents and Autopilot leave alone. */
+  /** A task for people to track, which agents and Sail leave alone. */
   manual: boolean;
   /** `YYYY-MM-DD`, no time or timezone; null for none. */
   dueDate: string | null;
@@ -82,7 +82,7 @@ export interface TaskRecord {
   deletedAt: string | null;
   /** Where it runs: a connected machine's id or `here`; null follows its project (contracts runOn.ts). */
   runOn: string | null;
-  /** The last machine that held it, kept once it is back (remote-machines.md#where-a-task-ran); null if none did. */
+  /** The last machine that held it, kept once it is back (fleet.md#where-a-task-ran); null if none did. */
   ranOn: RanOnRecord | null;
 }
 
@@ -116,7 +116,7 @@ interface TaskRow {
   review_model_json: string | null;
   pr_reviewers_json: string | null;
   operation_models_json: string | null;
-  autopilot: number | null;
+  sail: number | null;
   auto_merge: number | null;
   priority: number;
   manual: number;
@@ -167,7 +167,7 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
   prReviewers: parsePrReviewers(r.pr_reviewers_json),
   operationModels: readTaskOperationModels(parseJson(r.operation_models_json)),
-  autopilot: r.autopilot === null ? null : r.autopilot !== 0,
+  sail: r.sail === null ? null : r.sail !== 0,
   autoMerge: r.auto_merge === null ? null : r.auto_merge !== 0,
   priority: r.priority !== 0,
   manual: r.manual !== 0,
@@ -213,7 +213,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   review_model_json: overrideValue(t.reviewModel) ? JSON.stringify(t.reviewModel) : null,
   pr_reviewers_json: t.prReviewers ? JSON.stringify(t.prReviewers) : null,
   operation_models_json: Object.keys(t.operationModels).length ? JSON.stringify(t.operationModels) : null,
-  autopilot: t.autopilot === null ? null : t.autopilot ? 1 : 0,
+  sail: t.sail === null ? null : t.sail ? 1 : 0,
   auto_merge: t.autoMerge === null ? null : t.autoMerge ? 1 : 0,
   priority: t.priority ? 1 : 0,
   manual: t.manual ? 1 : 0,

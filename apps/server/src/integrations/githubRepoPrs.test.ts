@@ -93,7 +93,7 @@ const recorded = (over: Partial<RepoPrData["repository"]["pullRequest"]> = {}): 
             databaseId: 11,
             url: "https://github.com/acme/app/pull/42#issuecomment-11",
             author: { login: "Owner" },
-            body: "/autopilot stop",
+            body: "/sail stop",
             createdAt: "2026-11-07T07:00:00Z",
             lastEditedAt: null,
           },
@@ -175,7 +175,7 @@ describe("mapRepoPr", () => {
       checks: { pending: [], failing: [], missing: [], latestAt: "2026-11-07T10:20:00Z" },
     });
     expect(pr.commits.map((c) => c.parents)).toEqual([1, 2]);
-    expect(pr.comments[0]).toMatchObject({ id: 11, nodeId: "IC_1", author: "owner", body: "/autopilot stop" });
+    expect(pr.comments[0]).toMatchObject({ id: 11, nodeId: "IC_1", author: "owner", body: "/sail stop" });
     expect(pr.threads[0]!.comments[0]).toMatchObject({ id: 21, author: "copilot", path: "src/a.ts", line: 4 });
     expect(pr.dismissals).toEqual([
       {

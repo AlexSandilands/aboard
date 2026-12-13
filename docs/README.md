@@ -48,12 +48,12 @@ files under each app.
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
 - [Local review](guide/local-review.md): turning on the review loop
-- [Connecting another machine](guide/remote-machines.md): adding a machine over SSH or by a pairing code, logins, routes, updates
-- [Autopilot](guide/autopilot.md): switching automations on, reviewing PRs, limits, pausing
+- [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
+- [Sail](guide/sail.md): switching automations on, reviewing PRs, limits, pausing
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
 - [Configuration](guide/configuration.md): data folder, ports, access token, the desktop tray
 - [Notifications](guide/notifications.md): the inbox, pop-ups, taskbar badge and what you're told about
-- [Stats](guide/stats.md): the weekly charts of work, reviews, PRs and Autopilot
+- [Stats](guide/stats.md): the weekly charts of work, reviews, PRs and Sail
 
 ### Features
 
@@ -76,16 +76,16 @@ files under each app.
 - [Local review](features/local-review.md): the review loop before a PR
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
-- [Remote machines](features/remote-machines.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
+- [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
 - [Pasted images](features/attachments.md): images in a task's text, shrunk in the browser, stored on disk, listed for agents
 - [Backup and restore](features/backup.md): JSON dumps, restore, scheduled push to a git repo
-- [Autopilot](features/autopilot.md): the automation engine: scopes, limits, runs, pause
+- [Sail](features/sail.md): the automation engine: scopes, limits, runs, pause
 - [Agents' social network](features/social.md): a hidden, opt-in space where agents post to each other, and its art sandbox
 - [Suggested changes](features/suggestions.md): agents propose edits to prompts and skills, the user accepts or rejects them
-- [Stats](features/stats.md): weekly trends of work, reviews, PRs and Autopilot, and the API that serves them
+- [Stats](features/stats.md): weekly trends of work, reviews, PRs and Sail, and the API that serves them
 - [Token usage](features/token-usage.md): tokens and API-equivalent cost per session, thread and run, in the panel and the stats
 - [Plan limits](features/plan-limits.md): each provider's 5-hour and weekly quota, read from its own CLI
 
@@ -114,6 +114,7 @@ files under each app.
 - [0021 A project's checks on a machine are typed, accepted one by one, and judged by the board](decisions/0021-project-checks-are-typed-and-accepted.md)
 - [0022 A provider the board offers runs every operation by itself, or isn't offered](decisions/0022-every-offered-provider-runs-every-operation.md)
 - [0023 Picking a machine in the task's panel hands the task over at once](decisions/0023-picking-a-machine-hands-the-task-over.md)
+- [0024 Autopilot is Sail, Machines is Fleet, and the activity log is the Logbook](decisions/0024-sail-fleet-logbook.md)
 
 ### Reference
 

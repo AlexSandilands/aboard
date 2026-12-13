@@ -112,10 +112,10 @@ describe("taskHandoffPrompt", () => {
     ).toContain("already linked it to the task");
   });
 
-  it("tells work and planning sessions to ask before flagging the task for Autopilot", () => {
+  it("tells work and planning sessions to ask before flagging the task for Sail", () => {
     for (const mode of ["work", "plan"] as const) {
       const prompt = taskHandoffPrompt({ task, boardUrl: "http://x", mode });
-      expect(prompt).toContain("asks about the Autopilot flag, ask me");
+      expect(prompt).toContain("asks about the Sail flag, ask me");
     }
   });
 
@@ -171,8 +171,8 @@ describe("subagent work prompt", () => {
     expect(prompt).not.toContain("--base");
   });
 
-  it("leaves the Autopilot flag to the user", () => {
-    expect(prompt).toContain("Don't set the task's Autopilot flag");
+  it("leaves the Sail flag to the user", () => {
+    expect(prompt).toContain("Don't set the task's Sail flag");
   });
 });
 

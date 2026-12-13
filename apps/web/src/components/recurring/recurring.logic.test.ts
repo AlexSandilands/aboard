@@ -18,7 +18,7 @@ const rule = (over: Partial<RecurringRuleView> = {}): RecurringRuleView => ({
   name: "Weekly bump",
   templateId: "t1",
   schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
-  flagAutopilot: true,
+  flagSail: true,
   enabled: true,
   lastDueAt: "2026-10-12T09:00:00",
   lastTaskId: null,
@@ -53,7 +53,7 @@ describe("rule form", () => {
         name: "Weekly bump",
         templateId: "t1",
         schedule: { kind: "weekly", days: [1, 4], time: "09:00" },
-        flagAutopilot: true,
+        flagSail: true,
         enabled: true,
       },
     });

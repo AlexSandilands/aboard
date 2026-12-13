@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
-// Ending a child process and everything it started, on every platform. Shared by `claude -p` runs and Autopilot's
+// Ending a child process and everything it started, on every platform. Shared by `claude -p` runs and Sail's
 // shell actions.
 
 /**

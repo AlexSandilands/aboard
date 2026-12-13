@@ -16,7 +16,7 @@ describe("task numbers", () => {
     expect(taskNumberText({ number: 7, numberPrefix: "E" })).toBe("E7");
   });
 
-  it("are stored in activity as the number, or as text for a prefixed one", () => {
+  it("are stored in the Logbook as the number, or as text for a prefixed one", () => {
     expect(taskNumberValue({ number: 42, numberPrefix: "" })).toBe(42);
     expect(taskNumberValue({ number: 7, numberPrefix: "E" })).toBe("E7");
     expect(storedTaskNumber(42)).toBe("42");

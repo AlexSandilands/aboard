@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { killTree, liveGroups, POSIX_GROUPS } from "./processTree.ts";
 
 // Running a program to its end and keeping what it printed, with a timeout that ends its whole tree. Shared by
-// Autopilot's shell actions and script actions.
+// Sail's shell actions and script actions.
 
 /** What is held of the interleaved output while the program runs, so a chatty one can't fill memory. */
 const BUFFER_MAX = 64_000;

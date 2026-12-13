@@ -3,18 +3,18 @@ import { automationUpdate, mayState } from "./automation.logic";
 
 describe("mayState", () => {
   it("reads Default as off for start and merge, and follows the board for review", () => {
-    const none = { autopilot: null, autoReview: null, autoMerge: null };
+    const none = { sail: null, autoReview: null, autoMerge: null };
     expect(mayState(none, false)).toEqual({ start: false, review: false, merge: false });
     expect(mayState(none, true)).toEqual({ start: false, review: true, merge: false });
   });
 
   it("shows an explicit On as on and an explicit Off as off", () => {
-    expect(mayState({ autopilot: true, autoReview: false, autoMerge: true }, true)).toEqual({
+    expect(mayState({ sail: true, autoReview: false, autoMerge: true }, true)).toEqual({
       start: true,
       review: false,
       merge: true,
     });
-    expect(mayState({ autopilot: false, autoReview: null, autoMerge: false }, false)).toEqual({
+    expect(mayState({ sail: false, autoReview: null, autoMerge: false }, false)).toEqual({
       start: false,
       review: false,
       merge: false,
@@ -24,8 +24,8 @@ describe("mayState", () => {
 
 describe("automationUpdate", () => {
   it("turns start and merge on, and off back to Default", () => {
-    expect(automationUpdate({ setting: "may", flag: "start", on: true }, false)).toEqual({ autopilot: true });
-    expect(automationUpdate({ setting: "may", flag: "start", on: false }, false)).toEqual({ autopilot: null });
+    expect(automationUpdate({ setting: "may", flag: "start", on: true }, false)).toEqual({ sail: true });
+    expect(automationUpdate({ setting: "may", flag: "start", on: false }, false)).toEqual({ sail: null });
     expect(automationUpdate({ setting: "may", flag: "merge", on: true }, false)).toEqual({ autoMerge: true });
     expect(automationUpdate({ setting: "may", flag: "merge", on: false }, false)).toEqual({ autoMerge: null });
   });

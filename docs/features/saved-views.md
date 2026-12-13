@@ -2,7 +2,7 @@
 
 Board task: #83 (builds on #22's in-progress filter and #7's epic filter).
 
-The board filters by status, model tier, Autopilot flag, labels, epic, free text and a few switches, and any set of
+The board filters by status, model tier, Sail flag, labels, epic, free text and a few switches, and any set of
 filters can be saved as a named view. This doc covers how filters are stored, how they match, and how views are kept.
 
 ## How it works
@@ -19,7 +19,7 @@ filtered board can be bookmarked or shared, and Back undoes a filter. A default 
 | `labels`     | Comma-separated labels, any of them ([labels.md](labels.md))                            |
 | `status`     | Comma-separated statuses, any of them                                                   |
 | `tier`       | Comma-separated suggested model tiers (`light`, `standard`, `deep`, `none` for no tier) |
-| `autopilot`  | Comma-separated per-task Autopilot flags: `on`, `off`, `default`                        |
+| `sail`  | Comma-separated per-task Sail flags: `on`, `off`, `default`                        |
 | `q`          | Free text: title, `#number`, ticket key or label (the sidebar search box)                 |
 | `attention`  | `true`: only tasks that need attention                                                  |
 | `pr`         | `true`: only tasks with a pull request                                                  |
@@ -38,7 +38,7 @@ the open task (`?task=`) and the project scope.
 
 ### Matching
 
-`buildLanes` takes `taskFilters` (status, tier, Autopilot flag, blocked, priority) beside the older filters. These look
+`buildLanes` takes `taskFilters` (status, tier, Sail flag, blocked, priority) beside the older filters. These look
 at the task itself, never at its epic: unlike text, attention, PR and labels (which also match a task through its
 epic, so a matching epic shows all its children), a status filter must not let an epic's derived status stand in for
 its children. An epic with no matching children shows only when it passes the same filters itself, so a filter leaves
@@ -50,7 +50,7 @@ Within one filter, choices are "any of" (`status=review,done` is Review or Done)
 ### The filter menu and "Filters active"
 
 The header's filter menu holds the switches (in progress, needs attention, has PR, blocked, priority, archived),
-submenus for status, model tier, Autopilot flag and epic, the label list, and the views (switch, **Save view…**,
+submenus for status, model tier, Sail flag and epic, the label list, and the views (switch, **Save view…**,
 **Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active") with a reset
 button, and the filter button is highlighted. When the filters are exactly a saved view's, the pill shows its name
 instead. The project scope doesn't count: it is set only from the sidebar's project menu, and a reset leaves it.

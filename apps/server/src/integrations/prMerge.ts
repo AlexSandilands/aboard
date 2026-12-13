@@ -4,10 +4,10 @@ import type { TasksService } from "../services/types.ts";
 import { toAppError, type DefaultBranchMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 
-// The board's merges, on any git host: the panel's merge button, Autopilot's merges into an epic's branch and
+// The board's merges, on any git host: the panel's merge button, Sail's merges into an epic's branch and
 // merge_task_pr's into the default branch. The guards here are the board's own; the host only reads and merges.
 
-/** Autopilot was about to merge where it never may. Nothing was merged. */
+/** Sail was about to merge where it never may. Nothing was merged. */
 export class MergeTargetError extends AppError {
   constructor(message: string) {
     super("VALIDATION", message);
@@ -17,12 +17,12 @@ export class MergeTargetError extends AppError {
 
 /**
  * The guard on every merge the board makes on its own (docs/decisions/0008-autopilot-engine.md): only into the branch
- * it was asked for. Autopilot's merges (`into: "epic"`, the default) must go into an epic's integration branch and
+ * it was asked for. Sail's merges (`into: "epic"`, the default) must go into an epic's integration branch and
  * never into the default branch. merge_task_pr, for a task the user flagged for auto-merge, is the one path that
  * merges into the default branch (`into: "default"`), and only there. Checked against what the host says just before
  * the merge, so a PR retargeted since the last poll is caught.
  */
-export function checkAutopilotMergeTarget(target: {
+export function checkSailMergeTarget(target: {
   base: string;
   expectedBase: string;
   defaultBranch: string | null;
@@ -43,10 +43,10 @@ export function checkAutopilotMergeTarget(target: {
     return;
   }
   if (target.base === target.defaultBranch || target.expectedBase === target.defaultBranch) {
-    throw new MergeTargetError(`Autopilot never merges into the default branch (${target.defaultBranch})`);
+    throw new MergeTargetError(`Sail never merges into the default branch (${target.defaultBranch})`);
   }
   if (!target.expectedBase.startsWith(EPIC_BRANCH_PREFIX)) {
-    throw new MergeTargetError(`Autopilot only merges into an epic's integration branch, not ${target.expectedBase}`);
+    throw new MergeTargetError(`Sail only merges into an epic's integration branch, not ${target.expectedBase}`);
   }
   if (target.base !== target.expectedBase) {
     throw new MergeTargetError(`The PR now merges into ${target.base}, not the epic's branch ${target.expectedBase}`);
@@ -75,13 +75,13 @@ export interface PrMerges {
   /** Merges a Review task's PR, or turns auto-merge on or off, then refreshes it. Throws AppError. */
   merge(link: TaskLink, input: MergePrInput): Promise<void>;
   /**
-   * Autopilot's merge of a task's PR into its epic's integration branch, at `headOid`, once checkAutopilotMergeTarget
+   * Sail's merge of a task's PR into its epic's integration branch, at `headOid`, once checkSailMergeTarget
    * passes on what the host says now. Then refreshes the link, which moves the task to Done. Throws MergeTargetError
    * for a target it may never merge into, AppError for anything else the host refuses.
    */
   mergeIntoEpicBranch(link: TaskLink, input: EpicMergeInput): Promise<{ method: MergeMethod }>;
   /**
-   * merge_task_pr's merge of a task's PR into the default branch, at `headOid`, once checkAutopilotMergeTarget (into
+   * merge_task_pr's merge of a task's PR into the default branch, at `headOid`, once checkSailMergeTarget (into
    * "default") passes on what the host says now. Then refreshes the link. Throws MergeTargetError for any other base,
    * AppError for anything else the host refuses.
    */
@@ -117,7 +117,7 @@ export function createPrMerges(deps: {
   };
 
   /**
-   * A board-made merge at the checked head, once checkAutopilotMergeTarget passes on what the host says now. With
+   * A board-made merge at the checked head, once checkSailMergeTarget passes on what the host says now. With
    * `method` it merges that way; without, it takes the repository's allowed methods as the host says now
    * (epicMergeMethods) and moves to the next when the host refuses one as not allowed. Returns the method that merged.
    */
@@ -133,7 +133,7 @@ export function createPrMerges(deps: {
     let merged: MergeMethod;
     try {
       const target = await host.mergeTarget(pr.ref);
-      checkAutopilotMergeTarget({
+      checkSailMergeTarget({
         base: target.base,
         expectedBase: input.base,
         defaultBranch: target.defaultBranch,

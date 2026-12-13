@@ -1,5 +1,5 @@
 import {
-  AUTOPILOT_REVIEW_PRS,
+  SAIL_REVIEW_PRS,
   configuredReviewers,
   INHERIT,
   MAX_PR_REVIEWERS,
@@ -12,7 +12,7 @@ import {
   type TaskPrReviewers,
 } from "@repo/contracts";
 import { CheckIcon, ChevronDownIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { entryFor } from "~/components/autopilot/autopilot.logic";
+import { entryFor } from "~/components/sail/sail.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { inheritDetail, shortResolution } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
@@ -20,7 +20,7 @@ import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
-import { useAutopilotEpicScope, useAutopilotOverview, useAutopilotScope, useOperationSettings } from "~/state/queries";
+import { useSailEpicScope, useSailOverview, useSailScope, useOperationSettings } from "~/state/queries";
 import {
   changePrReviewerModels,
   offersCount,
@@ -42,7 +42,7 @@ function reviewerOn(model: ModelChoice, settings: OperationSettings) {
 }
 
 /**
- * The task's PR reviewers, in its Autopilot section: Review PRs' own (the field is null), a number of Review PRs'
+ * The task's PR reviewers, in its Sail section: Review PRs' own (the field is null), a number of Review PRs'
  * reviewers, or models of its own. One menu holds all three: the number's stepper over Review PRs' list, and the picked
  * models as rows that each open the model picker beside it. Reads Review PRs' config at the task's epic, else its
  * project, as the server does.
@@ -55,12 +55,12 @@ export function PrReviewersControl({
   onChange: (next: TaskPrReviewers | null) => void;
 }) {
   const settings = useOperationSettings("prReview");
-  const automation = useAutopilotOverview().data?.automations.find((a) => a.key === AUTOPILOT_REVIEW_PRS);
+  const automation = useSailOverview().data?.automations.find((a) => a.key === SAIL_REVIEW_PRS);
   // Read where the server resolves a task's reviewers: its epic's scope (which layers the project's and the board's),
   // else its project's.
   const epicId = task.parent?.id ?? null;
-  const projectScope = useAutopilotScope(task.projectId, epicId === null).data;
-  const epicScope = useAutopilotEpicScope(task.projectId, epicId ?? "", epicId !== null).data;
+  const projectScope = useSailScope(task.projectId, epicId === null).data;
+  const epicScope = useSailEpicScope(task.projectId, epicId ?? "", epicId !== null).data;
   const scope = epicId === null ? projectScope : epicScope;
   if (!settings || !automation) return null;
   const config = { ...automation.defaults, ...entryFor(scope, automation).effectiveConfig };

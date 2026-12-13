@@ -1,6 +1,6 @@
 import {
   AGENT_HARNESSES,
-  AUTOPILOT_FIX_PRS,
+  SAIL_FIX_PRS,
   prProblems,
   prRowSlot,
   type PrFixInfo,
@@ -14,10 +14,10 @@ import { copyToClipboard } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { useAutopilotEpicScope, useAutopilotRuns, useAutopilotScope, useBoard, useSettings } from "~/state/queries";
+import { useSailEpicScope, useSailRuns, useSailScope, useBoard, useSettings } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { canStartT3Thread } from "./handoff.logic";
-import { prAutopilotState } from "./fixPr.logic";
+import { prSailState } from "./fixPr.logic";
 import { PrefetchSessionLaunchOptions, PrefetchT3LaunchOptions } from "./LaunchPrefetch";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 
@@ -28,20 +28,20 @@ type SlotTask = Pick<
 >;
 
 /**
- * The one action slot of a PR link's row, on the panel and on the card (`prRowSlot`): Merge, Fix in →, or what Autopilot's
- * Fix PRs is doing. Autopilot's scopes are only read while the PR has something to fix.
+ * The one action slot of a PR link's row, on the panel and on the card (`prRowSlot`): Merge, Fix in →, or what Sail's
+ * Fix PRs is doing. Sail's scopes are only read while the PR has something to fix.
  */
 export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
   const canFix = !!link.ref && task.kind !== "epic" && task.archivedAt === null;
   const needsFix = canFix && task.status !== "done" && prProblems(link.snapshot).length > 0;
-  const project = useAutopilotScope(task.projectId, needsFix);
-  const epic = useAutopilotEpicScope(task.projectId, task.parent?.id ?? "", needsFix && !!task.parent);
-  const entry = (epic.data ?? project.data)?.find((e) => e.automation === AUTOPILOT_FIX_PRS);
+  const project = useSailScope(task.projectId, needsFix);
+  const epic = useSailEpicScope(task.projectId, task.parent?.id ?? "", needsFix && !!task.parent);
+  const entry = (epic.data ?? project.data)?.find((e) => e.automation === SAIL_FIX_PRS);
   const fixOn = needsFix && (entry?.enabled ?? false);
   // Fix PRs' runs say whether it is at work on this PR; only read while it is on and the PR has a problem.
-  const runs = useAutopilotRuns(fixOn ? { taskId: task.id } : null).data;
-  const autopilot = fixOn
-    ? prAutopilotState({
+  const runs = useSailRuns(fixOn ? { taskId: task.id } : null).data;
+  const sail = fixOn
+    ? prSailState({
         fixOn,
         runs,
         task,
@@ -50,7 +50,7 @@ export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
         prNumber: link.ref?.number,
       })
     : null;
-  return prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, autopilot });
+  return prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, sail });
 }
 
 /** Where "Fix in →" can start a session: T3 Code, and each CLI the board can start (on the holder, for a held task). */

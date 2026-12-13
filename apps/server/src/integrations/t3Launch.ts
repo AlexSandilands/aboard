@@ -346,11 +346,11 @@ export interface AutoLaunchChoice {
    * defaults to false: a branch named for a task to build on is usually another task's local, unpushed branch.
    */
   startFromOrigin?: boolean | undefined;
-  /** Lowers the access further than T3's default (an Autopilot automation's setting); never raises it. */
+  /** Lowers the access further than T3's default (a Sail automation's setting); never raises it. */
   maxRuntimeMode?: T3RuntimeMode | undefined;
   /**
    * Run here instead of a new worktree: the project's checkout or an existing worktree. A custom hand-off's choice,
-   * which the user made; Autopilot and agents never pass it, so their tasks keep a worktree each.
+   * which the user made; Sail and agents never pass it, so their tasks keep a worktree each.
    */
   workspace?: Exclude<T3LaunchWorkspace, { mode: "new_worktree" }> | undefined;
 }

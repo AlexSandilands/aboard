@@ -30,7 +30,7 @@ const OPTIONS: ReadonlyArray<{ value: EpicDelivery; label: string }> = [
 /** What the delivery means for the epic, in a line. */
 export function deliveryDescription(epic: EpicLike): string {
   return epic.integrationBranch
-    ? `Tasks start from ${epic.integrationBranch} and open their pull requests against it. Autopilot's Merge ready PRs merges them there; you merge the epic's pull request into main.`
+    ? `Tasks start from ${epic.integrationBranch} and open their pull requests against it. Sail's Merge ready PRs merges them there; you merge the epic's pull request into main.`
     : "Each task opens a pull request to the default branch, and you merge it.";
 }
 
@@ -198,7 +198,7 @@ export function EpicBranchBadge({
   );
 }
 
-/** The panel's Delivery button, next to the epic's Autopilot button: the branch icon, lit while it has one. */
+/** The panel's Delivery button, next to the epic's Sail button: the branch icon, lit while it has one. */
 export function EpicDeliveryButton({ epic, className }: { epic: EpicLike; className?: string }) {
   if (epic.kind !== "epic" || epic.archivedAt !== null) return null;
   const label = epic.integrationBranch

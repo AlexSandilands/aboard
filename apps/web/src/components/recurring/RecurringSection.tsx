@@ -12,7 +12,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useAutopilotOverview, useBoard, useTemplates } from "~/state/queries";
+import { useSailOverview, useBoard, useTemplates } from "~/state/queries";
 import {
   useAddSuggestedRule,
   useDeleteRecurringRule,
@@ -53,7 +53,7 @@ function IconAction({
 
 /**
  * A project's rules as rows, each with its switch, next run and last task, and the dialog that confirms a delete. It
- * is the body of each project's group in the Recurring tasks detail in Settings → Autopilot.
+ * is the body of each project's group in the Recurring tasks detail in Settings → Sail.
  */
 export function ProjectRuleRows({ project, withAdd = false }: { project: Project; withAdd?: boolean }) {
   const navigate = useNavigate();
@@ -67,9 +67,9 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
     });
   const rules = useRecurringRules(project.id);
   const templates = useTemplates();
-  const paused = useBoard().data?.autopilot.paused ?? false;
-  const dryRun = useAutopilotOverview().data?.engine.dryRun ?? false;
-  // A rule has no switch above it any more: it acts unless Autopilot is paused or previewing everything.
+  const paused = useBoard().data?.sail.paused ?? false;
+  const dryRun = useSailOverview().data?.engine.dryRun ?? false;
+  // A rule has no switch above it any more: it acts unless Sail is paused or previewing everything.
   const running = !paused && !dryRun;
   const update = useUpdateRecurringRule();
   const remove = useDeleteRecurringRule();
@@ -119,7 +119,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
                 templateName(rule),
                 rule.enabled ? `Next: ${nextDueLabel(rule, running)}` : null,
                 last ? `Last: ${last}` : null,
-                rule.flagAutopilot ? "Flagged for Autopilot" : null,
+                rule.flagSail ? "Flagged for Sail" : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -168,7 +168,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
 }
 
 /**
- * The recurring rules, the Recurring tasks detail in Settings → Autopilot: every project's, a group each with its own
+ * The recurring rules, the Recurring tasks detail in Settings → Sail: every project's, a group each with its own
  * New rule, or with a project picked in the section's own picker only that project's, with example rules to start
  * from. The automation has no switch; each rule has its own.
  */

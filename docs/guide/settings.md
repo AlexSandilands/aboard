@@ -20,7 +20,7 @@ The box above the list searches every setting. Press **/** or **Ctrl/Cmd F** to 
 It matches names first, then other names people know a setting by ("dark mode", "agy", "budget") and its
 description, and every word you type has to match. **↑ ↓** move through the results, **Enter** opens one, and
 **Esc** clears the box. Opening a result goes to its page, opens the folded section it is in (one automation under
-Autopilot, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the issue import's model while
+Sail, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the issue import's model while
 import is off) lands on the part of the page that does.
 
 ### Asking in plain words
@@ -41,12 +41,12 @@ over budget on Claude Code) the row shows why, and a click tries again.
 
 | Page             | Sections                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Autopilot countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
+| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the Sail countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
 | **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
 | **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
 | **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex and Antigravity, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
-| **Autopilot**    | [Automations](autopilot.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](autopilot.md#run-history), [Limits & safety](autopilot.md#limits) (caps, quiet hours, Preview everything, variables) |
-| **Integrations** | GitHub, Ticket systems, Terminal, [Machines](remote-machines.md), Model prices |
+| **Sail**    | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables) |
+| **Integrations** | GitHub, Ticket systems, Terminal, [Fleet](fleet.md), Model prices |
 | **Projects**     | General (name, icon, folder), This project's overrides, Danger zone, for the project chosen at the top |
 
 - **Projects → General → Choose icon → Image** lists the images already in the project's folder under **Found in
@@ -66,7 +66,7 @@ over budget on Claude Code) the row shows why, and a click tries again.
   help: the board checks again within a minute, and the badge goes once the network is back.
 - A session whose CLI isn't available here has no **Open in terminal** or **Fork in terminal** in its menus, only
   the copy commands.
-- On the Autopilot page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
+- On the Sail page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
   On mode and its settings. Only a project's or epic's switch has Inherit.
 
 ## Settings for one project
@@ -84,14 +84,14 @@ box. For the project it shows:
 - **Danger zone**: archive or delete it.
 
 Every other page shows the board's settings. A row some projects override says **Overridden in 1 project** (or **in
-N projects**, a menu of them); click it to open that project's overrides. A few things on the Autopilot page have
+N projects**, a menu of them); click it to open that project's overrides. A few things on the Sail page have
 their own project menu instead:
 
 - **Limits & safety › Variables**: pick a project to edit its variables, with the board's shown beneath.
 - **Recurring tasks**: pick a project to see only its rules, with example rules to add.
 - **Runs**: the run history's own **Project** filter.
 
-Where each automation runs in each project is its **Where it runs** table, or the lane's Autopilot pill.
+Where each automation runs in each project is its **Where it runs** table, or the lane's Sail pill.
 
 ## Updating the desktop app
 
@@ -144,7 +144,7 @@ with its description or the models it runs; pick one to edit it on the right. **
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
 - **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
-  PR review and fixes), Autopilot (task runs, Orchestrate, the digest, custom automations) and Board tools (new
+  PR review and fixes), Sail (task runs, Orchestrate, the digest, custom automations) and Board tools (new
   sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
   on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is added
   and switched on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
@@ -248,7 +248,7 @@ Agents can suggest changes to the prompts and skills the board runs them with: t
 chose (on the board or a project), your custom automations' prompts, and the skills those automations name. Each
 suggestion waits under **Settings → Tasks → Suggestions**, with a count beside the section in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
-[Improve automations](autopilot.md#improve-automations) automation can make them every week.
+[Improve automations](sail.md#improve-automations) automation can make them every week.
 
 Each one shows why the agent suggests it, the evidence (tasks open on the board, links open in a new tab), and the
 change as a diff; **Show the whole proposed text** shows all of it. Read it before you accept: it is an agent's

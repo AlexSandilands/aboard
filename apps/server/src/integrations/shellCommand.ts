@@ -1,7 +1,7 @@
 import { captureProcess } from "./captureProcess.ts";
 import { childEnvironment } from "./childEnv.ts";
 
-// Autopilot's shell actions: a command the user wrote, run in a project's folder. Task values reach it only as
+// Sail's shell actions: a command the user wrote, run in a project's folder. Task values reach it only as
 // environment variables, never in the command line.
 //
 // Off Windows the command runs in /bin/sh, which expands "$VAR" after parsing, so a value can't become syntax. On
@@ -44,8 +44,8 @@ export function powershellScript(command: string): string {
     "$ProgressPreference = 'SilentlyContinue'",
     "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}",
     command,
-    "$__autopilotOk = $?",
-    "if (-not $__autopilotOk) { if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE } else { exit 1 } }",
+    "$__sailOk = $?",
+    "if (-not $__sailOk) { if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE } else { exit 1 } }",
     "exit 0",
   ].join("\n");
 }

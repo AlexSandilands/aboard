@@ -2,8 +2,8 @@ import { isListedBot } from "./repoPrReview.ts";
 import type { PrSnapshot } from "./schemas.ts";
 
 // A PR's review threads nobody answered, from what the poll reads (no bodies): what get_task's PR line shows and what
-// makes a green PR stalled for Orchestrate. Kept apart from prFix.ts, which autopilot.ts can't import (merge.ts reads
-// schemas.ts, which reads autopilot.ts).
+// makes a green PR stalled for Orchestrate. Kept apart from prFix.ts, which sail.ts can't import (merge.ts reads
+// schemas.ts, which reads sail.ts).
 
 /** An unresolved review thread nobody answered: its newest comment is someone else's. */
 export interface UnansweredThread {
@@ -16,7 +16,7 @@ export interface UnansweredThread {
 }
 
 /**
- * The PR's unresolved review threads whose newest comment isn't the signed-in account's. Autopilot posts as the user,
+ * The PR's unresolved review threads whose newest comment isn't the signed-in account's. Sail posts as the user,
  * so a thread it answered ("fixed" or "declined") ends with the user's comment and isn't counted, nor is one the user
  * answered by hand. `trustedBots` is Fix PRs' list, parsed (`parseBotLogins`): review bots installed as apps are often
  * marked as having no access.
@@ -41,7 +41,7 @@ export function unansweredThreads(
 /**
  * A PR that is green and mergeable but not approved, with review threads nobody answered: nothing on the PR row is red,
  * yet it won't move until someone deals with the threads. Orchestrate looks at such a PR (`orchestrateNeedsLooking`)
- * whether or not its task may be merged by Autopilot.
+ * whether or not its task may be merged by Sail.
  */
 export const isStalledPr = (snapshot: PrSnapshot | null | undefined): boolean =>
   !!snapshot &&
@@ -57,7 +57,7 @@ export interface ApprovalBlock {
   threads: number;
   /** Of those, the ones whose newest comment is someone else's: waiting on a reply. */
   waiting: number;
-  /** Of those, the ones the signed-in account answered last (Autopilot fixed or declined the point): waiting on the reviewer. */
+  /** Of those, the ones the signed-in account answered last (Sail fixed or declined the point): waiting on the reviewer. */
   answered: number;
   /** Who spoke last on the waiting threads, once each, in thread order; "" for a deleted account. */
   authors: string[];
