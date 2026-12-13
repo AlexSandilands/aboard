@@ -1,11 +1,11 @@
-import { AUTOPILOT_DIGEST, type Digest, type DigestList } from "@repo/contracts";
+import { SAIL_DIGEST, type Digest, type DigestList } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toastManager } from "~/components/ui/toast";
 import { api, ApiError } from "~/lib/api";
-import { queryKeys, useAutopilotStatus } from "./queries";
+import { queryKeys, useSailStatus } from "./queries";
 
 /*
- * The Autopilot digest. Every change to one publishes `autopilot.changed`, and useBoardEvents refetches the list on
+ * The Sail digest. Every change to one publishes `sail.changed`, and useBoardEvents refetches the list on
  * it, which is why the mutations here don't touch the cache.
  */
 
@@ -13,21 +13,20 @@ import { queryKeys, useAutopilotStatus } from "./queries";
 export function useDigests() {
   return useQuery({
     queryKey: queryKeys.digests,
-    queryFn: ({ signal }) => api<DigestList>("/api/autopilot/digests", { signal }),
+    queryFn: ({ signal }) => api<DigestList>("/api/sail/digests", { signal }),
     staleTime: 0,
   });
 }
 
 /** Whether an agent is writing a digest right now: it shows as an active run, which also covers a scheduled one. */
 export function useDigestWriting(): boolean {
-  return useAutopilotStatus()?.active.some((run) => run.automation === AUTOPILOT_DIGEST) ?? false;
+  return useSailStatus()?.active.some((run) => run.automation === SAIL_DIGEST) ?? false;
 }
 
 /** Marks one digest read. Silent: reading it isn't something to interrupt for. */
 export function useMarkDigestRead() {
   return useMutation({
-    mutationFn: (id: string) =>
-      api<Digest>(`/api/autopilot/digests/${encodeURIComponent(id)}/read`, { method: "POST" }),
+    mutationFn: (id: string) => api<Digest>(`/api/sail/digests/${encodeURIComponent(id)}/read`, { method: "POST" }),
   });
 }
 
@@ -37,7 +36,7 @@ export function useMarkDigestRead() {
  */
 export function useGenerateDigest() {
   return useMutation({
-    mutationFn: () => api<{ digest: Digest | null }>("/api/autopilot/digests", { method: "POST" }),
+    mutationFn: () => api<{ digest: Digest | null }>("/api/sail/digests", { method: "POST" }),
     onError: (error) => {
       if (error instanceof ApiError && error.code === "CONFLICT") {
         toastManager.add({ type: "info", title: "Already writing a digest", description: error.message });

@@ -1,11 +1,11 @@
 import { AUTOMATION_EXAMPLES, AUTOMATION_RECIPES } from "@repo/contracts";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { CustomAutomationEditorForm } from "~/components/autopilot/CustomAutomationEditorForm";
-import { CustomAutomationImportForm } from "~/components/autopilot/CustomAutomationImportForm";
-import { AutopilotTabPage } from "~/components/autopilot/AutopilotPage";
-import { emptyCustomForm, formFromCustom } from "~/components/autopilot/customAutomations.logic";
-import { RunHistory } from "~/components/autopilot/RunHistory";
+import { CustomAutomationEditorForm } from "~/components/sail/CustomAutomationEditorForm";
+import { CustomAutomationImportForm } from "~/components/sail/CustomAutomationImportForm";
+import { SailTabPage } from "~/components/sail/SailPage";
+import { emptyCustomForm, formFromCustom } from "~/components/sail/customAutomations.logic";
+import { RunHistory } from "~/components/sail/RunHistory";
 import { emptyRuleForm, formFromRule } from "~/components/recurring/recurring.logic";
 import { RuleEditorForm } from "~/components/recurring/RuleEditorForm";
 import { TemplateEditorForm } from "~/components/templates/TemplateEditorForm";
@@ -81,16 +81,16 @@ export function TemplateEditorPage() {
   );
 }
 
-/** Route component for `/settings/autopilot/custom/$customId`. */
+/** Route component for `/settings/sail/custom/$customId`. */
 export function CustomAutomationEditorPage() {
-  const { customId } = useParams({ from: "/_app/settings/autopilot/custom/$customId" });
+  const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId" });
   const customs = useCustomAutomations();
   const leaveEditor = useLeaveEditor();
-  const back = () => leaveEditor("autopilot");
+  const back = () => leaveEditor("sail");
   const isNew = customId === NEW;
   const custom = isNew ? null : customs.data?.find((c) => c.id === customId);
   return (
-    <EditorShell group="autopilot" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
+    <EditorShell group="sail" label={isNew ? "New automation" : `Automation: ${custom?.name ?? "…"}`}>
       {isNew || custom ? (
         <CustomAutomationEditorForm
           key={customId}
@@ -100,7 +100,7 @@ export function CustomAutomationEditorPage() {
           onDone={back}
         />
       ) : customs.data || customs.error ? (
-        <EditorMessage back={{ to: "autopilot.automations", label: "Back to automations" }}>
+        <EditorMessage back={{ to: "sail.automations", label: "Back to automations" }}>
           {customs.error ? customs.error.message : "This automation no longer exists."}
         </EditorMessage>
       ) : (
@@ -110,20 +110,20 @@ export function CustomAutomationEditorPage() {
   );
 }
 
-/** Route component for `/settings/autopilot/runs/$automation`: the Runs tab, filtered by the search params. */
-export function AutopilotRunsPage() {
-  const { automation } = useParams({ from: "/_app/settings/autopilot/runs/$automation" });
-  const search = useSearch({ from: "/_app/settings/autopilot/runs/$automation" });
+/** Route component for `/settings/sail/runs/$automation`: the Runs tab, filtered by the search params. */
+export function SailRunsPage() {
+  const { automation } = useParams({ from: "/_app/settings/sail/runs/$automation" });
+  const search = useSearch({ from: "/_app/settings/sail/runs/$automation" });
   const navigate = useNavigate();
   return (
-    <AutopilotTabPage tab="runs">
+    <SailTabPage tab="runs">
       <RunHistory
         key={automation}
         automation={automation}
         search={search}
         onSearch={(next) =>
           void navigate({
-            to: "/settings/autopilot/runs/$automation",
+            to: "/settings/sail/runs/$automation",
             params: { automation },
             search: next,
             replace: true,
@@ -133,7 +133,7 @@ export function AutopilotRunsPage() {
         }
         onAutomation={(next) =>
           void navigate({
-            to: "/settings/autopilot/runs/$automation",
+            to: "/settings/sail/runs/$automation",
             params: { automation: next },
             search: { ...search },
             replace: true,
@@ -141,31 +141,31 @@ export function AutopilotRunsPage() {
           })
         }
       />
-    </AutopilotTabPage>
+    </SailTabPage>
   );
 }
 
-/** Route component for `/settings/autopilot/custom/import`, `?draft=` for an agent's draft. */
+/** Route component for `/settings/sail/custom/import`, `?draft=` for an agent's draft. */
 export function CustomAutomationImportPage() {
   const leaveEditor = useLeaveEditor();
   const navigate = useNavigate();
-  const draftId = useSearch({ from: "/_app/settings/autopilot/custom/import", select: (search) => search.draft });
-  const recipeId = useSearch({ from: "/_app/settings/autopilot/custom/import", select: (search) => search.recipe });
+  const draftId = useSearch({ from: "/_app/settings/sail/custom/import", select: (search) => search.draft });
+  const recipeId = useSearch({ from: "/_app/settings/sail/custom/import", select: (search) => search.recipe });
   const recipe = AUTOMATION_RECIPES.find((r) => r.id === recipeId);
   return (
     <EditorShell
-      group="autopilot"
+      group="sail"
       label={draftId ? "Review a draft" : recipe ? `Recipe: ${recipe.title}` : "Import automation"}
     >
       <CustomAutomationImportForm
         examples={AUTOMATION_EXAMPLES}
         initial={recipe?.bundle}
         draftId={draftId}
-        onCancel={() => leaveEditor("autopilot")}
+        onCancel={() => leaveEditor("sail")}
         // Straight to the new automation: it comes in off, with its tools still to check.
         onDone={(customId) =>
           void navigate({
-            to: "/settings/autopilot/custom/$customId",
+            to: "/settings/sail/custom/$customId",
             params: { customId },
             search: {},
             replace: true,
@@ -193,7 +193,7 @@ export function RuleEditorPage() {
           ? board.error.message
           : "Loading project...";
     return (
-      <EditorShell group="autopilot" label="Recurring task">
+      <EditorShell group="sail" label="Recurring task">
         <EditorMessage back={{ to: RECURRING_LIST, label: "Back to recurring tasks" }}>{message}</EditorMessage>
       </EditorShell>
     );
@@ -208,7 +208,7 @@ function RuleEditor({ projectId, ruleId }: { projectId: string; ruleId: string }
   const isNew = ruleId === NEW;
   const rule = isNew ? null : rules.data?.find((r) => r.id === ruleId);
   return (
-    <EditorShell group="autopilot" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
+    <EditorShell group="sail" label={isNew ? "New recurring task" : `Recurring task: ${rule?.name ?? "…"}`}>
       {isNew || rule ? (
         <RuleEditorForm
           projectId={projectId}

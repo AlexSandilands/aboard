@@ -2,13 +2,13 @@ import type { Machine } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckoutDialog";
+import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { machineProjectsKey, useMachineProjects, useMachines } from "~/state/machines";
+import { machineProjectsKey, useMachineProjects, useFleet } from "~/state/fleet";
 import { pendingCloneOutcome, withoutPlace, type RunOnOption, type RunOnPlace } from "./runOn.logic";
 
-// Choosing a machine the project isn't set up on (docs/features/remote-machines.md#choosing-the-machine): the pick
+// Choosing a machine the project isn't set up on (docs/features/fleet.md#choosing-the-machine): the pick
 // opens Set up, and the choice is saved only once the folder is set. A clone takes a while, so a choice waiting for
 // one is kept here and saved by PendingRunOn when the clone finishes, wherever the user has gone meanwhile.
 
@@ -69,7 +69,7 @@ export function useRunOnSetUp({
   /** Saves the choice once the folder is set. */
   apply: (machineId: string) => void;
 }): { pick: (option: RunOnOption) => boolean; chose: () => void; dialog: ReactNode } {
-  const machines = useMachines().data?.machines;
+  const machines = useFleet().data?.machines;
   const [machineId, setMachineId] = useState<string | null>(null);
   const projects = useMachineProjects(machineId);
   const addPending = usePending((s) => s.add);
@@ -131,7 +131,7 @@ const choiceKey = (choice: PendingChoice) => (choice.target.kind === "task" ? ch
 function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
   const projects = useMachineProjects(choice.machineId);
   const remove = usePending((s) => s.remove);
-  const machineName = useMachines().data?.machines.find((m) => m.id === choice.machineId)?.name ?? "the machine";
+  const machineName = useFleet().data?.machines.find((m) => m.id === choice.machineId)?.name ?? "the machine";
   const view = projects.data?.projects.find((p) => p.projectId === choice.projectId);
   const seen = useRef(false);
   const done = useRef(false);

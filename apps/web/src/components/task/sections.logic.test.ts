@@ -34,7 +34,7 @@ function task(patch: Partial<SectionTask> = {}): SectionTask {
     attention: [],
     review: null,
     reviews: [],
-    autopilot: null,
+    sail: null,
     autoReview: null,
     reviewModel: null,
     operationModels: {},
@@ -78,16 +78,16 @@ describe("normalizeSectionLayout", () => {
   });
 
   it("drops unknown and duplicate ids and appends missing sections", () => {
-    const layout = normalizeSectionLayout({ order: ["plan", "nope", "plan", 3, "activity"] });
+    const layout = normalizeSectionLayout({ order: ["plan", "nope", "plan", 3, "logbook"] });
     expect(layout.order).toEqual([
       "plan",
-      "activity",
+      "logbook",
       "labels",
       "sessions",
       "usage",
       "links",
       "review",
-      "autopilot",
+      "sail",
       "details",
       "relations",
     ]);
@@ -106,14 +106,14 @@ describe("normalizeSectionLayout", () => {
   it("keeps known hidden ids in default order and only boolean collapsed choices", () => {
     const layout = normalizeSectionLayout({
       hidden: ["review", "bogus", "labels", "review"],
-      collapsed: { plan: true, links: false, bogus: true, activity: "yes" },
+      collapsed: { plan: true, links: false, bogus: true, logbook: "yes" },
     });
     expect(layout.hidden).toEqual(["labels", "review"]);
     expect(layout.collapsed).toEqual({ plan: true, links: false });
   });
 
   it("places Sessions before Links in a layout saved without it, keeping the user's order", () => {
-    const saved = ["plan", "labels", "links", "relations", "review", "autopilot", "details", "activity"];
+    const saved = ["plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
     expect(normalizeSectionLayout({ order: saved }).order).toEqual([
       "plan",
       "labels",
@@ -122,30 +122,19 @@ describe("normalizeSectionLayout", () => {
       "links",
       "relations",
       "review",
-      "autopilot",
+      "sail",
       "details",
-      "activity",
+      "logbook",
     ]);
   });
 
   it("keeps Sessions where the user put it once it is saved", () => {
-    const order = [
-      "sessions",
-      "plan",
-      "labels",
-      "usage",
-      "links",
-      "relations",
-      "review",
-      "autopilot",
-      "details",
-      "activity",
-    ];
+    const order = ["sessions", "plan", "labels", "usage", "links", "relations", "review", "sail", "details", "logbook"];
     expect(normalizeSectionLayout({ order }).order).toEqual(order);
   });
 
   it("places Usage before Links in a layout saved without it", () => {
-    const saved = ["sessions", "plan", "labels", "links", "relations", "review", "autopilot", "details", "activity"];
+    const saved = ["sessions", "plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
     expect(normalizeSectionLayout({ order: saved }).order.slice(0, 5)).toEqual([
       "sessions",
       "plan",
@@ -155,8 +144,8 @@ describe("normalizeSectionLayout", () => {
     ]);
   });
 
-  it("drops the Automation section a saved layout still names: it is part of Autopilot now", () => {
-    const saved = ["automation", "review", "plan", "sessions", "labels", "links", "relations", "autopilot", "details"];
+  it("drops the Automation section a saved layout still names: it is part of Sail now", () => {
+    const saved = ["automation", "review", "plan", "sessions", "labels", "links", "relations", "sail", "details"];
     const layout = normalizeSectionLayout({ order: saved, hidden: ["automation"], collapsed: { automation: true } });
     expect(layout.order).toEqual([
       "review",
@@ -166,16 +155,16 @@ describe("normalizeSectionLayout", () => {
       "usage",
       "links",
       "relations",
-      "autopilot",
+      "sail",
       "details",
-      "activity",
+      "logbook",
     ]);
     expect(layout.hidden).toEqual([]);
     expect(layout.collapsed).toEqual({});
   });
 
   it("hides Sessions with Links in a layout saved before Sessions existed", () => {
-    const order = ["labels", "links", "relations", "review", "autopilot", "plan", "details", "activity"];
+    const order = ["labels", "links", "relations", "review", "sail", "plan", "details", "logbook"];
     expect(normalizeSectionLayout({ order, hidden: ["links", "review"] }).hidden).toEqual([
       "sessions",
       "links",
@@ -186,7 +175,7 @@ describe("normalizeSectionLayout", () => {
   });
 
   it("collapses Sessions with Links in a layout saved before Sessions existed", () => {
-    const order = ["labels", "links", "relations", "review", "autopilot", "plan", "details", "activity"];
+    const order = ["labels", "links", "relations", "review", "sail", "plan", "details", "logbook"];
     expect(normalizeSectionLayout({ order, collapsed: { links: true } }).collapsed).toEqual({
       links: true,
       sessions: true,
@@ -212,7 +201,7 @@ describe("moveSection", () => {
 });
 
 describe("collapsedByDefault", () => {
-  it("collapses empty sections and always the activity log", () => {
+  it("collapses empty sections and always the Logbook", () => {
     const empty = task();
     expect(SECTION_IDS.filter((id) => collapsedByDefault(id, empty))).toEqual([
       "sessions",
@@ -221,7 +210,7 @@ describe("collapsedByDefault", () => {
       "details",
       "usage",
       "relations",
-      "activity",
+      "logbook",
     ]);
   });
 
@@ -232,7 +221,7 @@ describe("collapsedByDefault", () => {
       reviews: [round([])],
       planContext: "Why",
     });
-    expect(SECTION_IDS.filter((id) => collapsedByDefault(id, full))).toEqual(["sessions", "usage", "activity"]);
+    expect(SECTION_IDS.filter((id) => collapsedByDefault(id, full))).toEqual(["sessions", "usage", "logbook"]);
   });
 
   it("opens Sessions and Links by their own kind of link", () => {
@@ -242,17 +231,17 @@ describe("collapsedByDefault", () => {
     expect(collapsedByDefault("links", task({ links: [session, link] }))).toBe(false);
   });
 
-  it("opens an epic's Autopilot only when a run needs attention: it has runs and no settings", () => {
+  it("opens an epic's Sail only when a run needs attention: it has runs and no settings", () => {
     const flagged = task({
       kind: "epic",
       attention: [
-        { kind: "autopilot", severity: "warning", message: "Merge epic PRs failed", key: "autopilot", fingerprint: "" },
+        { kind: "sail", severity: "warning", message: "Merge epic PRs failed", key: "sail", fingerprint: "" },
       ],
     });
-    expect(collapsedByDefault("autopilot", task({ kind: "epic" }))).toBe(true);
-    expect(collapsedByDefault("autopilot", flagged)).toBe(false);
-    expect(summarizeSection("autopilot", task({ kind: "epic" }))).toBe("Runs on this epic");
-    expect(summarizeSection("autopilot", flagged)).toBe("Merge epic PRs failed");
+    expect(collapsedByDefault("sail", task({ kind: "epic" }))).toBe(true);
+    expect(collapsedByDefault("sail", flagged)).toBe(false);
+    expect(summarizeSection("sail", task({ kind: "epic" }))).toBe("Runs on this epic");
+    expect(summarizeSection("sail", flagged)).toBe("Merge epic PRs failed");
   });
 
   it("treats whitespace-only text as empty", () => {
@@ -290,7 +279,7 @@ describe("sectionAttention", () => {
     fingerprint: "",
   });
   const EXPECTED = {
-    autopilot: ["autopilot"],
+    sail: ["sail"],
     sessions: ["session_needs_input", "session_failed"],
     links: ["pr_checks_failing", "pr_changes_requested", "pr_conflict"],
     plan: ["blocked_step"],
@@ -364,31 +353,27 @@ describe("summarizeSection", () => {
     ).toBe("blocked by #4 · blocks #8");
   });
 
-  it("autopilot says what it may do with the task", () => {
-    expect(summarizeSection("autopilot", task())).toBe("Not automated");
-    expect(summarizeSection("autopilot", task({ autopilot: true, autoMerge: false, priority: true }))).toBe(
-      "May start",
-    );
-    expect(summarizeSection("autopilot", task({ autopilot: true, autoReview: true, autoMerge: true }))).toBe(
-      "May start, merge",
-    );
+  it("sail says what it may do with the task", () => {
+    expect(summarizeSection("sail", task())).toBe("Not automated");
+    expect(summarizeSection("sail", task({ sail: true, autoMerge: false, priority: true }))).toBe("May start");
+    expect(summarizeSection("sail", task({ sail: true, autoReview: true, autoMerge: true }))).toBe("May start, merge");
     // An explicit Off reads like Default: nothing is on. Auto-review and the reviewer are Local review's.
-    expect(summarizeSection("autopilot", task({ autopilot: false, autoReview: false }))).toBe("Not automated");
-    expect(summarizeSection("autopilot", task({ autoReview: true, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
+    expect(summarizeSection("sail", task({ sail: false, autoReview: false }))).toBe("Not automated");
+    expect(summarizeSection("sail", task({ autoReview: true, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
       "Not automated",
     );
     expect(
       summarizeSection(
-        "autopilot",
+        "sail",
         task({
-          autopilot: true,
+          sail: true,
           operationModels: { taskRun: { model: { tier: "deep" } }, prFix: { model: { tier: "light" } } },
         }),
       ),
     ).toBe("May start · 2 models set");
-    expect(summarizeSection("autopilot", task({ manual: true, autoReview: true }))).toBe("Runs on this task");
+    expect(summarizeSection("sail", task({ manual: true, autoReview: true }))).toBe("Runs on this task");
     // A task for a person has no settings here either, so it opens only when a run needs a look.
-    expect(collapsedByDefault("autopilot", task({ manual: true }))).toBe(true);
+    expect(collapsedByDefault("sail", task({ manual: true }))).toBe(true);
   });
 
   it("review", () => {
@@ -426,12 +411,12 @@ describe("summarizeSection", () => {
     expect(summarizeSection("details", task({ description: "What", planContext: "Why" }))).toBe("What");
   });
 
-  it("activity", () => {
-    expect(summarizeSection("activity", task(), NOW)).toBe("No activity yet");
+  it("logbook", () => {
+    expect(summarizeSection("logbook", task(), NOW)).toBe("No entries yet");
     const events = [{ at: "2026-10-15T08:00:00Z" }, { at: "2026-10-15T10:00:00Z" }] as SectionTask["events"];
-    expect(summarizeSection("activity", task({ events }), NOW)).toBe("2 · last 2h ago");
+    expect(summarizeSection("logbook", task({ events }), NOW)).toBe("2 · last 2h ago");
     expect(
-      summarizeSection("activity", task({ events: [{ at: "2026-10-15T12:00:00Z" }] as SectionTask["events"] }), NOW),
+      summarizeSection("logbook", task({ events: [{ at: "2026-10-15T12:00:00Z" }] as SectionTask["events"] }), NOW),
     ).toBe("1 · last just now");
   });
 });
@@ -476,16 +461,16 @@ describe("linkSummaryChips", () => {
 
 describe("section columns", () => {
   it("keeps the saved order within each column, and every section without one", () => {
-    const order = ["activity", "labels", "plan", "links", "details"] as const;
-    expect(sectionsInColumn(order, "main")).toEqual(["activity", "plan", "details"]);
+    const order = ["logbook", "labels", "plan", "links", "details"] as const;
+    expect(sectionsInColumn(order, "main")).toEqual(["logbook", "plan", "details"]);
     expect(sectionsInColumn(order, "rail")).toEqual(["labels", "links"]);
     expect(sectionsInColumn(order, undefined)).toEqual([...order]);
   });
 
   it("reorders within a column when a drop moves a section over one of its own column", () => {
     const order = normalizeSectionLayout({}).order;
-    const moved = moveSection(order, "activity", "plan");
-    expect(sectionsInColumn(moved, "main")).toEqual(["activity", "plan", "details"]);
+    const moved = moveSection(order, "logbook", "plan");
+    expect(sectionsInColumn(moved, "main")).toEqual(["logbook", "plan", "details"]);
     expect(sectionsInColumn(moved, "rail")).toEqual(sectionsInColumn(order, "rail"));
   });
 });
@@ -507,13 +492,13 @@ describe("section columns", () => {
     const columns = { plan: "rail", usage: "main" } as const;
     expect(sectionColumn(columns, "plan")).toBe("rail");
     expect(sectionColumn(columns, "details")).toBe("main");
-    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["details", "usage", "activity"]);
+    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["details", "usage", "logbook"]);
     expect(sectionsInColumn(SECTION_IDS, "rail", columns)).toEqual([
       "labels",
       "sessions",
       "links",
       "review",
-      "autopilot",
+      "sail",
       "plan",
       "relations",
     ]);
@@ -529,18 +514,18 @@ describe("section columns", () => {
       "details",
       "links",
       "review",
-      "autopilot",
+      "sail",
       "usage",
       "relations",
     ]);
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "activity"]);
+    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "logbook"]);
   });
 
   it("puts a section moved without a drop target after the column's last section", () => {
     const layout = normalizeSectionLayout({});
     const moved = moveSectionToColumn(layout, "usage", "main");
     expect(moved.columns).toEqual({ usage: "main" });
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "details", "activity", "usage"]);
+    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "details", "logbook", "usage"]);
   });
 
   it("forgets the choice when a section goes back to its default column", () => {
@@ -550,12 +535,12 @@ describe("section columns", () => {
 
   it("can empty a column and fill it again", () => {
     const layout = normalizeSectionLayout({});
-    for (const id of ["plan", "details", "activity"] as const) {
+    for (const id of ["plan", "details", "logbook"] as const) {
       Object.assign(layout, moveSectionToColumn(layout, id, "rail"));
     }
     expect(sectionsInColumn(layout.order, "main", layout.columns)).toEqual([]);
-    const back = moveSectionToColumn(layout, "activity", "main");
-    expect(sectionsInColumn(back.order, "main", back.columns)).toEqual(["activity"]);
+    const back = moveSectionToColumn(layout, "logbook", "main");
+    expect(sectionsInColumn(back.order, "main", back.columns)).toEqual(["logbook"]);
     expect(back.order).toHaveLength(SECTION_IDS.length);
   });
 
@@ -564,7 +549,7 @@ describe("section columns", () => {
     expect(splitsIntoColumns(layout)).toBe(true);
     const railHidden = { ...layout, hidden: sectionsInColumn(layout.order, "rail") };
     expect(splitsIntoColumns(railHidden)).toBe(false);
-    const allInRail = normalizeSectionLayout({ columns: { plan: "rail", details: "rail", activity: "rail" } });
+    const allInRail = normalizeSectionLayout({ columns: { plan: "rail", details: "rail", logbook: "rail" } });
     expect(splitsIntoColumns(allInRail)).toBe(false);
     // An epic leaves Plan out: Plan alone in the rail leaves nothing to show there.
     const planAlone = normalizeSectionLayout({

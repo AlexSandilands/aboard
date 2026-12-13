@@ -102,7 +102,7 @@ interface LaunchSubject {
   workspace?: CustomHandoffWorkspace | null;
   /** The custom hand-off the dialog was opened from: named beside the title and under the composer. */
   handoffName?: string;
-  /** The task whose machine the strip offers to choose (remote-machines.md#choosing-the-machine). */
+  /** The task whose machine the strip offers to choose (fleet.md#choosing-the-machine). */
   runOnTask?: TaskSummary;
   /** Where the task runs, for whether the thread can start here (launchElsewhere); absent for an epic. */
   placement?: Placement;
@@ -340,7 +340,7 @@ function ProjectLaunch({ project, onDone }: { project: Project; onDone: () => vo
   return <LaunchContent subject={subject} options={options} starter={starter} onDone={onDone} />;
 }
 
-/** Ask an agent on Settings → Autopilot: the board's prompt in a new thread in the project, which can be edited first. */
+/** Ask an agent on Settings → Sail: the board's prompt in a new thread in the project, which can be edited first. */
 function PromptLaunch({
   project,
   label,
@@ -364,7 +364,7 @@ function PromptLaunch({
     initialPlan: false,
     successDescription: writesCode
       ? "The agent will look into it and tell you what it found."
-      : "Anything it drafts waits for your review on the Autopilot page.",
+      : "Anything it drafts waits for your review on the Sail page.",
     copyPrompt: () => copyToClipboard(prompt, "prompt"),
     offerOpen: true,
     // A draft is saved on the board and writes no code, so it needs no worktree.
@@ -493,7 +493,7 @@ function Composer({
     [subject, moveBranch],
   );
   const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
-  // Where the thread starts (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
+  // Where the thread starts (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const moveLine =
     move?.moveTo && subject.taskNumber

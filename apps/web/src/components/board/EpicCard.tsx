@@ -24,7 +24,7 @@ import { ArchiveButton } from "./TaskCard";
 /**
  * A finished epic in the Done column: the band's header as one card, so a run of finished epics doesn't push
  * the rest of Done down. Its tasks are inside, folded until the chevron opens them. It can't be dragged (an
- * epic has no status of its own), and has no Autopilot button, since a finished epic has nothing to run. Its
+ * epic has no status of its own), and has no Sail button, since a finished epic has nothing to run. Its
  * threads, sessions and start button are the band header's.
  */
 export const EpicCard = memo(function EpicCard({
@@ -43,7 +43,7 @@ export const EpicCard = memo(function EpicCard({
     done: 0,
     byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 0 },
   };
-  // Its archive, delete or move waiting for tasks of it a machine holds (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+  // Its archive, delete or move waiting for tasks of it a machine holds (fleet.md#archiving-deleting-and-moving-a-held-task).
   const waiting = intentBadge(epic);
   const resolution = resolutionLabel(epic);
   const selected = selectedTaskId === epic.id;

@@ -536,7 +536,7 @@ function CodexEditor(props: ProviderEditorProps) {
           id="codex"
           rowId="agents.providers.codex.cli-path"
           title="Codex CLI path"
-          info="What the board opens for a new Codex session, what headless Autopilot runs start for a model that runs on Codex, and what Open in terminal resumes a Codex session with."
+          info="What the board opens for a new Codex session, what headless Sail runs start for a model that runs on Codex, and what Open in terminal resumes a Codex session with."
           settings={settings}
         />
       </EditorSection>
@@ -575,7 +575,7 @@ function AntigravityEditor(props: ProviderEditorProps) {
           id="antigravity"
           rowId="agents.providers.antigravity.cli-path"
           title="agy CLI path"
-          info="Antigravity's own CLI: what the board asks for its version and models, opens for a new Antigravity session and resumes one with, and what headless Autopilot runs start for a model that runs on Antigravity. Not the Antigravity app: its antigravity command isn't the CLI."
+          info="Antigravity's own CLI: what the board asks for its version and models, opens for a new Antigravity session and resumes one with, and what headless Sail runs start for a model that runs on Antigravity. Not the Antigravity app: its antigravity command isn't the CLI."
           settings={settings}
         />
       </EditorSection>

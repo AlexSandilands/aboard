@@ -290,7 +290,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   const runs: { id: string }[] = [];
   for (const task of ids.freed) {
     runs.push(
-      await call<{ id: string }>("POST", "/api/demo/autopilot/runs", {
+      await call<{ id: string }>("POST", "/api/demo/sail/runs", {
         automation: "start_planned",
         taskId: task.id,
         summary: `start ${task.title}`,
@@ -306,7 +306,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await sleep(700);
   await snap("autopilot");
   for (const run of runs) {
-    await call("POST", `/api/demo/autopilot/runs/${run.id}/finish`, { summary: "Started a Claude Code session" });
+    await call("POST", `/api/demo/sail/runs/${run.id}/finish`, { summary: "Started a Claude Code session" });
   }
 
   // Beat 4: a failing PR. Push in on the card; Autopilot's fix run takes the checks from red to amber to green.
@@ -314,7 +314,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   zoomTo(await rectOf(prCard), 900);
   await glide(page, await pointOf(prCard.getByText("#91"), 0.5, 0.5), 600);
   await sleep(600);
-  const fix = await call<{ id: string }>("POST", "/api/demo/autopilot/runs", {
+  const fix = await call<{ id: string }>("POST", "/api/demo/sail/runs", {
     automation: "fix_prs",
     taskId: ids.merging.id,
     summary: "fix the failing checks on PR #91",
@@ -323,7 +323,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await call("POST", `/api/demo/links/${ids.prLinkId}/pr`, { checks: "pending" });
   await sleep(1100);
   await call("POST", `/api/demo/links/${ids.prLinkId}/pr`, { checks: "passing" });
-  await call("POST", `/api/demo/autopilot/runs/${fix.id}/finish`, { summary: "Pushed a fix; checks pass" });
+  await call("POST", `/api/demo/sail/runs/${fix.id}/finish`, { summary: "Pushed a fix; checks pass" });
   await sleep(1000);
   await snap("pr");
 

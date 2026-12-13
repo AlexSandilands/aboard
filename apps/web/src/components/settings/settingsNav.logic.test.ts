@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   automationOfTarget,
-  autopilotTabOf,
+  sailTabOf,
   editorListSection,
   isEditorPath,
   isSettingsGroup,
@@ -68,8 +68,8 @@ describe("parseSettingsTarget", () => {
 
 describe("sectionOf", () => {
   it("maps a section or a row inside it to the section", () => {
-    expect(sectionOf("autopilot.automations")?.label).toBe("Automations");
-    expect(sectionOf("autopilot.limits.quiet-hours")?.id).toBe("autopilot.limits");
+    expect(sectionOf("sail.automations")?.label).toBe("Automations");
+    expect(sectionOf("sail.limits.quiet-hours")?.id).toBe("sail.limits");
     expect(sectionOf("agents.providers.claude-code.cli-path")?.id).toBe("agents.providers");
   });
 
@@ -112,17 +112,17 @@ describe("providers in the list", () => {
 describe("editorListSection", () => {
   it("returns each editor to the section listing what it edits", () => {
     expect(editorListSection("tasks")).toBe("tasks.new-tasks");
-    expect(editorListSection("autopilot")).toBe("autopilot.automations");
+    expect(editorListSection("sail")).toBe("sail.automations");
     // The rule editor's path is under project/, but the rules are listed in the Recurring tasks automation.
-    expect(editorListSection("project")).toBe("autopilot.automations.recurring");
+    expect(editorListSection("project")).toBe("sail.automations.recurring");
     expect(editorListSection("board")).toBe("board");
   });
 
   it("names sections that exist", () => {
-    for (const group of ["tasks", "autopilot"] as const) {
+    for (const group of ["tasks", "sail"] as const) {
       expect(sectionOf(editorListSection(group))?.id).toBe(editorListSection(group));
     }
-    expect(sectionOf(editorListSection("project"))?.id).toBe("autopilot.automations");
+    expect(sectionOf(editorListSection("project"))?.id).toBe("sail.automations");
   });
 });
 
@@ -134,15 +134,15 @@ describe("settingsPaletteEntries", () => {
       "Settings: Keybindings",
       "Settings: Tasks",
       "Settings: Agents",
-      "Settings: Autopilot",
+      "Settings: Sail",
       "Settings: Integrations",
       "Settings: Projects",
     ]);
     const review = entries.find((e) => e.target === "tasks.review");
     expect(review).toMatchObject({ title: "Settings: Review", isGroup: false });
     expect(review?.searchTerms).toContain("Tasks");
-    // No second "Settings: Autopilot" for the Autopilot page's own section.
-    expect(entries.filter((e) => e.title === "Settings: Autopilot")).toHaveLength(1);
+    // No second "Settings: Sail" for the Sail page's own section.
+    expect(entries.filter((e) => e.title === "Settings: Sail")).toHaveLength(1);
     expect(entries.filter((e) => e.title === "Settings: Models")).toHaveLength(1);
   });
 
@@ -165,10 +165,8 @@ describe("settingsPaletteEntries", () => {
     expect(redirectSettingsTarget("project.review-skill.skill")).toBe("project.overrides.review-skill");
     expect(redirectSettingsTarget("project.models.reviewer")).toBe("project.overrides.reviewer");
     expect(redirectSettingsTarget("project.models")).toBe("project.overrides");
-    expect(redirectSettingsTarget("project.autopilot.automations")).toBe("autopilot.automations");
-    expect(redirectSettingsTarget("project.autopilot.variables.list")).toBe("autopilot.limits.variables.list");
-    expect(redirectSettingsTarget("project.recurring")).toBe("autopilot.automations.recurring");
-    expect(redirectSettingsTarget("project.recurring.rules")).toBe("autopilot.automations.recurring");
+    expect(redirectSettingsTarget("project.recurring")).toBe("sail.automations.recurring");
+    expect(redirectSettingsTarget("project.recurring.rules")).toBe("sail.automations.recurring");
     // What stays on the project page doesn't move.
     expect(redirectSettingsTarget("project.general.name")).toBe("project.general.name");
     expect(redirectSettingsTarget("project.danger-zone")).toBe("project.danger-zone");
@@ -187,53 +185,38 @@ describe("settingsPaletteEntries", () => {
     // Without a project they are the board's rows, and other rows stay where they are.
     expect(redirectSettingsTarget("tasks.planning.skill")).toBe("tasks.planning.skill");
     expect(redirectSettingsTarget("tasks.review.rounds", "p1")).toBe("tasks.review.rounds");
-    expect(redirectSettingsTarget("autopilot.limits.variables.list", "p1")).toBe("autopilot.limits.variables.list");
+    expect(redirectSettingsTarget("sail.limits.variables.list", "p1")).toBe("sail.limits.variables.list");
   });
 });
 
-describe("the Autopilot tabs", () => {
-  it("sends the old page's anchors to where they are now", () => {
-    expect(redirectSettingsTarget("autopilot.engine")).toBe("autopilot.automations");
-    expect(redirectSettingsTarget("autopilot.engine.pr-review-rounds")).toBe("autopilot.automations.review_prs");
-    expect(redirectSettingsTarget("autopilot.limits.pr-fix-threshold")).toBe("autopilot.automations.fix_prs");
+describe("the Sail tabs", () => {
+  it("doesn't read targets from before the rename (ADR 0024)", () => {
     expect(redirectSettingsTarget("autopilot.limits.quiet-hours")).toBe("autopilot.limits.quiet-hours");
-    expect(redirectSettingsTarget("autopilot.engine.settings")).toBe("autopilot.limits");
-    expect(redirectSettingsTarget("autopilot.engine.quiet-hours")).toBe("autopilot.limits.quiet-hours");
-    expect(redirectSettingsTarget("autopilot.engine.pause-all")).toBe("autopilot.automations.pause-all");
-    expect(redirectSettingsTarget("autopilot.engine.automation-fix_prs")).toBe("autopilot.automations.fix_prs");
-    expect(redirectSettingsTarget("autopilot.engine.orchestrate")).toBe("autopilot.automations.orchestrate");
-    expect(redirectSettingsTarget("autopilot.engine.orchestrate.countdown")).toBe(
-      "board.appearance.autopilot-countdown",
-    );
-    expect(redirectSettingsTarget("autopilot.custom")).toBe("autopilot.automations");
-    expect(redirectSettingsTarget("autopilot.custom.variables.list")).toBe("autopilot.limits.variables.list");
-    // Today's targets stay as they are.
-    expect(redirectSettingsTarget("autopilot.limits.preview-everything")).toBe("autopilot.limits.preview-everything");
-    expect(redirectSettingsTarget("autopilot.limits.dry-run")).toBe("autopilot.limits.preview-everything");
-    expect(redirectSettingsTarget("autopilot.automations.digest")).toBe("autopilot.automations.digest");
+    expect(parseSettingsTarget("autopilot.automations")).toBeNull();
+    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "integrations", anchor: "integrations.fleet" });
   });
 
   it("knows which tab a target is on", () => {
-    expect(autopilotTabOf("autopilot.limits.quiet-hours")).toBe("limits");
-    expect(autopilotTabOf("autopilot.runs")).toBe("runs");
-    expect(autopilotTabOf("autopilot.automations.fix_prs")).toBe("automations");
-    expect(autopilotTabOf("autopilot.limitsx")).toBe("automations");
-    expect(autopilotTabOf(null)).toBe("automations");
+    expect(sailTabOf("sail.limits.quiet-hours")).toBe("limits");
+    expect(sailTabOf("sail.runs")).toBe("runs");
+    expect(sailTabOf("sail.automations.fix_prs")).toBe("automations");
+    expect(sailTabOf("sail.limitsx")).toBe("automations");
+    expect(sailTabOf(null)).toBe("automations");
   });
 
   it("reads the automation a target picks, but not the tab's own rows", () => {
-    expect(automationOfTarget("autopilot.automations.review_prs")).toBe("review_prs");
-    expect(automationOfTarget("autopilot.automations.custom:abc")).toBe("custom:abc");
-    expect(automationOfTarget("autopilot.automations.pause-all")).toBeNull();
-    expect(automationOfTarget("autopilot.automations")).toBeNull();
-    expect(automationOfTarget("autopilot.limits.preview-everything")).toBeNull();
+    expect(automationOfTarget("sail.automations.review_prs")).toBe("review_prs");
+    expect(automationOfTarget("sail.automations.custom:abc")).toBe("custom:abc");
+    expect(automationOfTarget("sail.automations.pause-sail")).toBeNull();
+    expect(automationOfTarget("sail.automations")).toBeNull();
+    expect(automationOfTarget("sail.limits.preview-everything")).toBeNull();
   });
 
   it("counts the Runs and Limits tabs as pages, not editors", () => {
-    expect(isEditorPath("/settings/autopilot")).toBe(false);
-    expect(isEditorPath("/settings/autopilot/limits")).toBe(false);
-    expect(isEditorPath("/settings/autopilot/runs/all")).toBe(false);
-    expect(isEditorPath("/settings/autopilot/custom/new")).toBe(true);
+    expect(isEditorPath("/settings/sail")).toBe(false);
+    expect(isEditorPath("/settings/sail/limits")).toBe(false);
+    expect(isEditorPath("/settings/sail/runs/all")).toBe(false);
+    expect(isEditorPath("/settings/sail/custom/new")).toBe(true);
     expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
   });
 });

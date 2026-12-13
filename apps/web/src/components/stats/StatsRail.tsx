@@ -45,8 +45,8 @@ const SECTION_ICONS: Record<StatsSectionId, LucideIcon> = {
   "stats.prs": GitPullRequestIcon,
   "stats.pr-flow": GitMergeIcon,
   "stats.sessions": TerminalIcon,
-  "stats.autopilot": BotIcon,
-  "stats.machines": ServerIcon,
+  "stats.sail": BotIcon,
+  "stats.fleet": ServerIcon,
   "stats.friction": TriangleAlertIcon,
 };
 

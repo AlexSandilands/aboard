@@ -1,12 +1,12 @@
 import {
-  AUTOPILOT_FIX_PRS,
-  fixGaveUpPrefix,
+  SAIL_FIX_PRS,
   fixRunKeyPrefix,
   runAgentWorking,
   type AttentionReason,
-  type AutopilotRun,
-  type PrAutopilotState,
+  type SailRun,
+  type PrSailState,
   type TaskSummary,
+  saysFixGaveUp,
 } from "@repo/contracts";
 
 /**
@@ -16,11 +16,11 @@ import {
  * to a T3 thread (a new one, or a nudge into the task's own) or a terminal session that is still working: those runs
  * end at once, long before the agent is done (`runAgentWorking`, as Fix PRs itself waits on them).
  */
-export function prAutopilotState(input: {
+export function prSailState(input: {
   /** Fix PRs resolves On for the task's epic, project or the board. */
   fixOn: boolean;
-  /** The task's Autopilot runs (newest first), as far as they have loaded. */
-  runs: ReadonlyArray<AutopilotRun> | undefined;
+  /** The task's Sail runs (newest first), as far as they have loaded. */
+  runs: ReadonlyArray<SailRun> | undefined;
   /** The task's links, where a run's T3 thread is. */
   task: Pick<TaskSummary, "links">;
   linkId: string;
@@ -29,31 +29,31 @@ export function prAutopilotState(input: {
   prNumber: number | undefined;
   /** Now, in ms since the epoch; the clock's by default. */
   at?: number;
-}): PrAutopilotState | null {
+}): PrSailState | null {
   if (!input.fixOn) return null;
   const prefix = fixRunKeyPrefix(input.linkId);
   const at = input.at ?? Date.now();
   const working = (input.runs ?? []).some(
     (run) =>
-      run.automation === AUTOPILOT_FIX_PRS &&
+      run.automation === SAIL_FIX_PRS &&
       !run.dryRun &&
       run.dedupeKey.startsWith(prefix) &&
       (run.status === "queued" || run.status === "running" || runAgentWorking(input.task, run, at)),
   );
   if (working) return "fixing";
   if (input.prNumber !== undefined) {
-    const gaveUp = fixGaveUpPrefix(input.prNumber);
-    if (input.attention.some((a) => a.kind === "autopilot" && a.message.startsWith(gaveUp))) return "gave_up";
+    const number = input.prNumber;
+    if (input.attention.some((a) => a.kind === "sail" && saysFixGaveUp(a.message, number))) return "gave_up";
   }
   return null;
 }
 
-export const PR_AUTOPILOT_LABEL: Record<PrAutopilotState, string> = {
-  fixing: "Autopilot is fixing",
-  gave_up: "Autopilot gave up",
+export const PR_SAIL_LABEL: Record<PrSailState, string> = {
+  fixing: "Sail is fixing",
+  gave_up: "Sail gave up",
 };
 
-export const PR_AUTOPILOT_TITLE: Record<PrAutopilotState, string> = {
-  fixing: "Autopilot's Fix PRs is working on this pull request",
-  gave_up: "Autopilot's Fix PRs gave up on this pull request: see the task's Needs attention",
+export const PR_SAIL_TITLE: Record<PrSailState, string> = {
+  fixing: "Sail's Fix PRs is working on this pull request",
+  gave_up: "Sail's Fix PRs gave up on this pull request: see the task's Needs attention",
 };

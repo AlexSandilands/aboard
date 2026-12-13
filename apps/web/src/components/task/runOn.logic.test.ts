@@ -241,7 +241,7 @@ describe("the chip's words", () => {
         "Until then this board holds it, and engine can't change it; pick engine again under Run on to hand it over now.",
       );
     }
-    expect(will(false)).toContain("Starts on engine: Autopilot hands it over");
+    expect(will(false)).toContain("Starts on engine: Sail hands it over");
   });
 
   it("says whether a held task has started there", () => {
@@ -298,7 +298,7 @@ describe("choosing the machine", () => {
     ]);
   });
 
-  it("hands a Backlog task over when a session starts on it, and a Planned one only when Autopilot starts it", () => {
+  it("hands a Backlog task over when a session starts on it, and a Planned one only when Sail starts it", () => {
     expect(placementOf(task({ status: "backlog", runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
@@ -457,7 +457,7 @@ describe("launchElsewhere", () => {
     expect(status).toEqual({
       level: "warning",
       headline: "This runs on this machine, not engine.",
-      detail: "A Planned task goes to engine when Autopilot's Start planned starts it.",
+      detail: "A Planned task goes to engine when Sail's Start planned starts it.",
     });
   });
 
@@ -493,7 +493,7 @@ describe("sessionMachine", () => {
     ).toEqual({ machineId: "studio", machineName: "studio" });
   });
 
-  it("is null for a Planned task, which starts here until Autopilot hands it over, and for one that runs here", () => {
+  it("is null for a Planned task, which starts here until Sail hands it over, and for one that runs here", () => {
     expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
     expect(sessionMachine({ state: "here" })).toBeNull();
   });

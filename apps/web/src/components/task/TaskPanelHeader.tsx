@@ -2,7 +2,7 @@ import { taskLabel, TASK_STATUSES, type TaskDetail } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { ArchiveIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 
-import { AutopilotEpicButton } from "~/components/autopilot/AutopilotEpicButton";
+import { SailEpicButton } from "~/components/sail/SailEpicButton";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -184,7 +184,7 @@ export function TaskPanelHeader({
           </Button>
         ) : null}
         {task.kind === "epic" ? <EpicDeliveryButton epic={task} /> : null}
-        {task.kind === "epic" ? <AutopilotEpicButton epic={task} /> : null}
+        {task.kind === "epic" ? <SailEpicButton epic={task} /> : null}
         <SectionsMenu layout={layout} />
         {inWindow ? (
           <>

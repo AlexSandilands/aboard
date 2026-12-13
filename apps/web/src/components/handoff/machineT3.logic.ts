@@ -1,4 +1,4 @@
-// The hand-off's T3 Code entry for a task a machine holds (docs/features/remote-machines.md#its-project-in-t3-code):
+// The hand-off's T3 Code entry for a task a machine holds (docs/features/fleet.md#its-project-in-t3-code):
 // its thread starts in that machine's T3 Code, in the project's checkout there, so what decides the entry is that
 // machine and its T3 Code, never the board's own.
 import { providerActive, type AppSettings, type Machine, type MachineProjectT3, type TaskHold } from "@repo/contracts";
@@ -34,12 +34,12 @@ export function heldT3Entry(
       return off(`T3 Code isn't running on ${name}`);
     case "not-connected":
     case "error":
-      return off(`T3 Code on ${name} isn't connected; connect it under Settings › Machines › ${name}`);
+      return off(`T3 Code on ${name} isn't connected; connect it under Settings › Fleet › ${name}`);
     default:
       // A runner too old to report its T3 Code: it may still start the thread.
       return { enabled: true, reason: null };
   }
-  const where = `Settings › Machines › ${name} › Projects`;
+  const where = `Settings › Fleet › ${name} › Projects`;
   switch (project?.state) {
     case "not-in-t3":
       return off(`${projectTitle} isn't a project in T3 Code on ${name} yet; add it under ${where}`);

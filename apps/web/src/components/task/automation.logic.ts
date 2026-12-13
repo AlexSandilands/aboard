@@ -1,18 +1,18 @@
 import type { ModelChoice, TaskOperationChoice, TaskOperationId, TaskOperationModelsInput } from "@repo/contracts";
 
 /**
- * What may happen to a task without a person: Autopilot starts it (Start planned tasks), a local review round opens
+ * What may happen to a task without a person: Sail starts it (Start planned tasks), a local review round opens
  * when it moves to Review (Auto-review, a switch in the Local review section), and its PR merges (merge_task_pr).
  */
 export type MayFlag = "start" | "review" | "merge";
 
-/** The chips of the Autopilot section's "Autopilot may" row: Auto-review lives with Local review. */
+/** The chips of the Sail section's "Sail may" row: Auto-review lives with Local review. */
 export const MAY_FLAGS: ReadonlyArray<{ flag: Exclude<MayFlag, "review">; label: string; hint: string }> = [
   { flag: "start", label: "start it", hint: "Start planned tasks may start this task once it is planned" },
   {
     flag: "merge",
     label: "merge it",
-    hint: "This task's pull request may merge into main without you: by Autopilot's Merge ready PRs (with Into main on) or an agent's merge_task_pr",
+    hint: "This task's pull request may merge into main without you: by Sail's Merge ready PRs (with Into main on) or an agent's merge_task_pr",
   },
 ];
 
@@ -21,13 +21,13 @@ export const MAY_FLAGS: ReadonlyArray<{ flag: Exclude<MayFlag, "review">; label:
  * Review follows the board's Auto-review setting while the task doesn't say.
  */
 export function mayState(
-  task: { autopilot: boolean | null; autoReview: boolean | null; autoMerge: boolean | null },
+  task: { sail: boolean | null; autoReview: boolean | null; autoMerge: boolean | null },
   globalReview: boolean,
 ): Record<MayFlag, boolean> {
-  return { start: task.autopilot === true, review: task.autoReview ?? globalReview, merge: task.autoMerge === true };
+  return { start: task.sail === true, review: task.autoReview ?? globalReview, merge: task.autoMerge === true };
 }
 
-/** The update a change in the Autopilot or Local review section sends, so each control writes its own field. */
+/** The update a change in the Sail or Local review section sends, so each control writes its own field. */
 export type AutomationChange =
   | { setting: "may"; flag: MayFlag; on: boolean }
   | { setting: "reviewModel"; model: ModelChoice | null }
@@ -36,7 +36,7 @@ export type AutomationChange =
 function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean) {
   switch (flag) {
     case "start":
-      return { autopilot: on ? true : null };
+      return { sail: on ? true : null };
     case "merge":
       return { autoMerge: on ? true : null };
     case "review":
@@ -53,7 +53,7 @@ export function automationUpdate(
   change: AutomationChange,
   globalReview: boolean,
 ):
-  | { autopilot: boolean | null }
+  | { sail: boolean | null }
   | { autoMerge: boolean | null }
   | { autoReview: boolean | null }
   | { reviewModel: ModelChoice | null }

@@ -280,9 +280,9 @@ export type AutomationRuns = {
   total: number;
 };
 
-const RUNS_PREFIX = "autopilot.runs.";
+const RUNS_PREFIX = "sail.runs.";
 
-/** Runs per automation over the period, from the `autopilot.runs.<automation>.<status>` series, busiest first. */
+/** Runs per automation over the period, from the `sail.runs.<automation>.<status>` series, busiest first. */
 export function runsByAutomation(series: StatsResponse["series"]): AutomationRuns[] {
   const rows = new Map<string, AutomationRuns>();
   for (const [name, s] of Object.entries(series)) {

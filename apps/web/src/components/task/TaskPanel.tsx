@@ -24,10 +24,10 @@ import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSou
 import { useTaskView } from "~/state/taskView";
 import { usePanel, useSectionLayout } from "~/state/ui";
 import { cn } from "~/lib/utils";
-import { AutopilotSection } from "~/components/autopilot/AutopilotSection";
+import { SailSection } from "~/components/sail/SailSection";
 import { LabelsSection } from "~/components/labels/LabelsSection";
 import { ReviewSection } from "~/components/review/ReviewSection";
-import { ActivityLog } from "./ActivityLog";
+import { Logbook } from "./Logbook";
 import { AttentionFlags } from "./AttentionFlags";
 import { AttentionRequestCallout } from "./AttentionRequestCallout";
 import { LinksSection } from "./LinksSection";
@@ -57,7 +57,7 @@ import { useCancelWaiting } from "~/state/mutations";
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
 const EMPTY_PROJECTS: ReadonlyArray<Project> = [];
-/** An epic has no plan and isn't reviewed itself (its children are). Its Autopilot section shows runs only, and only once there are some (as for a task for a person). */
+/** An epic has no plan and isn't reviewed itself (its children are). Its Sail section shows runs only, and only once there are some (as for a task for a person). */
 const EPIC_HIDDEN_SECTIONS: ReadonlyArray<SectionId> = ["plan", "review"];
 
 /**
@@ -385,14 +385,14 @@ function TaskPanelBody({
         return <RelationsSection task={task} />;
       case "review":
         return <ReviewSection task={task} />;
-      case "autopilot":
-        return <AutopilotSection task={task} />;
+      case "sail":
+        return <SailSection task={task} />;
       case "plan":
         return <PlanTimeline task={task} actions={actions} onOpenEditor={onOpenEditor} />;
       case "details":
         return <DetailsSection task={task} />;
-      case "activity":
-        return <ActivityLog task={task} projects={projects} />;
+      case "logbook":
+        return <Logbook task={task} projects={projects} />;
     }
   };
   const top = (

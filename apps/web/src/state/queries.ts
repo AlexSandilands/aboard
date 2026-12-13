@@ -6,12 +6,12 @@ import type {
   AppSettings,
   OperationId,
   OperationSettings,
-  AutopilotModeRow,
-  AutopilotOverview,
-  AutopilotActiveRun,
-  AutopilotRun,
-  AutopilotScopeEntry,
-  AutopilotStatus,
+  SailModeRow,
+  SailOverview,
+  SailActiveRun,
+  SailRun,
+  SailScopeEntry,
+  SailStatus,
   OrchestrateState,
   BackupStatus,
   BoardEvent,
@@ -41,8 +41,8 @@ import type {
 } from "@repo/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
-import { taskActiveRun } from "~/components/autopilot/autopilot.logic";
-import { projectHasOrchestrateWork } from "~/components/autopilot/orchestrate.logic";
+import { taskActiveRun } from "~/components/sail/sail.logic";
+import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
@@ -75,20 +75,20 @@ export const queryKeys = {
   projectT3LaunchOptions: (projectId: string) => ["projectT3LaunchOptions", projectId] as const,
   t3Models: ["t3Models"] as const,
   skills: (projectId: string | null) => ["skills", projectId] as const,
-  autopilot: ["autopilot"] as const,
+  sail: ["sail"] as const,
   /** Every scope's query, for invalidation. */
-  autopilotScopeAll: ["autopilotScope"] as const,
+  sailScopeAll: ["sailScope"] as const,
   /** The board scope when `projectId` is null. */
-  autopilotScope: (projectId: string | null) => ["autopilotScope", projectId] as const,
-  /** Every switch that is set at any scope; under the scope prefix so each autopilot change refreshes it. */
-  autopilotModes: ["autopilotScope", "modes"] as const,
+  sailScope: (projectId: string | null) => ["sailScope", projectId] as const,
+  /** Every switch that is set at any scope; under the scope prefix so each sail change refreshes it. */
+  sailModes: ["sailScope", "modes"] as const,
   /** An epic's scope, under its project's. */
-  autopilotEpicScope: (projectId: string, epicId: string) => ["autopilotScope", projectId, epicId] as const,
+  sailEpicScope: (projectId: string, epicId: string) => ["sailScope", projectId, epicId] as const,
   /** Every runs query, for invalidation. */
-  autopilotRunsAll: ["autopilotRuns"] as const,
-  autopilotOrchestrateAll: ["autopilotOrchestrate"] as const,
-  autopilotOrchestrate: (projectId: string) => ["autopilotOrchestrate", projectId] as const,
-  autopilotRuns: (scope: AutopilotRunsScope) => ["autopilotRuns", scope] as const,
+  sailRunsAll: ["sailRuns"] as const,
+  sailOrchestrateAll: ["sailOrchestrate"] as const,
+  sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
+  sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
   terminal: ["terminal"] as const,
   modelPrices: ["modelPrices"] as const,
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
@@ -107,99 +107,97 @@ export const queryKeys = {
   automationDrafts: ["automationDrafts"] as const,
   digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
-  machines: ["machines"] as const,
+  fleet: ["fleet"] as const,
   hostedRunner: ["hostedRunner"] as const,
 };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
-export const WHERE_MUTATION_KEY = ["autopilotWhere"] as const;
+export const WHERE_MUTATION_KEY = ["sailWhere"] as const;
 
-export type AutopilotRunsScope = { taskId: string } | { projectId: string };
+export type SailRunsScope = { taskId: string } | { projectId: string };
 
 /** Pause, engine limits and the automation catalogue. Re-read when a settings page or popover opens. */
-export function useAutopilotOverview(enabled = true) {
+export function useSailOverview(enabled = true) {
   return useQuery({
-    queryKey: queryKeys.autopilot,
-    queryFn: ({ signal }) => api<AutopilotOverview>("/api/autopilot", { signal }),
+    queryKey: queryKeys.sail,
+    queryFn: ({ signal }) => api<SailOverview>("/api/sail", { signal }),
     enabled,
     staleTime: 30_000,
   });
 }
 
 /** Every automation as seen from the board (`projectId` null) or one project: its own switch and what it resolves to. */
-export function useAutopilotScope(projectId: string | null, enabled = true) {
+export function useSailScope(projectId: string | null, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.autopilotScope(projectId),
+    queryKey: queryKeys.sailScope(projectId),
     queryFn: ({ signal }) =>
-      api<AutopilotScopeEntry[]>(
-        projectId ? `/api/autopilot/projects/${encodeURIComponent(projectId)}` : "/api/autopilot/board",
-        { signal },
-      ),
+      api<SailScopeEntry[]>(projectId ? `/api/sail/projects/${encodeURIComponent(projectId)}` : "/api/sail/board", {
+        signal,
+      }),
     enabled,
     staleTime: 30_000,
   });
 }
 
 /**
- * Every listed project's automations at once, for where each automation is on in Settings → Autopilot. Shares its
- * cache with `useAutopilotScope`.
+ * Every listed project's automations at once, for where each automation is on in Settings → Sail. Shares its
+ * cache with `useSailScope`.
  */
-export function useAutopilotProjectScopes(projectIds: readonly string[]) {
+export function useSailProjectScopes(projectIds: readonly string[]) {
   return useQueries({
     queries: projectIds.map((projectId) => ({
-      queryKey: queryKeys.autopilotScope(projectId),
+      queryKey: queryKeys.sailScope(projectId),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api<AutopilotScopeEntry[]>(`/api/autopilot/projects/${encodeURIComponent(projectId)}`, { signal }),
+        api<SailScopeEntry[]>(`/api/sail/projects/${encodeURIComponent(projectId)}`, { signal }),
       staleTime: 30_000,
     })),
   });
 }
 
 /** Every switch that is set at any scope (board, projects, epics), for the Where it runs widget. One read, not one per scope. */
-export function useAutopilotModes(enabled = true) {
+export function useSailModes(enabled = true) {
   return useQuery({
-    queryKey: queryKeys.autopilotModes,
-    queryFn: ({ signal }) => api<AutopilotModeRow[]>("/api/autopilot/modes", { signal }),
+    queryKey: queryKeys.sailModes,
+    queryFn: ({ signal }) => api<SailModeRow[]>("/api/sail/modes", { signal }),
     enabled,
     staleTime: 30_000,
   });
 }
 
 /** Every automation as seen from an epic: its own switch and what it resolves to through its project and the board. */
-export function useAutopilotEpicScope(projectId: string, epicId: string, enabled = true) {
+export function useSailEpicScope(projectId: string, epicId: string, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.autopilotEpicScope(projectId, epicId),
+    queryKey: queryKeys.sailEpicScope(projectId, epicId),
     queryFn: ({ signal }) =>
-      api<AutopilotScopeEntry[]>(
-        `/api/autopilot/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}`,
-        { signal },
-      ),
+      api<SailScopeEntry[]>(`/api/sail/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}`, {
+        signal,
+      }),
     enabled,
     staleTime: 30_000,
   });
 }
 
-/** A task's or project's runs, newest first. Invalidated by every autopilot.changed. */
-export function useAutopilotRuns(scope: AutopilotRunsScope | null) {
+/** A task's or project's runs, newest first. Invalidated by every sail.changed. */
+export function useSailRuns(scope: SailRunsScope | null) {
   return useQuery({
-    queryKey: queryKeys.autopilotRuns(scope ?? { taskId: "" }),
+    queryKey: queryKeys.sailRuns(scope ?? { taskId: "" }),
     queryFn: ({ signal }) => {
       const query = new URLSearchParams(scope ?? {});
-      return api<AutopilotRun[]>(`/api/autopilot/runs?${query}`, { signal });
+      return api<SailRun[]>(`/api/sail/runs?${query}`, { signal });
     },
     enabled: !!scope,
   });
 }
 
 /**
- * Orchestrate in one project, for its section of the lane popover. Refetched on autopilot.changed and on task changes
+ * Orchestrate in one project, for its section of the lane popover. Refetched on sail.changed and on task changes
  * (they decide whether it is idle) while open, and once a minute for what moves with the clock (quiet hours, caps).
  */
 export function useOrchestrateState(projectId: string, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.autopilotOrchestrate(projectId),
+    queryKey: queryKeys.sailOrchestrate(projectId),
     queryFn: ({ signal }) =>
-      api<OrchestrateState>(`/api/autopilot/orchestrate/${encodeURIComponent(projectId)}`, { signal }),
+      api<OrchestrateState>(`/api/sail/orchestrate/${encodeURIComponent(projectId)}`, { signal }),
     enabled,
     refetchInterval: 60_000,
   });
@@ -240,8 +238,8 @@ export function useOverridingProjects(field: ProjectOverrideField): ReadonlyArra
 }
 
 /** Pause and the runs in flight, from the board snapshot; re-renders only when they change. */
-export function useAutopilotStatus(): AutopilotStatus | undefined {
-  return useQuery({ ...boardQuery, select: (board) => board.autopilot }).data;
+export function useSailStatus(): SailStatus | undefined {
+  return useQuery({ ...boardQuery, select: (board) => board.sail }).data;
 }
 
 /** Whether the project has a task Orchestrate would look at, for the lane pill's timer. */
@@ -262,8 +260,8 @@ export function useFollowupEpicBranch(
 }
 
 /** The run in flight on a task, for its card badge. The reducer keeps run objects stable between events. */
-export function useTaskActiveRun(taskId: string): AutopilotActiveRun | undefined {
-  return useQuery({ ...boardQuery, select: (board) => taskActiveRun(board.autopilot, taskId) }).data;
+export function useTaskActiveRun(taskId: string): SailActiveRun | undefined {
+  return useQuery({ ...boardQuery, select: (board) => taskActiveRun(board.sail, taskId) }).data;
 }
 
 /**
@@ -732,10 +730,10 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
         void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
         void queryClient.invalidateQueries({ queryKey: ["task"] });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilot });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
       }
@@ -765,18 +763,18 @@ export function useBoardEvents() {
         // A rule's "last task" line follows that task (done, archived).
         void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
         // Whether Orchestrate has anything to look at follows the project's tasks.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
       }
       // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes.
-      if (event.type === "autopilot.changed") {
+      if (event.type === "sail.changed") {
         // Each write of a Where it runs edit publishes this; refetching the scopes between them would show the edit
         // half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
         if (queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotScopeAll });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
         }
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilotOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.autopilot });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
         void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
         // An agent drafted an automation, or one was imported or dismissed.
@@ -807,10 +805,10 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.suggestions });
       }
       // A machine was added, changed or removed, or its connection or install moved on.
-      if (event.type === "machines.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.machines });
-        // A machine connecting or dropping changes what Autopilot settings say of it.
-        void queryClient.invalidateQueries({ queryKey: [...queryKeys.autopilot, "machines"] });
+      if (event.type === "fleet.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
+        // A machine connecting or dropping changes what Sail settings say of it.
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
       }
       if (event.type === "runner.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });

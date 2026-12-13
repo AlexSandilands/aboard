@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SettingsRow } from "~/components/settings/settingsLayout";
-import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/machines/machines.logic";
-import { CheckoutT3Line } from "~/components/settings/machines/CheckoutT3Line";
-import { SetUpCheckoutDialog } from "~/components/settings/machines/SetUpCheckoutDialog";
+import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/fleet/fleet.logic";
+import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
+import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
 import { machineUsable } from "~/components/task/runOn.logic";
-import { useMachineProjects, useMachines } from "~/state/machines";
+import { useMachineProjects, useFleet } from "~/state/fleet";
 
 const NO_MACHINES: Machine[] = [];
 
@@ -57,11 +57,11 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
 }
 
 /**
- * Project settings: the project's folder on each connected machine (docs/features/remote-machines.md#projects-on-a-machine),
+ * Project settings: the project's folder on each connected machine (docs/features/fleet.md#projects-on-a-machine),
  * with the same Set up as the machine's card. Only for a project with a folder here, which is one a machine can run.
  */
 export function ProjectMachineFolderRows({ project }: { project: Project }) {
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   if (!project.workspaceRoot) return null;
   return (
     <>

@@ -2,7 +2,7 @@ import type { AttentionReason, TaskDetail } from "@repo/contracts";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
-import { FlagRetryButton } from "~/components/autopilot/FlagRetryButton";
+import { FlagRetryButton } from "~/components/sail/FlagRetryButton";
 import { AttentionIcon } from "~/components/board/attention";
 import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
@@ -14,7 +14,7 @@ const BOX = "flex min-w-0 flex-col divide-y divide-border/60 rounded-xl border b
 const ROW = "flex min-w-0 items-center gap-2 px-3 py-1.5";
 
 /**
- * Why the task needs attention, a row per flag with its own Dismiss (and Retry on Autopilot's, when its run can be),
+ * Why the task needs attention, a row per flag with its own Dismiss (and Retry on Sail's, when its run can be),
  * and under it the flags the user dismissed, to restore. Here rather than in each section so a flag can be seen and
  * dismissed whether its section is open, collapsed or hidden. A dismissed flag comes back by itself when what raised it
  * changes. Renders nothing with neither.
@@ -33,7 +33,7 @@ export function AttentionFlags({ task }: { task: TaskDetail }) {
           {flags.map((flag) => (
             <div key={flag.key} className={ROW}>
               <FlagText flag={flag} />
-              {flag.kind === "autopilot" ? <FlagRetryButton task={task} /> : null}
+              {flag.kind === "sail" ? <FlagRetryButton task={task} /> : null}
               <Button
                 size="xs"
                 variant="outline"

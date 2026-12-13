@@ -273,7 +273,7 @@ function BoardTab({ diff, source, onDone }: { diff: BackupDiff | undefined; sour
       <p>
         Replaces every project, task, plan, label, template, automation and setting on this board with the backup's
         {diff ? ` (${diff.counts.backup} tasks; the board has ${diff.counts.board})` : ""}. This machine's own setup
-        (the backup folder, the T3 token, Autopilot's pause) stays.
+        (the backup folder, the T3 token, Sail's pause) stays.
       </p>
       <p className="text-muted-foreground">
         The board as it is now is first copied beside the database as{" "}

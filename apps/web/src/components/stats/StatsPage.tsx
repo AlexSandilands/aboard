@@ -22,7 +22,7 @@ import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox"
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
-import { useAutopilotOverview, useBoard, useSettingsSelect, useStats } from "~/state/queries";
+import { useSailOverview, useBoard, useSettingsSelect, useStats } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { priceSourceText } from "~/components/task/usage.logic";
 import type { StatsMachineRow } from "@repo/contracts";
@@ -389,7 +389,7 @@ const RUN_STATUSES = [
 ] as const;
 
 function StatsSections({ data }: { data: StatsResponse }) {
-  const catalogue = useAutopilotOverview().data?.automations ?? [];
+  const catalogue = useSailOverview().data?.automations ?? [];
   const boardTasks = useBoard().data?.tasks ?? [];
   const per = data.bucket === "day" ? "day" : "week";
   const previousLabel = previousPeriodLabel(data);
@@ -522,7 +522,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
             better="down"
             previousLabel={previousLabel}
           />
-          {kpi("Autopilot overhead", "cost_usd.autopilot")}
+          {kpi("Sail overhead", "cost_usd.sail")}
           <KpiTile
             label="Cache reads"
             value={cacheShare.total === null ? "–" : `${Math.round(cacheShare.total * 100)}% of input`}
@@ -578,7 +578,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
         <ChartCard id="stats.tokens.board-runs" title="Cost of the board's runs">
           <Breakdown
             rows={breakdownRows(data.breakdowns.cost_by_purpose, purposeLabel, "Other")}
-            label="Cost of Autopilot's automations and the board's own runs (review, import, Settings questions)"
+            label="Cost of Sail's automations and the board's own runs (review, import, Settings questions)"
             previousLabel={previousLabel}
             format={usd}
           />
@@ -741,13 +741,13 @@ function StatsSections({ data }: { data: StatsResponse }) {
 
       <StatsSection
         id="stats.pr-flow"
-        description={`How merged PRs got there, by the ${per} the board saw them merge: how long they were open, and how much Autopilot had to review and fix.`}
+        description={`How merged PRs got there, by the ${per} the board saw them merge: how long they were open, and how much Sail had to review and fix.`}
       >
         <Tiles>
           {kpi("Open to merged", "pr_open_to_merged", "down")}
-          {kpi("Autopilot reviews per PR", "autopilot.pr_review_rounds_per_pr", "down")}
-          {kpi("Fix attempts per PR", "autopilot.fix_attempts_per_pr", "down")}
-          {kpi("Autopilot gave up", "autopilot.gave_up", "down")}
+          {kpi("Sail reviews per PR", "sail.pr_review_rounds_per_pr", "down")}
+          {kpi("Fix attempts per PR", "sail.fix_attempts_per_pr", "down")}
+          {kpi("Sail gave up", "sail.gave_up", "down")}
         </Tiles>
         <ChartCard id="stats.pr-flow.open-to-merged" title="Median time from PR open to merged">
           <TrendLine
@@ -758,26 +758,26 @@ function StatsSections({ data }: { data: StatsResponse }) {
             series={[chartSeries(data, "pr_open_to_merged", "Open to merged", SERIES_COLORS.primary)]}
           />
         </ChartCard>
-        <ChartCard id="stats.pr-flow.autopilot-rounds" title="Autopilot rounds per merged PR">
+        <ChartCard id="stats.pr-flow.sail-rounds" title="Sail rounds per merged PR">
           <TrendLine
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "ratio")}
-            label={`Average Autopilot review rounds and fix attempts per merged PR, per ${per}`}
+            label={`Average Sail review rounds and fix attempts per merged PR, per ${per}`}
             series={[
-              chartSeries(data, "autopilot.pr_review_rounds_per_pr", "Review rounds", SERIES_COLORS.info),
-              chartSeries(data, "autopilot.fix_attempts_per_pr", "Fix attempts", SERIES_COLORS.warning),
+              chartSeries(data, "sail.pr_review_rounds_per_pr", "Review rounds", SERIES_COLORS.info),
+              chartSeries(data, "sail.fix_attempts_per_pr", "Fix attempts", SERIES_COLORS.warning),
             ]}
           />
         </ChartCard>
-        <ChartCard id="stats.pr-flow.gave-up" title="Autopilot gave up">
+        <ChartCard id="stats.pr-flow.gave-up" title="Sail gave up">
           <WeeklyBars
             buckets={data.buckets}
             mode="stacked"
             integer
             format={count}
-            label={`Times Autopilot gave up on a PR per ${per}, by automation`}
+            label={`Times Sail gave up on a PR per ${per}, by automation`}
             series={GAVE_UP.map(([automation, label, color]) =>
-              chartSeries(data, `autopilot.gave_up.${automation}`, label, color, { zeros: true }),
+              chartSeries(data, `sail.gave_up.${automation}`, label, color, { zeros: true }),
             )}
           />
         </ChartCard>
@@ -806,39 +806,39 @@ function StatsSections({ data }: { data: StatsResponse }) {
         </ChartCard>
       </StatsSection>
 
-      <StatsSection id="stats.autopilot" description={`Runs by the ${per} they finished, and what they cost.`}>
+      <StatsSection id="stats.sail" description={`Runs by the ${per} they finished, and what they cost.`}>
         <Tiles>
-          {kpi("Runs", "autopilot.runs")}
-          {kpi("Retries after a failure", "autopilot.retries", "down")}
-          {kpi("Cost", "autopilot.cost_usd")}
+          {kpi("Runs", "sail.runs")}
+          {kpi("Retries after a failure", "sail.retries", "down")}
+          {kpi("Cost", "sail.cost_usd")}
         </Tiles>
-        <ChartCard id="stats.autopilot.outcomes" title="Runs by outcome">
+        <ChartCard id="stats.sail.outcomes" title="Runs by outcome">
           <WeeklyBars
             buckets={data.buckets}
             mode="stacked"
             integer
             format={count}
-            label={`Autopilot runs per ${per}, by outcome`}
+            label={`Sail runs per ${per}, by outcome`}
             series={statusSeries}
           />
         </ChartCard>
         {automations.length > 0 ? <AutomationTable rows={automations} /> : null}
-        <ChartCard id="stats.autopilot.cost" title={`Cost per ${per}`}>
+        <ChartCard id="stats.sail.cost" title={`Cost per ${per}`}>
           <WeeklyBars
             buckets={data.buckets}
             format={(value) => formatStatsValue(value, "usd")}
-            label={`Autopilot cost per ${per}`}
-            series={[chartSeries(data, "autopilot.cost_usd", "Cost", SERIES_COLORS.primary, { zeros: true })]}
+            label={`Sail cost per ${per}`}
+            series={[chartSeries(data, "sail.cost_usd", "Cost", SERIES_COLORS.primary, { zeros: true })]}
           />
         </ChartCard>
       </StatsSection>
 
       {data.machines.length > 0 ? (
         <StatsSection
-          id="stats.machines"
+          id="stats.fleet"
           description="Where the period's work ran. A task counts under the machine that held it when it finished; cost and runs count where they were spent."
         >
-          <MachinesTable rows={data.machines} />
+          <FleetTable rows={data.machines} />
         </StatsSection>
       ) : null}
 
@@ -850,7 +850,7 @@ function StatsSections({ data }: { data: StatsResponse }) {
           {kpi("Steps blocked", "friction.steps_blocked")}
           {kpi("Steps skipped", "friction.steps_skipped")}
           {kpi("Attention requests", "friction.attention_requests")}
-          {kpi("Autopilot flags", "friction.autopilot_flags")}
+          {kpi("Sail flags", "friction.sail_flags")}
           {kpi("Stalls", "friction.stalls.stale", undefined, sumTotals(data, STALL_NAMES))}
           {kpi("Runs cut short by a restart", "friction.runs_restarted")}
         </Tiles>
@@ -871,10 +871,10 @@ function StatsSections({ data }: { data: StatsResponse }) {
             buckets={data.buckets}
             integer
             format={count}
-            label={`Attention requests and Autopilot flags per ${per}`}
+            label={`Attention requests and Sail flags per ${per}`}
             series={[
               chartSeries(data, "friction.attention_requests", "Agent requests", SERIES_COLORS.info, { zeros: true }),
-              chartSeries(data, "friction.autopilot_flags", "Autopilot flags", SERIES_COLORS.warning, {
+              chartSeries(data, "friction.sail_flags", "Sail flags", SERIES_COLORS.warning, {
                 zeros: true,
               }),
             ]}
@@ -987,15 +987,15 @@ function ChartCard({
  * One row per machine and this board. Fixed columns, numbers and headers right-aligned, so the figures line up down
  * the table; it narrows rather than scrolling, and below 35rem the cost bar goes.
  */
-function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
+function FleetTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
   const maxCost = Math.max(0, ...rows.map((row) => row.costUsd));
   const count = (n: number) => formatStatsValue(n, "count");
   const narrow = "w-20 @min-[44rem]:w-28 @max-[35rem]:w-12";
   const cell = "ps-3 py-1.5 @max-[35rem]:ps-2";
   return (
     <div
-      id="stats.machines.where"
-      data-stats-nav="stats.machines.where"
+      id="stats.fleet.where"
+      data-stats-nav="stats.fleet.where"
       className={cn(CARD_CLASS, JUMP_TARGET_CLASS, "@container")}
     >
       <h3 className="mb-2 text-sm font-medium">Where work ran</h3>
@@ -1017,7 +1017,7 @@ function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
               [
                 ["Tasks finished", "Tasks"],
                 ["Estimated cost", "Cost"],
-                ["Autopilot runs", "Runs"],
+                ["Sail runs", "Runs"],
                 ["Failed runs", "Failed"],
               ] as const
             ).map(([label, short]) => (
@@ -1040,7 +1040,7 @@ function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
               <td className={cell}>
                 <CostBarCell value={row.costUsd} max={maxCost} />
               </td>
-              <td className={cn(cell, "text-end tabular-nums")}>{count(row.autopilotRuns)}</td>
+              <td className={cn(cell, "text-end tabular-nums")}>{count(row.sailRuns)}</td>
               <td className={cn(cell, "text-end tabular-nums")}>{count(row.failedRuns)}</td>
             </tr>
           ))}
@@ -1051,11 +1051,11 @@ function MachinesTable({ rows }: { rows: ReadonlyArray<StatsMachineRow> }) {
 }
 
 function AutomationTable({ rows }: { rows: ReturnType<typeof runsByAutomation> }) {
-  const catalogue = useAutopilotOverview().data?.automations ?? [];
+  const catalogue = useSailOverview().data?.automations ?? [];
   return (
     <div
-      id="stats.autopilot.by-automation"
-      data-stats-nav="stats.autopilot.by-automation"
+      id="stats.sail.by-automation"
+      data-stats-nav="stats.sail.by-automation"
       className={cn(CARD_CLASS, JUMP_TARGET_CLASS, "overflow-x-auto")}
     >
       <h3 className="mb-2 text-sm font-medium">Runs by automation</h3>

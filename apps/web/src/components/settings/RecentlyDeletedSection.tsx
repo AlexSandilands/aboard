@@ -31,7 +31,7 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
       <SettingsRow
         id="board.data.trash-retention"
         title="Keep deleted tasks for"
-        description="Then they are removed for good, with their plans, links and activity."
+        description="Then they are removed for good, with their plans, links and Logbook."
         control={
           <Select
             items={options}
@@ -100,8 +100,8 @@ export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) 
         title={`Delete #${shownPurge?.number ?? ""} for good?`}
         description={
           shownPurge?.kind === "epic"
-            ? "The epic and the tasks deleted with it are removed with their plans, links and activity. This can't be undone."
-            : "It is removed with its plan, links and activity. This can't be undone."
+            ? "The epic and the tasks deleted with it are removed with their plans, links and Logbook. This can't be undone."
+            : "It is removed with its plan, links and Logbook. This can't be undone."
         }
         confirmLabel="Delete now"
         onConfirm={() => {

@@ -67,8 +67,8 @@ export const OperationsSection = memo(function OperationsSection({ blocked }: { 
                   </EmptyMedia>
                   <EmptyTitle>Finish setting up your providers</EmptyTitle>
                   <EmptyDescription>
-                    Reviews, Autopilot and the board's tools run on {listOr(HEADLESS_LABELS)}. Add or switch on one of
-                    them in Providers above.
+                    Reviews, Sail and the board's tools run on {listOr(HEADLESS_LABELS)}. Add or switch on one of them
+                    in Providers above.
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>

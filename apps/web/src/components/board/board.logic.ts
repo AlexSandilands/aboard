@@ -163,7 +163,7 @@ export interface BoardFilters {
   epicId?: string | null;
   /** Only In Progress cards. */
   inProgressOnly?: boolean;
-  /** Status, tier, Autopilot flag, blocked and priority: each looks at the card itself, never at its epic. */
+  /** Status, tier, Sail flag, blocked and priority: each looks at the card itself, never at its epic. */
   taskFilters?: TaskOwnFilters;
   /** Priority tasks gather in a lane above the projects instead of showing in their own. */
   priorityLane?: boolean;
@@ -233,11 +233,11 @@ export function buildLanes(
     filters.inProgressOnly === true ||
     epicFilter !== null ||
     (filters.taskFilters !== undefined && hasTaskOwnFilters(filters.taskFilters));
-  // The filters that look at a card itself: In progress, and status, tier, Autopilot flag, blocked and priority.
+  // The filters that look at a card itself: In progress, and status, tier, Sail flag, blocked and priority.
   const passesTaskFilters = (task: TaskSummary) =>
     (!filters.inProgressOnly || task.status === "in_progress") &&
     (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters));
-  // An epic with no matching children shows only when it passes the status filters itself. The rest (tier, Autopilot,
+  // An epic with no matching children shows only when it passes the status filters itself. The rest (tier, Sail,
   // blocked, priority) describe tasks: an epic has no tier or flag of its own, so it would pass "No tier" and
   // "Default" and leave an empty band.
   const epicOk = (epic: TaskSummary) =>
@@ -413,7 +413,7 @@ const ATTENTION_LABELS: Record<AttentionReason["kind"], string> = {
   review_failed: "Review failed",
   review_unattended: "Review findings",
   import_failed: "Import failed",
-  autopilot: "Autopilot",
+  sail: "Sail",
   agent_request: "Asked for you",
 };
 

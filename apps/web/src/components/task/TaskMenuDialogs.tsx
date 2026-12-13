@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { machineOffline } from "~/components/task/runOn.logic";
-import { useMachines } from "~/state/machines";
+import { useFleet } from "~/state/fleet";
 import {
   useCancelWaiting,
   useDeleteTasks,
@@ -98,7 +98,7 @@ function DeleteTasksDialog({
   const [withTasks, setWithTasks] = useState(false);
   // One task a machine holds, while that machine can't be reached: delete now, taking it back without the machine.
   const held = tasks.length === 1 ? (tasks[0]!.hold ?? null) : null;
-  const holder = useMachines().data?.machines.find((m) => m.id === held?.machineId);
+  const holder = useFleet().data?.machines.find((m) => m.id === held?.machineId);
   const holderOffline = held !== null && holder !== undefined && machineOffline(holder);
   const [force, setForce] = useState(false);
   // A new confirmation starts unticked, not with the last one's choice. Not a remount (a key): the toast's Undo and

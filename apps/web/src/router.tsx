@@ -7,9 +7,9 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { AUTOPILOT_ALL_RUNS, BoardFilterParams } from "@repo/contracts";
+import { BoardFilterParams } from "@repo/contracts";
 import { z } from "zod";
-import { RunHistorySearch } from "./components/autopilot/runHistory.logic.ts";
+import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
 import {
   boardSnapshotMotion,
@@ -19,9 +19,9 @@ import {
   snapshotMotionSupported,
 } from "./lib/boardMotion.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
-import { AutopilotLimitsPage } from "./components/autopilot/AutopilotPage.tsx";
+import { SailLimitsPage } from "./components/sail/SailPage.tsx";
 import {
-  AutopilotRunsPage,
+  SailRunsPage,
   CustomAutomationEditorPage,
   CustomAutomationImportPage,
   RuleEditorPage,
@@ -31,7 +31,6 @@ import { SettingsGroupPage } from "./components/settings/pages/SettingsGroupPage
 import { SettingsShell } from "./components/settings/SettingsShell.tsx";
 import {
   automationOfTarget,
-  autopilotTabOf,
   isSettingsGroup,
   providerOfTarget,
   redirectSettingsTarget,
@@ -72,32 +71,20 @@ export const boardRoute = createRoute({
  * row it meant.
  */
 const SettingsProjectSearch = z.object({ project: z.string().min(1).optional().catch(undefined) });
-/** The settings pages' search: the project, the provider the Providers page edits, or the automation Autopilot shows. */
+/** The settings pages' search: the project, the provider the Providers page edits, or the automation Sail shows. */
 const SettingsGroupSearch = SettingsProjectSearch.extend({
   provider: z.string().optional(),
   automation: z.string().optional(),
 });
 
 /**
- * Where an old settings link goes once its target has moved: the Autopilot page's Runs and Limits tabs have paths of
- * their own; anything else is a group page with the target as its hash, and the provider or automation it selects.
+ * Where an old settings link goes once its target has moved: a group page with the target as its hash, and the
+ * provider or automation it selects.
  */
 function movedSettingsRedirect(moved: string, search: { provider?: string; project?: string }) {
   const group = moved.split(".")[0]!;
   // The project goes along: an old link into a project's settings lands on its row on the Projects page.
   const scope = search.project ? { project: search.project } : {};
-  if (group === "autopilot" && autopilotTabOf(moved) === "limits") {
-    return redirect({ to: "/settings/autopilot/limits", search: scope, hash: moved, replace: true });
-  }
-  if (group === "autopilot" && autopilotTabOf(moved) === "runs") {
-    return redirect({
-      to: "/settings/autopilot/runs/$automation",
-      params: { automation: AUTOPILOT_ALL_RUNS },
-      search: scope,
-      hash: moved,
-      replace: true,
-    });
-  }
   const selected = search.provider ?? providerOfTarget(moved);
   const automation = automationOfTarget(moved);
   return redirect({
@@ -108,7 +95,7 @@ function movedSettingsRedirect(moved: string, search: { provider?: string; proje
     replace: true,
   });
 }
-/** `draft` opens an automation an agent drafted (docs/features/autopilot.md#drafts). */
+/** `draft` opens an automation an agent drafted (docs/features/sail.md#drafts). */
 // `draft`: an agent's draft to review. `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
 const ImportSearch = z.object({ draft: z.string().optional(), recipe: z.string().optional() });
 
@@ -142,8 +129,8 @@ export const settingsGroupRoute = createRoute({
         throw redirect({ to: "/settings/$group", params: { group: "board" }, replace: true });
       throw movedSettingsRedirect(moved, location.search);
     }
-    // An old link into Integrations (`#integrations.claude-code.cli-path`) or the old Autopilot page goes to where
-    // that setting is now, and one to a row a project overrides, in that project's scope, to the Projects page.
+    // An old link into Integrations (`#integrations.claude-code.cli-path`) goes to where that setting is now, and one
+    // to a row a project overrides, in that project's scope, to the Projects page.
     const moved = hash ? redirectSettingsTarget(hash, project) : hash;
     if (moved !== hash) throw movedSettingsRedirect(moved, { project });
   },
@@ -176,31 +163,31 @@ export const templateEditorRoute = createRoute({
 // A static path wins over `$customId`, so "import" never reads as an automation's id.
 export const customAutomationImportRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "autopilot/custom/import",
+  path: "sail/custom/import",
   validateSearch: (search) => ImportSearch.parse(search),
   component: CustomAutomationImportPage,
 });
 
 export const customAutomationEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "autopilot/custom/$customId",
+  path: "sail/custom/$customId",
   component: CustomAutomationEditorPage,
 });
 
-// The Autopilot page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
+// The Sail page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
 // search params.
-export const autopilotRunsRoute = createRoute({
+export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "autopilot/runs/$automation",
+  path: "sail/runs/$automation",
   validateSearch: (search) => RunHistorySearch.parse(search),
-  component: AutopilotRunsPage,
+  component: SailRunsPage,
 });
 
-// The Autopilot page's Limits & safety tab. A static path, so it wins over `$group`-style reads of "limits".
-export const autopilotLimitsRoute = createRoute({
+// The Sail page's Limits & safety tab. A static path, so it wins over `$group`-style reads of "limits".
+export const sailLimitsRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "autopilot/limits",
-  component: AutopilotLimitsPage,
+  path: "sail/limits",
+  component: SailLimitsPage,
 });
 
 export const ruleEditorRoute = createRoute({
@@ -246,8 +233,8 @@ export const router = createRouter({
         templateEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
-        autopilotRunsRoute,
-        autopilotLimitsRoute,
+        sailRunsRoute,
+        sailLimitsRoute,
         ruleEditorRoute,
       ]),
     ]),

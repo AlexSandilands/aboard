@@ -41,26 +41,23 @@ describe("statsSectionOf", () => {
 });
 
 describe("visibleStatsCards", () => {
-  const autopilot = statsSection("stats.autopilot");
+  const sail = statsSection("stats.sail");
 
   it("lists no cards while loading or when nothing happened", () => {
-    expect(visibleStatsCards(autopilot, null)).toEqual([]);
-    expect(visibleStatsCards(autopilot, response({ tasks_completed: series(0) }))).toEqual([]);
+    expect(visibleStatsCards(sail, null)).toEqual([]);
+    expect(visibleStatsCards(sail, response({ tasks_completed: series(0) }))).toEqual([]);
     expect(hasStatsCharts(response({ tasks_completed: series(0) }))).toBe(false);
   });
 
   it("leaves out Runs by automation when no automation ran", () => {
     const data = response({ tasks_completed: series(3) });
     expect(hasStatsCharts(data)).toBe(true);
-    expect(visibleStatsCards(autopilot, data).map((card) => card.id)).toEqual([
-      "stats.autopilot.outcomes",
-      "stats.autopilot.cost",
-    ]);
+    expect(visibleStatsCards(sail, data).map((card) => card.id)).toEqual(["stats.sail.outcomes", "stats.sail.cost"]);
   });
 
   it("lists Runs by automation once one ran", () => {
-    const data = response({ "autopilot.runs.review_prs.succeeded": series(2) });
-    expect(visibleStatsCards(autopilot, data).map((card) => card.id)).toContain("stats.autopilot.by-automation");
+    const data = response({ "sail.runs.review_prs.succeeded": series(2) });
+    expect(visibleStatsCards(sail, data).map((card) => card.id)).toContain("stats.sail.by-automation");
   });
 
   it("lists every card of the other sections", () => {
@@ -81,7 +78,7 @@ describe("searchStatsNav", () => {
 
   it("ranks a label's start above a word in it, and both above the section a card is in", () => {
     const found = ids("cost");
-    expect(found[0]).toBe("stats.autopilot.cost");
+    expect(found[0]).toBe("stats.sail.cost");
     expect(found.indexOf("stats.tokens.cost")).toBeLessThan(found.indexOf("stats.tokens.by-kind"));
     expect(found.at(-1)).toBe("stats.tokens.by-kind");
   });
@@ -97,29 +94,29 @@ describe("searchStatsNav", () => {
   });
 });
 
-describe("Machines", () => {
+describe("Fleet", () => {
   const row = (id: string | null, name: string) => ({
     id,
     name,
     tasksFinished: 1,
     costUsd: 1,
-    autopilotRuns: 0,
+    sailRuns: 0,
     failedRuns: 0,
   });
   const machines = [row(null, "This board"), row("m1", "studio")];
   const ids = (data: Parameters<typeof visibleStatsSections>[0]) => visibleStatsSections(data).map((s) => s.id);
 
   it("leaves the section out on a board with no machines, and while the stats load", () => {
-    expect(ids(response({ tasks_completed: series(1) }))).not.toContain("stats.machines");
-    expect(ids(undefined)).not.toContain("stats.machines");
-    expect(searchStatsNav(response({ tasks_completed: series(1) }), "machines")).toEqual([]);
+    expect(ids(response({ tasks_completed: series(1) }))).not.toContain("stats.fleet");
+    expect(ids(undefined)).not.toContain("stats.fleet");
+    expect(searchStatsNav(response({ tasks_completed: series(1) }), "fleet")).toEqual([]);
   });
 
   it("lists the section and its card once machines are set up", () => {
     const data = response({ tasks_completed: series(1) }, machines);
-    expect(ids(data)).toContain("stats.machines");
-    expect(visibleStatsCards(statsSection("stats.machines"), data).map((c) => c.id)).toEqual(["stats.machines.where"]);
-    expect(searchStatsNav(data, "machines")[0]?.id).toBe("stats.machines");
+    expect(ids(data)).toContain("stats.fleet");
+    expect(visibleStatsCards(statsSection("stats.fleet"), data).map((c) => c.id)).toEqual(["stats.fleet.where"]);
+    expect(searchStatsNav(data, "fleet")[0]?.id).toBe("stats.fleet");
   });
 });
 

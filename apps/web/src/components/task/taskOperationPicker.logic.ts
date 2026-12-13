@@ -11,7 +11,7 @@ import {
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import type { EffortGroup } from "~/components/models/modelPicker.logic";
 
-// A task's own pick for one of Autopilot's operations on it (Start task, Fix PR, custom automations), as its picker
+// A task's own pick for one of Sail's operations on it (Start task, Fix PR, custom automations), as its picker
 // reads and writes it: a model, with where a provider's model runs, or a T3 Code model.
 
 /** The effort column's group for where a provider's model runs. */

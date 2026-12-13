@@ -1,6 +1,6 @@
 import { taskNumberValue } from "@repo/contracts";
 import type { Digest, DigestMode, TaskSummary } from "@repo/contracts";
-import { formatCost } from "~/components/autopilot/autopilot.logic";
+import { formatCost } from "~/components/sail/sail.logic";
 
 // en-US for its short names ("Sep", not en-GB's "Sept"); the hours are 24-hour and the zone is the browser's.
 const INSTANT = new Intl.DateTimeFormat("en-US", {

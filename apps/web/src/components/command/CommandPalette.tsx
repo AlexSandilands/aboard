@@ -602,7 +602,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           },
           {
             value: "action:digest-now",
-            title: "Autopilot: digest now",
+            title: "Sail: digest now",
             searchTerms: ["digest", "summary", "changes", "report", "generate", "what changed"],
             icon: <NewspaperIcon className={ITEM_ICON_CLASS} />,
             run: () => {
@@ -1060,7 +1060,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
               {view.flow !== "epic" ? (
                 <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
                   <Switch size="sm" checked={manual} aria-label="Manual task" onCheckedChange={(on) => setManual(on)} />
-                  Manual task · a to-do for a person, which agents and Autopilot leave alone
+                  Manual task · a to-do for a person, which agents and Sail leave alone
                 </div>
               ) : null}
               <MarkdownInput

@@ -1,7 +1,7 @@
 import type { AppSettings } from "@repo/contracts";
 import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { AutopilotAutomationsTab } from "~/components/autopilot/AutopilotPage";
+import { SailAutomationsTab } from "~/components/sail/SailPage";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
@@ -15,8 +15,8 @@ import { BackupSection } from "../BackupSection";
 import { GitHostsSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
-import { HostedRunnerSection } from "../machines/HostedRunnerSection";
-import { MachinesSection } from "../machines/MachinesSection";
+import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
+import { FleetSection } from "../fleet/FleetSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
@@ -80,8 +80,8 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
       return <TasksContent />;
     case "agents":
       return <AgentsContent />;
-    case "autopilot":
-      return <AutopilotAutomationsTab />;
+    case "sail":
+      return <SailAutomationsTab />;
     case "integrations":
       return <IntegrationsContent />;
   }
@@ -126,8 +126,8 @@ function IntegrationsContent() {
       <SettingsSubsection id="integrations.terminal">
         <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
-      <SettingsSubsection id="integrations.machines">
-        <MachinesSection />
+      <SettingsSubsection id="integrations.fleet">
+        <FleetSection />
         <HostedRunnerSection />
       </SettingsSubsection>
       <SettingsSubsection id="integrations.model-prices">

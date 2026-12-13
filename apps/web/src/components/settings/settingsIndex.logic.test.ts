@@ -11,7 +11,7 @@ import {
 import { SETTINGS_GROUP_IDS } from "./settingsNav.logic";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
-const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../server/src/autopilot/automations", import.meta.url));
+const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../server/src/sail/automations", import.meta.url));
 
 function sourceFiles(dir: string, suffix: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -92,8 +92,8 @@ describe("settingsIndex", () => {
   it("indexes the built-in automations as rows of the Automations list, with nothing folded", () => {
     expect(entries.filter((entry) => entry.foldedIn !== null)).toEqual([]);
     for (const { key } of AUTOMATION_ENTRIES) {
-      expect(entries.find((entry) => entry.id === `autopilot.automations.${key}`)).toMatchObject({
-        sectionId: "autopilot.automations",
+      expect(entries.find((entry) => entry.id === `sail.automations.${key}`)).toMatchObject({
+        sectionId: "sail.automations",
       });
     }
   });
@@ -109,8 +109,8 @@ describe("settingsIndex", () => {
 
 describe("settingsLocation", () => {
   it("names the group and sub-section a setting is in", () => {
-    const row = entries.find((entry) => entry.id === "autopilot.limits.quiet-hours")!;
-    expect(settingsLocation(row)).toBe("Autopilot › Limits & safety");
+    const row = entries.find((entry) => entry.id === "sail.limits.quiet-hours")!;
+    expect(settingsLocation(row)).toBe("Sail › Limits & safety");
     const provider = entries.find((entry) => entry.id === "agents.providers.claude-code.cli-path")!;
     expect(settingsLocation(provider)).toBe("Agents › Providers");
   });

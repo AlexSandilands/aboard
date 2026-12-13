@@ -23,7 +23,7 @@ import {
 } from "@repo/contracts";
 
 // Where a task runs, as the card, the task panel and the hand-off window show it
-// (docs/features/remote-machines.md#choosing-the-machine).
+// (docs/features/fleet.md#choosing-the-machine).
 
 type RunOnTask = Pick<TaskSummary, "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"> &
   Partial<Pick<TaskSummary, "ranOn">>;
@@ -42,7 +42,7 @@ export type Placement =
   | { state: "here" }
   /**
    * It hasn't started, and will start on this machine. `atLaunch`: a Backlog task, which a session started on it now
-   * hands to the machine first (ADR 0020); a Planned one goes when Autopilot's Start planned starts it.
+   * hands to the machine first (ADR 0020); a Planned one goes when Sail's Start planned starts it.
    */
   | { state: "will"; machine: MachineLike; atLaunch: boolean }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
@@ -110,7 +110,7 @@ export function canChooseRunOn(
   return !runOnLocked(task);
 }
 
-/** Which part of the menu a machine sits in (docs/features/remote-machines.md#choosing-the-machine). */
+/** Which part of the menu a machine sits in (docs/features/fleet.md#choosing-the-machine). */
 export type RunOnGroup = "ready" | "set-up" | "offline";
 
 export interface RunOnOption {
@@ -261,7 +261,7 @@ export function machineNumberParts(
 
 /**
  * The machine menu's header, whichever machine is picked, this one included. For a Backlog task the pick is where the session runs (a launch hands the task over to it,
- * ADR 0020); for a Planned one it is where Autopilot starts the task, so it keeps "Run on" until the move to another
+ * ADR 0020); for a Planned one it is where Sail starts the task, so it keeps "Run on" until the move to another
  * machine for sessions that write code lands (#234).
  */
 export function runOnMenuLabel(task: RunOnTask): string {
@@ -409,8 +409,8 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
     case "will": {
       const name = placement.machine.name;
       const when = placement.atLaunch
-        ? `Runs on ${name}: a session started on it from here hands it over first, and Autopilot starts it there.`
-        : `Starts on ${name}: Autopilot hands it over when it starts the task.`;
+        ? `Runs on ${name}: a session started on it from here hands it over first, and Sail starts it there.`
+        : `Starts on ${name}: Sail hands it over when it starts the task.`;
       return `${when} Until then this board holds it, and ${name} can't change it; pick ${name} again under Run on to hand it over now.`;
     }
     case "ran":
@@ -493,7 +493,7 @@ export function sessionMachine(placement: Placement): { machineId: string; machi
  *
  * - A Backlog task set to run on a machine is handed to it when the session starts, which then runs there: said as a
  *   warning, since the task stays there until it is pulled back.
- * - A Planned task goes to its machine when Autopilot's Start planned starts it. Planning it doesn't start it, so a
+ * - A Planned task goes to its machine when Sail's Start planned starts it. Planning it doesn't start it, so a
  *   planning session runs on this machine, with a warning saying so; work would start it here, so it is refused.
  * - A task a machine holds gets its threads and sessions there, with nothing to say: the strip's chip names it.
  *
@@ -528,13 +528,13 @@ export function launchElsewhere(
       status: {
         level: "warning",
         headline: `This runs on this machine, not ${name}.`,
-        detail: `A Planned task goes to ${name} when Autopilot's Start planned starts it.`,
+        detail: `A Planned task goes to ${name} when Sail's Start planned starts it.`,
       },
     };
   }
   return refused(
     `This task runs on ${name}.`,
-    "Autopilot's Start planned starts it there once its Autopilot flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
+    "Sail's Start planned starts it there once its Sail flag is on; a thread or session from here would run on this machine. Choose This machine to start it here, or plan it with Plan with me.",
   );
 }
 

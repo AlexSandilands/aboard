@@ -11,7 +11,7 @@ React 19, Vite, Tailwind v4, Base UI, TanStack Query + zustand, TanStack Router.
   Edits that must feel instant patch the cache optimistically: card moves inside `useMoveTask` (rolled
   back on error) and label colours inside `useSetLabelColor` (refetched on error); lane collapse and
   order, plan edits and link removal in the caller (refetched on error); every settings write in
-  `useUpdateSettings` (`state/settingsWrites.ts`, refetched on error). The Autopilot settings hooks also
+  `useUpdateSettings` (`state/settingsWrites.ts`, refetched on error). The Sail settings hooks also
   write the server's reply into the cache (the reply is the whole scope).
 - A component that reads a few settings uses `useSettingsSelect(select)` (or `useOperationSettings(op)`) rather
   than `useSettings()`, so it doesn't re-render on every other setting.

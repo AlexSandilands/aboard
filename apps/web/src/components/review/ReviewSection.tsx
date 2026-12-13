@@ -3,7 +3,7 @@ import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-reac
 import { useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
 import { copyToClipboard, InlineInput } from "~/components/task/InlineInput";
-import { ReviewModelPicker, Row } from "~/components/task/AutopilotFlags";
+import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
 import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
 import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
 import { TaskSection } from "~/components/task/TaskSection";

@@ -292,7 +292,7 @@ function Composer({
   const model = ready?.model ?? "";
   const levels = modelLevels(scanned.data, harness, model.trim() || null);
   const badModel = modelError(model);
-  // Where the session runs (remote-machines.md#choosing-the-machine): a Backlog task set to run on another machine is
+  // Where the session runs (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
   // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).

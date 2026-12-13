@@ -312,8 +312,8 @@ function NoProviders({ onAdd }: { onAdd: () => void }) {
           </EmptyMedia>
           <EmptyTitle>No providers yet</EmptyTitle>
           <EmptyDescription>
-            Add the coding agents on this machine to start sessions from tasks, run reviews and Autopilot, and pick
-            their models.
+            Add the coding agents on this machine to start sessions from tasks, run reviews and Sail, and pick their
+            models.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

@@ -4,7 +4,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { Machine, Project, TaskSummary } from "@repo/contracts";
 import { ArchiveIcon, ClockIcon, LockIcon, StarIcon } from "lucide-react";
 import { memo, useCallback, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
-import { AutopilotBadge } from "~/components/autopilot/AutopilotBadge";
+import { SailBadge } from "~/components/sail/SailBadge";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -16,7 +16,7 @@ import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnEpicBranchChip } from "~/components/task/EpicDelivery";
 import { MachineNumber } from "~/components/task/RunOn";
 import { intentBadge, placementOf, type Placement } from "~/components/task/runOn.logic";
-import { useMachines } from "~/state/machines";
+import { useFleet } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -70,7 +70,7 @@ export const TaskCardContent = memo(function TaskCardContent({
   const fetching = importPendingLabel(task);
   const ticketKey = ticketKeys(task)[0];
   const { t3, settings, projects } = useBoardContext();
-  const machines = useMachines().data?.machines ?? NO_MACHINES;
+  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = showProject ? projects.find((p) => p.id === task.projectId) : undefined;
   const handoff = showHandoffActions(task);
   const startT3 =
@@ -114,7 +114,7 @@ export const TaskCardContent = memo(function TaskCardContent({
           <Badge
             variant="outline"
             size="sm"
-            title="Manual task: a to-do for a person, which agents and Autopilot leave alone"
+            title="Manual task: a to-do for a person, which agents and Sail leave alone"
           >
             Manual
           </Badge>
@@ -122,7 +122,7 @@ export const TaskCardContent = memo(function TaskCardContent({
         <ResolutionChip task={task} />
         <OnEpicBranchChip task={task} />
         {task.review && !task.resolution ? <ReviewBadge summary={task.review} /> : null}
-        <AutopilotBadge taskId={task.id} />
+        <SailBadge taskId={task.id} />
         {task.archivedAt ? (
           <Badge variant="secondary" size="sm">
             {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
@@ -208,7 +208,7 @@ function CompactCardLine({
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
-      <AutopilotBadge taskId={task.id} />
+      <SailBadge taskId={task.id} />
       {pr ? <PrStatusChip link={pr} /> : null}
       {blocked ? (
         <span title={blocked} className="flex shrink-0 text-muted-foreground">

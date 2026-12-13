@@ -54,8 +54,8 @@ interface BoardViewState extends CollapseState {
   pinPriorityLane: boolean;
   /** The most the stuck priority lane may take of the viewport. */
   pinnedLaneHeight: PinnedLaneHeight;
-  /** The lane's Autopilot pill counts down to Orchestrate's next check while it is on in the project. */
-  showAutopilotTimer: boolean;
+  /** The lane's Sail pill counts down to Orchestrate's next check while it is on in the project. */
+  showSailTimer: boolean;
   /** Epic bands folded to their header, by epic id. */
   collapsedEpics: Record<string, true>;
   /** Each column's card order; a column left out has its default (see columnSort.logic). */
@@ -63,7 +63,7 @@ interface BoardViewState extends CollapseState {
   setShowPriorityLane: (value: boolean) => void;
   setPinPriorityLane: (value: boolean) => void;
   setPinnedLaneHeight: (value: PinnedLaneHeight) => void;
-  setShowAutopilotTimer: (value: boolean) => void;
+  setShowSailTimer: (value: boolean) => void;
   setColumnSort: (status: TaskStatus, sort: ColumnSort) => void;
   /** `mixed`: some shown project differs from the column, so the header collapses them all. */
   toggleColumnCollapsed: (status: TaskStatus, mixed: boolean) => void;
@@ -80,14 +80,14 @@ export const useBoardView = create<BoardViewState>()(
       showPriorityLane: true,
       pinPriorityLane: false,
       pinnedLaneHeight: DEFAULT_PINNED_LANE_HEIGHT,
-      showAutopilotTimer: true,
+      showSailTimer: true,
       collapsedEpics: {},
       columnSorts: {},
       ...DEFAULT_COLLAPSE,
       setShowPriorityLane: (showPriorityLane) => set({ showPriorityLane }),
       setPinPriorityLane: (pinPriorityLane) => set({ pinPriorityLane }),
       setPinnedLaneHeight: (pinnedLaneHeight) => set({ pinnedLaneHeight }),
-      setShowAutopilotTimer: (showAutopilotTimer) => set({ showAutopilotTimer }),
+      setShowSailTimer: (showSailTimer) => set({ showSailTimer }),
       setColumnSort: (status, sort) =>
         set(({ columnSorts }) => {
           // A column back on its default isn't stored, so a later change of default reaches it.
@@ -111,13 +111,13 @@ export const useBoardView = create<BoardViewState>()(
     }),
     {
       name: storageKey("board-view"),
-      version: 2,
+      version: 3,
       migrate: migrateBoardView,
       partialize: ({
         showPriorityLane,
         pinPriorityLane,
         pinnedLaneHeight,
-        showAutopilotTimer,
+        showSailTimer,
         collapsedEpics,
         columnSorts,
         collapsedColumns,
@@ -126,7 +126,7 @@ export const useBoardView = create<BoardViewState>()(
         showPriorityLane,
         pinPriorityLane,
         pinnedLaneHeight,
-        showAutopilotTimer,
+        showSailTimer,
         collapsedEpics,
         columnSorts,
         collapsedColumns,
@@ -246,7 +246,7 @@ interface TaskPanelPrefsState {
   setSectionHidden: (id: SectionId, hidden: boolean) => void;
   showAllSections: () => void;
   resetSections: () => void;
-  /** The Autopilot section's run list folded to the runs that need you, on every task. */
+  /** The Sail section's run list folded to the runs that need you, on every task. */
   runsFolded: boolean;
   setRunsFolded: (folded: boolean) => void;
 }
@@ -279,7 +279,7 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
     },
     {
       name: storageKey("task-panel"),
-      version: 2,
+      version: 3,
       migrate: migrateTaskPanelPrefs,
       // A store saved before runsFolded existed merges over the default, so it reads as unfolded.
       partialize: ({ pinnedActions, sections, runsFolded }) => ({ pinnedActions, sections, runsFolded }),
@@ -378,7 +378,7 @@ export interface ImagePreview {
 
 /** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
 interface DialogsState {
-  /** The Autopilot digest panel, from the header button or the palette. */
+  /** The Sail digest panel, from the header button or the palette. */
   digestOpen: boolean;
   /**
    * What the open "Start in T3 Code" dialog starts a thread for: a task (with `fixLinkId`, to fix that PR link: "Fix in →";
@@ -389,7 +389,7 @@ interface DialogsState {
     | { kind: "project"; projectId: string }
     /** A thread that plans several of the project's tasks, linked to each. */
     | { kind: "plan"; projectId: string; taskIds: string[] }
-    /** A thread that starts from a prompt the board built (Ask an agent on Settings → Autopilot), linked to nothing. */
+    /** A thread that starts from a prompt the board built (Ask an agent on Settings → Sail), linked to nothing. */
     | { kind: "prompt"; projectId: string; label: string; prompt: string; writesCode: boolean }
     | null;
   /**

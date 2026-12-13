@@ -53,7 +53,7 @@ describe("filtering", () => {
   it("narrows to one group, or shows all", () => {
     expect(filterByGroup(items, "agents").map((n) => n.id)).toEqual(["a", "c"]);
     expect(filterByGroup(items, null)).toHaveLength(4);
-    expect(filterByGroup(items, "autopilot")).toEqual([]);
+    expect(filterByGroup(items, "sail")).toEqual([]);
   });
 
   it("lists the groups that are there, in the chips' order", () => {

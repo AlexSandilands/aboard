@@ -245,21 +245,21 @@
   animation-timing-function: steps(8);
 }
 
-/* The Autopilot pill on a swimlane header (components/autopilot/AutopilotPill.tsx). While a run is going, a
+/* The Sail pill on a swimlane header (components/sail/SailPill.tsx). While a run is going, a
    bright arc circles its border and a soft glow breathes behind it; on but idle it is a calm static ring.
    Both animations are off under prefers-reduced-motion, leaving the arc parked as a static highlight. */
-@property --autopilot-angle {
+@property --sail-angle {
   syntax: "<angle>";
   inherits: false;
   initial-value: 0deg;
 }
 
-.autopilot-pill {
+.sail-pill {
   position: relative;
   isolation: isolate;
 }
 
-.autopilot-pill[data-autopilot-state="active"]::before {
+.sail-pill[data-sail-state="active"]::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -267,7 +267,7 @@
   border-radius: inherit;
   padding: 1.5px;
   background: conic-gradient(
-    from var(--autopilot-angle),
+    from var(--sail-angle),
     transparent 0%,
     transparent 45%,
     color-mix(in srgb, var(--primary) 30%, transparent) 62%,
@@ -286,7 +286,7 @@
   mask-composite: exclude;
 }
 
-.autopilot-pill[data-autopilot-state="active"]::after {
+.sail-pill[data-sail-state="active"]::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -298,14 +298,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .autopilot-pill[data-autopilot-state="active"]::before {
-    animation: autopilot-sweep 1.8s linear infinite;
+  .sail-pill[data-sail-state="active"]::before {
+    animation: sail-sweep 1.8s linear infinite;
   }
-  .autopilot-pill[data-autopilot-state="active"]::after {
-    animation: autopilot-glow 2.4s ease-in-out infinite;
+  .sail-pill[data-sail-state="active"]::after {
+    animation: sail-glow 2.4s ease-in-out infinite;
   }
-  .autopilot-pill[data-autopilot-state="active"] .autopilot-pill-icon {
-    animation: autopilot-glow 1.2s ease-in-out infinite;
+  .sail-pill[data-sail-state="active"] .sail-pill-icon {
+    animation: sail-glow 1.2s ease-in-out infinite;
   }
 }
 
@@ -332,13 +332,13 @@
   }
 }
 
-@keyframes autopilot-sweep {
+@keyframes sail-sweep {
   to {
-    --autopilot-angle: 360deg;
+    --sail-angle: 360deg;
   }
 }
 
-@keyframes autopilot-glow {
+@keyframes sail-glow {
   0%,
   100% {
     opacity: 0.3;

@@ -175,7 +175,7 @@ describe("groupLinks", () => {
     expect(ids(groups.folded.get("t") ?? [])).toEqual(["new", "old"]);
   });
 
-  it("keeps Autopilot and Copilot CLI sessions as rows next to a thread", () => {
+  it("keeps Sail and Copilot CLI sessions as rows next to a thread", () => {
     const finished: TaskLink = {
       ...session("done"),
       snapshot: { status: "finished", inApp: false },
@@ -183,7 +183,7 @@ describe("groupLinks", () => {
     const groups = groupLinks([
       thread("t", null),
       finished,
-      session("named", { label: "Autopilot · Review" }),
+      session("named", { label: "Sail · Review" }),
       session("copilot", { harness: "copilot-cli" }),
       session("mine"),
     ]);

@@ -1,7 +1,7 @@
 import {
   AGENT_HARNESSES,
   canFork,
-  isAutopilotSessionName,
+  isSailSessionName,
   type AgentCliStatus,
   type AgentHarness,
   type AgentSessionSnapshot,
@@ -25,7 +25,7 @@ export interface SessionStatusPresentation {
   dotClass: string;
 }
 
-/** " 5m ago" for an Autopilot session that has ended; nothing when we don't know when. */
+/** " 5m ago" for a Sail session that has ended; nothing when we don't know when. */
 const endedAgo = (snapshot: AgentSessionSnapshot | null): string => {
   const ago = snapshot?.endedAt ? formatRelativeTimeLabel(snapshot.endedAt) : "";
   return ago ? ` ${ago}` : "";
@@ -85,16 +85,16 @@ export function sessionStatusPresentation(snapshot: AgentSessionSnapshot | null)
   }
 }
 
-/** Not running now: stopped, or an Autopilot run that has ended. */
+/** Not running now: stopped, or a Sail run that has ended. */
 export const isSettledSession = (snapshot: AgentSessionSnapshot | null): boolean =>
   snapshot?.status === "not_running" || snapshot?.status === "finished" || snapshot?.status === "failed";
 
 /**
- * A session Autopilot ran. Its snapshot comes from the run (finished, failed) once it ends, and while it works the
- * run names it with `autopilotSessionName`, which the runner and this share.
+ * A session Sail ran. Its snapshot comes from the run (finished, failed) once it ends, and while it works the
+ * run names it with `sailSessionName`, which the runner and this share.
  */
-export const isAutopilotSession = (link: SessionLink): boolean =>
-  link.snapshot?.status === "finished" || link.snapshot?.status === "failed" || isAutopilotSessionName(link.label);
+export const isSailSession = (link: SessionLink): boolean =>
+  link.snapshot?.status === "finished" || link.snapshot?.status === "failed" || isSailSessionName(link.label);
 
 /** The last folder of a path, for a compact row; the full path goes in its tooltip. */
 export function folderName(cwd: string): string {

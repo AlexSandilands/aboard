@@ -44,7 +44,7 @@ export function AppearanceSection() {
         <PriorityLaneRow />
         <PinnedLaneHeightRow />
         <ScrollToTaskRow />
-        <AutopilotCountdownRow />
+        <SailCountdownRow />
       </SettingsSection>
       <SettingsSection title="Motion">
         <PanelAnimationsRow />
@@ -329,15 +329,15 @@ function ScrollToTaskRow() {
   );
 }
 
-function AutopilotCountdownRow() {
-  const show = useBoardView((s) => s.showAutopilotTimer);
-  const setShow = useBoardView((s) => s.setShowAutopilotTimer);
+function SailCountdownRow() {
+  const show = useBoardView((s) => s.showSailTimer);
+  const setShow = useBoardView((s) => s.setShowSailTimer);
   return (
     <SettingsRow
-      id="board.appearance.autopilot-countdown"
-      title="Autopilot countdown on lanes"
-      description="The lane's Autopilot pill counts down to Orchestrate's next check (Autopilot · 12m) while it is on in the project."
-      control={<Switch checked={show} onCheckedChange={setShow} aria-label="Autopilot countdown on lanes" />}
+      id="board.appearance.sail-countdown"
+      title="Sail countdown on lanes"
+      description="The lane's Sail pill counts down to Orchestrate's next check (Sail · 12m) while it is on in the project."
+      control={<Switch checked={show} onCheckedChange={setShow} aria-label="Sail countdown on lanes" />}
     />
   );
 }

@@ -1,6 +1,6 @@
 // Pure helpers for the settings page: its groups and sub-sections, scroll-spy, where old targets moved, and the
 // provider its Providers page edits.
-import { AUTOPILOT_RECURRING, ProviderId } from "@repo/contracts";
+import { SAIL_RECURRING, ProviderId } from "@repo/contracts";
 import { keybindingGroups } from "./keybindings.logic";
 
 export const SETTINGS_GROUP_IDS = [
@@ -8,7 +8,7 @@ export const SETTINGS_GROUP_IDS = [
   "keybindings",
   "tasks",
   "agents",
-  "autopilot",
+  "sail",
   "integrations",
   "project",
 ] as const;
@@ -145,11 +145,11 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     ],
   },
   {
-    id: "autopilot",
-    label: "Autopilot",
+    id: "sail",
+    label: "Sail",
     // Three tabs of one page, each a sub-section: the list of automations, their run history, and the engine's limits.
     sections: [
-      section("autopilot.automations", "Automations", [
+      section("sail.automations", "Automations", [
         "custom automations",
         "recurring tasks",
         "schedule",
@@ -161,8 +161,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "drafts",
         "import",
       ]),
-      section("autopilot.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
-      section("autopilot.limits", "Limits & safety", [
+      section("sail.runs", "Runs", ["run history", "history", "failed runs", "handover", "delete runs"]),
+      section("sail.limits", "Limits & safety", [
         "limits",
         "quiet hours",
         "dry run",
@@ -181,7 +181,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
       section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise"]),
       section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
       section("integrations.terminal", "Terminal", ["open in terminal", "windows terminal", "sessions"]),
-      section("integrations.machines", "Machines", [
+      section("integrations.fleet", "Fleet", [
+        "machines",
         "remote",
         "runner",
         "ssh",
@@ -260,13 +261,9 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.review-skill", "project.overrides"],
   ["project.plan-skill.skill", "project.overrides.plan-skill"],
   ["project.plan-skill", "project.overrides"],
-  ["project.autopilot.variables.list", "autopilot.limits.variables.list"],
-  ["project.autopilot.variables", "autopilot.limits.variables"],
-  ["project.autopilot.automations", "autopilot.automations"],
-  ["project.autopilot", "autopilot.automations"],
-  ["project.recurring.rules", `autopilot.automations.${AUTOPILOT_RECURRING}`],
-  ["project.recurring.examples", `autopilot.automations.${AUTOPILOT_RECURRING}`],
-  ["project.recurring", `autopilot.automations.${AUTOPILOT_RECURRING}`],
+  ["project.recurring.rules", `sail.automations.${SAIL_RECURRING}`],
+  ["project.recurring.examples", `sail.automations.${SAIL_RECURRING}`],
+  ["project.recurring", `sail.automations.${SAIL_RECURRING}`],
 ];
 
 /**
@@ -288,61 +285,24 @@ function movedToAgents(target: string): string {
   return target;
 }
 
-/** The Autopilot tab a target is on. */
-export type AutopilotTab = "automations" | "runs" | "limits";
+/** The Sail tab a target is on. */
+export type SailTab = "automations" | "runs" | "limits";
 
-export function autopilotTabOf(target: string | null | undefined): AutopilotTab {
-  if (target === "autopilot.runs" || target?.startsWith("autopilot.runs.")) return "runs";
-  if (target === "autopilot.limits" || target?.startsWith("autopilot.limits.")) return "limits";
+export function sailTabOf(target: string | null | undefined): SailTab {
+  if (target === "sail.runs" || target?.startsWith("sail.runs.")) return "runs";
+  if (target === "sail.limits" || target?.startsWith("sail.limits.")) return "limits";
   return "automations";
 }
 
 /** Rows of the Automations tab that aren't automations. */
-const AUTOMATIONS_TAB_ROWS: ReadonlySet<string> = new Set(["pause-all", "needs-you"]);
+const AUTOMATIONS_TAB_ROWS: ReadonlySet<string> = new Set(["pause-sail", "needs-you"]);
 
-/** The automation a target selects (`autopilot.automations.review_prs` → review_prs), or null. */
+/** The automation a target selects (`sail.automations.review_prs` → review_prs), or null. */
 export function automationOfTarget(target: string | null | undefined): string | null {
-  const prefix = "autopilot.automations.";
+  const prefix = "sail.automations.";
   if (!target?.startsWith(prefix)) return null;
   const key = target.slice(prefix.length);
   return key === "" || AUTOMATIONS_TAB_ROWS.has(key) ? null : key;
-}
-
-/** Where a setting went when Settings → Autopilot became tabs, by its old id; one ending in "." moves every row under it. */
-const MOVED_AUTOPILOT: ReadonlyArray<[string, string]> = [
-  // The PR rounds and fix threshold moved into the PR automations themselves.
-  ["autopilot.engine.pr-review-rounds", "autopilot.automations.review_prs"],
-  ["autopilot.limits.pr-review-rounds", "autopilot.automations.review_prs"],
-  ["autopilot.engine.pr-comment-rounds", "autopilot.automations.fix_prs"],
-  ["autopilot.limits.pr-comment-rounds", "autopilot.automations.fix_prs"],
-  ["autopilot.engine.pr-fix-threshold", "autopilot.automations.fix_prs"],
-  ["autopilot.limits.pr-fix-threshold", "autopilot.automations.fix_prs"],
-  ["autopilot.limits.pull-requests", "autopilot.automations.fix_prs"],
-  // Dry run became Preview everything, under Limits → Advanced (the Safety section before).
-  ["autopilot.engine.dry-run", "autopilot.limits.preview-everything"],
-  ["autopilot.limits.dry-run", "autopilot.limits.preview-everything"],
-  ["autopilot.limits.safety", "autopilot.limits.advanced"],
-  ["autopilot.engine.orchestrate.countdown", "board.appearance.autopilot-countdown"],
-  ["autopilot.engine.orchestrate", "autopilot.automations.orchestrate"],
-  ["autopilot.engine.pause-all", "autopilot.automations.pause-all"],
-  ["autopilot.engine.settings", "autopilot.limits"],
-  ["autopilot.engine.automation-", "autopilot.automations."],
-  ["autopilot.engine.", "autopilot.limits."],
-  ["autopilot.engine", "autopilot.automations"],
-  ["autopilot.custom.variables", "autopilot.limits.variables"],
-  ["autopilot.custom", "autopilot.automations"],
-];
-
-function movedAutopilot(target: string): string {
-  for (const [old, moved] of MOVED_AUTOPILOT) {
-    // A prefix ending in "-" or "." keeps what follows it; any other matches itself and the rows under it.
-    if (old.endsWith(".") || old.endsWith("-")) {
-      if (target.startsWith(old)) return moved + target.slice(old.length);
-    } else if (target === old || target.startsWith(`${old}.`)) {
-      return moved + target.slice(old.length);
-    }
-  }
-  return target;
 }
 
 /**
@@ -368,7 +328,6 @@ export function redirectSettingsTarget(target: string, project?: string | null):
 }
 
 function movedTarget(target: string): string {
-  if (target.startsWith("autopilot.")) return movedAutopilot(target);
   for (const [old, moved] of MOVED_TARGETS) {
     if (old.endsWith(".") ? target.startsWith(old) : target === old) {
       return movedToAgents(old.endsWith(".") ? moved + target.slice(old.length) : moved);
@@ -438,24 +397,24 @@ export function editorListSection(group: SettingsGroupId): string {
   switch (group) {
     case "tasks":
       return "tasks.new-tasks";
-    case "autopilot":
-      return "autopilot.automations";
+    case "sail":
+      return "sail.automations";
     // The rule editor's path is still under project/, but the rules are listed in the Recurring tasks automation.
     case "project":
-      return `autopilot.automations.${AUTOPILOT_RECURRING}`;
+      return `sail.automations.${SAIL_RECURRING}`;
     default:
       return group;
   }
 }
 
 /**
- * Whether a settings path is an editor sub-page (`/settings/autopilot/custom/new`) rather than a page: the Autopilot
- * tabs at `/settings/autopilot/runs/…` and `/settings/autopilot/limits` are pages.
+ * Whether a settings path is an editor sub-page (`/settings/sail/custom/new`) rather than a page: the Sail
+ * tabs at `/settings/sail/runs/…` and `/settings/sail/limits` are pages.
  */
 export function isEditorPath(pathname: string): boolean {
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length <= 2) return false;
-  return !(parts[1] === "autopilot" && (parts[2] === "runs" || parts[2] === "limits"));
+  return !(parts[1] === "sail" && (parts[2] === "runs" || parts[2] === "limits"));
 }
 
 /** The top bar's crumbs: Settings, the group, then the editor open on a sub-page. */
@@ -481,7 +440,7 @@ export function settingsPaletteEntries(): SettingsPaletteEntry[] {
       searchTerms: ["preferences", ...group.sections.map((s) => s.label)],
       isGroup: true,
     },
-    // A section named like its group (Autopilot's own) is the top of the group's page: the group entry covers it.
+    // A section named like its group (Sail's own) is the top of the group's page: the group entry covers it.
     ...group.sections
       .filter((entry) => entry.label !== group.label)
       .map((entry) => ({

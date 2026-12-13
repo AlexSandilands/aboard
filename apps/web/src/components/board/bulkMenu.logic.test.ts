@@ -5,7 +5,7 @@ import {
   bulkArchive,
   bulkAutoMerge,
   bulkAutoReview,
-  bulkAutopilot,
+  bulkSail,
   bulkCloseable,
   bulkLabel,
   bulkLabelChoices,
@@ -29,7 +29,7 @@ const task = (over: Partial<TaskSummary> & { number: number }): TaskSummary =>
     resolution: null,
     priority: false,
     manual: false,
-    autopilot: null,
+    sail: null,
     autoMerge: null,
     autoReview: null,
     labels: [],
@@ -152,19 +152,19 @@ describe("bulk automation", () => {
 
   it("offers automation to open, non-manual tasks only", () => {
     expect(all.filter(automationEligible).map((t) => t.number)).toEqual([1]);
-    expect(bulkAutopilot(all, true).map((t) => t.number)).toEqual([1]);
+    expect(bulkSail(all, true).map((t) => t.number)).toEqual([1]);
     expect(bulkAutoMerge(all, true).map((t) => t.number)).toEqual([1]);
     expect(bulkAutoReview(all, true, false).map((t) => t.number)).toEqual([1]);
   });
 
-  it("treats Default and Off alike for Autopilot and auto-merge", () => {
+  it("treats Default and Off alike for Sail and auto-merge", () => {
     const tasks = [
-      task({ number: 1, autopilot: null, autoMerge: null }),
-      task({ number: 2, autopilot: false, autoMerge: false }),
-      task({ number: 3, autopilot: true, autoMerge: true }),
+      task({ number: 1, sail: null, autoMerge: null }),
+      task({ number: 2, sail: false, autoMerge: false }),
+      task({ number: 3, sail: true, autoMerge: true }),
     ];
-    expect(bulkAutopilot(tasks, true).map((t) => t.number)).toEqual([1, 2]);
-    expect(bulkAutopilot(tasks, false).map((t) => t.number)).toEqual([3]);
+    expect(bulkSail(tasks, true).map((t) => t.number)).toEqual([1, 2]);
+    expect(bulkSail(tasks, false).map((t) => t.number)).toEqual([3]);
     expect(bulkAutoMerge(tasks, true).map((t) => t.number)).toEqual([1, 2]);
     expect(bulkAutoMerge(tasks, false).map((t) => t.number)).toEqual([3]);
   });

@@ -6,7 +6,7 @@ import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
 import { SERIES_COLORS } from "~/components/stats/chartParts";
 import { cn } from "~/lib/utils";
-import { useAutopilotOverview } from "~/state/queries";
+import { useSailOverview } from "~/state/queries";
 import { PANEL_ICON_CLASS, PanelControl } from "./PanelControl";
 import { PanelLabel } from "./PanelLabel";
 import { UsageSummary } from "./SectionSummaries";
@@ -41,7 +41,7 @@ const MODEL_COLUMN = "hidden @md:block";
  */
 export function UsageSection({ task }: { task: TaskDetail }) {
   const usage = task.usage;
-  const catalogue = useAutopilotOverview().data?.automations ?? [];
+  const catalogue = useSailOverview().data?.automations ?? [];
   const automationTitle = (key: string) => automationTitleOf(catalogue, key);
   // Without a cost or tokens ("Not tracked", "None") the header's plain text says it.
   const summary = usageSummaryParts(usage);

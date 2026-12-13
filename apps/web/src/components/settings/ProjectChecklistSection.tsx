@@ -21,7 +21,7 @@ import {
   useRegenerateProjectChecklist,
   useRunProjectChecks,
   useSaveProjectChecklist,
-} from "~/state/machines";
+} from "~/state/fleet";
 import {
   EMPTY_FORM,
   checklistInput,
@@ -34,7 +34,7 @@ import {
 } from "./projectChecklist.logic";
 import { SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
 
-// Project settings › Checks on each machine (docs/features/remote-machines.md#a-projects-checklist): what an agent
+// Project settings › Checks on each machine (docs/features/fleet.md#a-projects-checklist): what an agent
 // proposed from the repository, as drafts to accept one by one, the user's own checks, and how each stands on every
 // machine the project is set up on.
 
@@ -286,7 +286,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
               : drafts > 0
                 ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
                 : view.machines.length === 0
-                  ? "Set the project up on a machine (its Projects part under Settings › Machines) for them to run there."
+                  ? "Set the project up on a machine (its Projects part under Settings › Fleet) for them to run there."
                   : `Last run: ${lastRun}.`
         }
         control={

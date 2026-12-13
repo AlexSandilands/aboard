@@ -78,8 +78,8 @@ import {
   SidebarTrigger,
 } from "~/components/ui/sidebar";
 import { Skeleton } from "~/components/ui/skeleton";
-import { PILL_CLASS_NAME, pillClassName, PillIcon, PillLabel } from "~/components/autopilot/AutopilotPill";
-import { PausedNotice, ScopeCard, ScopeRow, ScopeSectionLabel, ScopeSkeleton } from "~/components/autopilot/ScopeRow";
+import { PILL_CLASS_NAME, pillClassName, PillIcon, PillLabel } from "~/components/sail/SailPill";
+import { PausedNotice, ScopeCard, ScopeRow, ScopeSectionLabel, ScopeSkeleton } from "~/components/sail/ScopeRow";
 import { FoldedSettingsSection, SettingsRow, SettingsSection, StatusDot } from "~/components/settings/settingsLayout";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -470,18 +470,18 @@ export function StyleGallery() {
           <Separator className="w-full" />
         </Section>
 
-        <Section title="Autopilot pill and epic button (off, idle, paused, active) and card badge">
+        <Section title="Sail pill and epic button (off, idle, paused, active) and card badge">
           {(["off", "idle", "paused", "active"] as const).map((state) => (
-            <span key={state} data-autopilot-state={state} className={pillClassName(state)}>
+            <span key={state} data-sail-state={state} className={pillClassName(state)}>
               <PillLabel state={state} />
             </span>
           ))}
           {(["off", "idle", "paused", "active"] as const).map((state) => (
             <span
               key={state}
-              data-autopilot-state={state}
+              data-sail-state={state}
               className={cn(
-                "autopilot-pill inline-flex size-5.5 items-center justify-center rounded-full border",
+                "sail-pill inline-flex size-5.5 items-center justify-center rounded-full border",
                 PILL_CLASS_NAME[state],
               )}
             >
@@ -490,11 +490,11 @@ export function StyleGallery() {
           ))}
           <Badge variant="info" size="sm">
             <Spinner size="xs" aria-hidden role="presentation" />
-            Autopilot
+            Sail
           </Badge>
         </Section>
 
-        <Section title="Autopilot popover: rows (with where it runs, blocked), paused, loading, epic delivery card">
+        <Section title="Sail popover: rows (with where it runs, blocked), paused, loading, epic delivery card">
           <div className="flex w-96 flex-col gap-2">
             <PausedNotice onResume={() => {}} />
             <ScopeSectionLabel>Automations</ScopeSectionLabel>

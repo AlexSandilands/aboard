@@ -16,12 +16,12 @@ export const SECTION_IDS = [
   "sessions",
   "links",
   "review",
-  "autopilot",
+  "sail",
   "plan",
   "details",
   "usage",
   "relations",
-  "activity",
+  "logbook",
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -36,11 +36,11 @@ export const LEGACY_SECTION_ORDER: SectionId[] = [
   "usage",
   "links",
   "relations",
-  "autopilot",
+  "sail",
   "review",
   "plan",
   "details",
-  "activity",
+  "logbook",
 ];
 
 export const SECTION_TITLES: Record<SectionId, string> = {
@@ -50,15 +50,15 @@ export const SECTION_TITLES: Record<SectionId, string> = {
   links: "Links",
   relations: "Relations",
   review: "Local review",
-  autopilot: "Autopilot",
+  sail: "Sail",
   plan: "Plan",
   details: "Details",
-  activity: "Activity",
+  logbook: "Logbook",
 };
 
 /**
  * Which column of the task window a section sits in, from about 56rem wide: by default the task's story (Plan,
- * Details, Activity) in the main column, its properties in the rail beside it. The user can move any section to the
+ * Details, Logbook) in the main column, its properties in the rail beside it. The user can move any section to the
  * other column (SectionLayout.columns); the saved order, hidden and collapsed choices apply within each column.
  * Narrower, and in the docked panel, the sections are one column in saved order.
  */
@@ -72,11 +72,11 @@ export const SECTION_COLUMNS: Record<SectionId, SectionColumn> = {
   usage: "rail",
   links: "rail",
   relations: "rail",
-  autopilot: "rail",
+  sail: "rail",
   review: "rail",
   plan: "main",
   details: "main",
-  activity: "main",
+  logbook: "main",
 };
 
 export const SECTION_COLUMN_TITLES: Record<SectionColumn, string> = { main: "Main column", rail: "Side column" };
@@ -219,7 +219,7 @@ export type SectionTask = Pick<
   | "attention"
   | "review"
   | "reviews"
-  | "autopilot"
+  | "sail"
   | "autoReview"
   | "reviewModel"
   | "operationModels"
@@ -238,7 +238,7 @@ const hasText = (value: string | null) => !!value?.trim();
 
 /**
  * Sections start collapsed when there's nothing in them for this task, so the panel opens on what
- * matters. Activity is a log rather than a summary, so it always starts collapsed. Labels and Plan
+ * matters. The Logbook is a log rather than a summary, so it always starts collapsed. Labels and Plan
  * stay open: Labels is one row either way and an empty Plan is the prompt to write one.
  */
 export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
@@ -256,13 +256,13 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
       return task.blockedBy.length === 0 && task.blocks.length === 0;
     // The settings are the section's content, so it stays open: they're what you came to change.
     // An epic or a task for a person has no settings of its own here, only the runs on it: open it when one needs a look.
-    case "autopilot":
-      return task.kind === "epic" || task.manual ? !task.attention.some((a) => a.kind === "autopilot") : false;
+    case "sail":
+      return task.kind === "epic" || task.manual ? !task.attention.some((a) => a.kind === "sail") : false;
     case "review":
       return task.reviews.length === 0;
     case "details":
       return !hasText(task.description) && !hasText(task.planContext);
-    case "activity":
+    case "logbook":
       return true;
   }
 }
@@ -343,17 +343,15 @@ export function relationChipGroups(task: Pick<SectionTask, "blockedBy" | "blocks
 }
 
 /**
- * What Autopilot may do with the task, as the collapsed Autopilot section says it: "May start, merge", or "Not
+ * What Sail may do with the task, as the collapsed Sail section says it: "May start, merge", or "Not
  * automated", then how many of its runs the task picks its own model for. Auto-review is Local review's to say.
  */
-function autopilotSummary(
-  task: Pick<SectionTask, "kind" | "autopilot" | "autoMerge" | "operationModels" | "manual">,
-): string {
+function sailSummary(task: Pick<SectionTask, "kind" | "sail" | "autoMerge" | "operationModels" | "manual">): string {
   // An epic has no flags: its section is only the runs.
   if (task.kind === "epic") return "Runs on this epic";
-  // A manual task has no Autopilot, review or merge settings that apply to it: the section is only the runs.
+  // A manual task has no Sail, review or merge settings that apply to it: the section is only the runs.
   if (task.manual) return "Runs on this task";
-  const may = [task.autopilot === true ? "start" : null, task.autoMerge === true ? "merge" : null].filter(
+  const may = [task.sail === true ? "start" : null, task.autoMerge === true ? "merge" : null].filter(
     (part) => part !== null,
   );
   const models = Object.keys(task.operationModels ?? {}).length;
@@ -396,7 +394,7 @@ function reviewSummary(task: SectionTask, globalReview: boolean): string {
  * callouts at the top of the panel.
  */
 export const SECTION_ATTENTION: Partial<Record<SectionId, ReadonlyArray<AttentionReason["kind"]>>> = {
-  autopilot: ["autopilot"],
+  sail: ["sail"],
   sessions: ["session_needs_input", "session_failed"],
   links: ["pr_checks_failing", "pr_changes_requested", "pr_conflict"],
   plan: ["blocked_step"],
@@ -444,8 +442,8 @@ export function summarizeSection(
     }
     case "review":
       return reviewSummary(task, globalReview);
-    case "autopilot":
-      return sectionAttention("autopilot", task)?.message ?? autopilotSummary(task);
+    case "sail":
+      return sectionAttention("sail", task)?.message ?? sailSummary(task);
     case "plan": {
       const { done, total } = task.progress;
       if (total === 0) return "No plan yet";
@@ -454,9 +452,9 @@ export function summarizeSection(
     }
     case "details":
       return firstLine(task.description) ?? firstLine(task.planContext) ?? "Empty";
-    case "activity": {
+    case "logbook": {
       const last = task.events.at(-1);
-      if (!last) return "No activity yet";
+      if (!last) return "No entries yet";
       const elapsed = formatElapsedDurationLabel(last.at, nowMs);
       return `${task.events.length} · last ${elapsed === "just now" ? elapsed : `${elapsed} ago`}`;
     }
