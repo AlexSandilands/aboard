@@ -275,7 +275,7 @@ describe("other people's PRs: the mode", () => {
       review({ head: C, verdict: "changes", counted: 1 }, ago(200)),
     ];
     const old = handoff(C, "", ago(150));
-    old.body = `Handed over.\n\n<!-- sail-review event=escalated head=${C} -->`;
+    old.body = `Handed over.\n\n<!-- autopilot-review event=escalated head=${C} -->`;
     const p = plan(await assess(pr({ reviews: legacy, comments: [old] }), async () => false));
     // Two counted reviews; the v1 hand-off counts no round, and its missing reason is read as none.
     expect(p).toMatchObject({ mode: "followup", baseHead: C, roundsUsed: 2, round: 3 });

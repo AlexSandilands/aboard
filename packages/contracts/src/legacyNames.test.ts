@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BRAND } from "./brand.ts";
 import { isSailSessionName, sailSessionName } from "./sail.ts";
 import { saysFixGaveUp } from "./prFix.ts";
-import { isSailMarked, parseSailReply } from "./prReview.ts";
+import { isSailMarked, parseSailReply, startsWithSailMark } from "./prReview.ts";
 import { parseControlCommand, parseReviewMarker } from "./repoPrReview.ts";
 import { renamedActor, renamedDump, renamedNotificationKey, renamedSettingKey } from "./legacyNames.ts";
 
@@ -42,6 +42,7 @@ describe("names from before the rename", () => {
   it("reads posts on a pull request as Sail's", () => {
     const mark = `📋 ${BRAND.name} Autopilot`;
     expect(isSailMarked(`${mark} review\n\nLooks good`)).toBe(true);
+    expect(startsWithSailMark(`\n${mark} · major\n\nThis races.`)).toBe(true);
     expect(parseSailReply(`${mark} · fixed in abc1234`)).toEqual({ kind: "fixed", sha: "abc1234" });
     expect(parseSailReply(`${mark} · declined: by design`)).toEqual({ kind: "declined" });
     expect(parseReviewMarker("x\n<!-- autopilot-review head=abc verdict=approve round=2 -->")).toEqual({

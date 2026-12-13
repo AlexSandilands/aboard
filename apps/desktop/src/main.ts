@@ -407,7 +407,7 @@ function showWindow(): void {
   window.focus();
 }
 
-/** Settings › Integrations › Fleet' row for letting another board run tasks here, with its pairing code. */
+/** Settings › Integrations › Fleet's row for letting another board run tasks here, with its pairing code. */
 const RUNNER_SETTINGS_TARGET = "integrations.fleet.runner";
 /** How long a page that has just loaded gets to start listening before it is told where to go. */
 const PAGE_LISTENING_MS = 1_500;

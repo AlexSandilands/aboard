@@ -67,7 +67,7 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   expires; only importing one makes it the user's, as a custom automation, which is backed up.
 - **Which machine holds a task** ([Fleet](fleet.md#held-tasks)): `task_holds`, the position in
   each machine's log (`fleet_sync`), the edits waiting for a machine (`held_edits`) and the archives, deletes and
-  moves waiting for one (`held_intents`), like the `machines` table
+  moves waiting for one (`held_intents`), like the `fleet` table
   itself, belong to this board and that machine. The dump lists its tables by name, so none of them is in it, and a
   runner's working copies and change log aren't either. A held task is backed up as the board last saw it; restored,
   it is a task the board holds itself: restoring the whole board from Settings drops every hold and every edit

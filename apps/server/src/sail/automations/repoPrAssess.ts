@@ -3,8 +3,7 @@ import {
   parseLogins,
   parsePathPatterns,
   parseReviewMarker,
-  prReviewHeader,
-  prReviewMarker,
+  startsWithSailMark,
   sensitiveFiles,
   type EscalationReason,
   type RepoPrMode,
@@ -12,7 +11,7 @@ import {
 import type { RepoPr } from "../../integrations/gitHost.ts";
 
 // Which of other people's PRs Review PRs reviews now, and how (docs/features/sail.md#other-peoples-prs). A port
-// of the custom "Sail PR review" automation's check script: the PR's history is read back from what Sail
+// of the custom "Autopilot PR review" automation's check script: the PR's history is read back from what Sail
 // posted on it (the hidden markers, old and new alike), so nothing has to be remembered for a PR to be judged.
 
 /** The other-people's-PRs settings, read from Review PRs' config. */
@@ -129,10 +128,7 @@ const ts = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : 
 
 /** A post of Sail's, by the viewer: its marker, or (an inline comment) the mark it starts with. */
 const isOwnPost = (author: string | null, body: string, viewer: string): boolean =>
-  author === viewer &&
-  (parseReviewMarker(body) !== null ||
-    body.trimStart().startsWith(prReviewHeader()) ||
-    body.trimStart().startsWith(prReviewMarker()));
+  author === viewer && (parseReviewMarker(body) !== null || startsWithSailMark(body));
 
 const asReason = (value: string | undefined): EscalationReason | null =>
   value === "departure" ||

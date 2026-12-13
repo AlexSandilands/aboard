@@ -13,6 +13,7 @@ import {
   niceDurationScale,
   formatLogDurationTick,
   keepUndrawnHidden,
+  legacyChartId,
   niceLogDurationScale,
   niceScale,
   parseChartPrefs,
@@ -126,6 +127,15 @@ describe("chart series", () => {
     expect(parseChartPrefs(null)).toEqual({ hidden: [], scale: "linear" });
     expect(parseChartPrefs("{bad")).toEqual({ hidden: [], scale: "linear" });
     expect(parseChartPrefs('{"hidden":["a",3],"scale":"log"}')).toEqual({ hidden: ["a"], scale: "log" });
+  });
+  it("finds what was chosen before Autopilot became Sail: the chart's old id, and its series' old names", () => {
+    expect(legacyChartId("stats.sail.cost")).toBe("stats.autopilot.cost");
+    expect(legacyChartId("stats.pr-flow.sail-rounds")).toBe("stats.pr-flow.autopilot-rounds");
+    expect(legacyChartId("stats.pr-flow.gave-up")).toBe("stats.pr-flow.gave-up");
+    expect(parseChartPrefs('{"hidden":["autopilot.fix_attempts_per_pr","merged"]}').hidden).toEqual([
+      "sail.fix_attempts_per_pr",
+      "merged",
+    ]);
   });
 });
 

@@ -59,6 +59,13 @@ export const prQuestionReply = (): string => `${prReviewMarker()} · question`;
 /** The first line of Fix PRs' reply on a thread it won't fix; the thread stays open for the reviewer. */
 export const prDeclinedReply = (reason: string): string => `${prReviewMarker()} · declined: ${reason}`;
 
+/** The mark `text` starts with: Sail's, or the one it had before the rename, on posts from then. */
+const markOf = (text: string): string | undefined =>
+  [prReviewMarker(), legacyPrReviewMarker()].find((mark) => text.startsWith(mark));
+
+/** Whether a post starts with Sail's mark, the old one included. Unlike `isSailMarked`, not a fix session's. */
+export const startsWithSailMark = (body: string): boolean => markOf(body.trimStart()) !== undefined;
+
 /**
  * What a comment carrying Sail's mark says, from its first line after the mark: fixed (with the commit), declined,
  * or something else (its own review comment, say). A fix session's reply (`prFixSessionMarker`) is always something
@@ -71,7 +78,7 @@ export function parseSailReply(
 ): { kind: "fixed"; sha: string } | { kind: "declined" } | { kind: "other" } | null {
   const text = body.trimStart();
   if (text.startsWith(prFixSessionMarker())) return { kind: "other" };
-  const marker = [prReviewMarker(), legacyPrReviewMarker()].find((mark) => text.startsWith(mark));
+  const marker = markOf(text);
   if (marker === undefined) return null;
   const first =
     text

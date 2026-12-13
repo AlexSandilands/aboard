@@ -109,6 +109,10 @@ describe("069: Sail, Fleet and the Logbook", () => {
     expect(JSON.parse(String(all(db, "SELECT action_json FROM sail_custom")[0]!.action_json))).toMatchObject({
       prompt: "Call board_logbook, then retry_sail_run where it failed.",
     });
+    expect(all(db, "SELECT bundle_json FROM sail_drafts")).toEqual([
+      { bundle_json: '{"automations":[{"action":{"kind":"agent","prompt":"Read board_logbook first."}}]}' },
+    ]);
+    expect(settings.customHandoffs).toEqual([{ id: "h1", prompt: "Look at board_logbook for {{task}}." }]);
   });
 
   it("renames what the history says happened, and nothing people wrote", () => {

@@ -146,6 +146,10 @@ export type ChartPrefs = { hidden: string[]; scale: ChartScale };
 
 export const DEFAULT_CHART_PREFS: ChartPrefs = { hidden: [], scale: "linear" };
 
+/** The id a chart's card had before Autopilot became Sail (ADR 0024), where its preferences may still be stored. */
+export const legacyChartId = (id: string): string =>
+  id.replace(/^stats\.sail\./, "stats.autopilot.").replace(/\.sail-rounds$/, ".autopilot-rounds");
+
 /** A chart's stored preferences, tolerating anything a hand edit or an older build left behind. */
 export function parseChartPrefs(raw: string | null): ChartPrefs {
   if (!raw) return DEFAULT_CHART_PREFS;
@@ -158,7 +162,10 @@ export function parseChartPrefs(raw: string | null): ChartPrefs {
   if (typeof value !== "object" || value === null) return DEFAULT_CHART_PREFS;
   const { hidden, scale } = value as Record<string, unknown>;
   return {
-    hidden: Array.isArray(hidden) ? hidden.filter((k): k is string => typeof k === "string") : [],
+    // Series were renamed with their charts, and hidden ones are stored by name.
+    hidden: Array.isArray(hidden)
+      ? hidden.filter((k): k is string => typeof k === "string").map((k) => k.replace(/^autopilot\./, "sail."))
+      : [],
     scale: scale === "log" ? "log" : "linear",
   };
 }

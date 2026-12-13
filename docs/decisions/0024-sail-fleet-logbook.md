@@ -29,7 +29,7 @@ What happens to the old names:
 - **No aliases and no redirects.** Old REST paths, MCP tools and arguments, settings links and `?autopilot=` filters stop
   working. A second name for each would have to be kept, tested and explained for as long as anyone might use it.
 - **Stored data is renamed once**, by migration 069 and its code half, in one transaction each. Browser preferences
-  (panel layout, the lane countdown) are renamed when they are next read.
+  (panel layout, the lane countdown, the stats charts) are renamed when they are next read.
 - **What can't be rewritten is still read**, through `packages/contracts/src/legacyNames.ts`: backups made before the
   rename, change log entries a machine wrote before it was updated (format 3 has an upgrader from format 2), and what
   Autopilot posted on GitHub (its review markers, `/autopilot stop`), its branches and its sessions' names. Nothing is

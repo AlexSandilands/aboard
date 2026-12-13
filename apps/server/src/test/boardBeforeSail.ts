@@ -90,6 +90,7 @@ export function seedBoardBeforeSail(db: Db, workspaceRoot: string | null = null)
     autopilotDismissedHints: ["start-here"],
     notifications: { kinds: { autopilot_failed: false, autopilot_notice: true, checks_failed: true }, popups: true },
     savedViews: [{ id: "v1", name: "Flagged", filters: { autopilot: "on", labels: "autopilot" } }],
+    customHandoffs: [{ id: "h1", prompt: "Look at board_activity for {{task}}." }],
   };
   for (const [key, value] of Object.entries(settings)) insert("settings", { key, value_json: json(value) });
 
@@ -157,7 +158,7 @@ export function seedBoardBeforeSail(db: Db, workspaceRoot: string | null = null)
   });
   insert("autopilot_drafts", {
     id: "dr1",
-    bundle_json: "{}",
+    bundle_json: json({ automations: [{ action: { kind: "agent", prompt: "Read board_activity first." } }] }),
     created_by: "claude-code",
     created_at: AT,
     expires_at: "2099-01-01T00:00:00Z",

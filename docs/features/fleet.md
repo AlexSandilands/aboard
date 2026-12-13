@@ -340,7 +340,7 @@ machine the descriptor did. `FleetClientError.reason` is what callers branch on.
 
 ### Connecting a machine
 
-A board keeps the machines it is connected to in the `machines` table (`services/fleet.ts`): the runner's
+A board keeps the machines it is connected to in the `fleet` table (`services/fleet.ts`): the runner's
 instance id, a name, a prefix, its routes in order, and what it last said of itself (version, protocol version,
 platform, logins, when). The table is in no backup: which machines a board reaches, and how, belongs to the machine
 the board runs on. How each is reached right now is not stored; `integrations/fleet/` holds it in memory and
@@ -353,7 +353,7 @@ There are two ways in, and they end in the same paired state:
   pairs through it with the code and the instance id the script printed, stores the machine with the SSH route,
   and connects. With `tailscale: true` the script is passed `--tailscale` and the address it reports becomes a second
   route. The answer is an install (`MachineInstall`: six steps, each pending, running, done or failed, with the end
-  of what the remote printed); it stays in `GET /api/fleet`' `installs` until dismissed
+  of what the remote printed); it stays in `GET /api/fleet`'s `installs` until dismissed
   (`DELETE /api/fleet/installs/:id`). The line with the pairing code never reaches that log.
 - **By a pairing code** (`POST /api/fleet {via: "code", url, code}`): for a machine the board can't SSH to. The
   user runs the install script there with `--tailscale` and gives the board the address and code it prints. The
@@ -718,7 +718,7 @@ board leaves Insiders, its runners stay on the rc with it until a normal release
 
 **Protocol mismatch.** A machine whose `protocolVersion` the board can't talk to (`machineProtocolCompatible`)
 keeps its route and gets the connection `needs-update`. Nothing is exchanged with it: its status isn't read and
-`machines.request` refuses. The runner carries on by itself. The one request still sent is the update, which is
+`fleet.request` refuses. The runner carries on by itself. The one request still sent is the update, which is
 how the mismatch ends, so **`UpdateMachineRequest` and `MachineUpdateState` must stay readable by every version**:
 add optional fields, never change or remove one.
 
@@ -975,7 +975,7 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **Handing over at start.** The board's runner is wrapped (`integrations/fleet/startOn.ts` `handOverFirst`,
   `handOverAtStart`): a Start planned run of a task that resolves to a machine and isn't held hands it over first, as
   `sail`. One engine starts the task:
-  - **A machine that runs Sail** (`machines.can(id, "sail") !== false`) starts it itself. In the step that
+  - **A machine that runs Sail** (`fleet.can(id, "sail") !== false`) starts it itself. In the step that
     records the hold (`handOver`'s `onHeld`), the board's run gives up its `start:<task>:<statusChangedAt>` key for
     `handover:<task>:<runId>` (`sail.rekey`, `HANDOVER_KEY_PREFIX`), so the machine's own run of the start is the
     only one with that key and nothing retires either. Until then the key keeps the board from starting the task again
@@ -1636,7 +1636,7 @@ on what happened when it is back.
 ```
 
 **One engine per candidate** (`sail/placement.ts`). The board's engine leaves out every candidate whose task a
-machine holds when that machine runs Sail (`machines.can(id, "sail")`, unknown counting as yes), and every
+machine holds when that machine runs Sail (`fleet.can(id, "sail")`, unknown counting as yes), and every
 scheduled automation pinned to a machine. The runner's engine runs only Start planned, Review PRs, Fix PRs, Merge ready
 PRs, Task sessions (the sessions the board's Orchestrate asked for, passed on as edits) and custom automations
 (`RUNNER_AUTOMATIONS`), only for the tasks it holds, plus the scheduled automations pinned to it. Everything else is
@@ -1865,7 +1865,7 @@ the field shows, an info hover by the part's title gives the steps: the desktop 
 | `not-running`   | T3 Code isn't found on the machine, or doesn't answer (its sentence is in `detail`) |
 | `error`         | T3 Code refuses the token (expired or revoked, or too few scopes); its sentence is in `detail` |
 
-**Connect** posts to `POST /api/fleet/:id/t3/connect`, which `machines.connectT3` sends straight to the machine
+**Connect** posts to `POST /api/fleet/:id/t3/connect`, which `fleet.connectT3` sends straight to the machine
 (`POST /fleet/t3/connect`, a route of its own: every op on `POST /fleet/t3` is for a held task), then reads the
 machine's status again at once, so the badge doesn't wait for the half-minute check. The machine runs its own
 `t3.connect`, which exchanges a pairing link with its T3 Code, and answers its T3 state and any warning (a read-only

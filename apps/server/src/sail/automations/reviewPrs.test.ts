@@ -4,6 +4,7 @@ import {
   BRAND,
   currentPrReview,
   isRetried,
+  legacyPrReviewMarker,
   prReviewHeader,
   prReviewMarker,
   prReviewOutput,
@@ -1165,6 +1166,23 @@ describe("review PRs: the task in the prompt", () => {
     threshold: "major" as const,
     earlier: [],
     skill: { source: "builtin" as const },
+  });
+
+  it("names the mark of posts from before the rename too, so their threads are still resolved", () => {
+    const earlier = [
+      {
+        round: 1,
+        headOid: SHA_B,
+        reviewId: 11,
+        reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-11",
+        counts: { blocking: 0, major: 1, minor: 0, nit: 0 },
+        fyi: 0,
+      },
+    ];
+    const prompt = reviewPrompt({ ...input(), round: 2, earlier, otherReviewers: 1 });
+    const marks = `"${prReviewMarker()}", or "${legacyPrReviewMarker()}" on older ones`;
+    expect(prompt).toContain(`their comments start with ${marks}`);
+    expect(prompt).toContain(`"${prReviewMarker()}" mark (on older ones "${legacyPrReviewMarker()}") names another`);
   });
 
   it("cuts a long description and says how much is left out", () => {

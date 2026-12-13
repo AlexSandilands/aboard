@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, parseReviewMarker, prReviewMarker, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -142,8 +142,7 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
 }
 
 /** Whether a comment is one of Sail's on another person's PR (its marker, or the header it starts with). */
-const isSailPost = (body: string): boolean =>
-  parseReviewMarker(body) !== null || body.trimStart().startsWith(prReviewMarker());
+const isSailPost = (body: string): boolean => parseReviewMarker(body) !== null || startsWithSailMark(body);
 
 /**
  * The review set for another person's PR: the PR review tools, plus its review threads (resolved or not, with whose

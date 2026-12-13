@@ -27,6 +27,7 @@ import {
   prAutomationsApply,
   prReviewDedupeKey,
   prReviewHeader,
+  legacyPrReviewMarker,
   prReviewMarker,
   prReviewOutput,
   prReviewsAtHead,
@@ -324,7 +325,7 @@ export function reviewPrompt({
     "",
     ...(otherReviewers > 0
       ? [
-          `You are one of ${otherReviewers + 1} independent reviewers of this pull request, each on its own model. Reviews and inline comments whose "${prReviewMarker()}" mark names another reviewer are theirs: form your own view of the code rather than echoing or answering them, and never put their comment ids in \`fixed\`. "Earlier reviews" below lists only yours.`,
+          `You are one of ${otherReviewers + 1} independent reviewers of this pull request, each on its own model. Reviews and inline comments whose "${prReviewMarker()}" mark (on older ones "${legacyPrReviewMarker()}") names another reviewer are theirs: form your own view of the code rather than echoing or answering them, and never put their comment ids in \`fixed\`. "Earlier reviews" below lists only yours.`,
           "",
         ]
       : []),
@@ -354,7 +355,7 @@ export function reviewPrompt({
         : '- Focus on regressions in the commits since, and on earlier points that are still not fixed. A "Needs a person" point is an exception to what follows: a reply declining it doesn\'t settle it (see The task).',
       "- Don't raise again a point that was fixed or that the author declined with a reason (unless the reason is wrong).",
       "- New minor and nit points are FYI (no action needed): mark them `fyi: true`.",
-      `- For each inline comment of those earlier reviews (their comments start with "${prReviewMarker()}") whose point is fixed at this commit, put its comment \`id\` (the number \`pr_comments\` shows for an inline comment) in \`fixed\`: Sail resolves its thread. Leave out a point that is still open or only partly fixed.`,
+      `- For each inline comment of those earlier reviews (their comments start with "${prReviewMarker()}", or "${legacyPrReviewMarker()}" on older ones) whose point is fixed at this commit, put its comment \`id\` (the number \`pr_comments\` shows for an inline comment) in \`fixed\`: Sail resolves its thread. Leave out a point that is still open or only partly fixed.`,
       "",
     );
   }
