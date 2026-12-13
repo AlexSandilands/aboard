@@ -135,7 +135,9 @@ describe("a cloud server's sign-in", () => {
     expect(cortex()).toMatchObject({ bind: "loopback", proxy: null });
     expect(cortex({ BIND: "public", PROXY: "railway" })).toMatchObject({ bind: "public", proxy: "railway" });
     expect(() => cortex({ BIND: "public" })).toThrow(brandEnv("PROXY"));
-    expect(() => cortex({ PROXY: "nginx" })).toThrow(/must be railway/);
+    expect(() => cortex({ PROXY: "nginx" })).toThrow(/must be railway, caddy, tailscale/);
+    for (const proxy of ["caddy", "tailscale"])
+      expect(cortex({ BIND: "public", PROXY: proxy })).toMatchObject({ proxy });
     expect(() => cortex({ BIND: "private" })).toThrow(/runner/);
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "public", PROXY: "railway" })).toThrow(/lets anyone in/);
     expect(() => cortex({ SIGN_IN: "stand-in", PROXY: "railway" })).toThrow(/lets anyone in/);

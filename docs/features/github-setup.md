@@ -91,6 +91,8 @@ commitlint checks every commit in the PR, not only its title.
   without re-running CI.
 - `.github/workflows/arch-install.yml` tests the Arch install script when it changes: the `arch-install` check,
   which isn't required ([releases](releases.md#the-install-script)).
+- `.github/workflows/cortex-image.yml` builds [the cloud server's image](cortex.md#the-image) and runs it when what goes
+  into it changes: the `cortex-image` check, which isn't required either.
 - Every action is pinned to a commit hash, with its version in a comment, so a moved tag can't change what runs.
 - `.github/dependabot.yml` opens monthly updates for npm and the actions, minor and patch grouped into one PR per
   ecosystem, with `chore(deps):` and `ci(deps):` titles. `commitlint.config.js` skips Dependabot's commits, whose

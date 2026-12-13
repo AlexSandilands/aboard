@@ -3,9 +3,10 @@ name: Release
 # Publishing a release on GitHub starts this: give it a new semver tag (v1.4.2) and let GitHub
 # generate the notes. It builds the Windows installer, the Linux packages and the headless server's tarballs (for
 # remote machines, docs/features/fleet.md), attaches them to the release, then
-# updates the pacman repo (the `pacman` release) and the AUR package. An Insiders pre-release (v1.5.0-rc.1, published
-# with "Set as a pre-release" ticked) builds the same files but reaches only the pacman repo's -insiders package, and
-# installs that opted in. To rebuild a release's files, run it by hand with the release's tag.
+# updates the pacman repo (the `pacman` release) and the AUR package. It also pushes the cloud server's image to GitHub
+# Container Registry. An Insiders pre-release (v1.5.0-rc.1, published
+# with "Set as a pre-release" ticked) builds the same files but reaches only the pacman repo's -insiders package,
+# installs that opted in, and who asks for that version of the image. To rebuild a release's files, run it by hand with the release's tag.
 # How it fits together: docs/features/releases.md.
 
 on:
@@ -126,6 +127,54 @@ jobs:
           cat SHA256SUMS-server.txt
           # install-runner.sh: what a machine runs to install this version by hand (the board prints the command).
           gh release upload "$TAG" ./*.tar.gz SHA256SUMS-server.txt install-runner.sh --clobber
+
+  # The cloud server's image, for amd64 and arm64, beside the repo on GitHub Container Registry.
+  image:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check that the tag has an image
+        id: image
+        run: |
+          if [ ! -e apps/cortex/Dockerfile ]; then
+            echo "::notice::$TAG is from before the cloud server's image, so none was built."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.image.outputs.skip != 'true'
+        with:
+          node-version: 24
+      - name: Stamp the version
+        if: steps.image.outputs.skip != 'true'
+        run: node scripts/release-version.ts "$TAG"
+      - name: Build and try it
+        if: steps.image.outputs.skip != 'true'
+        run: |
+          # The default builder makes images for one platform only.
+          docker buildx create --use
+          docker buildx build --load -f apps/cortex/Dockerfile -t cortex-image .
+          .github/scripts/cortex-image-test.sh cortex-image
+      - name: Push it
+        if: steps.image.outputs.skip != 'true'
+        run: |
+          # A release gets `latest` too, an rc only its version (scripts/cortex-image.ts).
+          latest=$(gh release view --json tagName --jq .tagName)
+          names=$(node scripts/cortex-image.ts "$TAG" --latest "$latest")
+          tags=()
+          while read -r name; do tags+=(--tag "$name"); done <<< "$names"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          # The source label is what puts the package on the repo's page.
+          docker buildx build --push --platform linux/amd64,linux/arm64 -f apps/cortex/Dockerfile "${tags[@]}" \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.version=${{ needs.version.outputs.version }}" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.licenses=$(node -p 'require("./package.json").license')" .
 
   # Both packages of the pacman repo: <name>-insiders on every release, <name> on normal releases only.
   pacman:

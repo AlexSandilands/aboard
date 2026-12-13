@@ -91,6 +91,7 @@ and to this table.
 | Fleet (connected machines): runner, install, pairing, routes, updates, logins, each project's folder and checklist there     | [docs/features/fleet.md](docs/features/fleet.md), ADRs 0015, 0019, 0020, 0021, 0023, 0024 |
 | A board that also runs another board's tasks: the hosted runner, routing agents' calls                                       | [docs/features/fleet.md](docs/features/fleet.md#a-board-that-is-also-a-runner), ADR 0017  |
 | Cortex, the cloud server role: sign-in, devices, its guard, `NEEDS_RUNNER`, projects by repository address                   | [docs/features/cortex.md](docs/features/cortex.md), ADRs 0025, 0026                       |
+| Cortex's Docker image, its bucket backups, its Railway setup, and the guide to hosting it                                    | [docs/features/cortex.md](docs/features/cortex.md#the-image), [docs/guide/](docs/guide/)  |
 | Rulesets, required checks, CI job names, Dependabot                                                                          | [docs/features/github-setup.md](docs/features/github-setup.md)                            |
 | Notifications: the inbox, pop-ups, badges, their producers                                                                   | [docs/features/notifications.md](docs/features/notifications.md)                          |
 | Backup, restore, the dump format, the git backup                                                                             | [docs/features/backup.md](docs/features/backup.md)                                        |

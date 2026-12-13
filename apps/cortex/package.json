@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node --import tsx src/main.ts",
+    "bundle": "node scripts/bundle.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

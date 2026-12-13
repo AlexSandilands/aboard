@@ -49,6 +49,7 @@ files under each app.
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
 - [Local review](guide/local-review.md): turning on the review loop
 - [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
+- [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, backups, upgrading
 - [Sail](guide/sail.md): switching automations on, reviewing PRs, limits, pausing
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
 - [Configuration](guide/configuration.md): data folder, ports, access token, the desktop tray
@@ -77,7 +78,7 @@ files under each app.
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
 - [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
-- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, what needs a runner there, projects by repository address
+- [Cortex](features/cortex.md): the board as a cloud server: the cortex role, sign-in and devices, its image and Railway setup, what needs a runner there, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown

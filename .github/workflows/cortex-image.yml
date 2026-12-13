@@ -1,0 +1,49 @@
+name: Cortex image
+
+# Builds the cloud server's image and runs it as a host would, with a volume and an S3 bucket
+# (.github/scripts/cortex-image-test.sh), when what goes into it changes. The release workflow does the same before it
+# publishes one. Not a required check: it needs Docker Hub. How the image works: docs/features/cortex.md#the-image.
+
+on:
+  pull_request:
+    paths: &paths
+      - apps/cortex/**
+      - apps/server/package.json
+      - apps/server/scripts/bundleServer.ts
+      - apps/server/src/config.ts
+      - apps/server/src/db/**
+      - apps/server/src/run.ts
+      - apps/server/src/signInConfig.ts
+      - packages/contracts/package.json
+      - packages/contracts/src/brand.ts
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/scripts/cortex-image-test.sh
+      - .github/workflows/cortex-image.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cortex-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck .github/scripts/cortex-image-test.sh
+      - name: Build for both platforms
+        run: |
+          # The default builder makes images for one platform only.
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 -f apps/cortex/Dockerfile .
+          docker buildx build --load -f apps/cortex/Dockerfile -t cortex-image .
+      - name: Run it
+        run: .github/scripts/cortex-image-test.sh cortex-image
