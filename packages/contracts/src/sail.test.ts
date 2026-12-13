@@ -16,6 +16,8 @@ import {
   type SailRun,
   type OrchestrateFingerprintTask,
 } from "./sail.ts";
+import { parseTaskPrRunKey, prReviewDedupeKey, reviewHandoffKey } from "./prReview.ts";
+import { repoPrDedupeKey, repoPrKeyPrefix, repoPrKeyPrefixOf } from "./repoPrReview.ts";
 
 type Mode = "inherit" | "on" | "preview" | "off";
 const board = (mode: Mode, config = {}) => ({ scopeKind: "board" as const, mode, config });
@@ -197,6 +199,103 @@ describe("canRetryRun", () => {
     const later = run("b", at, { status: "succeeded" });
     expect(canRetryRun(failed, [later, failed])).toBe(false);
     expect(isSupersededRun(later, [later, failed])).toBe(false);
+  });
+});
+
+describe("canRetryRun: Review PRs", () => {
+  const HEAD_A = "a".repeat(40);
+  const HEAD_B = "b".repeat(40);
+  const run = (id: string, dedupeKey: string, extra: Partial<SailRun> = {}) =>
+    ({
+      id,
+      automation: "review_prs",
+      taskId: "t1",
+      projectId: "p1",
+      createdAt: "2026-10-18T01:00:00.000Z",
+      dryRun: false,
+      status: "failed",
+      dedupeKey,
+      ...extra,
+    }) as SailRun;
+  /** Whether a run with key `earlier` can still be retried after one with key `later`. */
+  const retryable = (earlier: string, later: string, extra: Partial<SailRun> = {}) => {
+    const first = run("a", earlier, extra);
+    return canRetryRun(first, [run("b", later, { ...extra, status: "succeeded" }), first]);
+  };
+  const review = (slot: string | undefined, head = HEAD_A, link = "L1") => prReviewDedupeKey(link, head, slot);
+  const handoff = (head = HEAD_A, link = "L1") => reviewHandoffKey(link, head, "review@101,102");
+
+  it("reads back the keys it builds", () => {
+    expect(parseTaskPrRunKey(review(undefined))).toEqual({
+      kind: "review",
+      linkId: "L1",
+      headOid: HEAD_A,
+      slotId: "default",
+    });
+    expect(parseTaskPrRunKey(`${review("r2")}:3`)).toMatchObject({ kind: "review", headOid: HEAD_A, slotId: "r2" });
+    expect(parseTaskPrRunKey(handoff())).toEqual({
+      kind: "handoff",
+      linkId: "L1",
+      headOid: HEAD_A,
+      key: "review@101,102",
+    });
+    for (const key of ["k", "review:pr:L1", "review:pr:L1:", "review:repo:github.com/a/b#1:abc:r0", "fix:pr:L1:abc"]) {
+      expect(parseTaskPrRunKey(key)).toBeNull();
+    }
+    const pr = { host: "github.com", repo: "acme/app", number: 7 };
+    expect(repoPrKeyPrefixOf(repoPrDedupeKey(pr, HEAD_A, 0, 12))).toBe(repoPrKeyPrefix(pr));
+    expect(repoPrKeyPrefixOf("review:repo-poll-failed:p1:2026-10-18:no #1: such")).toBeNull();
+  });
+
+  it("keeps a reviewer's failed run retryable after the hand-off or another reviewer's run at its head", () => {
+    expect(retryable(review("r2"), handoff())).toBe(true);
+    expect(retryable(review("r2"), review(undefined))).toBe(true);
+    expect(retryable(review(undefined), review("r2"))).toBe(true);
+    expect(retryable(`${review("r2")}:3`, handoff())).toBe(true);
+  });
+
+  it("calls it history once the same reviewer ran again on the PR, that run retried since or not", () => {
+    expect(retryable(review("r2"), `${review("r2")}:2`)).toBe(false);
+    expect(retryable(review("r2"), review("r2", HEAD_B))).toBe(false);
+    expect(retryable(review("r2"), `retried:b:${review("r2")}`)).toBe(false);
+    expect(retryable(review("r2"), `retried:b:${review(undefined)}`)).toBe(true);
+  });
+
+  it("calls it history once anything ran on the PR at another head", () => {
+    expect(retryable(review("r2"), review(undefined, HEAD_B))).toBe(false);
+    expect(retryable(review("r2"), handoff(HEAD_B))).toBe(false);
+  });
+
+  it("goes by the same rule for a notice that a reviewer's rounds are used up", () => {
+    const notice = { status: "skipped", output: { roundsUsedUp: true } } as Partial<SailRun>;
+    expect(retryable(review(undefined), handoff(), notice)).toBe(true);
+    expect(retryable(review(undefined), review(undefined, HEAD_B), notice)).toBe(false);
+  });
+
+  it("isn't answered by a run on the task's other PR, nor by one whose key says nothing", () => {
+    expect(retryable(review("r2"), review("r2", HEAD_B, "L2"))).toBe(true);
+    expect(retryable(review("r2"), handoff(HEAD_A, "L2"))).toBe(true);
+    expect(retryable(review("r2"), "k")).toBe(true);
+    expect(retryable("k", review("r2"))).toBe(false);
+  });
+
+  it("calls a hand-off history once anything ran on its PR", () => {
+    expect(retryable(handoff(), review("r2"))).toBe(false);
+    expect(retryable(handoff(), handoff(HEAD_B))).toBe(false);
+    expect(retryable(handoff(), review("r2", HEAD_A, "L2"))).toBe(true);
+  });
+
+  it("goes by the PR for other people's PRs, and leaves a failed read to any later run", () => {
+    const taskless = { taskId: null };
+    const pr = (number: number, head = HEAD_A) =>
+      repoPrDedupeKey({ host: "github.com", repo: "acme/app", number }, head, 0, 0);
+    const failedRead = "review:repo-poll-failed:p1:2026-10-18:gh: no such repository";
+    expect(retryable(pr(7), pr(8), taskless)).toBe(true);
+    // #7 isn't #70.
+    expect(retryable(pr(7), pr(70), taskless)).toBe(true);
+    expect(retryable(pr(7), pr(7, HEAD_B), taskless)).toBe(false);
+    expect(retryable(pr(7), failedRead, taskless)).toBe(true);
+    expect(retryable(failedRead, pr(7), taskless)).toBe(false);
   });
 });
 

@@ -158,7 +158,8 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   PRs' rounds). An agent can set the same with `update_task`. Each pick opens the model picker beside the menu.
 - Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
   or need your decision. Fix PRs then fixes everything they found in one go, and the PR can't merge until every
-  reviewer still in the loop is happy. A reviewer whose run failed keeps it from merging until you retry that run.
+  reviewer still in the loop is happy. A reviewer whose run failed keeps it from merging until you retry that run, which
+  you can still do after the other reviews were handed over.
 - **Tell the task's thread** (on by default) sends the reviews to the task's T3 thread too: it is told to leave the
   points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
 - Other people's PRs are reviewed by the first reviewer only.

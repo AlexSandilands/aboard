@@ -15,6 +15,7 @@ import {
   describeCounts,
   prReviewHeader,
   repoPrDedupeKey,
+  repoPrKeyPrefix,
   reviewMarker,
   type SailField,
   type EscalationReason,
@@ -222,8 +223,6 @@ export async function otherPrsPolled(): Promise<void> {
   await Promise.all([...polls.values()].map((p) => p.done));
 }
 
-const prKeyPrefix = (host: string, repo: string, number: number) => `review:repo:${host}/${repo}#${number}:`;
-
 /** Numbers of the repository's PRs a task works on: those are the task source's (and Fix PRs'). */
 function taskPrNumbers(services: Services, projectId: string, host: string, repo: string): Set<number> {
   const numbers = new Set<number>();
@@ -409,7 +408,7 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
     }
     const runs = ctx.services.sail.automationRunsForProject(SAIL_REVIEW_PRS, project.id, 300);
     for (const item of poll.items) {
-      const prefix = prKeyPrefix(item.host, item.repo, item.number);
+      const prefix = repoPrKeyPrefix(item);
       // One review of a PR at a time: a push meanwhile is looked at once it ends.
       if (runs.some((r) => r.dedupeKey.startsWith(prefix) && (r.status === "queued" || r.status === "running"))) {
         continue;

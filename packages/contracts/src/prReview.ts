@@ -247,16 +247,32 @@ export const prReviewDedupeKey = (linkId: string, headOid: string, slotId: strin
 export const isReviewOfLink = (dedupeKey: string, linkId: string): boolean =>
   dedupeKey.startsWith(`review:pr:${linkId}:`);
 
+/** The dedupe key of the hand-off of what the reviews of a PR link add up to (`key`, the combined verdict's) at a head. */
+export const reviewHandoffKey = (linkId: string, headOid: string, key: string): string =>
+  `review:handoff:${linkId}:${headOid}:${key}`;
+
+/** What a Review PRs run on a task's PR was about, as its dedupe key says. */
+export type TaskPrRunKey =
+  | { kind: "review"; linkId: string; headOid: string; slotId: string }
+  | { kind: "handoff"; linkId: string; headOid: string; key: string };
+
 /**
- * The head commit and reviewer of a review run on the link (`review:pr:<link>:<head>[@<slot>][:<try>]`), or null for
- * another link's or not one.
+ * Reads the dedupe key of a review (`review:pr:<link>:<head>[@<slot>][:<try>]`) or a hand-off
+ * (`review:handoff:<link>:<head>:<key>`) of a task's PR; null for any other key. A link id has no colon.
  */
-export function parseReviewKey(dedupeKey: string, linkId: string): { headOid: string; slotId: string } | null {
-  const prefix = `review:pr:${linkId}:`;
-  if (!dedupeKey.startsWith(prefix)) return null;
-  const [at = ""] = dedupeKey.slice(prefix.length).split(":");
+export function parseTaskPrRunKey(dedupeKey: string): TaskPrRunKey | null {
+  const [review, kind, linkId, at, ...rest] = dedupeKey.split(":");
+  if (review !== "review" || !linkId || !at) return null;
+  if (kind === "handoff") return { kind, linkId, headOid: at, key: rest.join(":") };
+  if (kind !== "pr") return null;
   const [headOid, slotId] = at.split("@");
-  return headOid ? { headOid, slotId: slotId || DEFAULT_REVIEWER_SLOT } : null;
+  return headOid ? { kind: "review", linkId, headOid, slotId: slotId || DEFAULT_REVIEWER_SLOT } : null;
+}
+
+/** The head commit and reviewer of a review run on the link, or null for another link's or not one. */
+export function parseReviewKey(dedupeKey: string, linkId: string): { headOid: string; slotId: string } | null {
+  const key = parseTaskPrRunKey(dedupeKey);
+  return key?.kind === "review" && key.linkId === linkId ? { headOid: key.headOid, slotId: key.slotId } : null;
 }
 
 /** Whether the run is one reviewer's review of the link at any head. */

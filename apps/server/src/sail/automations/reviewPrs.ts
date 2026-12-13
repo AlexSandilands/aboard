@@ -31,6 +31,8 @@ import {
   prReviewMarker,
   prReviewOutput,
   prReviewsAtHead,
+  parseTaskPrRunKey,
+  reviewHandoffKey,
   prWaitsForAgent,
   reviewerLabel,
   configuredReviewers,
@@ -829,9 +831,6 @@ interface HandoffData {
 const isHandoffData = (data: unknown): data is HandoffData =>
   typeof data === "object" && data !== null && (data as { kind?: unknown }).kind === "review_handoff";
 
-export const reviewHandoffKey = (linkId: string, headOid: string, key: string): string =>
-  `review:handoff:${linkId}:${headOid}:${key}`;
-
 /** "2" when they all finished, "1 of 2" when some failed or stopped. */
 const countOf = (finished: number, reviewers: number): string =>
   finished < reviewers ? `${finished} of ${reviewers}` : String(reviewers);
@@ -965,10 +964,10 @@ function fixPrsAttemptOn(runs: readonly SailRun[], linkId: string, key: string):
  * run of its own: Fix PRs then keeps to that rather than nudging the thread it told to leave them alone.
  */
 export function handoffLeftToFixPrs(runs: readonly SailRun[], linkId: string, key: string): boolean {
-  const prefix = `review:handoff:${linkId}:`;
   return runs.some((run) => {
     if (run.automation !== SAIL_REVIEW_PRS || run.dryRun || run.status !== "succeeded") return false;
-    if (!run.dedupeKey.startsWith(prefix) || !run.dedupeKey.endsWith(`:${key}`)) return false;
+    const handoff = parseTaskPrRunKey(run.dedupeKey);
+    if (handoff?.kind !== "handoff" || handoff.linkId !== linkId || handoff.key !== key) return false;
     const output = ReviewHandoffOutput.safeParse(run.output);
     return output.success && output.data.fixPrs === "own";
   });
