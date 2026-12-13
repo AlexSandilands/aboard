@@ -60,9 +60,9 @@ headless Chromium at twice the pixels; `encode.ts` adds the zooms afterwards, tr
 warns over 6 MB. The take stays in a temp folder (`/tmp/demo-take`), so `node scripts/demo/encode.ts
 /tmp/demo-take` re-encodes it without recording again.
 
-The sandbox's pollers are off, so what the GitHub poller and Autopilot would do goes through
+The sandbox's pollers are off, so what the GitHub poller and Sail would do goes through
 `/api/demo`, which only the sandbox registers: it changes a PR link's checks and starts and finishes
-pretend Autopilot runs, through the same service calls the poller and the engine make. Starting a
+pretend Sail runs, through the same service calls the poller and the engine make. Starting a
 session is stubbed too: the director points the terminal at `true {command}` and the Claude Code CLI path
 at a script that only answers `--version`, so nothing real is launched.
 
