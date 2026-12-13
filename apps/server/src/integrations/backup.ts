@@ -145,10 +145,13 @@ export function createBackupIntegration(deps: {
   /** This board's id, which owns its machine folder in the repo. */
   instanceId: string;
   runGit?: RunGit;
+  /** Reads `origin` in a project's folder; `runGit` unless set. */
+  projectGit?: RunGit;
   log?: Logger;
   now?: () => Date;
 }): BackupIntegration {
   const runGit = deps.runGit ?? defaultRunGit;
+  const projectGit = deps.projectGit ?? runGit;
   const log = deps.log ?? console;
   const now = deps.now ?? (() => new Date());
   const status: BackupStatus = {
@@ -637,14 +640,17 @@ export function createBackupIntegration(deps: {
       return { ...result, tookOver: folder.folder };
     });
 
-  /** This board's projects' repo origins (normalizeRemote) by project id, read from their checkouts on this machine. */
+  /**
+   * This board's projects' repo origins (normalizeRemote) by project id, read from their checkouts on this machine, else
+   * the address the project has: a cloud server has no checkouts.
+   */
   const projectRemotes = async (): Promise<Map<string, string>> => {
     const remotes = new Map<string, string>();
     for (const project of deps.services().projects.list({ includeArchived: true })) {
       // git can't start in a folder that isn't there (a project from another machine, a checkout moved away).
-      if (!project.workspaceRoot || !existsSync(project.workspaceRoot)) continue;
-      const result = await runGit(["remote", "get-url", "origin"], project.workspaceRoot).catch(() => null);
-      const url = result?.code === 0 ? result.stdout.trim() : "";
+      const folder = project.workspaceRoot && existsSync(project.workspaceRoot) ? project.workspaceRoot : null;
+      const result = folder ? await projectGit(["remote", "get-url", "origin"], folder).catch(() => null) : null;
+      const url = (result?.code === 0 && result.stdout.trim()) || project.repository;
       if (url) remotes.set(project.id, normalizeRemote(url));
     }
     return remotes;

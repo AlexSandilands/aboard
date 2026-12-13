@@ -18,6 +18,7 @@ interface ProjectRow {
   title: string;
   workspace_root: string | null;
   workspace_key: string | null;
+  repository: string | null;
   icon_json: string | null;
   t3_project_id: string | null;
   review_skill_json: string | null;
@@ -38,6 +39,7 @@ const toProject = (r: ProjectRow): Project => ({
   title: r.title,
   workspaceRoot: r.workspace_root,
   workspaceKey: r.workspace_key,
+  repository: r.repository,
   icon: parseJson<ProjectIcon>(r.icon_json),
   t3ProjectId: r.t3_project_id,
   reviewSkill: parseJson<ReviewSkillRef>(r.review_skill_json),
@@ -60,6 +62,7 @@ const toRow = (p: Project): ProjectRow => ({
   title: p.title,
   workspace_root: p.workspaceRoot,
   workspace_key: p.workspaceKey,
+  repository: p.repository,
   icon_json: p.icon ? JSON.stringify(p.icon) : null,
   t3_project_id: p.t3ProjectId,
   review_skill_json: p.reviewSkill ? JSON.stringify(p.reviewSkill) : null,
@@ -143,6 +146,12 @@ export function createProjectsRepo(sql: Sql) {
     byKey(key: string): Project | null {
       const row = sql.get<ProjectRow>("SELECT * FROM projects WHERE workspace_key = ?", key);
       return row ? toProject(row) : null;
+    },
+    /** Every project of the repository, archived ones too, in lane order: on a board there can be several. */
+    byRepository(address: string): Project[] {
+      return sql
+        .all<ProjectRow>("SELECT * FROM projects WHERE repository = ? ORDER BY position, id", address)
+        .map(toProject);
     },
     withWorkspace(): Project[] {
       return sql.all<ProjectRow>("SELECT * FROM projects WHERE workspace_key IS NOT NULL").map(toProject);

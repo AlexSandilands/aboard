@@ -20,6 +20,7 @@ same services, so an agent's change reaches open browsers within a second.
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts` | zod schemas and inferred types shared by server and web, plus pure helpers (`derive.ts`, `planMarkdown.ts`, `links.ts`, `brand.ts`). Exported as TS source. |
 | `apps/server`        | Hono on Node 24: REST, SSE, MCP, services, `node:sqlite`, and the GitHub, T3 Code and review integrations                         |
+| `apps/cortex`        | Starts `apps/server` in the cortex role, the cloud server. See [features/cortex.md](features/cortex.md) |
 | `apps/web`           | React 19 + Vite. Server state in the TanStack Query cache, kept fresh by SSE; UI-only state in zustand                            |
 | `apps/desktop`       | Electron shell that runs or attaches to the server and shows the web app. See [features/desktop.md](features/desktop.md)          |
 | `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that a test keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
@@ -41,8 +42,17 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
 - Desktop: the Electron main process attaches to a server already on the port, or runs the esbuild
   bundle `apps/server/dist/server.mjs` in a `utilityProcess`.
 
+One server runs in one of three roles (`ServerRole`, `brandEnv("ROLE")`):
+
+| Role | What it is |
+| ---- | ---------- |
+| `board` | The user's board, on their computer. The default |
+| `runner` | Runs tasks for a board on another machine, with no web app ([Fleet](features/fleet.md)) |
+| `cortex` | A board in the cloud, with no folders, terminals or agents: what needs those answers `NEEDS_RUNNER` ([Cortex](features/cortex.md), [ADR 0025](decisions/0025-cortex-cloud-server.md)) |
+
 The server binds `127.0.0.1`; only a runner told to with `brandEnv("BIND")=private` listens wider
-([ADR 0015](decisions/0015-machine-api-auth.md)). Boot order is `apps/server/src/main.ts` → `startServer`
+([ADR 0015](decisions/0015-machine-api-auth.md)). Boot order is `apps/server/src/main.ts` (or
+`apps/cortex/src/main.ts`) → `runServer` (`run.ts`) → `startServer`
 (`server.ts`) → `createContext` (`context.ts`: database, bus, integrations, services) → `createApp`
 (`app.ts`: guard, `/api/health`, the machine API, SSE, REST, MCP). The pollers start only when enabled.
 
@@ -59,15 +69,15 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 
 | Variable                  | Default                     | Meaning                                                            |
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/fleet.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Sail's headless runs, on a runner `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
-| `brandEnv("PORT")`        | `4317` (`4318` for a runner) | Listen port. Also read by Vite's proxy and the desktop shell       |
+| `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner, `~/.<id>-cortex` for Cortex) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/fleet.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Sail's headless runs, on a runner `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
+| `brandEnv("PORT")`        | `4317` (`4318` for a runner, `4319` for Cortex) | Listen port. Also read by Vite's proxy and the desktop shell       |
 | `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. The guard allows it as an Origin                      |
 | `brandEnv("TOKEN")`       | none                        | Optional bearer token for `/api/*`, `/mcp` and `/events`           |
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
-| `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md) |
+| `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
 | `brandEnv("RUNNER_PORT")` | `4318`                      | Board only: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). The sandbox gives it a free port |
-| `brandEnv("BIND")`        | `loopback`                  | Runner only: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). A board refuses it |
+| `brandEnv("BIND")`        | `loopback`                  | Runner only: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). A board refuses it, and so does Cortex |
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
 | `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
 | `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
@@ -133,7 +143,7 @@ type, payload)` appends a `logbook_entries` row (the Logbook), and `fx.task(id)`
    Query cache ([ADR 0005](decisions/0005-sse-without-replay.md), [live sync](features/live-sync.md)).
 
 Errors are `AppError`s (`errors.ts`) with a code: `NOT_FOUND` 404, `VALIDATION` 400, `CONFLICT` 409,
-`PLAN_REQUIRED` 422, `INTERNAL` 500. REST returns `{error: {code, message, details}}`; MCP returns
+`PLAN_REQUIRED` 422, `NEEDS_RUNNER` 409 (the cloud server was asked for what needs the user's computer), `INTERNAL` 500. REST returns `{error: {code, message, details}}`; MCP returns
 `CODE: message` as an error result, sometimes with a hint.
 
 A task a connected machine holds takes one more step: the change is made on that machine, logged there, and
@@ -162,7 +172,7 @@ ORM.
 
 | Table             | Holds                                                                                                                         |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `projects`        | A swimlane: title, `workspace_root` and its normalized `workspace_key` (unique), icon, T3 project id, position, archive, review skill |
+| `projects`        | A swimlane: title, `workspace_root` and its normalized `workspace_key` (unique), `repository` (its address, the key in Cortex: [cortex](features/cortex.md#projects-by-repository)), icon, T3 project id, position, archive, review skill |
 | `tasks`           | `number` (the `#42`) and `number_prefix` (the `E` of `#E7`, for a task a connected machine numbered; unique together), project, title, description, `plan_context`, status, position, archive, resolution and `resolved_by_task_id`, `auto_review` override, `auto_merge` ([merge_task_pr](features/github-prs.md#merge_task_pr)), `priority` ([board-layout](features/board-layout.md#the-priority-lane)), `suggested_tier` and `suggested_reason`, `kind` (`task` or `epic`) and `parent_id` (the task's epic, [epics](features/epics.md)) |
 | `plan_phases`     | Ordered phases of a task's plan                                                                                               |
 | `plan_steps`      | Ordered steps: status, notes, `started_at`, `completed_at`                                                                    |

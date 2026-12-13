@@ -13,7 +13,7 @@ import {
   type TaskDetail,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
-import { actorField, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
+import { actorField, inCloud, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** The loop instructions for the task's open round, or null when no round is waiting for a reviewer. */
 export function openRoundInstructions(services: Services, taskId: string): string | null {
@@ -55,7 +55,7 @@ const findingField = z.object({
 });
 
 /** Local review tools: start_review, submit_review, resolve_finding. */
-export const registerReviewTools: ToolRegistrar = (server, { services, actor }) => {
+export const registerReviewTools: ToolRegistrar = (server, { services, ctx, actor }) => {
   server.registerTool(
     "start_review",
     {
@@ -170,12 +170,12 @@ export const registerReviewTools: ToolRegistrar = (server, { services, actor }) 
           const open = services.reviews.list(id).at(-1);
           const by = open?.openedBy === BOARD_ACTOR ? "The board opened" : "There is";
           next = `No blocking or major findings are open. ${by} review round ${open?.round}: call start_review("${taskLabel(task)}") for its reviewer brief and run it with a fresh reviewer. Hold the PR until the loop ends.`;
-        } else if (reviewWantsAnotherRound(review)) {
+        } else if (reviewWantsAnotherRound(review) && !inCloud(ctx)) {
           next = `No blocking or major findings are open. Call start_review("${taskLabel(task)}") for the next round with a fresh reviewer.`;
         } else if (reviewIsDone(review)) {
           next = `No blocking or major findings are open. ${REVIEW_DONE_NEXT}`;
         } else next = "No blocking or major findings are open.";
-        return taskResult(services, id, `${finding.label} marked ${finding.status}. ${next}`);
+        return taskResult(ctx, id, `${finding.label} marked ${finding.status}. ${next}`);
       }),
   );
 };

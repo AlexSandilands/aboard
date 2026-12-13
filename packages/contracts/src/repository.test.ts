@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { remoteRepo, repositoryAddressOf, repositoryName } from "./repository.ts";
+
+describe("remoteRepo", () => {
+  it("reads the host and repository of the URL forms git remotes use", () => {
+    const want = { host: "github.com", repo: "acme/app" };
+    expect(remoteRepo("https://github.com/acme/app.git")).toEqual(want);
+    expect(remoteRepo("https://user:token@GitHub.com/Acme/App/")).toEqual(want);
+    expect(remoteRepo("git@github.com:acme/app.git")).toEqual(want);
+    expect(remoteRepo("ssh://git@github.com:22/acme/app")).toEqual(want);
+    expect(remoteRepo("https://github.example.io/acme/app")).toEqual({ host: "github.example.io", repo: "acme/app" });
+    // A local path names no repository to compare with.
+    expect(remoteRepo(String.raw`C:\Users\me\origin.git`)).toBeNull();
+    expect(remoteRepo("/srv/git/app.git")).toBeNull();
+  });
+});
+
+describe("repositoryAddressOf", () => {
+  it.each([
+    ["git@github.com:Acme/App.git"],
+    ["https://github.com/acme/app"],
+    ["https://github.com/acme/app.git"],
+    ["https://token@github.com/acme/app/"],
+    ["ssh://git@github.com:22/acme/app.git"],
+    ["github.com/acme/app"],
+    [" GitHub.com/Acme/App.git "],
+    // A page of the repository, as copied from a browser.
+    ["https://github.com/acme/app/pull/12"],
+    ["https://www.github.com/acme/app"],
+    ["ssh://git@ssh.github.com:443/acme/app.git"],
+    ["github.com:acme/app.git"],
+  ])("reads %s as one address", (value) => {
+    expect(repositoryAddressOf(value)).toBe("github.com/acme/app");
+  });
+
+  it("keeps nested groups, and a host with no dot when the form says it is a remote", () => {
+    expect(repositoryAddressOf("https://gitlab.com/group/sub/app")).toBe("gitlab.com/group/sub/app");
+    expect(repositoryAddressOf("https://gitlab.com/group/sub/app/-/merge_requests/3")).toBe("gitlab.com/group/sub/app");
+    expect(repositoryAddressOf("forge.example.com:8443/team/app")).toBe("forge.example.com/team/app");
+    expect(repositoryAddressOf("git@forge:team/app.git")).toBe("forge/team/app");
+  });
+
+  it.each([
+    ["/home/u/code/app"],
+    ["C:\\code\\app"],
+    ["C:/code/app"],
+    ["../code/app"],
+    ["code/app/src"],
+    ["file:///srv/git/app.git"],
+    ["github.com/acme"],
+    ["github.com"],
+    ["https://github.com/acme/app?tab=readme"],
+    ["https://gitlab.com/group//app"],
+    ["https://gitlab.com/../app"],
+    ["acme app"],
+    [""],
+  ])("refuses %s", (value) => {
+    expect(repositoryAddressOf(value)).toBeNull();
+  });
+});
+
+it("names a project after its repository", () => {
+  expect(repositoryName("gitlab.com/group/sub/app")).toBe("app");
+});

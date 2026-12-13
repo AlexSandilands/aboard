@@ -51,8 +51,12 @@ export function digestPrompt(plain: string, skill: ReviewSkillRef, skillText?: s
 /** Local midnight of `now`, for the daily spend cap. */
 const startOfDay = (now: Date): string => new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
 
-/** Why an agent shouldn't write this digest: Sail is paused or in dry-run, or today's spend cap is used up. */
+/**
+ * Why an agent shouldn't write this digest: this server can't run one, Sail is paused or in dry-run, or today's spend
+ * cap is used up.
+ */
 export function agentBlock(services: Services, now: Date): string | null {
+  if (!services.sail.runsAgents()) return "running an agent needs a runner";
   const engine = services.sail.engine();
   if (services.sail.status().paused) return "Sail is paused";
   if (engine.dryRun) return "Sail is in dry-run";

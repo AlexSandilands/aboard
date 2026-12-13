@@ -1568,8 +1568,8 @@ Needs no agent unless the mode asks for one, and is off until switched on.
   then, so two periods never overlap.
 - **Gates.** The automation isn't `needsAgent` (a plain digest shouldn't count against the run caps or wait behind a
   busy runner), so the summarised mode keeps the rules itself: a scheduled one waits out quiet hours (the slot stays
-  due), and a digest that finds Pause Sail set, dry-run on or today's spend cap used up comes out plain with that
-  as its note. It sets `background`, so the engine doesn't hold the rest of its pass for it.
+  due), and a digest that finds Pause Sail set, dry-run on or today's spend cap used up, or that is made in
+  [Cortex](cortex.md), comes out plain with that as its note. It sets `background`, so the engine doesn't hold the rest of its pass for it.
 - **Digest now.** `createDigestGenerator` (`integrations.generateDigest`) records a run of its own (its cost counts
   toward the spend cap), covers every project not switched Off whether or not the automation is on, and uses the
   board's settings. A plain digest is done when the request returns; a summarised one goes on in the background

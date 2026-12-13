@@ -6,6 +6,7 @@ import { EventBus } from "./bus.ts";
 import type { Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { instanceIdOf } from "./instance.ts";
+import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
 import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
@@ -46,8 +47,9 @@ export function createContext(
       /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
       instanceId?: string;
     },
-  overrides: IntegrationOverrides = {},
+  given: IntegrationOverrides = {},
 ): AppContext & { db: Db } {
+  const overrides = config.role === "cortex" ? withoutComputer(given) : given;
   const db = openDatabase(config.dbPath);
   // Next to the database unless set; an in-memory one (tests) has no folder, so a temp one stands in.
   const attachmentsDir =

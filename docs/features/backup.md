@@ -91,6 +91,9 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 4. Runs the remaining migrations, so a dump taken today still restores after future migrations ship.
 5. Moves the old database aside as `<db>.before-restore-<time>` and swaps the new one in.
 
+[Cortex](cortex.md#projects-by-repository) first refuses a board whose projects have folders or share a repository
+(`assertCloudDump`), here and when restoring from Settings.
+
 The CLI refuses to restore while a server is running on the data dir. A running server writes `server.json`
 (its pid and URL) into the data dir and removes it on close; the CLI checks that URL's `/api/health`, so a
 file left by a crashed server doesn't block a restore.
@@ -284,8 +287,8 @@ from; running tasks on another machine is #12.
   folder: that is Restore) and its `machine.json`, and returns its tasks (`onBoard`: `no`, `here`, or `archived` for
   an archived copy here) and its projects, each matched to one here (`matchProjects`): the same project id (a board
   restored from this one shares them), then the same repo, then the same title. `machine.json` is written by each
-  run beside the dump: its projects' origins (`git remote get-url origin` in each `workspaceRoot` that exists,
-  `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Sail run
+  run beside the dump: its projects' origins (`git remote get-url origin` in each `workspaceRoot` that exists, else the
+  project's stored `repository`; `normalizeRemote`d so SSH and HTTPS forms match) and `busyTaskIds`, tasks with a queued or running Sail run
   or a running agent session, and tasks a connected machine holds (a move of one is refused like any busy task's:
   the machine orders its changes; a move that arrives anyway ends the hold), with `heldBy` naming each one's machine
   so the refusal says where to take it back. Neither is in the dump (runs and link snapshots aren't backed up), which is why the

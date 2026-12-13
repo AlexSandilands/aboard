@@ -169,6 +169,11 @@ export const Project = z.object({
   title: z.string(),
   workspaceRoot: z.string().nullable(),
   workspaceKey: z.string().nullable(),
+  /**
+   * The address of its repository, `github.com/owner/repo` (repositoryAddressOf): read from the folder's git remote or
+   * given. In the cloud it is the project's key (docs/features/cortex.md#projects-by-repository).
+   */
+  repository: z.string().nullable(),
   icon: ProjectIcon.nullable(),
   t3ProjectId: z.string().nullable(),
   /** Overrides the global review skill for this project's tasks; null inherits it. */
@@ -911,6 +916,8 @@ export type PlanInput = z.infer<typeof PlanInput>;
 export const CreateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).optional(),
+  /** A git remote or `host/owner/repo`, stored as the address. Read from the folder's remote when left out. */
+  repository: z.string().trim().min(1).max(500).optional(),
   icon: ProjectIcon.nullable().optional(),
   t3ProjectId: z.string().optional(),
 });
@@ -919,6 +926,8 @@ export type CreateProjectInput = z.infer<typeof CreateProjectInput>;
 export const UpdateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).nullable().optional(),
+  /** As on create; null forgets it. A new folder without one has it read again. */
+  repository: z.string().trim().min(1).max(500).nullable().optional(),
   icon: ProjectIcon.nullable().optional(),
   collapsed: z.boolean().optional(),
   archived: z.boolean().optional(),
@@ -1341,7 +1350,15 @@ export const FsBrowseResult = z.object({
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 
-export const ApiErrorCode = z.enum(["NOT_FOUND", "PLAN_REQUIRED", "VALIDATION", "CONFLICT", "INTERNAL"]);
+/** `NEEDS_RUNNER`: what was asked needs the user's own computer, and this server is in the cloud (ADR 0025). */
+export const ApiErrorCode = z.enum([
+  "NOT_FOUND",
+  "PLAN_REQUIRED",
+  "VALIDATION",
+  "CONFLICT",
+  "NEEDS_RUNNER",
+  "INTERNAL",
+]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
 export const ApiErrorBody = z.object({
@@ -1351,9 +1368,10 @@ export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 
 /**
  * What a server is for. `board` serves the board and its web app; `runner` is the headless server on another
- * machine that runs tasks for a board (docs/features/fleet.md) and serves no web app.
+ * machine that runs tasks for a board (docs/features/fleet.md) and serves no web app; `cortex` serves a board from the
+ * cloud, with nothing that needs the user's own computer (docs/features/cortex.md).
  */
-export const ServerRole = z.enum(["board", "runner"]);
+export const ServerRole = z.enum(["board", "runner", "cortex"]);
 export type ServerRole = z.infer<typeof ServerRole>;
 
 /**

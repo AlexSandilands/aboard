@@ -38,7 +38,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   Editing the title links only the keys it adds, so a link someone removed isn't brought back by an edit that leaves
   its key alone, and removes the `auto` links whose key left the title. Links added on request are never removed
   automatically; agents take a wrong one off with `unlink`.
-- MCP tools find the project by `projectId` or by `workspacePath`: the project whose folder contains the
+- MCP tools find the project by `projectId`, by `repository` ([cortex.md](cortex.md#projects-by-repository)) or by `workspacePath`: the project whose folder contains the
   path, deepest first. For a path inside a linked git worktree (T3 Code's, Claude Code's, `git worktree
   add`) the same path in the main checkout is matched instead, so `<worktree>/apps/web` finds a project at
   `<main>/apps/web` or `<main>`. A project bound to the worktree itself (or a folder in it) still wins; any
@@ -58,7 +58,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   `projects.general()` does: it returns the stored project, unarchiving it, or makes it again when it was
   deleted. It is what `POST /api/projects/general` (the "New general task" button and palette action) and the
   `general: true` argument of `add_to_backlog` and `create_task` call. `general: true` is refused together with
-  `workspacePath` or `projectId`, and leaving all three out still fails, so work in a repo never lands there by
+  `workspacePath`, `repository` or `projectId`, and leaving them all out still fails, so work in a repo never lands there by
   accident. A new project is placed before General while General is the last lane, so it stays last until the
   user moves it. A task moves out of General like between any two projects (below). General has no folder, so
   hand-off to a T3 thread or terminal and Sail runs that need a checkout refuse with a clear message.

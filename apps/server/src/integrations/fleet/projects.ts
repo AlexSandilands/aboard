@@ -17,12 +17,12 @@ import {
   type MachineProjectsView,
   type Project,
   type SetMachineCheckoutRequest,
+  remoteRepo,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
-import { remoteRepo } from "../gitRemote.ts";
 import { messageOf, type Logger } from "../util.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { FleetIntegration } from "./index.ts";

@@ -1,14 +1,24 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BRAND, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, ServerRole, brandEnv } from "@repo/contracts";
+import {
+  BRAND,
+  DEFAULT_CORTEX_PORT,
+  DEFAULT_RUNNER_PORT,
+  DEFAULT_SERVER_PORT,
+  ServerRole,
+  brandEnv,
+} from "@repo/contracts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
 
 export type ServerBind = "loopback" | "private";
 
 export interface Config {
-  /** `board`, or `runner`: the headless server on another machine, which serves no web app. */
+  /**
+   * `board`; `runner`: the headless server on another machine, which serves no web app; or `cortex`: a board in the
+   * cloud, where everything that needs the user's own computer is off (docs/features/cortex.md).
+   */
   role: ServerRole;
   port: number;
   /**
@@ -24,7 +34,7 @@ export interface Config {
   dbPath: string;
   /** Optional bearer token required on /api and /mcp when set. */
   token: string | null;
-  /** Directory of the built web app to serve, if present. Always null for a runner. */
+  /** Directory of the built web app to serve, if present. Only a board has one. */
   webDist: string | null;
   /** Home of the T3 Code install to integrate with (`~/.t3`). */
   t3Home: string;
@@ -64,45 +74,58 @@ export interface Config {
   hostedBy?: string | null;
 }
 
-/** Where the user opens the board: this server when it serves the built web app, else the Vite dev server. */
+/**
+ * Where the user opens the board: this server when it serves the built web app, else the Vite dev server. Never Vite for
+ * a cloud server, which no Vite runs beside.
+ */
 export function boardUrlOf({
   webDist,
   port,
   webPort,
-}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist">>): string {
-  return `http://127.0.0.1:${webDist && existsSync(webDist) ? port : webPort}`;
+  role,
+}: Pick<Config, "port" | "webPort"> & Partial<Pick<Config, "webDist" | "role">>): string {
+  return `http://127.0.0.1:${role === "cortex" || (webDist && existsSync(webDist)) ? port : webPort}`;
 }
 
 /**
- * `~/.<id>`, or `~/.<id>-runner` for a runner: with its own data dir (and port), a runner beside a board on the same
- * machine shares neither its database nor its port.
+ * `~/.<id>`, or `~/.<id>-<role>` for any other role: with its own data dir (and port), a runner beside a board on the
+ * same machine shares neither its database nor its port.
  */
 export function defaultHomeDir(role: ServerRole, home = homedir()): string {
-  return join(home, role === "runner" ? `.${BRAND.id}-runner` : `.${BRAND.id}`);
+  return join(home, role === "board" ? `.${BRAND.id}` : `.${BRAND.id}-${role}`);
 }
 
-/** Env vars are prefixed with the product id, e.g. `ABOARD_HOME`. `--runner` among `argv` picks the runner role. */
+const DEFAULT_PORTS: Record<ServerRole, number> = {
+  board: DEFAULT_SERVER_PORT,
+  runner: DEFAULT_RUNNER_PORT,
+  cortex: DEFAULT_CORTEX_PORT,
+};
+
+/**
+ * Env vars are prefixed with the product id, e.g. `ABOARD_HOME`. `--runner` among `argv` picks the runner role.
+ * `apps/cortex` picks its role with the env var.
+ */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = []): Config {
   const roleEnv = env[brandEnv("ROLE")];
   const parsedRole = ServerRole.safeParse(roleEnv || "board");
-  if (!parsedRole.success) throw new Error(`${brandEnv("ROLE")} must be board or runner, not "${roleEnv}"`);
+  if (!parsedRole.success)
+    throw new Error(`${brandEnv("ROLE")} must be ${ServerRole.options.join(", ")}, not "${roleEnv}"`);
   const role = argv.includes("--runner") ? "runner" : parsedRole.data;
   const bindEnv = env[brandEnv("BIND")] || "loopback";
   if (bindEnv !== "loopback" && bindEnv !== "private") {
     throw new Error(`${brandEnv("BIND")} must be loopback or private, not "${bindEnv}"`);
   }
-  // A board has no machine API and no auth of its own, so nothing of it may be reachable from another machine.
+  // A board has no machine API and no auth of its own, so nothing of it may be reachable from another machine. The
+  // same goes for a cloud server until it has sign-in (ADR 0025).
   if (bindEnv === "private" && role !== "runner") {
-    throw new Error(`${brandEnv("BIND")}=private is for a runner (--runner); a board listens on this machine only`);
+    throw new Error(`${brandEnv("BIND")}=private is for a runner (--runner); a ${role} listens on this machine only`);
   }
   const homeDir = env[brandEnv("HOME")] ?? defaultHomeDir(role);
-  // The sandbox points this at a throwaway folder, so installing skills from it never writes the real ~/.claude.
-  const userHome = env[brandEnv("USER_HOME")] || homedir();
-  const harnessHomes = harnessHomesFrom(env, userHome);
   mkdirSync(homeDir, { recursive: true });
+  const local = role === "cortex" ? cloudHomes(homeDir) : localHomes(env);
   return {
     role,
-    port: Number(env[brandEnv("PORT")] ?? (role === "runner" ? DEFAULT_RUNNER_PORT : DEFAULT_SERVER_PORT)),
+    port: Number(env[brandEnv("PORT")] ?? DEFAULT_PORTS[role]),
     webPort: Number(env[brandEnv("WEB_PORT")] ?? 5317),
     host: "127.0.0.1",
     bind: bindEnv,
@@ -110,24 +133,57 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
     dbPath: join(homeDir, "data.sqlite"),
     token: env[brandEnv("TOKEN")] || null,
     webDist:
-      role === "runner"
-        ? null
-        : (env[brandEnv("WEB_DIST")] ??
-          new URL("../../web/dist/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
-    t3Home: env.T3CODE_HOME ?? join(homedir(), ".t3"),
+      role === "board"
+        ? (env[brandEnv("WEB_DIST")] ??
+          new URL("../../web/dist/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"))
+        : null,
     pollers: env[brandEnv("POLLERS")] !== "0",
     demo: env[brandEnv("DEMO")] === "1",
-    userHome,
-    harnessHomes,
+    ...local,
     worktreesDir: join(homeDir, "worktrees"),
     attachmentsDir: join(homeDir, "attachments"),
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...(role === "board" ? { hostedRunnerPort: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT) } : {}),
+  };
+}
+
+type LocalHomes = Pick<Config, "userHome" | "harnessHomes" | "t3Home" | "sessionDirs">;
+
+/** Where the agent apps on this computer keep their files. */
+function localHomes(env: NodeJS.ProcessEnv): LocalHomes {
+  // The sandbox points this at a throwaway folder, so installing skills from it never writes the real ~/.claude.
+  const userHome = env[brandEnv("USER_HOME")] || homedir();
+  const harnessHomes = harnessHomesFrom(env, userHome);
+  return {
+    userHome,
+    harnessHomes,
+    t3Home: env.T3CODE_HOME ?? join(homedir(), ".t3"),
     sessionDirs: {
       claudeDir: env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
       copilotDir: env.COPILOT_HOME || join(homedir(), ".copilot"),
       // Under the user home the board reads Antigravity's MCP entry and skills from (providers.ts geminiHome).
+      antigravityDir: join(userHome, ".gemini", "antigravity-cli"),
+      antigravityAppDir: join(userHome, ".gemini", "antigravity"),
+      codexHome: harnessHomes.codex,
+    },
+  };
+}
+
+/**
+ * The same for a cloud server: folders of its own data dir that nothing creates, whatever the environment says. Its host
+ * has no agent apps of the user's, and one tried on a computer that does must not read or write theirs.
+ */
+function cloudHomes(homeDir: string): LocalHomes {
+  const userHome = join(homeDir, "no-user-home");
+  const harnessHomes = harnessHomesFrom({}, userHome);
+  return {
+    userHome,
+    harnessHomes,
+    t3Home: join(userHome, ".t3"),
+    sessionDirs: {
+      claudeDir: join(userHome, ".claude"),
+      copilotDir: join(userHome, ".copilot"),
       antigravityDir: join(userHome, ".gemini", "antigravity-cli"),
       antigravityAppDir: join(userHome, ".gemini", "antigravity"),
       codexHome: harnessHomes.codex,

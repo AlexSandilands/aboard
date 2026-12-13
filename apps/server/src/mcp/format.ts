@@ -116,7 +116,8 @@ export function resolutionText(task: Pick<TaskSummary, "resolution" | "resolvedB
 
 export function projectLabel(project: Project | undefined): string {
   if (!project) return "unknown project";
-  return project.workspaceRoot ? `${project.title} (${project.workspaceRoot})` : project.title;
+  const where = [project.workspaceRoot, project.repository].filter(Boolean).join(", ");
+  return where ? `${project.title} (${where})` : project.title;
 }
 
 /** Checks that aren't required to merge, shown beside the verdict: "checks passing (1 optional pending)". */
@@ -917,6 +918,8 @@ export function renderTaskDetail(
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
     selfLink?: SelfLinkAsk;
+    /** False in the cloud, which can't open the agent's session or thread: nothing asks for a link to it. */
+    selfLinkHints?: boolean;
     /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
     sailHint?: boolean;
     /** The epic delivery question (deliveryHint), when the caller found it applies. */
@@ -928,7 +931,9 @@ export function renderTaskDetail(
     /** For an epic: each child's newest activity, shown in its overview. */
     childLogbook?: ChildLogbook;
     /** Images pasted into the task's text, with where they are on disk. */
-    images?: ReadonlyArray<{ path: string; filename: string; size: number }>;
+    images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
+    /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
+    imagesUrl?: string;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' "Trusted bot reviewers" for the task, parsed: the PR line doesn't call them authors without access. */
@@ -1082,8 +1087,12 @@ export function renderTaskDetail(
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    lines.push("", "Images (pasted into the text as ![..](attachment:id); open them as files):");
-    for (const image of opts.images) lines.push(`- ${image.path} (${image.filename}, ${formatBytes(image.size)})`);
+    const how = opts.imagesUrl ? "download them to look at them" : "open them as files";
+    lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
+    for (const image of opts.images) {
+      const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
+      lines.push(`- ${where} (${image.filename}, ${formatBytes(image.size)})`);
+    }
   }
 
   lines.push("");
@@ -1123,7 +1132,7 @@ export function renderTaskDetail(
     opts.sessionHarness ?? null,
     opts.ticketSystems,
     opts.autoReview ?? false,
-    reminder === null,
+    opts.selfLinkHints !== false && reminder === null,
   );
   if (missing.length) {
     lines.push("", "Missing links:");
@@ -1175,6 +1184,7 @@ export function renderTaskShort(
     /** Fix PRs' trusted bots for the task, as get_task passes them, so the PR line reads the same in both. */
     trustedBots?: readonly string[];
     selfLink?: SelfLinkAsk;
+    selfLinkHints?: boolean;
   } = {},
 ): string {
   return renderTaskDetail(task, project, { ...opts, logbook: 0 });

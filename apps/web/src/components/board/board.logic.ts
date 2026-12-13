@@ -45,6 +45,7 @@ export const PRIORITY_PROJECT: Project = {
   title: "Priority",
   workspaceRoot: null,
   workspaceKey: null,
+  repository: null,
   icon: null,
   t3ProjectId: null,
   reviewSkill: null,
