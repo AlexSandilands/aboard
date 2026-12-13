@@ -164,6 +164,8 @@ export interface SailService {
   status(): SailStatus;
   automations(): readonly Automation[];
   engine(): SailEngineSettings;
+  /** Whether this server can run an agent at all: not in the cloud. */
+  runsAgents(): boolean;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
@@ -408,6 +410,8 @@ export function createSailService(
   deps: {
     /** The catalogue, read on every call: custom automations come and go. */
     automations: () => readonly Automation[];
+    /** False in the cloud, where an automation that only sometimes uses an agent has to do without. */
+    agents?: boolean;
     notifications: NotificationsService;
     /**
      * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
@@ -1005,6 +1009,8 @@ export function createSailService(
     status: () => loadSailStatus(repos),
     automations: () => deps.automations(),
     engine: () => loadSailEngine(repos),
+
+    runsAgents: () => deps.agents !== false,
     updateEngine(input) {
       const current = loadSailEngine(repos);
       const next = SailEngineSettings.safeParse({

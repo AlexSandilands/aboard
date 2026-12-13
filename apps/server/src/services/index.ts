@@ -330,6 +330,7 @@ export function createServices(deps: ServiceDeps): Services {
     }),
     sail: createSailService(core, {
       automations,
+      agents: !inCloud,
       notifications,
       services: () => all!,
       // Recurring rules keep their own schedule, and custom automations only act on what happens from now: switching
@@ -360,6 +361,7 @@ export function createServices(deps: ServiceDeps): Services {
       customAutomations,
       notifications,
       userHome: deps.userHome,
+      skillFiles: !inCloud,
     }),
     skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),
     logbook: createLogbookService(core, {

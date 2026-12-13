@@ -30,7 +30,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions, T3 Code, terminals, transcripts, plan limits, agent apps and their models, connecting a machine, an epic's integration branch, proposing a checklist |
-| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, automations that start an agent, a command or a script |
+| Services | Local review rounds, ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, automations that start an agent, a command or a script |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, testing a script, the local review prompt, running Orchestrate |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread`, `get_session_transcript` and `start_review`, before their own checks, which would blame T3 Code or the task |
 
@@ -47,13 +47,17 @@ Some things are quietly off rather than refused, since nobody asked for them: au
 moves to Review, and results don't ask an agent to link its own session, to attach screenshots (the instructions
 say to put them in the PR) or to have the user choose an epic's delivery, since an integration branch can't be made.
 
+The review and planning skills aren't offered for [suggested changes](suggestions.md) either, since accepting one saves
+a skill file. The prompts of custom automations are, as they are stored on the board.
+
 `get_task` lists a task's images by URL (`/api/attachments/<id>`) rather than by a path the agent can't open.
 
 ### Sail
 
 An automation that starts an agent, a command or a script is blocked, with the reason on its row. It can't be switched
 on, and it isn't listed under **Needs you**, since nothing the user can set up unblocks it. `runsWithoutComputer`
-(`sail/placement.ts`) tells the two kinds apart.
+(`sail/placement.ts`) tells the two kinds apart. The digest works without an agent, so it can be switched on; set to be
+written by one, it comes out plain and its note says why.
 
 ### After a restart
 

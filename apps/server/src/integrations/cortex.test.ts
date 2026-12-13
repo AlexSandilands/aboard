@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { createRepos } from "../db/repos/index.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
 
 // The cortex role: the server in the cloud, with none of the user's folders, terminals or agents.
@@ -116,6 +117,47 @@ describe("a cloud server's services", () => {
     const overview = services.sail.overview();
     expect(overview.automations.find((a) => a.key === SAIL_FIX_PRS)?.blocked).toContain("needs a runner");
     expect(overview.needsYou).toEqual([]);
+  });
+});
+
+describe("a cloud server without an agent or skill folders", () => {
+  it("offers automations' prompts, and no skill, which would be saved as a file on this host", async () => {
+    const { services, db } = cloud();
+    expect(services.suggestions.editable()).toEqual([]);
+
+    // One a backup brought along, made on a board that could save it.
+    const board = createTestHarness();
+    const { hash } = board.services.suggestions.read("builtin:plan");
+    const change = {
+      target: "builtin:plan",
+      baseHash: hash,
+      proposed: "Plan well.",
+      rationale: "Shorter",
+      evidence: [],
+    };
+    const { suggestion } = board.services.suggestions.suggest(change, "agent");
+    createRepos(db).suggestions.insert(suggestion);
+
+    expect(await codeOf(() => services.suggestions.accept(suggestion.id, "user"))).toBe("NEEDS_RUNNER");
+    expect(services.suggestions.get(suggestion.id).status).toBe("open");
+    expect(services.settings.get().planSkill).toEqual({ source: "builtin" });
+    expect(services.suggestions.reject(suggestion.id, "user").status).toBe("rejected");
+  });
+
+  it("makes a digest plain, without trying an agent", async () => {
+    const { services, integrations } = cloud();
+    services.sail.setScope("board", null, SAIL_DIGEST, { mode: "on", config: { mode: "summarised" } });
+    const { id } = services.projects.create({ repository: "github.com/acme/app" });
+    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
+    const task = services.tasks.create({ title: "Task", projectId: id, plan: { phases } });
+    // A digest covers what changed before it, and an empty one never asks for an agent.
+    services.tasks.move(task.id, { status: "in_progress" }, "agent");
+    const moved = Date.now();
+    await vi.waitUntil(() => Date.now() > moved);
+    await integrations.generateDigest();
+    await integrations.digestsIdle();
+    const [digest] = services.digests.list().items;
+    expect(digest).toMatchObject({ mode: "plain", note: "Plain, because running an agent needs a runner" });
   });
 });
 
