@@ -37,9 +37,9 @@ The server gets them as variables, and doesn't start until it has them all:
 | `ABOARD_WORKOS_API_KEY` | The API key |
 | `ABOARD_WORKOS_CLIENT_ID` | The client ID |
 | `ABOARD_OWNER_EMAIL` | Your email address in WorkOS. Nobody else is let in |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. Railway makes one by itself |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
 | `ABOARD_WORKOS_REDIRECT_URL` | `https://<address>/auth/callback`. Not needed on Railway |
-| `ABOARD_PROXY` | What serves the https: `caddy` or `tailscale`. Not needed on Railway |
+| `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
 ## Railway
 
@@ -64,7 +64,7 @@ The template sets up the server, a volume at `/data` and a bucket for the backup
   3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL`, then click
      **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
 - **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
-  path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in) and deploy. For backups,
+  path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
   switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
   [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
   `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
@@ -103,9 +103,8 @@ ABOARD_PROXY=tailscale
 Then `docker compose up -d`. `docker compose ps` says `healthy` once it answers, and `docker compose logs cortex` says why
 when it doesn't.
 
-The server speaks plain http to a proxy on the same machine or private network, and the proxy serves the https. Here are
-two ways to do it. How people reach the server is up to you: it only has to be one of the proxies it knows, since it checks
-the headers each of them sets. [Adding another](../features/cortex.md#behind-a-proxy) is a small change to the code.
+The server speaks plain http to a proxy on the same machine or private network, and the proxy serves the https. How you
+reach the server is up to you. Here are two ways to do it, and what [any other proxy](#another-proxy) has to send.
 
 ### Over Tailscale
 
@@ -139,6 +138,28 @@ volumes:
 Set `ABOARD_PROXY=caddy` and `ABOARD_WORKOS_REDIRECT_URL=https://board.example.com/auth/callback`. `cortex` no longer
 needs its `ports`, as Caddy reaches it inside Docker. A Caddy you already run works the same:
 `reverse_proxy 127.0.0.1:4319` in the site's block.
+
+### Another proxy
+
+Any proxy that serves https will do. Set `ABOARD_PROXY=caddy`, and have the proxy send the same headers as Caddy: the `Host`
+the browser asked for, the client's address alone in `X-Forwarded-For` (in place of what the client sent, not added to it),
+`https` in `X-Forwarded-Proto`, and no `X-Real-IP` or `Forwarded`. In nginx's `server` block:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:4319;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Real-IP "";
+  proxy_set_header Forwarded "";
+  proxy_buffering off;
+  client_max_body_size 0;
+}
+```
+
+A request with the wrong headers gets a 403, and `docker compose logs cortex` says which header it was.
 
 ## Connecting an agent
 
@@ -194,6 +215,9 @@ The board it replaces stays on the volume as `replaced.sqlite`. Delete it once y
 
 On Railway, go back to a day instead: pick a backup in the service's **Backups** tab, click **Restore**, then **Deploy** the
 change. There are only backups to pick from if the **Daily** schedule was on.
+
+Either way, the devices are those of that time too: one you revoked since then is let in again. Look through
+[the list](../features/cortex.md#devices) and revoke it once more.
 
 ## Upgrading
 

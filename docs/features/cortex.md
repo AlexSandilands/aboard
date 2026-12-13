@@ -104,7 +104,9 @@ and give the agent its `token`:
 claude mcp add --transport http aboard https://<railway address>/mcp --header "Authorization: Bearer <token>"
 ```
 
-Devices aren't in a backup. On another server the owner signs in and adds them again.
+Devices aren't in the board's own [backup file](backup.md): on a server filled from one, the owner signs in and adds them
+again. The [bucket](#the-image) has the whole database, devices included, so a server restored from it takes the same
+tokens, those revoked after that copy was made too.
 
 #### The guard
 
@@ -131,7 +133,9 @@ none of them sets, is refused.
 | `railway` | `X-Real-IP` ([Railway](https://docs.railway.com/networking/public-networking/specs-and-limits)) | `X-Forwarded-For` is never read, since a client can start the list |
 | `caddy` (`reverse_proxy`), `tailscale` (`tailscale serve`) | `X-Forwarded-For` | A list is refused, and so is `X-Real-IP`, which only the client can have sent |
 
-Another proxy needs its own entry in `http/proxy.ts`, and its name in `PROXIES` (`signInConfig.ts`).
+Any other proxy works as `caddy` when it is set to send the same headers
+([the guide](../guide/hosting.md#another-proxy) has nginx's). One that can't be needs its own entry in `http/proxy.ts`, and its
+name in `PROXIES` (`signInConfig.ts`).
 
 A refusal for the peer, a header or the `Host` answers only `Forbidden …`; the server's log says why
 (`[guard] refused a request: x-real-ip is missing`), at most once a minute for each reason. Look there first when a new
