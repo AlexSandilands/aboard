@@ -259,7 +259,9 @@ leave them out.
   count it against its limits.
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
   snapshot carries the same `sail` object, so lanes, epic bands and cards can show what's running. Each run
-  in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run).
+  in flight carries its task's `epicId`, read from the task when the status is built (it isn't stored on the run), and
+  its `summary`, `createdAt`, `startedAt`, `runner` and `checksOnly` (it only looks at a PR, read from its dedupe key),
+  for [what the board says Sail is doing](board-layout.md#what-sail-is-doing).
 - An action that throws fails its run and flags it **needs attention**. The server ends runs a restart left
   `queued` or `running` as failed ("The board restarted while this run was going") at startup, whether or not the
   pollers run (`recover`). A **Review PRs or Fix PRs** run is **retried once**: it is retired like a hand retry (key
@@ -3435,4 +3437,4 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/sail/SailSettingsSection.tsx` | The Limits & safety tab, and a project's read-only Sail list |
 | `packages/contracts/src/sailSentence.ts` | `automationSentence`, `limitsSummary`, `todaySummary` |
 | `apps/web/src/state/sailRunHistory.ts` | The history's infinite query, the delete preview and the delete |
-| `apps/web/src/components/sail/` | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic) |
+| `apps/web/src/components/sail/` | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic, `activity.logic.ts` the words for what Sail is doing) |

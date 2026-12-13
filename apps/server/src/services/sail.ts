@@ -6,6 +6,7 @@ import {
   AUTOMATION_WEEK_LAST_RUNS,
   SAIL_ACTIVE_STATUSES,
   SAIL_ACTOR,
+  SAIL_AUTO_ARCHIVE,
   SAIL_AUTO_PAUSE_FAILURES,
   SAIL_START_PLANNED,
   automationHints,
@@ -24,6 +25,9 @@ import {
   DEFAULT_SAIL_ENGINE,
   CHECK_FAILED_KEY_PREFIX,
   FIX_GAVE_UP_KEY_PREFIX,
+  MAIN_HOLD_KEY_PREFIX,
+  REVIEW_HANDOFF_KEY_PREFIX,
+  REVIEW_POLL_FAILED_KEY_PREFIX,
   FIX_VERDICT_KEY_PREFIX,
   FIX_RESOLVE_KEY_PREFIX,
   isRetried,
@@ -66,7 +70,6 @@ import {
   isOnMode,
   PREVIEW_WINDOW_MS,
 } from "@repo/contracts";
-import { SAIL_AUTO_ARCHIVE } from "../sail/automations/autoArchive.ts";
 import { startOfDay } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
@@ -102,21 +105,38 @@ export function loadSailEngine(repos: Repos): SailEngineSettings {
 const epicOf = (task: { id: string; kind: string; parentId: string | null } | null | undefined): string | null =>
   (task?.kind === "epic" ? task.id : task?.parentId) || null;
 
+/** The keys of the runs that only look at a PR or record something about it (SailActiveRun.checksOnly). */
+const CHECKS_ONLY_KEY_PREFIXES = [
+  MAIN_HOLD_KEY_PREFIX,
+  FIX_GAVE_UP_KEY_PREFIX,
+  FIX_VERDICT_KEY_PREFIX,
+  FIX_RESOLVE_KEY_PREFIX,
+  REVIEW_HANDOFF_KEY_PREFIX,
+  REVIEW_POLL_FAILED_KEY_PREFIX,
+];
+
 /** Pause and the runs in flight: what sail.changed and the board snapshot carry. */
 export function loadSailStatus(repos: Repos): SailStatus {
   return {
     paused: repos.settings.all().get(SAIL_PAUSED_KEY) === true,
     active: repos.sailRuns
       .withStatus(SAIL_ACTIVE_STATUSES)
-      .map(({ id, automation, taskId, projectId, status, machine }) => ({
-        id,
-        automation,
-        taskId,
-        projectId,
-        status,
-        machine: machine ?? null,
-        epicId: taskId ? epicOf(repos.tasks.get(taskId)) : null,
-      })),
+      .map(
+        ({ id, automation, taskId, projectId, dedupeKey, status, summary, createdAt, startedAt, runner, machine }) => ({
+          id,
+          automation,
+          taskId,
+          projectId,
+          status,
+          summary,
+          createdAt,
+          startedAt,
+          runner,
+          machine: machine ?? null,
+          checksOnly: CHECKS_ONLY_KEY_PREFIXES.some((prefix) => dedupeKey.startsWith(prefix)),
+          epicId: taskId ? epicOf(repos.tasks.get(taskId)) : null,
+        }),
+      ),
   };
 }
 

@@ -7,18 +7,20 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { useSetSailPaused } from "~/state/mutations";
-import { useSailOverview } from "~/state/queries";
-import { scopeAutomations } from "./sail.logic";
+import { useSailOverview, useSailStatus } from "~/state/queries";
+import { epicActiveRuns, projectActiveRuns, scopeAutomations } from "./sail.logic";
 import { OrchestrateSection } from "./OrchestrateSection";
 import type { PopoverScope } from "./where.logic";
 import { PausedNotice, ScopeCard, ScopeSectionLabel, ScopeSkeleton } from "./ScopeRow";
 import { WhereRow } from "./WhereRow";
+import { WorkingOnNow } from "./WorkingOnNow";
 
 /**
  * The popover behind the lane pill and the epic button: the compact form of the Where it runs widget. One row per
  * automation with a switch for this project or epic and a line saying where it runs overall, so an exception made here
- * shows in Settings and the other way round. A project's popover pins Orchestrate in a card of its own at the top
- * (OrchestrateSection). `children` are further cards under the automations (an epic's delivery).
+ * shows in Settings and the other way round. What Sail is working on there comes first while anything runs
+ * (WorkingOnNow), then a project's popover pins Orchestrate in a card of its own (OrchestrateSection). `children` are
+ * further cards under the automations (an epic's delivery).
  */
 export function ScopePopover({
   title,
@@ -35,6 +37,8 @@ export function ScopePopover({
   children?: ReactNode;
 }) {
   const overview = useSailOverview();
+  const status = useSailStatus();
+  const runs = scope.kind === "project" ? projectActiveRuns(status, scope.id) : epicActiveRuns(status, scope.id);
   const openSettings = useOpenSettings();
   const resume = useSetSailPaused();
   const paused = overview.data?.paused ?? false;
@@ -76,6 +80,7 @@ export function ScopePopover({
         <ScopeSkeleton />
       ) : (
         <>
+          {runs.length > 0 ? <WorkingOnNow runs={runs} /> : null}
           {pinned && projectId ? <OrchestrateSection automation={pinned} title={title} projectId={projectId} /> : null}
           <ScopeSectionLabel>Automations</ScopeSectionLabel>
           <ScrollArea scrollFade className="max-h-72">

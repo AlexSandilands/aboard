@@ -28,6 +28,7 @@ import {
   scheduledAnswerOf,
   summaryRun,
   taskActiveRun,
+  taskActiveRuns,
   withConfigValue,
   runReviewer,
   visibleRuns,
@@ -44,6 +45,11 @@ const run = (
   taskId,
   projectId,
   status,
+  summary: "review PR #1",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: status === "queued" ? null : "2026-01-01T00:00:00.000Z",
+  runner: null,
+  checksOnly: false,
   epicId,
 });
 
@@ -111,15 +117,17 @@ describe("active runs", () => {
   it("finds a project's runs and a task's run", () => {
     const s = status([run("t1", "p1"), run("t2", "p1", "queued"), run("t3", "p2")]);
     expect(projectActiveRuns(s, "p1")).toHaveLength(2);
+    expect(taskActiveRuns(s, "t2")).toHaveLength(1);
+    expect(taskActiveRuns(s, "nope")).toEqual([]);
     expect(taskActiveRun(s, "t2")?.status).toBe("queued");
     expect(taskActiveRun(s, "nope")).toBeUndefined();
     expect(taskActiveRun(undefined, "t1")).toBeUndefined();
   });
 
   it("words the tooltip by state", () => {
-    expect(pillTooltip("active", 1)).toBe("Sail is working on 1 run");
-    expect(pillTooltip("active", 3)).toBe("Sail is working on 3 runs");
-    expect(pillTooltip("off", 0)).toContain("off");
+    expect(pillTooltip("active", "Starting #1 · Looking over tasks")).toBe("Starting #1 · Looking over tasks");
+    expect(pillTooltip("off", "")).toBe("Sail is off for this project");
+    expect(pillTooltip("paused", "", "epic")).toBe("Sail is on for this epic, but paused");
   });
 });
 

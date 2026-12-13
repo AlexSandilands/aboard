@@ -247,9 +247,15 @@ export const prReviewDedupeKey = (linkId: string, headOid: string, slotId: strin
 export const isReviewOfLink = (dedupeKey: string, linkId: string): boolean =>
   dedupeKey.startsWith(`review:pr:${linkId}:`);
 
+/** The start of the dedupe key of every run that hands a PR's finished reviews over. */
+export const REVIEW_HANDOFF_KEY_PREFIX = "review:handoff:";
+
+/** The start of the dedupe key of every run recording that reading other people's PRs failed. */
+export const REVIEW_POLL_FAILED_KEY_PREFIX = "review:repo-poll-failed:";
+
 /** The dedupe key of the hand-off of what the reviews of a PR link add up to (`key`, the combined verdict's) at a head. */
 export const reviewHandoffKey = (linkId: string, headOid: string, key: string): string =>
-  `review:handoff:${linkId}:${headOid}:${key}`;
+  `${REVIEW_HANDOFF_KEY_PREFIX}${linkId}:${headOid}:${key}`;
 
 /** What a Review PRs run on a task's PR was about, as its dedupe key says. */
 export type TaskPrRunKey =

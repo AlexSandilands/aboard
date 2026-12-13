@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   taskLabel,
+  REVIEW_POLL_FAILED_KEY_PREFIX,
   SAIL_REVIEW_PRS,
   SAIL_ACTOR,
   BRAND,
@@ -399,7 +400,7 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
     }
     if (poll.error && !poll.running) {
       candidates.push({
-        dedupeKey: `review:repo-poll-failed:${project.id}:${ctx.now.toISOString().slice(0, 10)}:${poll.error.slice(0, 80)}`,
+        dedupeKey: `${REVIEW_POLL_FAILED_KEY_PREFIX}${project.id}:${ctx.now.toISOString().slice(0, 10)}:${poll.error.slice(0, 80)}`,
         summary: `read other people's PRs in ${project.title}`,
         projectId: project.id,
         startsNoAgent: true,

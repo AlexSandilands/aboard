@@ -122,7 +122,7 @@ export const TaskCardContent = memo(function TaskCardContent({
         <ResolutionChip task={task} />
         <OnEpicBranchChip task={task} />
         {task.review && !task.resolution ? <ReviewBadge summary={task.review} /> : null}
-        <SailBadge taskId={task.id} />
+        <SailBadge task={task} />
         {task.archivedAt ? (
           <Badge variant="secondary" size="sm">
             {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
@@ -208,7 +208,7 @@ function CompactCardLine({
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
-      <SailBadge taskId={task.id} />
+      <SailBadge task={task} />
       {pr ? <PrStatusChip link={pr} /> : null}
       {blocked ? (
         <span title={blocked} className="flex shrink-0 text-muted-foreground">
