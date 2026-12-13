@@ -69,7 +69,7 @@ import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
 import { classifyHeadMove, fetchForHeadMove, type HeadMove } from "../headMove.ts";
 import { headSeenSince, isPrLink } from "../mergeGate.ts";
-import { taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
+import { reviewerAtHeadLabel, taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
 import { threadSeen } from "../threads.ts";
 import {
   WorktreeHeadError,
@@ -836,8 +836,7 @@ const countOf = (finished: number, reviewers: number): string =>
   finished < reviewers ? `${finished} of ${reviewers}` : String(reviewers);
 
 /** Who a reviewer is, for the texts: what its review (or the run that stopped) ran on, else its slot. */
-const reviewerName = (at: ReviewerAtHead): string =>
-  reviewerLabel(at.review?.reviewer ?? at.stop?.reviewer) ?? `Reviewer ${at.slot.id}`;
+const reviewerName = (at: ReviewerAtHead): string => reviewerAtHeadLabel(at) ?? `Reviewer ${at.slot.id}`;
 
 /** "failed: Authentication required", or "stopped: …" for a reviewer that stopped for the user. */
 const stopText = (stop: ReviewerStop | null): string =>
