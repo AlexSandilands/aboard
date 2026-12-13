@@ -19,6 +19,11 @@ Work that belongs to no code project (a document to update, something to review)
 project: pass \`general: true\` to \`add_to_backlog\` / \`create_task\` instead of \`workspacePath\`. Leaving the
 path out never defaults to it, and work in a repo belongs in the repo's project.
 
+A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
+pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. What needs the
+user's computer (threads, session transcripts, local review rounds, custom automations, \`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\`
+there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
+
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
 machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A task
 can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
@@ -899,7 +904,7 @@ ${AUTOMATIONS_SKILL_BODY}`;
 /** The snippet users paste into their own AGENTS.md; `skills/aboard/AGENTS-snippet.md` ships the same text. */
 export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 
-Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
+Track work on the user's local task board via the \`${BRAND.id}\` MCP server (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass \`repository\`, your git remote, instead), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Resume:** always \`get_task\` before continuing an existing task; it has the plan, current step and handover notes. Add any **Missing links** it lists, and open any **Images** it lists (absolute file paths; often a screenshot of the bug).

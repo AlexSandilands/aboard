@@ -164,6 +164,8 @@ export interface SailService {
   status(): SailStatus;
   automations(): readonly Automation[];
   engine(): SailEngineSettings;
+  /** Whether this server can run an agent at all: not in the cloud. */
+  runsAgents(): boolean;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
@@ -408,6 +410,8 @@ export function createSailService(
   deps: {
     /** The catalogue, read on every call: custom automations come and go. */
     automations: () => readonly Automation[];
+    /** False in the cloud, where an automation that only sometimes uses an agent has to do without. */
+    agents?: boolean;
     notifications: NotificationsService;
     /**
      * An automation just started applying to these projects: its switch went on for them, or Pause Sail was lifted.
@@ -470,6 +474,12 @@ export function createSailService(
     const automation = find(key);
     if (!automation) throw new AppError("NOT_FOUND", `No automation ${key}`);
     return automation;
+  };
+
+  /** In the cloud, a run asked for of an automation that needs a runner would wait for one unseen. */
+  const assertRunsHere = (key: string): void => {
+    const automation = find(key);
+    if (automation?.needsRunner) throw new AppError("NEEDS_RUNNER", automation.blocked!);
   };
 
   const runOf = (id: string): SailRun => {
@@ -764,8 +774,9 @@ export function createSailService(
         createdBy: d.createdBy,
         createdAt: d.createdAt,
       }));
+    // Nothing the user can set up unblocks one that needs a runner; its own row says why it is off.
     const setup = described.flatMap((a): SailNeed[] =>
-      a.blocked || a.needs
+      !find(a.key)?.needsRunner && (a.blocked || a.needs)
         ? [{ kind: "setup", automation: a.key, title: a.title, reason: (a.blocked ?? a.needs)! }]
         : [],
     );
@@ -998,6 +1009,8 @@ export function createSailService(
     status: () => loadSailStatus(repos),
     automations: () => deps.automations(),
     engine: () => loadSailEngine(repos),
+
+    runsAgents: () => deps.agents !== false,
     updateEngine(input) {
       const current = loadSailEngine(repos);
       const next = SailEngineSettings.safeParse({
@@ -1051,7 +1064,7 @@ export function createSailService(
         );
       }
       if (input.mode && isOnMode(input.mode) && automation.blocked) {
-        throw new AppError("VALIDATION", automation.blocked);
+        throw new AppError(automation.needsRunner ? "NEEDS_RUNNER" : "VALIDATION", automation.blocked);
       }
       const own = repos.sailSettings.forScope(kind, scopeId).find((s) => s.automation === key);
       const mode = input.mode ?? own?.mode ?? "inherit";
@@ -1251,6 +1264,7 @@ export function createSailService(
     },
     retry(runId, actor) {
       const run = runOf(runId);
+      assertRunsHere(run.automation);
       if (run.dryRun) throw new AppError("VALIDATION", "A dry run did nothing, so there is nothing to retry");
       if (isRetried(run.dedupeKey)) throw new AppError("CONFLICT", "This run has already been retried");
       if (run.status !== "failed" && run.status !== "skipped") {
@@ -1716,6 +1730,7 @@ export function createSailService(
       );
     },
     requestRun(automation, projectId) {
+      assertRunsHere(automation);
       const key = requestKey(automation, projectId);
       const waiting = runRequest(automation, projectId);
       if (waiting) return waiting;

@@ -11,7 +11,7 @@ import {
 import { nowIso } from "../db/database.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import { toLink } from "../db/repos/links.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { ImportCompletion, ImportResult, ImportsService, SettingsService, TasksService } from "./types.ts";
 
@@ -52,7 +52,12 @@ function issueIdentity(source: { kind: "ticket"; ref: TicketRef } | { kind: "iss
 /** Tasks created from a ticket or a GitHub issue: the state of filling in their details in the background. */
 export function createImportsService(
   core: Core,
-  deps: { tasks: () => TasksService; settings: SettingsService },
+  deps: {
+    tasks: () => TasksService;
+    settings: SettingsService;
+    /** False in the cloud: only an agent with the user's own MCP servers can read a ticket. */
+    tickets?: boolean;
+  },
 ): ImportsModule {
   const { repos } = core;
 
@@ -188,6 +193,10 @@ export function createImportsService(
     return created;
   };
 
+  const assertReadable = (kind: ImportRecord["sourceKind"]): void => {
+    if (kind === "ticket" && deps.tickets === false) throw needsRunner("Importing a ticket");
+  };
+
   const recordOf = (taskId: string): ImportRecord => {
     const record = repos.imports.get(taskId);
     if (!record) throw notFound("Import", taskId);
@@ -259,6 +268,7 @@ export function createImportsService(
         const record = recordOf(taskId);
         // A pending one may be stuck (its task was archived at a restart, say) or running, which a retry leaves alone.
         if (record.status === "done") throw new AppError("CONFLICT", "This import already finished");
+        assertReadable(record.sourceKind);
         repos.imports.update({ ...record, status: "pending", error: null, attempts: 0, updatedAt: nowIso() });
         fx.log(taskId, actor, "import_retried", { source: record.sourceUrl });
       });
@@ -268,6 +278,7 @@ export function createImportsService(
   return {
     service,
     beginIn(taskId, source, sourceUrl, fx) {
+      assertReadable(source.kind);
       const now = nowIso();
       repos.imports.insert({
         taskId,

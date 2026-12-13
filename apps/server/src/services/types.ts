@@ -125,14 +125,18 @@ export interface ProjectRef {
   projectId?: string;
   /** Absolute workspace path; matched by normalized workspace key. */
   workspacePath?: string;
+  /** A git remote or `host/owner/repo`. The project's key in the cloud; on a board, for when no path matches. */
+  repository?: string;
 }
 
 export interface ProjectsService {
   list(opts?: { includeArchived?: boolean }): Project[];
   get(id: string): Project;
   /**
-   * Finds a project by id or workspace path. With autoCreate, an unknown path creates a project (title = folder
-   * name) and a match on an archived project unarchives it.
+   * Finds a project by id, workspace path or repository. With autoCreate, an unknown path creates a project (title =
+   * folder name) and a match on an archived project unarchives it. In the cloud only the id and the repository name
+   * one: a path alone throws NEEDS_RUNNER. On a board a path wins, and a repository several projects have is refused
+   * (VALIDATION, naming them) rather than guessed at.
    */
   resolve(ref: ProjectRef, opts?: { autoCreate?: boolean }): Project;
   /**
@@ -142,10 +146,15 @@ export interface ProjectsService {
    */
   resolveOrCreate(ref: ProjectRef): { project: Project; created: boolean };
   /**
-   * Throws CONFLICT if an active project with the same workspace key exists; an archived one is unarchived and
-   * returned instead. Appends to the end of the lane order.
+   * Throws CONFLICT if an active project with the same workspace key exists (in the cloud, the same repository); an
+   * archived one is unarchived and returned instead. Appends to the end of the lane order.
    */
   create(input: CreateProjectInput): Project;
+  /**
+   * Keeps the address read from the project's folder. Does nothing when the project has one by now, or another folder
+   * than the one it was read from.
+   */
+  fillRepository(id: string, workspaceRoot: string, address: string): void;
   /**
    * `actor` is who asked, for the Logbook of held tasks an archive waits for (services/heldIntents.ts); the user when
    * not given.

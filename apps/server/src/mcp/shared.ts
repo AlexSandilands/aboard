@@ -33,7 +33,7 @@ import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
 import { AppError } from "../errors.ts";
-import type { Services } from "../services/types.ts";
+import type { ProjectRef, Services } from "../services/types.ts";
 
 /** What every tool module gets: the service layer plus actor resolution for this request. */
 export interface ToolContext {
@@ -58,6 +58,14 @@ export const projectFields = {
       "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project. A path inside " +
         "a git worktree finds the main checkout's project.",
     ),
+  repository: z
+    .string()
+    .optional()
+    .describe(
+      "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
+        "project on a board in the cloud, which has no folders. On the user's computer pass workspacePath; this one " +
+        "helps when the board doesn't know the folder.",
+    ),
 };
 
 export const generalField = z
@@ -65,7 +73,7 @@ export const generalField = z
   .optional()
   .describe(
     "File the task in the General project instead: for work that belongs to no code project (a document to " +
-      "update, something to review). Use it instead of workspacePath and projectId, never with them.",
+      "update, something to review). Use it instead of workspacePath, repository and projectId, never with them.",
   );
 
 export const taskField = z
@@ -338,35 +346,44 @@ export async function run(
 export interface ProjectRefArgs {
   projectId?: string | undefined;
   workspacePath?: string | undefined;
+  repository?: string | undefined;
 }
 
-/** What a tool that adds a task takes to name its project: a path or id, or `general`. */
+/** What a tool that adds a task takes to name its project: a path, repository or id, or `general`. */
 export interface WritingProjectArgs extends ProjectRefArgs {
   general?: boolean | undefined;
 }
 
 export function hasProjectRef(args: ProjectRefArgs): boolean {
-  return Boolean(args.projectId || args.workspacePath);
+  return Boolean(args.projectId || args.workspacePath || args.repository);
 }
 
-export function projectRef(args: ProjectRefArgs): { projectId?: string; workspacePath?: string } {
+export function projectRef(args: ProjectRefArgs): ProjectRef {
   return {
     ...(args.projectId ? { projectId: args.projectId } : {}),
     ...(args.workspacePath ? { workspacePath: args.workspacePath } : {}),
+    ...(args.repository ? { repository: args.repository } : {}),
   };
 }
 
+/** What the caller named the project by, for a result that says there is none. */
+export const projectRefText = (args: ProjectRefArgs): string =>
+  args.projectId ?? args.workspacePath ?? args.repository ?? "";
+
 export function requireProjectRef(args: ProjectRefArgs): void {
   if (!hasProjectRef(args)) {
-    throw new AppError("VALIDATION", "Pass workspacePath (your cwd) or projectId to identify the project.");
+    throw new AppError("VALIDATION", "Pass workspacePath (your cwd), repository or projectId to identify the project.");
   }
 }
 
-/** For the tools that take `general`: a path or id, or `general: true`, never both and never neither. */
+/** For the tools that take `general`: a path, repository or id, or `general: true`, never both and never neither. */
 export function requireWritingProject(args: WritingProjectArgs): void {
   if (args.general) {
     if (hasProjectRef(args)) {
-      throw new AppError("VALIDATION", "Pass general: true instead of workspacePath or projectId, not with them.");
+      throw new AppError(
+        "VALIDATION",
+        "Pass general: true instead of workspacePath, repository or projectId, not with them.",
+      );
     }
     return;
   }
@@ -374,14 +391,14 @@ export function requireWritingProject(args: WritingProjectArgs): void {
   if (!hasProjectRef(args)) {
     throw new AppError(
       "VALIDATION",
-      "Pass workspacePath (your cwd) or projectId to identify the project, or general: true for work that " +
+      "Pass workspacePath (your cwd), repository or projectId to identify the project, or general: true for work that " +
         "belongs to no code project.",
     );
   }
 }
 
 /**
- * The project a new task goes to: General, or the one the path or id names, made if the board doesn't know it.
+ * The project a new task goes to: General, or the one the path, repository or id names, made if the board doesn't know it.
  * `created` says it was just made, so the result can say so (see `newProjectNotice`).
  */
 export function writingProject(services: Services, args: WritingProjectArgs): { project: Project; created: boolean } {
@@ -397,7 +414,7 @@ export function writingProject(services: Services, args: WritingProjectArgs): { 
 export function newProjectNotice(project: Project, created: boolean, what: string): string {
   if (!created) return "";
   return (
-    `Created a NEW project ${project.title} at ${project.workspaceRoot ?? "no folder"}. If ${what} belongs to a ` +
+    `Created a NEW project ${project.title} at ${project.workspaceRoot ?? project.repository ?? "no folder"}. If ${what} belongs to a ` +
     "project the board already has, move it with update_task(moveToProjectId) and tell the user the new project " +
     "can be deleted.\n\n"
   );
@@ -425,6 +442,9 @@ export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook
   return entries;
 }
 
+/** Whether this is a cloud server: nothing on the agent's computer can be opened or read from it. */
+export const inCloud = (ctx: AppContext): boolean => ctx.config.role === "cortex";
+
 /** Where the user opens the board: this server when it serves the built web app, else the Vite dev server. */
 export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
@@ -435,6 +455,7 @@ export function boardUrl(ctx: AppContext): string {
  * plus the user's opt-in, since nobody sees the model or access before the agent starts.
  */
 export function t3LaunchBlocker(ctx: AppContext, project: Project): string | null {
+  if (inCloud(ctx)) return "T3 Code runs on the user's computer, and this board runs in the cloud";
   if (!ctx.integrations.t3Status().detected) return "T3 Code isn't running";
   const settings = ctx.services.settings.get();
   if (!providerActive(settings, "t3-code")) return "T3 Code isn't added as a provider (Settings, Providers)";
@@ -462,10 +483,12 @@ function startPlannedOn(services: Services, projectId: string, epicId: string | 
 
 /**
  * The question to put to the user about an epic's delivery (deliveryHint), when deliveryHintApplies to it: nobody chose
- * one yet and its tasks look like they build on each other. Null otherwise, and for a task with no epic.
+ * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and in the cloud,
+ * which can't make the integration branch the question offers.
  */
-export function epicDeliveryHint(services: Services, epicId: string | null): string | null {
-  if (!epicId) return null;
+export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string | null {
+  if (!epicId || inCloud(ctx)) return null;
+  const { services } = ctx;
   const epic = services.tasks.summary(epicId);
   if (epic.kind !== "epic") return null;
   const children = services.tasks.summaries({ projectId: epic.projectId }).filter((t) => t.parent?.id === epic.id);
@@ -480,7 +503,7 @@ export function epicDeliveryHint(services: Services, epicId: string | null): str
  * Done.
  */
 export function taskResult(
-  services: Services,
+  ctx: AppContext,
   taskId: string,
   headline: string,
   opts: {
@@ -492,6 +515,7 @@ export function taskResult(
     selfLink?: SelfLinkAsk;
   } = {},
 ): CallToolResult {
+  const { services } = ctx;
   const task = services.tasks.detail(taskId);
   const project = safeProject(services, task.projectId);
   const progress = { now: Date.now(), ...(opts.closing ? { closing: true } : {}) };
@@ -501,15 +525,15 @@ export function taskResult(
   // Planning one of an epic's tasks is when its shape shows, so set_plan and create_task ask about the epic too.
   const delivery =
     opts.deliveryHint || opts.planningHints
-      ? epicDeliveryHint(services, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
+      ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  const selfLink = opts.selfLink ? { selfLink: opts.selfLink } : {};
+  const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
         ...selfLink,
         labelsInUse: services.labels.usage(),
         modelHint: true,
-        captureHint: true,
+        captureHint: !inCloud(ctx),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -524,7 +548,7 @@ export function taskResult(
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
-        ...(opts.captureHint ? { captureHint: true } : {}),
+        ...(opts.captureHint && !inCloud(ctx) ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }

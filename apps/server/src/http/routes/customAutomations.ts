@@ -14,7 +14,7 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError } from "../../errors.ts";
+import { AppError, needsRunner } from "../../errors.ts";
 import { installSkill, readInstalledSkill } from "../../skills.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
 
@@ -36,6 +36,10 @@ function assertShellFromBrowser(c: Context, action: CustomAction | undefined): v
  */
 export function registerCustomAutomationRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   const custom = services.customAutomations;
+  const install = (skill: BundleSkill) => {
+    if (config.role === "cortex") throw needsRunner("Installing a skill");
+    return installSkill(config.userHome, skill);
+  };
 
   app.get(
     "/api/sail/custom",
@@ -97,10 +101,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       if (parsed.ok && parsed.bundle.skill && input.installSkill && !c.req.header("origin")) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
-      return c.json(
-        custom.importBundle(input, (skill) => installSkill(config.userHome, skill)),
-        201,
-      );
+      return c.json(custom.importBundle(input, install), 201);
     }),
   );
   // Drafts agents wrote (docs/features/sail.md#drafts). Reading and dismissing one saves nothing; importing goes
@@ -124,7 +125,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       if (bundle.skill && input.installSkill && !c.req.header("origin")) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
-      return c.json(custom.applyDraft(idParam(c), input, (skill) => installSkill(config.userHome, skill)));
+      return c.json(custom.applyDraft(idParam(c), input, install));
     }),
   );
   app.delete(

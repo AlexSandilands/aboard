@@ -332,3 +332,21 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   }
   return { counts: current.manifest.counts, safetyCopy };
 }
+
+/**
+ * Refuses a dump a cloud server can't hold (docs/features/cortex.md#projects-by-repository): projects with folders, which
+ * it would then not find by repository, or two projects of one repository. Its own dumps have neither.
+ */
+export function assertCloudDump(dump: BoardDump): void {
+  const repositories = dump.projects.flatMap((p) => (p.repository ? [String(p.repository)] : []));
+  const shared = repositories.find((address, i) => repositories.indexOf(address) !== i);
+  const withFolder = dump.projects.find((p) => p.workspace_root);
+  if (!withFolder && !shared) return;
+  const why = withFolder
+    ? `its project ${String(withFolder.title)} has a folder there`
+    : `several of its projects are of ${shared}`;
+  throw new AppError(
+    "VALIDATION",
+    `This is the backup of a board on a computer (${why}). A board in the cloud restores only its own backups.`,
+  );
+}

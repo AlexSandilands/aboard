@@ -23,6 +23,10 @@ code. One command does all of it; don't rebuild it by hand.
   (the headless server a remote machine runs, no web app) on its own port and data dir, for work on running tasks
   on another machine. The ready line has `runner: {url, port, home}`; `curl <runner.url>/api/health` answers with
   `"role":"runner"`. Not combinable with `--live`, and not added to a running sandbox: stop it first.
+- **Cloud server:** `pnpm sandbox --cortex`. The isolated sandbox plus a second server in the cortex role
+  ([Cortex](../../../docs/features/cortex.md)), empty, on its own port and data dir. The ready line has
+  `cortex: {url, port, home}`. It serves no web app: try it over `<cortex.url>/api` and `/mcp`. The same limits as
+  `--runner`.
 - **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
   review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
   sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you
@@ -74,7 +78,7 @@ Seeds (`apps/server/src/dev/seeds.ts`):
 1. Start it **in the background** (it keeps running), e.g. Bash with `run_in_background: true`:
    `pnpm sandbox --seed basic`.
 2. Wait for the line starting with `SANDBOX_READY`. It carries JSON with `url`, `serverPort`,
-   `webPort`, `mode`, `seed` and `home` (and `runner` with `--runner`). Don't navigate before it appears; it means the server, Vite
+   `webPort`, `mode`, `seed` and `home` (and `runner` with `--runner`, `cortex` with `--cortex`). Don't navigate before it appears; it means the server, Vite
    and Vite's proxy all answer. `pnpm sandbox status` prints it again. If a sandbox for this checkout
    is already running, starting again just prints its ready line (stop it first for a fresh seed).
 3. Open `url` (the T3 preview browser, or give it to the user). If the preview times out, retry once,

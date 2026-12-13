@@ -221,6 +221,8 @@ export const DEFAULT_WEB_PORT = 5317;
  * runner too without either locking the other out.
  */
 export const DEFAULT_RUNNER_PORT = 4318;
+/** The cloud server's, so one tried beside a board or a runner on the same machine doesn't collide with them. */
+export const DEFAULT_CORTEX_PORT = 4319;
 
 /** What `pnpm sandbox --desktop` tells the shell about the sandbox it opens. */
 export interface DesktopSandbox {

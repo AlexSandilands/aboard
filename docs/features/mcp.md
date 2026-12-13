@@ -18,6 +18,8 @@ The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum
 `get_task` before resuming, plan before leaving Backlog (with a suggested model tier, and suggest labels if
 the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
+A cloud server appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what answers `NEEDS_RUNNER`, and not to
+link the agent's own session ([cortex.md](cortex.md)).
 
 ### Tools
 
@@ -119,13 +121,16 @@ Every tool validates its input with zod and calls a service; none holds rules of
 
 ### Projects
 
-Project-scoped tools take `projectId` or `workspacePath` (the agent's cwd; a path in a git worktree finds
-the main checkout's project, see [task-lifecycle](task-lifecycle.md)). Write tools need one of them.
+Project-scoped tools take `projectId`, `workspacePath` (the agent's cwd; a path in a git worktree finds
+the main checkout's project, see [task-lifecycle](task-lifecycle.md)) or `repository` (a git remote or
+`github.com/owner/repo`). Write tools need one of them. A cloud server has no folders, so there a
+`workspacePath` alone is refused; how the three are matched is in
+[cortex.md](cortex.md#projects-by-repository). `projectLabel` shows a project's folder and repository beside its title.
 Read tools treat an unknown path as an empty project rather than an error. `add_to_backlog`,
 `create_task` and `create_epic` create the project when the path is new, and their result then starts with
 "Created a NEW project". For work that belongs to no code project they take
 `general: true` instead, which files the task in the [General project](task-lifecycle.md#creating) (unarchived or
-made again if needed). It is refused together with a path or id, and omitting both still errors. See
+made again if needed). It is refused together with a path, repository or id, and omitting both still errors. See
 [task-lifecycle.md](task-lifecycle.md#creating).
 
 ### Who did it
@@ -249,7 +254,7 @@ people's PRs, `orchestratePrompt`) are the places that tell agents about them. S
 
 ### board_logbook
 
-`board_logbook(since, until?, projectId? | workspacePath?)` is the look-back counterpart of `board_overview`:
+`board_logbook(since, until?, projectId? | workspacePath? | repository?)` is the look-back counterpart of `board_overview`:
 read-only text over a window `[since, until)`, for the improvement automation, an orchestrator, or anyone asking
 "how did this week go?". `since` and `until` are ISO dates or times (UTC without an offset) or a time ago
 (`24h`, `7d`); `until` defaults to now. Nothing new is stored: `services/logbook.ts` reads `logbook_entries`,
@@ -370,6 +375,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
+| `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools a cloud server refuses           |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |
 | `apps/server/src/mcp/mcp.test.ts`, `reviews.mcp.test.ts` | End-to-end tests through the MCP SDK client           |

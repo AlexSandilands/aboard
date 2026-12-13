@@ -95,12 +95,17 @@ export interface TransferService {
   heldBy(): Record<string, string>;
 }
 
+/** A round that holds the task's PR back until its reviewer reports. */
+const OPEN_ROUND_STATUSES = new Set(["pending", "running", "stalled"]);
+
 export function createTransferService(
   core: Core,
   deps: {
     attachmentsDir: string;
     instanceId: string;
     notifications: () => NotificationsService;
+    /** In the cloud, where no reviewer can be started: a review round still waiting for one isn't brought along. */
+    byRepository?: boolean;
   },
 ): TransferService {
   const { db, repos } = core;
@@ -236,9 +241,19 @@ export function createTransferService(
       }
       const links = bundle.task_links.filter((l) => !MACHINE_LINK_KINDS.has(String(l.kind)));
       const dropped = bundle.task_links.length - links.length;
+      const reviews = deps.byRepository
+        ? bundle.task_reviews.filter((r) => !OPEN_ROUND_STATUSES.has(String(r.status)))
+        : bundle.task_reviews;
+      const kept = new Set(reviews.map((r) => r.id));
+      const rows = {
+        ...bundle,
+        task_links: links,
+        task_reviews: reviews,
+        review_findings: bundle.review_findings.filter((f) => kept.has(f.review_id)),
+      };
       insertRows(db, "tasks", [task]);
       for (const table of TASK_BUNDLE_TABLES) {
-        insertRows(db, table, table === "task_links" ? links : bundle[table]);
+        insertRows(db, table, rows[table]);
       }
       insertRows(
         db,

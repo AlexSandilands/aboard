@@ -20,7 +20,7 @@ const stepField = z
 const SHOWN_DELETED = 15;
 
 /** Plan tools: set_plan, update_plan, add_steps, update_step. */
-export const registerPlanTools: ToolRegistrar = (server, { services, actor, client }) => {
+export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, client }) => {
   server.registerTool(
     "set_plan",
     {
@@ -64,7 +64,7 @@ export const registerPlanTools: ToolRegistrar = (server, { services, actor, clie
               ? `
 Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`
               : "";
-          return taskResult(services, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
+          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
             planningHints: true,
             selfLink: { harness: harnessOfClient(client()), label: `Planning ${taskLabel(task)}` },
           });
@@ -156,7 +156,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         // Only mid-work: at Review or Done the open-steps hint asks for exactly this catch-up.
         const batched =
           after.status === "in_progress" ? batchedCompletionHint(before, after.phases, `"${taskLabel(after)}"`) : null;
-        return taskResult(services, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
+        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
           captureHint: true,
         });
       }),
@@ -214,7 +214,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           })),
           who,
         );
-        return taskResult(services, id, `Added ${args.steps.length} step(s).`);
+        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`);
       }),
   );
 
@@ -274,11 +274,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           throw error;
         }
         const attached = images.length ? ` Attached ${images.length} image(s) to the task.` : "";
-        return taskResult(
-          services,
-          id,
-          `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`,
-        );
+        return taskResult(ctx, id, `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`);
       }),
   );
 };

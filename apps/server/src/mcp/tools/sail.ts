@@ -128,7 +128,7 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
         const retried = services.sail.retry(target.id, actor(args.actor));
         const title = titles.get(retried.automation) ?? retried.automation;
         return taskResult(
-          services,
+          ctx,
           taskId,
           `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
             "follow it in the task's Logbook.",

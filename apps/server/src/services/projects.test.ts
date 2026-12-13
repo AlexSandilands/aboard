@@ -46,6 +46,89 @@ describe("projects", () => {
     expect(codeOf(() => s.projects.create({ workspaceRoot: "d:\\repos\\API\\" }))).toBe("CONFLICT");
   });
 
+  describe("by repository, on a board", () => {
+    const remote = "git@github.com:Acme/App.git";
+
+    it("finds the project by any form of the address, and the folder wins over it", () => {
+      const { services: s } = createTestHarness();
+      const app = s.projects.create({ workspaceRoot: "/code/app", repository: remote });
+      const other = s.projects.create({ workspaceRoot: "/code/other" });
+      expect(app.repository).toBe("github.com/acme/app");
+      expect(s.projects.resolve({ repository: "https://github.com/acme/app" }).id).toBe(app.id);
+      expect(s.projects.resolve({ workspacePath: "/code/other/src", repository: remote }).id).toBe(other.id);
+      // A second clone of a repository the board has isn't a new project.
+      expect(s.projects.resolveOrCreate({ workspacePath: "/tmp/clone", repository: remote })).toEqual({
+        project: app,
+        created: false,
+      });
+      expect(codeOf(() => s.projects.resolve({ repository: "github.com/acme/none" }))).toBe("NOT_FOUND");
+      expect(codeOf(() => s.projects.resolve({ repository: "/code/app" }))).toBe("VALIDATION");
+    });
+
+    it("refuses to guess between two folders of one repository, unless one is archived", () => {
+      const { services: s } = createTestHarness();
+      const web = s.projects.create({ workspaceRoot: "/code/mono/web", repository: remote });
+      const api = s.projects.create({ workspaceRoot: "/code/mono/api", repository: remote });
+      expect(() => s.projects.resolve({ repository: remote })).toThrow(api.id);
+      expect(codeOf(() => s.projects.resolveOrCreate({ repository: remote }))).toBe("VALIDATION");
+      s.projects.update(api.id, { archived: true });
+      expect(s.projects.resolve({ repository: remote }).id).toBe(web.id);
+    });
+
+    it("keeps the address of a new project, and forgets it with a move to another folder", () => {
+      const { services: s } = createTestHarness();
+      const { project } = s.projects.resolveOrCreate({ workspacePath: "/code/app", repository: remote });
+      expect(project).toMatchObject({ workspaceRoot: "/code/app", repository: "github.com/acme/app" });
+      expect(s.projects.update(project.id, { title: "Mine" }).repository).toBe("github.com/acme/app");
+      expect(s.projects.update(project.id, { workspaceRoot: null }).repository).toBe("github.com/acme/app");
+      expect(s.projects.update(project.id, { workspaceRoot: "/code/b" }).repository).toBeNull();
+      const both = { workspaceRoot: "/code/c", repository: "gitlab.com/acme/c" };
+      expect(s.projects.update(project.id, both)).toMatchObject(both);
+      expect(codeOf(() => s.projects.update(project.id, { repository: "nonsense" }))).toBe("VALIDATION");
+    });
+  });
+
+  describe("by repository, in the cloud", () => {
+    const remote = "git@github.com:Acme/App.git";
+    const cloud = () => createTestHarness({ role: "cortex" }).services;
+
+    it("makes one project for each repository and finds it again", () => {
+      const s = cloud();
+      const made = s.projects.resolveOrCreate({ workspacePath: "/home/me/app", repository: remote });
+      expect(made.created).toBe(true);
+      expect(made.project).toMatchObject({ title: "app", repository: "github.com/acme/app", workspaceRoot: null });
+      // The folder is another computer's, so it says nothing here.
+      const again = { workspacePath: "/elsewhere", repository: "https://github.com/acme/app" };
+      expect(s.projects.resolveOrCreate(again)).toEqual({ project: made.project, created: false });
+      expect(codeOf(() => s.projects.create({ repository: remote }))).toBe("CONFLICT");
+      const other = s.projects.create({ repository: "github.com/acme/other" });
+      expect(codeOf(() => s.projects.update(other.id, { repository: remote }))).toBe("CONFLICT");
+    });
+
+    it("brings an archived project back rather than making a second", () => {
+      const s = cloud();
+      const app = s.projects.create({ repository: remote });
+      s.projects.update(app.id, { archived: true });
+      expect(s.projects.create({ repository: remote })).toMatchObject({ id: app.id, archivedAt: null });
+      s.projects.update(app.id, { archived: true });
+      expect(s.projects.resolveOrCreate({ repository: remote }).project).toMatchObject({
+        id: app.id,
+        archivedAt: null,
+      });
+    });
+
+    it("refuses a folder, saying what to pass instead", () => {
+      const s = cloud();
+      expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/app" }))).toBe("NEEDS_RUNNER");
+      expect(() => s.projects.resolveOrCreate({ workspacePath: "/home/me/app" })).toThrow("Pass repository");
+      expect(codeOf(() => s.projects.create({ workspaceRoot: "/home/me/app" }))).toBe("NEEDS_RUNNER");
+      const app = s.projects.create({ repository: remote });
+      expect(codeOf(() => s.projects.update(app.id, { workspaceRoot: "/home/me/app" }))).toBe("NEEDS_RUNNER");
+      // A project of no repository, such as General, still works.
+      expect(s.projects.create({ title: "Notes" }).repository).toBeNull();
+    });
+  });
+
   it("creates a project from a title alone, with no folder to resolve it by", () => {
     const { services: s } = createTestHarness();
     const general = s.projects.create({ title: "General" });

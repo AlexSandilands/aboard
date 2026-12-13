@@ -126,7 +126,8 @@ how it runs as an automation: [sail.md](sail.md#automations).
   becomes a link.
 - **Only listed targets.** A key names a target, never a free path: `skill:<path>` is accepted only while that path is
   a skill the board uses, and it must be a `SKILL.md`, so a suggestion can't aim a write at any other file. This
-  limits what the board will write; it isn't a sandbox (an agent on this machine can write files itself).
+  limits what the board will write; it isn't a sandbox (an agent on this machine can write files itself). In
+  [Cortex](cortex.md), which has no skill files, only custom automations' prompts are listed.
 - **Stale, not merged.** If the text changed after the agent read it, the suggestion goes stale instead of being
   merged in: a merge the user didn't see is exactly what a suggestion is meant to avoid. The agent can suggest again
   on the new text.

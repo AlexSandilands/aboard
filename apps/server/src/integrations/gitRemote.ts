@@ -1,15 +1,5 @@
+import { remoteRepo } from "@repo/contracts";
 import type { RunGit } from "./backup.ts";
-
-/**
- * The host and repository an `origin` URL names (`https://github.com/acme/app.git`, `git@github.com:acme/app`),
- * lower-cased, or null for anything else (a local path): then there is nothing to compare a PR's repository with.
- */
-export function remoteRepo(url: string): { host: string; repo: string } | null {
-  const match =
-    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(url) ??
-    /^[^@/\s]+@([^:/\s]+):(.+?)(?:\.git)?\/?$/.exec(url);
-  return match ? { host: match[1]!.toLowerCase(), repo: match[2]!.toLowerCase() } : null;
-}
 
 /** The web address of the repository an `origin` URL names, `https://<host>/<repo>`, or "" when it names none. */
 export function repoWebUrl(url: string): string {

@@ -35,7 +35,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
           actor(args.actor),
         );
         return taskResult(
-          services,
+          ctx,
           merged.task.id,
           `Merged PR #${merged.number} (${merged.url}) into ${merged.base} with a ${merged.method} merge.`,
           { closing: true },

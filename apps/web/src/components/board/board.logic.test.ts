@@ -24,6 +24,7 @@ function project(id: string): Project {
     title: id,
     workspaceRoot: null,
     workspaceKey: null,
+    repository: null,
     icon: null,
     t3ProjectId: null,
     reviewSkill: null,
