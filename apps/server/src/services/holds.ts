@@ -19,7 +19,7 @@ import {
   type RunMachine,
   type HeldEditResult,
   type TaskDetail,
-  type TaskReference,
+  type ReferencesUpdate,
   type TaskState,
 } from "@repo/contracts";
 import type { HeldEditRecord, HoldRecord } from "../db/repos/holds.ts";
@@ -112,8 +112,8 @@ export interface HoldsService {
   ): ApplyResult;
   /** The machine's edits that haven't reached it, in the order they were made. */
   pendingEdits(machineId: string): HeldEditRecord[];
-  /** The tasks the machine's held ones point at that it doesn't hold, as they stand here. */
-  referencesFor(machineId: string): TaskReference[];
+  /** The tasks the machine's held ones point at that it doesn't hold, as they stand here, and each held one's epic. */
+  referencesFor(machineId: string): ReferencesUpdate;
   /** Records the machine's answer to an edit: taken, or refused as the task stands there. */
   settleEdit(editId: string, result: HeldEditResult): void;
   /** The next of the board's own task numbers, for a task a machine is making. */
@@ -472,13 +472,22 @@ export function createHoldsService(
       const held = holds.forMachine(machineId).map((h) => h.taskId);
       const heldSet = new Set(held);
       const ids = new Set<string>();
-      for (const task of repos.tasks.getMany(held)) {
+      const tasks = repos.tasks.getMany(held).toSorted((a, b) => a.id.localeCompare(b.id));
+      for (const task of tasks) {
         for (const id of referencedIds(task, readTaskState(repos, task))) if (!heldSet.has(id)) ids.add(id);
       }
-      return repos.tasks
+      const references = repos.tasks
         .getMany([...ids])
         .map(referenceOf)
         .toSorted((a, b) => a.id.localeCompare(b.id));
+      // An epic in the trash is none, as the board shows it.
+      const known = new Set(references.map((r) => r.id));
+      return {
+        references,
+        epics: Object.fromEntries(
+          tasks.map((t) => [t.id, t.parentId !== null && known.has(t.parentId) ? t.parentId : null]),
+        ),
+      };
     },
 
     settleEdit(editId, result) {
