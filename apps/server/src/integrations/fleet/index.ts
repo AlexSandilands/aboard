@@ -226,6 +226,9 @@ export async function checkSsh(
 }
 const LOG_TAIL = 4_000;
 
+/** Why an ssh or direct route to a machine that connects by itself isn't used; shown beside the route. */
+const NOT_THE_WAY_IN = "It connects by itself, so this board has no pairing to use here.";
+
 const snapshot = (job: MachineInstall): MachineInstall => ({ ...job, steps: job.steps.map((s) => ({ ...s })) });
 
 /** A client error as the API reports it: a state the user can change is a CONFLICT, a bad input a VALIDATION. */
@@ -297,6 +300,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (descriptor.instanceId !== machine.instanceId) {
       throw new FleetClientError("wrong-machine", `${descriptor.name} answers there, not ${machine.name}`);
     }
+    // A machine that connects by itself was never paired with, so this route isn't one the board can use: it fails, and
+    // the link goes on to the connection. Once the credential is revoked, pairing with a code is the way back in.
+    const connectsItself = connectionDevice(url) === null && socketDevices(machine.routes).some(activeDevice);
+    if (connectsItself && !deps.secrets.get(machine.instanceId)) throw new Error(NOT_THE_WAY_IN);
     if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, descriptor.protocolVersion)) {
       return { state: "needs-update", descriptor };
     }
@@ -305,6 +312,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     } catch (error) {
       const reason = error instanceof FleetClientError ? error.reason : null;
       if (reason !== "revoked" && reason !== "not-paired") throw error;
+      if (connectsItself) throw new Error(NOT_THE_WAY_IN, { cause: error });
       return { state: "unpaired", descriptor };
     }
     return { state: "connected", descriptor };

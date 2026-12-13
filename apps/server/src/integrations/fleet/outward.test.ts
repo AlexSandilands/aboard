@@ -303,6 +303,39 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     expect(fleet.update(id, { routes: [direct, ...routes] }).routes).toEqual([direct, ...routes]);
   });
 
+  it("is used over its connection, whatever route the user puts above it", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    const { token, device } = await credential(board);
+    connectTo(runner, board, token);
+    const { id, routes } = await connected(board);
+    const { fleet } = board.ctx.integrations;
+    // The runner answers there, but the board has no pairing with it to use.
+    const direct = { kind: "direct" as const, url: runner.url };
+    fleet.update(id, { routes: [direct, ...routes] });
+    const machine = await fleet.check(id);
+    expect(machine).toMatchObject({ connection: "connected", activeRoute: 1, error: null });
+    expect(machine.routeStates[0]).toMatchObject({ status: "failed", error: expect.stringContaining("by itself") });
+    expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
+
+    // With the credential gone, pairing is what is left, and that route is the one to do it over.
+    board.ctx.services.devices.revoke(device.id);
+    fleet.credentialRevoked(device.id);
+    expect(await fleet.check(id)).toMatchObject({ connection: "unpaired", activeRoute: 0 });
+  });
+
+  it("is told when the board removes it, with another route above its connection", async () => {
+    const board = await start({});
+    const runner = await start({ role: "runner" });
+    connectTo(runner, board, (await credential(board)).token);
+    const { id, routes } = await connected(board);
+    const { fleet } = board.ctx.integrations;
+    fleet.update(id, { routes: [{ kind: "direct", url: runner.url }, ...routes] });
+    await fleet.check(id);
+    await fleet.remove(id);
+    await until(async () => expect(await statusOf(runner)).toMatchObject({ state: "off", url: null }));
+  });
+
   // Windows has no mode bits: the file is as private as the user's profile folder.
   it.skipIf(process.platform === "win32")("keeps the credential in a file only the user can read", async () => {
     const board = await start({});

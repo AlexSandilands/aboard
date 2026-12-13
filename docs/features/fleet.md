@@ -460,6 +460,9 @@ A machine has an ordered list of routes (`MachineRoute`), the first being the on
 
 - Routes are tried in order, and the first that answers **as the expected instance** is used. A route that
   answers as another machine fails like one that doesn't answer.
+- A machine that connects by itself has no pairing, so an `ssh` or `direct` route to it fails while its credential
+  stands, and its `socket` route is used wherever it is in the list. An `ssh` route is still what a terminal session
+  there opens over.
 - A route that fails waits before its next try: 2s, 4s, 8s, doubling up to 5 minutes.
 - Every 30 seconds the route in use is checked, and every better route whose wait is over is tried again. When
   one works the link moves back to it and closes the other.
@@ -560,8 +563,11 @@ only its own connection has none. On a cloud server, Sail doesn't yet start agen
 A board listens on `127.0.0.1`, so a machine elsewhere can't connect to it. `brandEnv("BIND")=private` lets one, off by
 default, for `<id>-server` and for the service's local server (as `brandEnv("BOARD_BIND")`). It listens on every
 interface as [a runner does](#listening-beyond-loopback), and answers another computer `GET /fleet/connect` and nothing
-else: no page, `/api`, `/mcp` or `/events`, decided by the socket's address and not by a header. A board behind a reverse
-proxy for https must be given that one path; the guard refuses anything else that carries a forwarding header.
+else: no page, `/api`, `/mcp` or `/events`, decided by the socket's address and not by a header.
+
+A reverse proxy for https on the board's computer needs no `BIND`, since it reaches the board over loopback. Have it
+forward `/fleet/connect` **only**: the guard refuses anything else that carries a forwarding header, however the board
+listens, but a proxy that adds none is not caught.
 
 ### Status and logins
 
