@@ -428,6 +428,11 @@ export type HandOverRequest = z.infer<typeof HandOverRequest>;
 /** `PUT /fleet/references`. */
 export const ReferencesUpdate = z.object({
   references: z.array(TaskReference),
+  /**
+   * The epic each held task is in on the board, by task id; null for none. The board's to decide, so a task's state
+   * never carries it. Missing from a board before it: that says nothing about any task's epic.
+   */
+  epics: z.record(z.string(), z.string().nullable()).optional(),
 });
 export type ReferencesUpdate = z.infer<typeof ReferencesUpdate>;
 

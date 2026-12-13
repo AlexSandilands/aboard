@@ -1,10 +1,12 @@
-import { SAIL_START_PLANNED, prWaitsForAgent } from "@repo/contracts";
+import { SAIL_MERGE_EPIC_PRS, SAIL_START_PLANNED, prWaitsForAgent, type PrSnapshot } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workingAgents } from "../../sail/automations/startPlanned.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { boardPlacement, runnerPlacement } from "../../sail/placement.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import type { EpicMergeInput, EpicPrInput } from "../gitHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../gitHosts.ts";
 import { asRunnerRequest } from "./runnerWork.ts";
 import { handOverFirst } from "./startOn.ts";
 
@@ -34,7 +36,11 @@ function agentOn(server: Pair["runner"], started: RunnerRequest[], fail: { next:
   };
 }
 
-async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
+async function setup(
+  options: Parameters<typeof createBoardAndRunner>[0] = {},
+  /** What each side's Sail does on the git host, given that side's server. */
+  gitHostsOf?: (server: Pair["board"]) => GitHostActions,
+) {
   const pair = await createBoardAndRunner({
     remotes: { "/work/app": "git@github.com:acme/app.git" },
     ...options,
@@ -72,6 +78,7 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
     bus: runner.bus,
     runner: agentOn(runner, onRunner, fail),
     placement: runnerPlacement(() => runner.services, runner.instanceId),
+    ...(gitHostsOf ? { gitHosts: gitHostsOf(runner) } : {}),
     reminders: false,
     log: { warn: () => {} },
   });
@@ -87,6 +94,7 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
       agentOn(board, onBoard),
     ),
     placement: boardPlacement(() => board.services, runsSail),
+    ...(gitHostsOf ? { gitHosts: gitHostsOf(board) } : {}),
     log: { warn: () => {} },
   });
   /** A pass of the runner's engine, with its agents done. */
@@ -526,6 +534,131 @@ describe("Sail on a machine", () => {
     expect(board.services.sail.runsForTask(second.id).find((r) => r.id === "machine-going")?.error).toContain(
       "engine was removed",
     );
+  });
+});
+
+describe("A held task of an epic with an integration branch", () => {
+  const BRANCH = "epic/3-checkout";
+  const PR = "https://github.com/acme/app/pull/7";
+  const snapshot = (over: Partial<PrSnapshot> = {}): PrSnapshot => ({
+    state: "open",
+    title: "Add the thing",
+    checks: "passing",
+    reviewDecision: null,
+    mergeable: "mergeable",
+    headRef: "feat/thing",
+    baseRef: BRANCH,
+    updatedAt: null,
+    headOid: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    ...over,
+  });
+
+  async function withHosts() {
+    /** What each side did on the git host, in order. */
+    const did: Array<{ on: "board" | "engine"; what: string; input: EpicMergeInput | EpicPrInput | null }> = [];
+    const all = await setup({}, (server) => {
+      const on = server.config.role === "runner" ? "engine" : "board";
+      return {
+        ...NO_GIT_HOSTS,
+        mergeIntoEpicBranch: async (link, input) => {
+          did.push({ on, what: "merge into epic", input });
+          // As the real one: the refreshed snapshot says merged, which moves the task to Done.
+          server.services.links.setSnapshot(link.id, snapshot({ state: "merged" }));
+          return { method: "merge" };
+        },
+        mergeAutoMergeTask: async () => {
+          did.push({ on, what: "merge into main", input: null });
+          throw new Error("merge_task_pr only merges into the default branch");
+        },
+        ensureEpicPr: async (input) => {
+          did.push({ on, what: "open the epic's PR", input });
+          return { number: 90, url: "https://github.com/acme/app/pull/90", created: true };
+        },
+      };
+    });
+    const { board, runner, project, first } = all;
+    // Into main as well: a task the machine doesn't know the epic of would go there.
+    board.services.sail.setScope("project", project.id, SAIL_MERGE_EPIC_PRS, {
+      mode: "on",
+      config: { intoMain: true },
+    });
+    for (const task of [all.first, all.second]) {
+      board.services.tasks.update(task.id, { autoMerge: true, autoReview: false }, "user");
+    }
+    const makeEpic = () => {
+      const epic = board.services.tasks.createEpic(
+        { projectId: project.id, title: "Checkout" },
+        [all.first.id, all.second.id],
+        "user",
+      );
+      board.services.tasks.setDelivery(epic.id, "integration", BRANCH, "user");
+      return epic;
+    };
+    /** The agent on the machine opens the first task's PR against the epic's branch, and it goes green. */
+    const openPr = () => {
+      runner.services.links.add(first.id, { value: PR }, "claude");
+      runner.services.tasks.move(first.id, { status: "review" }, "claude");
+      const link = runner.services.tasks.summary(first.id).links.find((l) => l.kind === "pr")!;
+      runner.services.links.setSnapshot(link.id, snapshot());
+    };
+    return { ...all, did, makeEpic, openPr };
+  }
+
+  it("is merged there by the machine; the board opens the epic's PR, and the next task starts from the branch", async () => {
+    const { board, machine, first, second, did, makeEpic, openPr, onRunner, runnerPass, boardPass, sync } =
+      await withHosts();
+    const epic = makeEpic();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    await board.integrations.fleetSync.handOver(second.id, machine.id, "user");
+    await runnerPass();
+    expect(onRunner.map((r) => r.run.taskId)).toEqual([first.id]);
+    openPr();
+    await sync();
+    // Held by the machine, so it isn't the board's to merge.
+    await boardPass();
+    expect(did).toEqual([]);
+
+    await runnerPass();
+    expect(did).toMatchObject([{ on: "engine", what: "merge into epic", input: { base: BRANCH } }]);
+    // The merge freed the next task, which starts from the branch the first is now in.
+    await runnerPass();
+    expect(onRunner.map((r) => r.run.taskId)).toEqual([first.id, second.id]);
+    expect(asRunnerRequest(onRunner[1]!)).toMatchObject({ workspace: { prBase: BRANCH, fromOrigin: true } });
+    // The epic's PR isn't the machine's: it has only the tasks it holds.
+    expect(did).toHaveLength(1);
+
+    await sync();
+    expect(board.services.tasks.summary(first.id).status).toBe("done");
+    await boardPass();
+    expect(did.slice(1)).toMatchObject([{ on: "board", what: "open the epic's PR", input: { head: BRANCH } }]);
+    expect(board.services.tasks.summary(epic.id).links.map((l) => l.url)).toContain(
+      "https://github.com/acme/app/pull/90",
+    );
+  });
+
+  it("is merged there when the epic was made, and got its branch, after the hand-over", async () => {
+    const { board, runner, machine, first, did, makeEpic, openPr, runnerPass, sync } = await withHosts();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    await runnerPass();
+    makeEpic();
+    await sync();
+    openPr();
+    await runnerPass();
+    expect(did).toMatchObject([{ on: "engine", what: "merge into epic", input: { base: BRANCH } }]);
+    expect(runner.services.tasks.summary(first.id).status).toBe("done");
+  });
+
+  it("isn't merged into main, nor tried, when the machine hasn't heard of the epic", async () => {
+    const { board, runner, machine, first, did, openPr, runnerPass } = await withHosts();
+    await board.integrations.fleetSync.handOver(first.id, machine.id, "user");
+    await runnerPass();
+    openPr();
+    await runnerPass();
+    await runnerPass();
+    expect(did).toEqual([]);
+    const runs = runner.services.sail.runsForTask(first.id).filter((r) => r.automation === SAIL_MERGE_EPIC_PRS);
+    expect(runs).toMatchObject([{ status: "skipped", needsAttention: true }]);
+    expect(runs[0]!.summary).toContain(`PR #7 goes into ${BRANCH}`);
   });
 });
 

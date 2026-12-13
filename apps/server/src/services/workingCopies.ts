@@ -16,6 +16,7 @@ import {
   type KeptWorktree,
   type LogPosition,
   type Project,
+  type ReferencesUpdate,
   type TaskReference,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
@@ -116,9 +117,11 @@ export interface WorkingCopiesService {
   logRun(run: SailRun): void;
   /**
    * Brings the tasks held ones point at up to date with the board, those this runner already has as references;
-   * one that changed column is marked changed, so the engine looks at what it blocks.
+   * one that changed column is marked changed, so the engine looks at what it blocks. Then puts each held task in the
+   * epic the board has it in, taking the epic as a reference when it is new here. An update without `epics` (an older
+   * board's) says nothing about them. Answers whether a task changed epic.
    */
-  refreshReferences(references: readonly TaskReference[]): void;
+  refreshReferences(update: ReferencesUpdate): boolean;
   /**
    * Logs a notification raised here, for the board's inbox. Nothing on a board, nor while an edit the board sent is
    * applied: the board raised it already when it made the edit.
@@ -682,8 +685,9 @@ export function createWorkingCopiesService(
       );
     },
 
-    refreshReferences(references) {
-      core.write((fx) => {
+    refreshReferences({ references, epics }) {
+      return core.write((fx) => {
+        const held = copies.heldIds().flatMap((id) => repos.tasks.getAny(id) ?? []);
         for (const ref of references) {
           if (copies.get(ref.id)?.role !== "reference") continue;
           const before = repos.tasks.getAny(ref.id);
@@ -692,7 +696,32 @@ export function createWorkingCopiesService(
           if (before.status !== ref.status || before.title !== ref.title) fx.task(ref.id);
           // The tasks it blocks see their blocker change.
           for (const r of repos.relations.allFor([ref.id])) if (r.blockerId === ref.id) fx.task(r.blockedId);
+          // The epic's tasks take their branch from it.
+          const branchOf = (epic: Pick<TaskReference, "delivery" | "integrationBranch">) =>
+            epic.delivery === "integration" ? (epic.integrationBranch ?? null) : null;
+          if (branchOf(before) !== branchOf(ref)) {
+            for (const task of held) if (task.parentId === ref.id) fx.task(task.id);
+          }
         }
+        if (!epics) return false;
+        const byId = new Map(references.map((ref) => [ref.id, ref]));
+        let moved = false;
+        for (const task of held) {
+          const epicId = epics[task.id];
+          // Not named: handed over since the board made the list, or made here and not on the board yet.
+          if (epicId === undefined || epicId === task.parentId) continue;
+          const ref = epicId ? byId.get(epicId) : undefined;
+          if (ref) upsertReferences([ref], task.projectId);
+          const epic = epicId ? repos.tasks.getAny(epicId) : null;
+          const parentId = epic?.kind === "epic" ? epic.id : null;
+          if (parentId === task.parentId) continue;
+          repos.tasks.update({ ...task, parentId });
+          // Nothing is logged for it: the state doesn't carry the epic, which the board knows already.
+          fx.task(task.id);
+          moved = true;
+        }
+        if (moved) dropLooseReferences(fx);
+        return moved;
       });
     },
 
