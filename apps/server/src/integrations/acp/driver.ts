@@ -115,8 +115,11 @@ export interface AcpProfile {
    * nonsense), else null. The agent then fails every call, so the run fails, and this says why.
    */
   hookBroken?: (update: unknown) => string | null;
-  /** session/new's `_meta`, carrying the driver's own instructions on top of the agent's system prompt. */
-  sessionMeta(instructions: string): Record<string, unknown>;
+  /**
+   * session/new's `_meta`, carrying the driver's own instructions on top of the agent's system prompt, and whatever the
+   * agent needs to load the session's MCP servers (`servers`, their names) with their tools under their own names.
+   */
+  sessionMeta(instructions: string, servers: readonly string[]): Record<string, unknown>;
   /** The requests that set the session's model and effort, in order. */
   modelRequests(
     model: string | null,
@@ -373,35 +376,39 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
           clientInfo: { name: BRAND.id, version: "1" },
         });
         const board = edit ? job.boardMcp : undefined;
+        const mcpServers: Array<Record<string, unknown>> = [
+          ...(job.runTools
+            ? [
+                {
+                  type: "http",
+                  name: RUN_SERVER_NAME,
+                  url: job.runTools.url,
+                  // In a header, never in the URL, the argv or the environment.
+                  headers: [{ name: "Authorization", value: `Bearer ${job.runTools.token}` }],
+                },
+              ]
+            : []),
+          // The board that started the run, under its own name: the user's registration of it is left out of the
+          // run's config (AcpProfile.prepare), so this one is the one the agent reaches.
+          ...(board
+            ? [
+                {
+                  type: "http",
+                  name: BRAND.id,
+                  url: board.url,
+                  headers: board.token ? [{ name: "Authorization", value: `Bearer ${board.token}` }] : [],
+                },
+              ]
+            : []),
+          ...userEntries,
+        ];
         const session = await connection.request("session/new", {
           cwd,
-          mcpServers: [
-            ...(job.runTools
-              ? [
-                  {
-                    type: "http",
-                    name: RUN_SERVER_NAME,
-                    url: job.runTools.url,
-                    // In a header, never in the URL, the argv or the environment.
-                    headers: [{ name: "Authorization", value: `Bearer ${job.runTools.token}` }],
-                  },
-                ]
-              : []),
-            // The board that started the run, under its own name: the user's registration of it is left out of the
-            // run's config (AcpProfile.prepare), so this one is the one the agent reaches.
-            ...(board
-              ? [
-                  {
-                    type: "http",
-                    name: BRAND.id,
-                    url: board.url,
-                    headers: board.token ? [{ name: "Authorization", value: `Bearer ${board.token}` }] : [],
-                  },
-                ]
-              : []),
-            ...userEntries,
-          ],
-          _meta: profile.sessionMeta(acpInstructions(job, toolName)),
+          mcpServers,
+          _meta: profile.sessionMeta(
+            acpInstructions(job, toolName),
+            mcpServers.map((server) => String(server.name)),
+          ),
         });
         const id = field(session, "sessionId");
         if (typeof id !== "string" || !id) throw new Error(`${profile.label} started no session`);

@@ -141,8 +141,8 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   // Every run over ACP (`agy acp`): a config folder of its own with strict permissions, so it asks the board before
   // each file, shell and MCP call, and a hook that applies the run's policy first and turns off the tools that never
   // ask (search_web among them, but for an edit); a read-only run's workspace an empty folder, so a checkout's own
-  // hooks don't run; its folder and its answer served as run tools (checked on agy 1.5.21 and 1.5.24). It picks its own
-  // conversation id, and has no tool rules of Claude Code's syntax or budget.
+  // hooks don't run; its folder and its answer served as run tools (checked on agy 1.5.21, 1.5.24 and 1.5.27). It picks its
+  // own conversation id, and has no tool rules of Claude Code's syntax or budget.
   antigravity: {
     ...LIMITED,
     outputSchema: true,

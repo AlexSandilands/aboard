@@ -149,8 +149,12 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     expect(mcpServers).toHaveLength(1);
     expect(mcpServers[0]!.name).toBe("aboard-run");
     expect(mcpServers[0]!.headers[0]!.name).toBe("Authorization");
-    const append = (session[META] as { antigravity: { systemPrompt: { append: string } } }).antigravity.systemPrompt
-      .append;
+    const { antigravity } = session[META] as {
+      antigravity: { systemPrompt: { append: string }; eagerMcpServers: string[] };
+    };
+    // Loaded at once, so its tools keep the names the instructions give.
+    expect(antigravity.eagerMcpServers).toEqual(["aboard-run"]);
+    const { append } = antigravity.systemPrompt;
     expect(append).toContain(`The folder you work on is ${repo}`);
     expect(append).toContain(`${RUN}git_diff`);
     expect(append).toContain(shots);
@@ -196,8 +200,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       ],
     });
     // Only the server the rules name goes to session/new, as agy's config has it; the board writes nothing there.
-    const servers = request(log, "session/new")!.mcpServers as Array<Record<string, unknown>>;
+    const session = request(log, "session/new")!;
+    const servers = session.mcpServers as Array<Record<string, unknown>>;
     expect(servers.map((entry) => entry.name)).toEqual(["aboard-run", "jira"]);
+    expect(session[META]).toMatchObject({ antigravity: { eagerMcpServers: ["aboard-run", "jira"] } });
     expect(servers[1]).toEqual({
       name: "jira",
       command: "jira-mcp",
@@ -469,10 +475,42 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     });
   });
 
+  it("takes the run's tools called through agy's call_mcp_tool, and counts no refusal for them", async () => {
+    const answer = { verdict: "approve", summary: "fine" };
+    const submit = { mcp: { tool: "submit_result", args: answer, proxied: true } };
+    const review = await runPlan(
+      { turns: [[{ mcp: { tool: "git_status", args: {}, proxied: true } }, submit]] },
+      { outputSchema: SCHEMA },
+    );
+    expect(events(review.log, "mcp").map((e) => [e.tool, e.isError])).toEqual([
+      ["git_status", false],
+      ["submit_result", false],
+    ]);
+    expect(review.outcome).toMatchObject({ ok: true, output: answer });
+    expect(review.outcome.notes?.join(" ")).not.toContain("was refused");
+
+    const none = await runPlan({ turns: [[submit]] }, { access: "none", untrusted: false, outputSchema: SCHEMA });
+    expect(none.outcome).toMatchObject({ ok: true, output: answer });
+    expect(none.outcome.notes?.join(" ")).not.toContain("was refused");
+
+    // A run tool a no-tools run doesn't have is refused in the hook, under its own name, and the turn carries on.
+    const other = await runPlan(
+      { turns: [[{ mcp: { tool: "list_files", args: {}, proxied: true } }, submit]] },
+      { access: "none", untrusted: false, outputSchema: SCHEMA },
+    );
+    expect(events(other.log, "mcp").map((e) => e.tool)).toEqual(["submit_result"]);
+    expect(other.outcome).toMatchObject({ ok: true, output: answer });
+    expect(other.outcome.notes?.join(" ")).toContain(
+      `Antigravity was refused 1 tool call its run doesn't allow: ${RUN}list_files.`,
+    );
+  });
+
   it("gives a digest (no tools, no schema) no server at all", async () => {
     const { outcome, log } = await runPlan({ turns: [[{ say: "# Digest" }]] }, { access: "none", untrusted: false });
     expect(outcome).toMatchObject({ ok: true, result: "# Digest" });
-    expect(request(log, "session/new")!.mcpServers).toEqual([]);
+    const session = request(log, "session/new")!;
+    expect(session.mcpServers).toEqual([]);
+    expect((session[META] as { antigravity: object }).antigravity).not.toHaveProperty("eagerMcpServers");
   });
 
   describe("the result tool", () => {
@@ -1070,7 +1108,13 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
       url: BOARD.url,
       headers: [{ name: "Authorization", value: `Bearer ${BOARD.token}` }],
     });
-    const meta = session![META] as { antigravity: { systemPrompt: { append: string } } };
+    const meta = session![META] as { antigravity: { systemPrompt: { append: string }; eagerMcpServers: string[] } };
+    // Every server it is given, and no other: the user's own (linear) stay lazy.
+    expect(meta.antigravity.eagerMcpServers).toEqual(
+      (session!.mcpServers as Array<{ name: string }>).map((s) => s.name),
+    );
+    expect(meta.antigravity.eagerMcpServers).toContain(BRAND.id);
+    expect(meta.antigravity.eagerMcpServers).not.toContain("linear");
     expect(meta.antigravity.systemPrompt.append).toContain(`You work in ${repo}.`);
     expect(meta.antigravity.systemPrompt.append).toContain("gh pr merge");
 

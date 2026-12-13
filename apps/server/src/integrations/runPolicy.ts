@@ -37,7 +37,7 @@ export interface CallShape {
   /** Tools that run a shell command, and the argument holding the command line. */
   commandTools?: Readonly<Record<string, string>>;
   /**
-   * A tool that calls a tool of any MCP server by name (agy's `call_mcp_tool`, how it reaches the user's own servers):
+   * A tool that calls a tool of any MCP server by name (agy's `call_mcp_tool`, how it reaches servers it loads lazily):
    * its arguments naming the server and the tool. The call is judged as that tool, named by `toolName`.
    */
   mcpProxy?: { tool: string; server: string; name: string; toolName: (server: string, tool: string) => string };
@@ -114,6 +114,12 @@ export const namesTool = (tools: readonly string[], tool: string): boolean =>
 /** Whether the policy refuses this tool by name, whatever else allows it. */
 const deniesTool = (policy: RunPolicy, tool: string): boolean => namesTool(policy.deniedTools ?? [], tool);
 
+const deniedReason = (tool: string): string => `${tool} may change something, so this run can't call it`;
+
+/** Why a call still under the proxy's own name (requestOf couldn't tell what it calls) is refused. */
+const unnamedProxyCall = (proxy: string): string =>
+  `a ${proxy} that doesn't name the server and tool it calls is refused`;
+
 export interface Verdict {
   allow: boolean;
   /** Why, in words an agent reads when it is refused. */
@@ -165,8 +171,7 @@ export function resolvePath(path: string): string {
 
 /** Decides one request. Pure: paths come resolved. */
 export function judge(policy: RunPolicy, request: ToolRequest): Verdict {
-  if (deniesTool(policy, request.tool))
-    return { allow: false, reason: `${request.tool} may change something, so this run can't call it` };
+  if (deniesTool(policy, request.tool)) return { allow: false, reason: deniedReason(request.tool) };
   if (policy.edit) {
     const refusal = editRefusal(policy, policy.edit, request);
     return refusal ? { allow: false, reason: refusal } : { allow: true, reason: "an edit run may" };
@@ -206,9 +211,7 @@ function editRefusal(policy: RunPolicy, rules: EditRules, request: ToolRequest):
   const { tool } = request;
   if (tool === UNNAMED_TOOL || !tool) return "a call that names no tool is refused";
   if (Object.hasOwn(rules.offTools, tool)) return rules.offTools[tool]!;
-  if (rules.mcpProxy && tool === rules.mcpProxy) {
-    return `a ${tool} that doesn't name the server and tool it calls is refused`;
-  }
+  if (rules.mcpProxy && tool === rules.mcpProxy) return unnamedProxyCall(tool);
   // By name only, whatever kind the agent files it under: every kind goes in an edit run, so a kind would let any
   // server's tool through.
   if (rules.isMcpTool(tool)) {
@@ -219,18 +222,21 @@ function editRefusal(policy: RunPolicy, rules: EditRules, request: ToolRequest):
 
 /**
  * The hook's answer to a call, before the agent makes it: null lets it go on (to the permission request, which
- * judge() answers), a reason refuses it. In a read-only or no-tools run the run's own tools go on; a read goes on only
- * for an absolute path inside the run's folders, resolved; anything else is refused, the tools that never ask for
- * permission included. In an edit run the hook refuses what judge() would, so the turn carries on (a refused
- * permission request ends it).
+ * judge() answers), a reason refuses it. In a read-only or no-tools run the run's own tools go on, called by name or
+ * through the CLI's proxy (CallShape.mcpProxy, judged as the tool it calls); a read goes on only for an absolute path
+ * inside the run's folders, resolved; anything else is refused, the tools that never ask for permission included. In an
+ * edit run the hook refuses what judge() would, so the turn carries on (a refused permission request ends it).
  */
 export function hookVerdict(policy: RunPolicy, shape: CallShape, call: HookCall): string | null {
-  const { name } = call;
-  if (name && deniesTool(policy, name)) return `${name} may change something, so this run can't call it`;
+  const request = requestOf(shape, call);
   if (policy.edit) {
-    const verdict = judge(policy, requestOf(shape, { name, args: call.args }));
+    const verdict = judge(policy, request);
     return verdict.allow ? null : verdict.reason;
   }
+  // A proxied call goes by the tool it calls, which is what the policy names, allowed or denied.
+  const name = call.name && request.tool;
+  if (name && deniesTool(policy, name)) return deniedReason(name);
+  if (name && name === shape.mcpProxy?.tool) return unnamedProxyCall(name);
   const { readTools } = shape;
   if (name && namesTool(policy.tools, name)) return null;
   if (name && Object.hasOwn(readTools, name)) {

@@ -9,8 +9,9 @@ import type { CallShape } from "../runPolicy.ts";
 import { mcpServerKey } from "../userMcp.ts";
 import type { AcpHook, AcpPrepare, AcpProfile } from "./driver.ts";
 
-// Antigravity over ACP (`agy acp`), checked on agy 1.5.21 and 1.5.24 (docs/features/sail.md#headless-drivers; the
-// recorded sessions are integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
+// Antigravity over ACP (`agy acp`), checked on agy 1.5.21, 1.5.24 and 1.5.27
+// (docs/features/sail.md#headless-drivers; the recorded sessions are
+// integrations/fixtures/antigravity/acp-*.jsonl). Each run gets a `--gemini-dir` of its own. A
 // read-only or no-tools run's is fresh, so none of the user's MCP servers, settings or conversations load; only their
 // login is linked in, where agy keeps it in a file rather than the system keyring (linkLogin). An edit's links the
 // user's own (prepareEdit), so their skills and servers load and the conversation is kept where `agy --conversation`
@@ -44,8 +45,9 @@ const agyMcpToolName = (server: string, tool: string) => `mcp_${server}_${tool}`
 
 /**
  * How agy's tools carry what the policy reads: `read_file` names its file in `Path`, `run_command` its command line in
- * `CommandLine`, and `call_mcp_tool` calls a tool of one of the user's own servers (which agy loads lazily) by
- * `ServerName` and `ToolName` (fixture acp-edit-default-permissions.jsonl).
+ * `CommandLine`, and `call_mcp_tool` calls a tool of a server agy loaded lazily by `ServerName` and `ToolName`: the
+ * user's own in an edit (fixture acp-edit-default-permissions.jsonl), and from 1.5.27 any server of session/new that
+ * sessionMeta doesn't name (acp-run-tools-lazy.jsonl).
  */
 export const AGY_CALLS: CallShape = {
   readTools: { read_file: "Path" },
@@ -312,8 +314,13 @@ export const antigravityAcpProfile: AcpProfile = {
   },
   hookRefused: (update) => HOOK_REFUSAL.test(updateText(update)),
   hookBroken: (update) => HOOK_BROKEN.exec(updateText(update))?.[0]?.trim().slice(0, 200) ?? null,
-  sessionMeta: (instructions) => ({
-    antigravity: { systemPrompt: { append: instructions } },
+  // From 1.5.27 agy loads a client's servers lazily, behind `call_mcp_tool`, unless they are named here (fixtures
+  // acp-run-tools-eager.jsonl and acp-run-tools-lazy.jsonl); up to 1.5.24 it loaded them all at once.
+  sessionMeta: (instructions, servers) => ({
+    antigravity: {
+      systemPrompt: { append: instructions },
+      ...(servers.length > 0 ? { eagerMcpServers: [...servers] } : {}),
+    },
   }),
   modelRequests(model, effort) {
     const out: Array<{ method: string; params: Record<string, unknown> }> = [];

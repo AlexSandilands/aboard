@@ -1769,7 +1769,8 @@ user may want a server in one provider only so it doesn't add to the others' con
   list). An edit run (an automation's agent) keeps every server in the config, so any tool a server marks read-only can
   run there too (its relaxed grade). Antigravity over ACP is given each named server's entry from the user's
   `~/.gemini/config/mcp_config.json` in `session/new`, and its policy lets through `mcp_<server>_<tool>` for each rule
-  (`*` matches anything) and refuses the deny rules. An edit (an automation's agent) runs over ACP too, where the user's
+  (`*` matches anything) and refuses the deny rules, whether agy calls the tool by that name or through
+  `call_mcp_tool`. An edit (an automation's agent) runs over ACP too, where the user's
   other servers load behind `call_mcp_tool`, which the policy reads as the tool it calls, so it is held to the named
   tools as well ([The ACP driver](#the-acp-driver)). Codex's automations run all the same, with the note: the user
   decided (2026-12-05) that no provider is held back from them. What was checked on each CLI is [above](#the-users-own-mcp-servers-on-each-cli).
@@ -2215,8 +2216,8 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 
 Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or relaxed, which carries the note a
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
-0.173.0, and Antigravity's runs ([over ACP](#the-acp-driver)) against agy 1.5.21, its edits against 1.5.24; the findings
-are below. "Relaxed": Codex has every other part of
+0.173.0, and Antigravity's runs ([over ACP](#the-acp-driver)) against agy 1.5.21, its edits against 1.5.24, and
+each kind of run again on 1.5.27; the findings are below. "Relaxed": Codex has every other part of
 the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
 could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
 empty folder ([No-tools runs](#no-tools-runs)). Codex's `userMcp` is relaxed too: it can't match a pattern of tool names
@@ -2357,6 +2358,17 @@ and keeps every server on an edit run; it runs such automations anyway, with the
       writes its own log to `~/.gemini/antigravity-cli/log/`). Every MCP call asks the client first (`session/request_permission`), even for a tool marked
       `readOnlyHint`; the request's `rawInput` is the arguments plus an agy-added `toolSummary`, which agy strips
       before the call.
+    - **From 1.5.27 those servers load lazily** unless the client asks otherwise (2026-12-13, #360; up to 1.5.24 they
+      all loaded at once). The run's tools then come as `call_mcp_tool` (kind `execute`, `rawInput: {ServerName,
+      ToolName, Arguments}`) in the hook and the permission request alike, and agy has the model first read each tool's
+      schema from `<gemini-dir>/antigravity-cli/mcp/<server>/<tool>.json` (`acp-run-tools-lazy.jsonl`). The hook
+      refused those calls by the proxy's name, so every review ended without its answer. Naming the servers in
+      `_meta.antigravity.eagerMcpServers` on `session/new` loads them at once, their tools under their own names
+      (`acp-run-tools-eager.jsonl`; it takes several). `forceAllToolsEager` had no effect. Through the driver on
+      1.5.27, a review, a no-tools run, a run with a stand-in ticket server and an edit on a sandbox's board each
+      finished with it. With the option taken out, the review and the ticket run still handed in their answers, as the
+      policy now judges a proxied call as the tool it calls: the schema reads stayed refused and the model went on
+      without them.
     - The login works from a fresh folder only where agy keeps it in the system keyring. Where it can't use one (a
       headless machine, say), the login is the file `~/.gemini/antigravity-cli/antigravity-oauth-token`, and from an empty
       folder `session/new` fails with `Authentication required`. Seen on a headless Linux machine on agy 1.5.29 on
@@ -2529,7 +2541,9 @@ they can reopen ([Edits](#acp-edits)).
   never scans the real temp folder.
 - **The session.** `initialize`, then `session/new` with the run's `/mcp/run` server (`{type: "http", name, url,
   headers: [Authorization: Bearer <token>]}`; never in argv or the environment) and the driver's instructions in
-  `_meta.antigravity.systemPrompt.append` (`acpInstructions`): where the checkout is, the extra folders, the folder
+  `_meta.antigravity.systemPrompt.append`, beside the names of all the servers it passes in
+  `_meta.antigravity.eagerMcpServers` (none, no key), so agy 1.5.27 and later load them at once and their tools keep the
+  names the instructions give. The instructions (`acpInstructions`) say where the checkout is, the extra folders, the folder
   tools, a git command → tool mapping (so the callers' prompts, which name `git merge-base`, `git diff`, `git
   status`, `git log`, keep working without a shell), and how to hand in the answer. Then `session/set_model` and,
   for a model that doesn't name its level, `session/set_config_option thought_level` (the board's `max` is agy's
@@ -2582,12 +2596,16 @@ they can reopen ([Edits](#acp-edits)).
 `integrations/runPolicy.ts`, not tied to any one CLI: `runPolicy({access, cwd, readDirs, tools, edit})` and a pure
 `judge(policy, {tool, kind, paths, command})`. A CLI's calls are read into that shape by its `CallShape`
 (`requestOf`): the tool that reads one file and its path argument, the tool that runs a command and its command line,
-and the tool that calls another server's tool by name (agy's `call_mcp_tool`, judged as `mcp_<server>_<tool>`).
+and the tool that calls another server's tool by name (agy's `call_mcp_tool`, judged as `mcp_<server>_<tool>`
+everywhere, the deny rules included). agy calls any server it loaded lazily that way: the user's own in an edit, and
+the run's own too if it ever ignores `eagerMcpServers`. A `call_mcp_tool` whose arguments don't name the server and the
+tool is refused in every run.
 Read-only and no-tools runs are default deny:
 
 - **Read-only run** (isolated or untrusted alike): a `read` whose every path is inside the working folder or one of the
   job's `readDirs` (a task's screenshots), and the run's own tools (`mcp_<run server>_*`). Nothing else: no command,
-  write, delete, move, search or fetch, and no kind it doesn't know.
+  write, delete, move, search or fetch, and no kind it doesn't know. That leaves out the schema files agy keeps of a
+  lazily loaded server's tools, in the run's `--gemini-dir`.
 - **No-tools run:** only the result tool.
 - **Edit run:** default allow, as a Claude Code edit run allows its tools outright: files anywhere (its shell can write
   anywhere anyway), commands, `search_web` and subagents (whose calls ask on the parent's session). Refused: a command
