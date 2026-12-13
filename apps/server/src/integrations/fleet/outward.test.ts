@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
@@ -26,6 +27,7 @@ import type { Config } from "../../config.ts";
 import { runConnectCommand } from "../../connectCli.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
+import { git } from "../../test/gitRepo.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import type { IntegrationOverrides } from "../index.ts";
@@ -218,6 +220,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     await until(async () => expect((await statusOf(runner)).error).toContain("revoked"));
     await board.ctx.integrations.fleet.check(machine.id);
     expect(machinesOf(board)[0]?.connection).toBe("unreachable");
+    expect(machinesOf(board)[0]?.error).toContain("Its credential was revoked. Make a new one");
 
     // A new credential for the same machine takes the place of the revoked one: the machine stays itself.
     const next = await credential(board);
@@ -456,8 +459,8 @@ describe("the path machines connect at", { timeout: 30_000 }, () => {
 });
 
 describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
-  it("connects with a credential the owner made, and only a machine's", async () => {
-    const cortex = await start({
+  const startCortex = () =>
+    start({
       role: "cortex",
       signIn: {
         provider: { kind: "stand-in" },
@@ -466,6 +469,9 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
         cookieSecret: "a cookie secret that only tests use",
       },
     });
+
+  it("connects with a credential the owner made, and only a machine's", async () => {
+    const cortex = await startCortex();
     const runner = await start({ role: "runner" });
     const { devices } = cortex.ctx.services;
     const client = devices.add({ kind: "client", name: "agent" });
@@ -477,6 +483,32 @@ describe("a machine of a board in the cloud", { timeout: 30_000 }, () => {
     await expect(
       cortex.ctx.integrations.fleet.connect({ via: "code", url: runner.url, code: "ABCD-EFGH-JKMN" }),
     ).rejects.toThrow("they connect to it");
+  });
+
+  it("works on a project the board knows by its repository's address alone, in the machine's own clone", async () => {
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-machine-")));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const folder = join(home, "app");
+    mkdirSync(folder);
+    git(folder, "init", "--quiet");
+    git(folder, "remote", "add", "origin", "git@github.com:Acme/App.git");
+
+    const cortex = await startCortex();
+    const runner = await start({ role: "runner", userHome: home });
+    connectTo(runner, cortex, cortex.ctx.services.devices.add({ kind: "runner", name: "engine" }).token);
+    const machine = await connected(cortex);
+    const { projects, tasks } = cortex.ctx.services;
+    const { fleetSync, machineProjects } = cortex.ctx.integrations;
+    const project = projects.create({ title: "App", repository: "github.com/acme/app" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = tasks.create({ projectId: project.id, title: "For engine", plan });
+
+    await until(() => expect(machineProjects.state(machine.id, project.id)).not.toBe("unknown"));
+    await expect(fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow(/folder/);
+    await machineProjects.set(machine.id, project.id, folder);
+    await fleetSync.handOver(task.id, machine.id, "user");
+    const there = runner.ctx.services;
+    expect(there.projects.get(there.tasks.summary(task.id).projectId).workspaceRoot).toBe(folder);
   });
 });
 

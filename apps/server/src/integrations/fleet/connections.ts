@@ -3,6 +3,7 @@ import {
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
   MAX_FLEET_BODY_BYTES,
+  SERVER_LAUNCHER_NAME,
   MachineFrame,
   type BoardFrame,
   type Device,
@@ -143,7 +144,13 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     const connection = connected.get(deviceId);
     if (connection && !deps.active(deviceId)) drop(deviceId, REVOKED);
     const left = connected.get(deviceId);
-    if (!left) throw new Error("It connects by itself when it is on and online.");
+    if (!left) {
+      throw new Error(
+        deps.active(deviceId)
+          ? "It connects by itself when it is on and online."
+          : `${REVOKED} Make a new one and run \`${SERVER_LAUNCHER_NAME} connect\` on the machine again.`,
+      );
+    }
     return left;
   };
 

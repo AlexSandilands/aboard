@@ -193,6 +193,10 @@ async function promptForCredential(): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output: silent, terminal: true });
   try {
     return await prompt.question("");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ABORT_ERR")
+      throw new ConnectError("Cancelled. Nothing was changed.");
+    throw error;
   } finally {
     prompt.close();
     process.stdout.write("\n");
