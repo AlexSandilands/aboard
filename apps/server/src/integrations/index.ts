@@ -58,11 +58,12 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
-import { createFleetClient } from "./fleetClient.ts";
+import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import { createFleetSecrets, createMemoryFleetSecrets } from "./fleetSecrets.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
-import { createFleetIntegration } from "./fleet/index.ts";
+import { createMachineConnections } from "./fleet/connections.ts";
+import { createFleetIntegration, type FleetIntegration } from "./fleet/index.ts";
 import { ALWAYS_SETTLED, createHeldFreshness } from "./fleet/freshness.ts";
 import { createFleetSync } from "./fleet/sync.ts";
 import { createSailSync } from "./fleet/sailSync.ts";
@@ -96,6 +97,7 @@ import { runShellCommand } from "./shellCommand.ts";
 import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
 import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./fleet/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "./fleet/selfUpdate.ts";
+import type { OutwardDeps } from "./fleet/outward.ts";
 import { createRouteOpener, type TunnelDeps } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
@@ -200,6 +202,8 @@ export interface IntegrationOverrides {
     readiness?: Partial<ReadinessProbes>;
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
+    /** The timing of the connection it opens to its board (server.ts). */
+    outward?: Pick<OutwardDeps, "fileCheckMs" | "pingEveryMs" | "retryDelay">;
     /** The operations task-less jobs may name, instead of machineOperations'. */
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
@@ -643,17 +647,28 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const fleetSecrets = deps.config.fleetSecretsPath
     ? createFleetSecrets(deps.config.fleetSecretsPath)
     : createMemoryFleetSecrets();
-  const fleet = createFleetIntegration({
+  const thisBoard = () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName });
+  const connections = createMachineConnections({
+    board: thisBoard,
+    active: (deviceId) => deps.services().devices.active(deviceId),
+    readDescriptor,
+    admit: (device, descriptor) => fleet.admit(device, descriptor),
+    joined: (device, descriptor) => fleet.joined(device, descriptor),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const fleet: FleetIntegration = createFleetIntegration({
     services: deps.services,
     bus: deps.bus,
     secrets: fleetSecrets,
+    connections,
     client: createFleetClient({
       secrets: fleetSecrets,
-      board: () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName }),
+      connections,
+      board: thisBoard,
       ...(overrides.fleet?.fetch ? { fetch: overrides.fleet.fetch } : {}),
       ...(overrides.fleet?.resolve ? { resolve: overrides.fleet.resolve } : {}),
     }),
-    open: createRouteOpener(overrides.fleet),
+    open: createRouteOpener(overrides.fleet, connections),
     ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
     backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,

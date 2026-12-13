@@ -62,9 +62,11 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
   const via = route
     ? route.kind === "ssh"
       ? " over SSH"
-      : onTailnet(route.url)
-        ? " over Tailscale"
-        : " directly"
+      : route.kind === "socket"
+        ? " over its own connection"
+        : onTailnet(route.url)
+          ? " over Tailscale"
+          : " directly"
     : "";
   const view = machineReadiness(machine, providersInUse);
   const headless = view.groups.find((g) => g.id === "headless")?.missing ?? [];

@@ -6,6 +6,9 @@ const USAGE = `Usage:
   ${BRAND.id}-server service install       run the runner as a background service that survives logout
   ${BRAND.id}-server service uninstall     stop and remove that service
   ${BRAND.id}-server service status        whether the service is installed, running and answering
+  ${BRAND.id}-server connect <url>         connect this machine to a board it can reach, such as one in the cloud
+  ${BRAND.id}-server connect status        the board it connects to, and whether it is connected
+  ${BRAND.id}-server connect stop          stop connecting to it
   ${BRAND.id}-server pair                  print a one-time code to pair this machine with a board
   ${BRAND.id}-server pair list             the board this machine is paired with
   ${BRAND.id}-server pair revoke <id>      unpair a board (--all: every board)
@@ -18,6 +21,9 @@ if (args[0] === "service") {
 } else if (args[0] === "pair") {
   const { runPairCommand } = await import("./pairCli.ts");
   process.exitCode = runPairCommand(args.slice(1));
+} else if (args[0] === "connect") {
+  const { runConnectCommand } = await import("./connectCli.ts");
+  process.exitCode = await runConnectCommand(args.slice(1));
 } else if (args.includes("--version")) {
   console.log(BRAND.version);
 } else if (args.includes("--help") || args.includes("-h")) {

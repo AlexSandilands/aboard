@@ -3,15 +3,20 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
+import { WebSocketServer } from "ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context } from "hono";
+import { BRAND, MAX_FLEET_FRAME_BYTES, type PairedBoard } from "@repo/contracts";
 import { createApp, type AppContext } from "./app.ts";
 import type { Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
+import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { createOutward } from "./integrations/fleet/outward.ts";
 import { createHostedRunner } from "./hostedRunner.ts";
+import { asConnected } from "./http/guard.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { removeServerFile, writeServerFile } from "./serverFile.ts";
 
@@ -28,6 +33,13 @@ function staticCacheControl(root: string) {
     const hashed = dir === "assets" && rest.length > 0;
     c.header("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
   };
+}
+
+/** Why a runner may not connect to `board`: it serves one board, and never the one it runs beside. */
+function refusalOf(board: PairedBoard, paired: PairedBoard | null, config: Config): string | null {
+  if (board.instanceId === config.hostedBy) return "This is the board's own machine: its tasks already run here.";
+  if (!paired || paired.instanceId === board.instanceId) return null;
+  return `This machine is paired with another board (${paired.name}). Unpair it first: ${BRAND.id}-server pair revoke --all`;
 }
 
 export interface RunningServer {
@@ -77,6 +89,17 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
       hosted.syncT3Token();
     };
   }
+  if (runtime.role === "runner") {
+    const { fleetAuth } = ctx.services;
+    ctx.outward = createOutward({
+      file: createConnectionFile(runtime.homeDir),
+      // Read when a call arrives, by when the app exists.
+      serve: async (request, pairing) => app.fetch(asConnected(request, pairing)),
+      refuse: (board) => refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, runtime),
+      ...overrides?.runnerHost?.outward,
+      ...(overrides?.log ? { log: overrides.log } : {}),
+    });
+  }
   const app = createApp(ctx);
 
   if (runtime.webDist && existsSync(runtime.webDist)) {
@@ -88,7 +111,18 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
-      const s = serve({ fetch: app.fetch, port: runtime.port, hostname }, () => resolve(s as Server));
+      // Compression off, as `ws` has it: it costs memory per machine, and what is large (git bundles) doesn't shrink.
+      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FLEET_FRAME_BYTES });
+      const s = serve(
+        {
+          fetch: app.fetch,
+          port: runtime.port,
+          hostname,
+          // Machines connect to a board; nothing connects to a runner this way.
+          ...(runtime.role === "runner" ? {} : { websocket: { server: sockets } }),
+        },
+        () => resolve(s as Server),
+      );
       s.once("error", reject);
       // Dropped before a byte is read: a peer from the public internet gets no answer, not even a 403.
       if (runtime.bind === "private") {
@@ -149,6 +183,7 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
   void ctx.integrations.reattach(recovered.reattach);
   const url = `http://${runtime.host}:${runtime.port}`;
   writeServerFile(runtime.homeDir, url);
+  ctx.outward?.start();
   // Not awaited: the board is up whether or not its runner starts, which says why it didn't in Settings.
   void ctx.hostedRunner?.start();
 
@@ -161,6 +196,7 @@ export async function startServer(config: Config, overrides?: IntegrationOverrid
     close() {
       const stopBoard = () =>
         new Promise<void>((resolve) => {
+          ctx.outward?.close();
           ctx.integrations.stop();
           clearInterval(trashTimer);
           removeServerFile(runtime.homeDir);

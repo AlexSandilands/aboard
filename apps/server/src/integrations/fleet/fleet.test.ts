@@ -7,6 +7,7 @@ import {
   FleetResponse,
   RUNNER_INSTALL_RESULT_PREFIX,
   RUNNER_INSTALL_STEP_PREFIX,
+  machineRouteLabel,
   type Machine,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
@@ -292,10 +293,7 @@ describe("connecting a machine by its pairing code", () => {
     const list = fleet.list().machines;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: machine!.id, name: machine!.name });
-    expect(list[0]?.routes.map((r) => (r.kind === "direct" ? r.url : r.target))).toEqual([
-      "http://127.0.0.1:4318",
-      TAILNET,
-    ]);
+    expect(list[0]?.routes.map(machineRouteLabel)).toEqual(["http://127.0.0.1:4318", TAILNET]);
   });
 });
 

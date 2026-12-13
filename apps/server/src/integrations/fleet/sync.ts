@@ -30,7 +30,7 @@ import type { ApplyResult } from "../../services/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { repositoryOf } from "./repositoryOf.ts";
 import type { HeldFreshness } from "./freshness.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
@@ -185,21 +185,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       : `${machineName} answered ${res.status}`;
   };
 
-  /** The repository a folder's `origin` names, or null without one. */
-  const remoteOf = async (workspaceRoot: string | null): Promise<{ remote: string; remoteUrl: string } | null> => {
-    if (!workspaceRoot) return null;
-    const result = await deps.runGit(["remote", "get-url", "origin"], workspaceRoot).catch(() => null);
-    const remoteUrl = result?.code === 0 ? result.stdout.trim() : "";
-    const remote = remoteUrl ? remoteIdentity(remoteUrl) : null;
-    return remote ? { remote, remoteUrl } : null;
-  };
-
   /** This board's project for each repository, for tasks made on a machine in a project the board didn't name. */
   const projectsByRemote = async (): Promise<Map<string, string>> => {
     if (remotes && now().getTime() - remotes.at < REMOTES_TTL_MS) return remotes.byRemote;
     const byRemote = new Map<string, string>();
     for (const project of services().projects.list()) {
-      const found = await remoteOf(project.workspaceRoot);
+      const found = await repositoryOf(project, deps.runGit);
       if (found && !byRemote.has(found.remote)) byRemote.set(found.remote, project.id);
     }
     remotes = { at: now().getTime(), byRemote };
@@ -498,7 +489,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const request = services().holds.prepare(
       taskId,
       machineId,
-      await remoteOf(project.workspaceRoot),
+      await repositoryOf(project, deps.runGit),
       opts.forRun ? { forRun: opts.forRun } : {},
     );
     // A runner from before ADR 0019 would clone the project by itself, into a folder the user never chose. A board's

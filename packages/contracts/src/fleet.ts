@@ -504,13 +504,31 @@ export const DirectMachineRoute = z.object({
 });
 export type DirectMachineRoute = z.infer<typeof DirectMachineRoute>;
 
+/**
+ * The connection the machine opens itself (fleetConnection.ts), with the credential `deviceId` names. It is made by the
+ * machine connecting, never by the user: a board can only wait for it.
+ */
+export const SocketMachineRoute = z.object({
+  kind: z.literal("socket"),
+  deviceId: z.string().min(1).max(64),
+});
+export type SocketMachineRoute = z.infer<typeof SocketMachineRoute>;
+
 /** One way to reach a machine. A machine's routes are tried in order; the first is the one preferred. */
-export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute]);
+export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute, SocketMachineRoute]);
 export type MachineRoute = z.infer<typeof MachineRoute>;
 
-/** How a route reads in a sentence: `ssh engine` or the URL. */
-export const machineRouteLabel = (route: MachineRoute): string =>
-  route.kind === "ssh" ? `ssh ${route.target}${route.port ? `:${route.port}` : ""}` : route.url;
+/** How a route reads in a sentence: `ssh engine`, the URL, or the connection the machine opens. */
+export function machineRouteLabel(route: MachineRoute): string {
+  switch (route.kind) {
+    case "ssh":
+      return `ssh ${route.target}${route.port ? `:${route.port}` : ""}`;
+    case "direct":
+      return route.url;
+    case "socket":
+      return "its own connection";
+  }
+}
 
 /**
  * `active`: the route in use. `standby`: not tried, as a better one works. `connecting`: being tried. `failed`: its

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { WebSocket } from "ws";
 import {
   ApiErrorBody,
   ConnectMachineT3Result,
@@ -18,10 +19,12 @@ import {
   serverReleaseBaseUrl,
   type ConnectMachineInput,
   type ConnectMachineResult,
+  type Device,
   type Machine,
   type MachineCapability,
   type MachineInstall,
   type MachineCheckout,
+  type MachineDescriptor,
   type MachineInstallStepKey,
   type MachineRoute,
   type MachineSshCheck,
@@ -39,6 +42,7 @@ import type { FleetSecrets } from "../fleetSecrets.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { remoteSh, sshRouteOf } from "../remoteTerminal.ts";
 import { SshInstallError, runSshInstall } from "./bootstrap.ts";
+import { connectionDevice, type MachineConnections } from "./connections.ts";
 import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
 import { providersInUse } from "./providersInUse.ts";
 import { spawnSsh as defaultSpawnSsh, sshArgs, sshFailure, type SpawnSsh } from "./ssh.ts";
@@ -54,6 +58,8 @@ export interface FleetDeps {
   client: FleetClient;
   secrets: FleetSecrets;
   open: OpenRoute;
+  /** The connections machines opened to this board (ADR 0027). */
+  connections: MachineConnections;
   spawnSsh?: SpawnSsh;
   /**
    * Check each connected machine's ssh login every few minutes by itself. Off where background work is (tests, the
@@ -74,6 +80,14 @@ export interface FleetIntegration {
   list(): FleetResponse;
   /** Connects a machine: by a pairing code, at once; over SSH, as an install to watch in `list().installs`. */
   connect(input: ConnectMachineInput): Promise<ConnectMachineResult>;
+  /** Takes over a WebSocket a machine opened with the credential of `device`, which the guard has checked. */
+  acceptConnection(device: ConnectingDevice, socket: WebSocket): void;
+  /** Throws the sentence to refuse a machine with that connects with a credential that isn't for it. */
+  admit(device: ConnectingDevice, descriptor: MachineDescriptor): void;
+  /** A machine's connection is in place: adds the machine, or gives the one it is its new way in, and uses it. */
+  joined(device: ConnectingDevice, descriptor: MachineDescriptor): void;
+  /** Ends the connection a credential just revoked had opened, rather than at its next use. */
+  credentialRevoked(deviceId: string): void;
   /** Forgets an install that has ended. One still running is left alone. */
   dismissInstall(id: string): void;
   update(id: string, input: UpdateMachineInput): Machine;
@@ -128,6 +142,9 @@ export interface FleetIntegration {
   start(): void;
   stop(): void;
 }
+
+/** Whose credential a machine connects with. Its name is what the owner calls the machine. */
+export type ConnectingDevice = Pick<Device, "id" | "name">;
 
 /** What `/api/demo` may stand in for: what a machine reports, and the board's own ssh check. */
 export type DemoMachineReport = Partial<
@@ -527,6 +544,62 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     return machine;
   }
 
+  const socketDevices = (routes: readonly MachineRoute[]): string[] =>
+    routes.flatMap((r) => (r.kind === "socket" ? [r.deviceId] : []));
+  const activeDevice = (id: string): boolean => deps.services().devices.active(id);
+
+  function admit(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const owner = fleet()
+      .list()
+      .find((m) => socketDevices(m.routes).includes(device.id));
+    if (owner && owner.instanceId !== descriptor.instanceId) {
+      throw new Error(`This credential is ${owner.name}'s. Make one for this machine on the board.`);
+    }
+    const known = fleet().byInstance(descriptor.instanceId);
+    if (!known || known.id === owner?.id) return;
+    const devices = socketDevices(known.routes);
+    // An instance id is public, so a credential alone doesn't make its holder a machine the board already works with.
+    if (devices.length === 0) {
+      throw new Error(`The board already reaches this machine itself, as ${known.name}. Remove it there first.`);
+    }
+    if (devices.some(activeDevice)) {
+      throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
+    }
+  }
+
+  function joined(device: ConnectingDevice, descriptor: MachineDescriptor): void {
+    const route: MachineRoute = { kind: "socket", deviceId: device.id };
+    const known = fleet().byInstance(descriptor.instanceId);
+    if (known && socketDevices(known.routes).includes(device.id)) {
+      // Back on the way in it had. Its link may be waiting minutes for its next try.
+      void entryOf(known.id).entry.link.check();
+      return;
+    }
+    if (known) {
+      // A new credential after the last was revoked takes that one's place.
+      const routes = known.routes.filter((r) => r.kind !== "socket");
+      startLink(fleet().update(known.id, { routes: [route, ...routes] }));
+      changed();
+      return;
+    }
+    remember({ instanceId: descriptor.instanceId, name: device.name, prefix: undefined, routes: [route] });
+  }
+
+  /** A connection is made by the machine, so editing the routes may reorder it, or drop one whose credential is gone. */
+  function requireSameConnections(machine: MachineRecord, routes: readonly MachineRoute[]): void {
+    const had = socketDevices(machine.routes);
+    const has = socketDevices(routes);
+    if (has.some((id) => !had.includes(id)) || new Set(has).size !== has.length) {
+      throw new AppError("VALIDATION", "A machine adds the connection it opens by connecting, not here.");
+    }
+    if (had.some((id) => !has.includes(id) && activeDevice(id))) {
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} connects by itself. Revoke its credential or remove the machine to end that.`,
+      );
+    }
+  }
+
   async function connectByCode(input: Extract<ConnectMachineInput, { via: "code" }>): Promise<Machine> {
     const url = new URL(input.url).origin;
     let descriptor;
@@ -664,6 +737,16 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return { machine: null, install: startInstall(input) };
     },
 
+    acceptConnection(device, socket) {
+      deps.connections.accept(device, socket).catch((error: unknown) => {
+        log.warn(`[fleet] the connection of ${device.name} failed: ${messageOf(error)}`);
+        socket.terminate();
+      });
+    },
+    admit,
+    joined,
+    credentialRevoked: (deviceId) => deps.connections.drop(deviceId, "Its credential was revoked."),
+
     dismissInstall(id) {
       const at = installs.findIndex((job) => job.id === id && job.status !== "running");
       if (at < 0) return;
@@ -672,6 +755,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     },
 
     update(id, input) {
+      if (input.routes !== undefined) requireSameConnections(fleet().get(id), input.routes);
       const machine = fleet().update(id, input);
       if (input.routes !== undefined || !live.has(id)) startLink(machine);
       changed();
@@ -687,6 +771,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       else deps.secrets.remove(machine.instanceId);
       closeLink(entry);
       live.delete(id);
+      // Its credential was for this machine only, and would let it join again by itself.
+      for (const deviceId of socketDevices(machine.routes)) {
+        if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
+        deps.connections.drop(deviceId, "The board removed this machine.");
+      }
       // Its tasks come back to the board as the board last saw them: nothing will ever read its log again.
       for (const hold of deps.services().holds.forMachine(id)) deps.services().holds.forceRelease(hold.taskId, "user");
       // What waited for those tasks (an archive, a delete, a move) is due now, not at some later, unrelated pass.
@@ -712,6 +801,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     async repair(id, code) {
       const { machine, entry } = entryOf(id);
+      if (connectionDevice(reachableUrl(machine, entry)) !== null) {
+        throw new AppError("CONFLICT", `${machine.name} connects by itself, with a credential instead of a code.`);
+      }
       try {
         await deps.client.pair(reachableUrl(machine, entry), code, machine.instanceId);
       } catch (error) {
@@ -822,6 +914,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       started = false;
       for (const entry of live.values()) closeLink(entry);
       live.clear();
+      deps.connections.close();
     },
   };
 }

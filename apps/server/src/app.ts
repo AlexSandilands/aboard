@@ -9,14 +9,17 @@ import { registerApiRoutes } from "./http/routes.ts";
 import { createMachineToolCaller, registerMcp } from "./mcp/server.ts";
 import { registerRunMcp } from "./mcp/runTools.ts";
 import { guard } from "./http/guard.ts";
-import { deviceOf, publicGuard } from "./http/publicGuard.ts";
+import { deviceOf } from "./http/caller.ts";
+import { publicGuard } from "./http/publicGuard.ts";
 import { registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerDeviceRoutes } from "./http/routes/devices.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
+import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
 import type { HostedRunner } from "./hostedRunner.ts";
+import type { Outward } from "./integrations/fleet/outward.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
@@ -29,6 +32,8 @@ export interface AppContext {
   integrations: Integrations;
   /** A board's: the runner it hosts for another board when the user lets other machines run tasks here. */
   hostedRunner?: HostedRunner;
+  /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
+  outward?: Outward;
   /** A cloud server's sign-in service, when a test brings its own; made from the config unless set. */
   signInProvider?: SignInProvider;
 }
@@ -42,7 +47,14 @@ export function createApp(ctx: AppContext): Hono {
     if (!signIn) throw new Error("A cloud server needs sign-in");
     app.use("*", publicGuard({ config: ctx.config, signIn, devices: ctx.services.devices }));
   } else {
-    app.use("*", guard({ config: ctx.config, verifyFleetToken: (token) => ctx.services.fleetAuth.verify(token) }));
+    app.use(
+      "*",
+      guard({
+        config: ctx.config,
+        verifyFleetToken: (token) => ctx.services.fleetAuth.verify(token),
+        verifyDevice: (token) => ctx.services.devices.verify(token),
+      }),
+    );
   }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
@@ -56,7 +68,10 @@ export function createApp(ctx: AppContext): Hono {
   if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner);
   if (signIn) {
     registerAuthRoutes(app, ctx, { signIn, provider: ctx.signInProvider ?? createSignInProvider(signIn) });
+  }
+  if (ctx.config.role !== "runner") {
     registerDeviceRoutes(app, ctx);
+    registerFleetConnectRoute(app, ctx);
   }
   // A stream outlives the check at its start, so it asks again before it sends.
   registerSse(app, ctx.bus, (c) => {

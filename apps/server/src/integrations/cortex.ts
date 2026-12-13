@@ -1,5 +1,5 @@
-import { isT3ThreadId, type TaskLink } from "@repo/contracts";
-import { needsRunner } from "../errors.ts";
+import { SERVER_LAUNCHER_NAME, isT3ThreadId, type TaskLink } from "@repo/contracts";
+import { AppError, needsRunner } from "../errors.ts";
 import { defaultRunGit } from "./backup.ts";
 import { headlessDriverFor } from "./headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
@@ -121,15 +121,23 @@ const throwing = (feature: string) => (): never => {
   throw needsRunner(feature);
 };
 
+const machinesConnect = () =>
+  Promise.reject(
+    new AppError(
+      "CONFLICT",
+      "A board in the cloud can't reach your machines, so they connect to it: add a device of the kind runner for the " +
+        `machine, then run \`${SERVER_LAUNCHER_NAME} connect <this board's address>\` there with its credential.`,
+    ),
+  );
+
 /** `all` as the cortex role has it: what needs a computer answers NEEDS_RUNNER. */
 export function inTheCloud(all: Integrations, linkKind: (linkId: string) => TaskLink["kind"]): Integrations {
   const partly: Pick<Integrations, PartlyKey> = {
-    // A runner that the server calls, or installs over SSH, has to be reachable from it. One that connects to the
-    // cloud by itself isn't built yet (#343).
+    // The server can't reach a computer at home, nor log in to one over SSH: a machine opens the connection (ADR 0027).
     fleet: {
       ...all.fleet,
-      connect: rejecting("Connecting a machine from the cloud"),
-      repair: rejecting("Connecting a machine from the cloud"),
+      connect: machinesConnect,
+      repair: machinesConnect,
     },
     // Running accepted checks is the machines' work; proposing them has an agent read the project's folder.
     projectChecks: { ...all.projectChecks, generate: throwing("Proposing a checklist") },
