@@ -8,8 +8,17 @@ on:
   pull_request:
     paths: &paths
       - apps/cortex/**
+      - apps/server/package.json
       - apps/server/scripts/bundleServer.ts
-      - apps/server/src/db/database.ts
+      - apps/server/src/config.ts
+      - apps/server/src/db/**
+      - apps/server/src/run.ts
+      - apps/server/src/signInConfig.ts
+      - packages/contracts/package.json
+      - packages/contracts/src/brand.ts
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - .github/scripts/cortex-image-test.sh
       - .github/workflows/cortex-image.yml
   push:

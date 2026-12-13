@@ -182,14 +182,14 @@ Litestream copies the database only. Pasted images stay on the volume. The image
 #### On Railway
 
 `.railway/railway.ts` describes the project in Railway's own format (Infrastructure as Code): the service, its volume, its
-bucket and the variables. It leaves the three that only the owner knows alone (`variables.ignore`), and can't make the public
+bucket and the variables. It leaves alone those the owner fills in (`variables.ignore`), and can't make the public
 address. It isn't `railway.json`, which Railway closed to new services and stops reading on 2027-01-01.
 
 The **Deploy on Railway** button in the guide and the README opens a Railway template, which lives in the maintainer's
 Railway account and not in the repo. To make it: apply the file to a project, generate a domain for port 4319, check that it
 works, then **Project Settings → Generate Template from Project**. In the template, the three variables of the owner are
-required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume and the
-bucket came along: Railway's docs don't say that a bucket does. Publish it, and put its address behind both buttons.
+required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume, its
+daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and put its address behind both buttons.
 
 ### What needs a runner
 

@@ -48,22 +48,26 @@ The server gets them as variables, and doesn't start until it has them all:
 1. Click the button. Fill in the WorkOS API key and client ID and your email address, and deploy.
 2. Open the service's **Settings → Networking** and copy its address.
 3. Add that address to WorkOS ([Sign-in](#sign-in), step 3).
-4. Open the address and sign in.
+4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
+   [go back to an earlier day](#going-back-to-an-earlier-time) with.
+5. Open the address and sign in.
 
 The template sets up the server, a volume at `/data` and a bucket for the backups. The rest comes from Railway.
 
 ### Without the button
 
-- **With Railway's CLI.** The repo has the same setup as a file,
-  [`.railway/railway.ts`](../../.railway/railway.ts). In a checkout, after `pnpm install`: `railway login`,
-  `railway init`, `railway config plan` to see what it makes, then `railway config apply`. Then add the three variables you
-  know (`ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID`, `ABOARD_OWNER_EMAIL`) under the service's **Variables**, and an
-  address under **Settings → Networking → Generate Domain**, port 4319.
+- **With Railway's CLI.** The repo has the same setup as a file, [`.railway/railway.ts`](../../.railway/railway.ts).
+  1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
+     `railway config apply`. The first deployment fails, since it has no address and no keys yet.
+  2. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
+     ([Sign-in](#sign-in), step 3).
+  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL`, then click
+     **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
 - **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
-  path to `/api/health`, generate a domain with port 4319, and set the [sign-in variables](#sign-in). For backups, add a
-  bucket to the project and the [bucket variables](#backups), each as a reference to the bucket's own
-  (`${{<bucket>.ACCESS_KEY_ID}}`). Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the
-  bucket when the server stops.
+  path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in) and deploy. For backups,
+  switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
+  [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
+  `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
 
 With a domain of your own, set `ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback` yourself. The server
 answers at one address only.
@@ -167,8 +171,10 @@ aren't in it: your variables, and images pasted into tasks, which are only on th
 ### Bringing the board back
 
 Start the server with the same variables and an **empty volume**. It finds no board there, takes the one from the bucket
-and goes on copying to it. That is all there is to moving to another machine too: stop the old server first, since two
-that write to one folder of a bucket spoil the backup.
+and goes on copying to it. Images pasted into tasks don't come back this way.
+
+You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
+spoil the backup, and copy the `attachments` folder from the old volume to the new one to keep the images.
 
 If the bucket can't be read, the server doesn't start. It would otherwise begin an empty board in its place.
 
@@ -186,7 +192,8 @@ docker compose up -d
 
 The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
 
-On Railway use the volume's own backups instead: the volume's **Backups** tab takes them on a schedule and puts one back.
+On Railway, go back to a day instead: pick a backup in the service's **Backups** tab, click **Restore**, then **Deploy** the
+change. There are only backups to pick from if the **Daily** schedule was on.
 
 ## Upgrading
 

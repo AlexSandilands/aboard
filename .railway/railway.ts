@@ -8,15 +8,26 @@ import { CORTEX_IMAGE } from "../scripts/cortex-image.ts";
 
 const PORT = "4319";
 
-/** What only the owner knows. Filled in on Railway; a file in a repository is no place for them. */
-const BY_HAND = ["WORKOS_API_KEY", "WORKOS_CLIENT_ID", "OWNER_EMAIL"].map(brandEnv);
+/**
+ * What is filled in on Railway: what only the owner knows, then what they may set. Applying this file again would delete
+ * a variable it neither has nor ignores.
+ */
+const BY_HAND = [
+  "WORKOS_API_KEY",
+  "WORKOS_CLIENT_ID",
+  "OWNER_EMAIL",
+  "WORKOS_REDIRECT_URL",
+  "BUCKET_PATH",
+  "BUCKET_PATH_STYLE",
+].map(brandEnv);
 
 export default defineRailway(() => {
   const data = volume("data");
   const backups = bucket("backups");
   const cortex = service("cortex", {
     source: image(`${CORTEX_IMAGE}:latest`),
-    volumeMounts: { "/data": data },
+    // The bucket has the database to the half minute; this has the pasted images too, and can be put back on Railway.
+    volumeMounts: { "/data": { ...data, backupSchedules: ["DAILY"] } },
     healthcheck: "/api/health",
     // A restore from the bucket comes before the first answer.
     healthcheckTimeout: 300,
