@@ -46,19 +46,19 @@ const files = sources(SRC).map((path) => ({
  * request a board sent it (which carries the board's shape).
  */
 const RELAYS = new Set([
-  "autopilot/runner.ts",
+  "sail/runner.ts",
   "integrations/headlessExecutor.ts",
   "integrations/structuredRun.ts",
-  "integrations/machines/runnerWork.ts",
+  "integrations/fleet/runnerWork.ts",
 ]);
 
 describe("every request the board makes names its request shape", () => {
   it("finds the places requests are made", () => {
     const found = files.filter((f) => /runner\.start\(\{|resolveOperationModel\(/.test(f.text)).map((f) => f.path);
-    expect(found).toEqual(expect.arrayContaining(["autopilot/digest.ts", "integrations/settingsAsk.ts"]));
+    expect(found).toEqual(expect.arrayContaining(["sail/digest.ts", "integrations/settingsAsk.ts"]));
   });
 
-  it("names it when it starts an Autopilot run", () => {
+  it("names it when it starts a Sail run", () => {
     const missing = files
       .filter((f) => !RELAYS.has(f.path))
       .flatMap((f) =>

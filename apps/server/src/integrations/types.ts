@@ -54,35 +54,35 @@ import type {
   TerminalInfo,
   MoveCheck,
 } from "@repo/contracts";
-import type { DigestStart } from "../autopilot/digest.ts";
-import type { AutopilotRecovery } from "../services/autopilot.ts";
+import type { DigestStart } from "../sail/digest.ts";
+import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
 import type { PrAgentHints } from "./gitHost.ts";
-import type { MachinesIntegration } from "./machines/index.ts";
-import type { BridgeChannel } from "./machines/bridgeChannel.ts";
-import type { FolderRules } from "./machines/projectFolders.ts";
-import type { Checkouts } from "./machines/checkouts.ts";
-import type { MachineJobs } from "./machines/jobs.ts";
-import type { LoginDetector } from "./machines/logins.ts";
-import type { MachineFixes } from "./machines/fixes.ts";
-import type { MachineProjects } from "./machines/projects.ts";
-import type { ProjectChecks } from "./machines/projectChecks.ts";
-import type { ReadinessDetector } from "./machines/readiness.ts";
-import type { RunnerT3Projects } from "./machines/t3Projects.ts";
-import type { RemoteWork } from "./machines/remoteWork.ts";
-import type { RunnerWork } from "./machines/runnerWork.ts";
-import type { AutopilotSync } from "./machines/autopilotSync.ts";
-import type { RunnerInteractive } from "./machines/runnerInteractive.ts";
-import type { RunnerRelease } from "./machines/runnerRelease.ts";
-import type { HeldFreshness } from "./machines/freshness.ts";
-import type { MachineSync } from "./machines/sync.ts";
-import type { SelfUpdater } from "./machines/selfUpdate.ts";
+import type { FleetIntegration } from "./fleet/index.ts";
+import type { BridgeChannel } from "./fleet/bridgeChannel.ts";
+import type { FolderRules } from "./fleet/projectFolders.ts";
+import type { Checkouts } from "./fleet/checkouts.ts";
+import type { MachineJobs } from "./fleet/jobs.ts";
+import type { LoginDetector } from "./fleet/logins.ts";
+import type { MachineFixes } from "./fleet/fixes.ts";
+import type { MachineProjects } from "./fleet/projects.ts";
+import type { ProjectChecks } from "./fleet/projectChecks.ts";
+import type { ReadinessDetector } from "./fleet/readiness.ts";
+import type { RunnerT3Projects } from "./fleet/t3Projects.ts";
+import type { RemoteWork } from "./fleet/remoteWork.ts";
+import type { RunnerWork } from "./fleet/runnerWork.ts";
+import type { SailSync } from "./fleet/sailSync.ts";
+import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
+import type { RunnerRelease } from "./fleet/runnerRelease.ts";
+import type { HeldFreshness } from "./fleet/freshness.ts";
+import type { FleetSync } from "./fleet/sync.ts";
+import type { SelfUpdater } from "./fleet/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
-/** A runner's own state, for the machine API (docs/features/remote-machines.md#status-and-logins). */
+/** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
@@ -123,28 +123,28 @@ export interface Integrations {
   /** Board-served run tools: the live run tokens and the git host their tools read (`/mcp/run`). */
   readonly runTools: RunToolsContext;
   /** The machines this board is connected to: installing, pairing, their links and updates. */
-  readonly machines: MachinesIntegration;
+  readonly fleet: FleetIntegration;
   /** What this server answers a board with when it is a runner. */
   readonly runnerHost: RunnerHost;
   /** A board's hand-overs, replay and edit queue for the tasks its machines hold. */
-  readonly machineSync: MachineSync;
+  readonly fleetSync: FleetSync;
   /** Whether the board's copy of each machine's held tasks is current after a wake (machines/freshness.ts). */
   readonly heldFreshness: HeldFreshness;
-  /** The board's Autopilot sent to the machines that run their own, and what each has of it. */
-  readonly autopilotSync: AutopilotSync;
+  /** The board's Sail sent to the machines that run their own, and what each has of it. */
+  readonly sailSync: SailSync;
   /** A board's work on its machines: runs, commands and transcripts for the tasks they hold. */
   readonly remoteWork: RemoteWork;
   /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
   readonly machineProjects: MachineProjects;
-  /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/remote-machines.md#a-projects-checklist). */
+  /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
   /** The card's Fix and Fix with agent: fixes asked of each machine, as they go. */
   readonly machineFixes: MachineFixes;
   /**
-   * Reads again the jobs of the runs a restart left going on machines (`AutopilotService.recover`'s `reattach`) and
+   * Reads again the jobs of the runs a restart left going on machines (`SailService.recover`'s `reattach`) and
    * ends each run by how its job ended. Resolves once all have ended; never throws.
    */
-  reattach(runs: AutopilotRecovery["reattach"]): Promise<void>;
+  reattach(runs: SailRecovery["reattach"]): Promise<void>;
   /** A page of the transcript of a session on this machine, for the board a runner serves. */
   readSessionTranscript(ref: { sessionId: string; cwd: string }, offset: number): Promise<TranscriptRead>;
   /** Starts background discovery/pollers. */
@@ -259,8 +259,8 @@ export interface Integrations {
   ): Promise<SessionTranscript>;
   /** Answers a settings question with Claude Code headless on a small model, naming the setting to jump to. */
   askSettings(input: AskSettingsInput): Promise<AskSettingsResult>;
-  /** Starts an Autopilot pass now, when the engine runs (pollers on); for Run now, so it doesn't wait for the tick. */
-  autopilotPass(): void;
+  /** Starts a Sail pass now, when the engine runs (pollers on); for Run now, so it doesn't wait for the tick. */
+  sailPass(): void;
   /** Makes a digest of what changed now; a summarised one is written in the background (see DigestGenerator). */
   generateDigest(): Promise<DigestStart>;
   /** Resolves when no digest is being written. */

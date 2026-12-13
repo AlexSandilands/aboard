@@ -35,7 +35,7 @@ import type {
   T3ThreadSnapshot,
   TaskDetail,
   LabelUsage,
-  TaskEvent,
+  LogbookEntry,
   TrashedTask,
   TaskLink,
   TaskResolution,
@@ -52,21 +52,21 @@ import type {
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
 import type { AttachmentsService } from "./attachments.ts";
-import type { AutopilotService } from "./autopilot.ts";
+import type { SailService } from "./sail.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { RecurringService } from "./recurring.ts";
-import type { ActivityService } from "./activity.ts";
+import type { LogbookService } from "./logbook.ts";
 import type { DigestsService } from "./digests.ts";
 import type { StatsService } from "./stats.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
-import type { MachineAuthService } from "./machineAuth.ts";
-import type { MachinesService } from "./machines.ts";
+import type { FleetAuthService } from "./fleetAuth.ts";
+import type { FleetService } from "./fleet.ts";
 import type { HoldsService } from "./holds.ts";
 import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
-import type { RunnerAutopilotService } from "./runnerAutopilot.ts";
+import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { SkillSyncService } from "./skillSync.ts";
 import type { SocialService } from "./social.ts";
@@ -74,7 +74,7 @@ import type { SuggestionsService } from "./suggestions.ts";
 
 /**
  * The service layer. REST routes, MCP tools and pollers all go through these — never
- * the database directly. Every mutation runs in a transaction, appends to task_events
+ * the database directly. Every mutation runs in a transaction, appends to logbook_entries
  * where it concerns a task, and publishes BoardEvents on the bus after commit.
  *
  * `actor` is "user" for UI-originated changes, or an agent label (e.g. "claude-code").
@@ -94,11 +94,11 @@ export interface Services {
   attachments: AttachmentsService;
   backup: BackupService;
   templates: TemplatesService;
-  autopilot: AutopilotService;
+  sail: SailService;
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
   digests: DigestsService;
-  activity: ActivityService;
+  logbook: LogbookService;
   stats: StatsService;
   notifications: NotificationsService;
   social: SocialService;
@@ -108,17 +108,17 @@ export interface Services {
   repoPrReviews: RepoPrReviewsService;
   /** Orchestrate's requests for a new agent session on a task, which Task sessions runs. */
   taskSessions: TaskSessionsService;
-  machineAuth: MachineAuthService;
+  fleetAuth: FleetAuthService;
   /** The machines this board is connected to, as stored. */
-  machines: MachinesService;
+  fleet: FleetService;
   /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
   holds: HoldsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
   heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */
   workingCopies: WorkingCopiesService;
-  /** A runner's Autopilot, as its board sends it (remote-machines.md#autopilot-on-the-machine). */
-  runnerAutopilot: RunnerAutopilotService;
+  /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
+  runnerSail: RunnerSailService;
 }
 
 export interface ProjectRef {
@@ -147,7 +147,7 @@ export interface ProjectsService {
    */
   create(input: CreateProjectInput): Project;
   /**
-   * `actor` is who asked, for the activity of held tasks an archive waits for (services/heldIntents.ts); the user when
+   * `actor` is who asked, for the Logbook of held tasks an archive waits for (services/heldIntents.ts); the user when
    * not given.
    */
   update(id: string, input: UpdateProjectInput, actor?: string): Project;
@@ -158,11 +158,11 @@ export interface ProjectsService {
   machineChoice(projectId: string, runOn: string | null): string | null;
   /**
    * Records the T3 Code project a project's threads start in (null forgets it). Not part of `update`: the board reads
-   * it from T3 Code's own folder match, and a runner stores what it matched (integrations/machines/t3Projects.ts).
+   * it from T3 Code's own folder match, and a runner stores what it matched (integrations/fleet/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
   /**
-   * The user's edit of the project's checklist (docs/features/remote-machines.md#a-projects-checklist). Not part of
+   * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of
    * `update`, so nothing an agent can call writes it: only the board's own REST route does.
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
@@ -207,7 +207,7 @@ export interface TasksService {
   summaries(query?: TaskQuery): TaskSummary[];
   summary(id: string): TaskSummary;
   detail(id: string): TaskDetail;
-  /** When the latest activity entry written by none of `exceptActors` happened, or null when there is none. */
+  /** When the latest Logbook entry written by none of `exceptActors` happened, or null when there is none. */
   lastActivityAt(id: string, exceptActors: string | readonly string[]): string | null;
   /** Accepts a uuid, "#42" or "42", and a machine-numbered task's "#E7" or "E7" in any case. */
   resolveId(ref: string): string;
@@ -221,7 +221,7 @@ export interface TasksService {
   createEpic(input: Omit<CreateTaskInput, "kind" | "epicId" | "plan">, taskIds: string[], actor: string): TaskDetail;
   /**
    * Turns a task into an epic, for an import that found one. Returns why it can't (it is in an epic, has a plan, is
-   * archived, closed, flagged for Autopilot or a priority), or null once it is an epic (or already was one).
+   * archived, closed, flagged for Sail or a priority), or null once it is an epic (or already was one).
    */
   makeEpic(id: string, actor: string): string | null;
   update(id: string, input: UpdateTaskInput, actor: string): TaskDetail;
@@ -262,7 +262,7 @@ export interface TasksService {
    * epic, one with an open task, or one that isn't in Done.
    */
   archiveFinishedEpic(id: string, actor: string): number;
-  addNote(id: string, text: string, actor: string): TaskEvent;
+  addNote(id: string, text: string, actor: string): LogbookEntry;
   /**
    * Moves tasks to the trash (task-lifecycle.md#deleting) in one write and returns the ids that went, for Undo. An
    * epic's tasks go with it when `withTasks`, stamped the same so restoring it brings them back; otherwise they are
@@ -278,7 +278,7 @@ export interface TasksService {
   /** The trash, most recently deleted first. */
   trash(): TrashedTask[];
   /**
-   * Removes trashed tasks for good with their activity, plan and links (an epic with the tasks deleted with it).
+   * Removes trashed tasks for good with their Logbook, plan and links (an epic with the tasks deleted with it).
    * Tasks closed against one keep their resolution but lose the pointer. Throws NOT_FOUND for one not in the trash.
    */
   purge(ids: readonly string[], actor: string): void;
@@ -326,7 +326,7 @@ export interface PlansService {
   deletionsOf(taskId: string, plan: PlanInput): PlanDeletion[];
   /**
    * Patches steps and renames phases in place, nothing else changes. All-or-nothing: one bad ref or
-   * move changes nothing. One activity entry per change, as the single edits log.
+   * move changes nothing. One Logbook entry per change, as the single edits log.
    */
   updatePlan(taskId: string, input: PlanUpdateInput, actor: string): TaskDetail;
   addPhase(taskId: string, title: string, actor: string, opts?: { afterPhaseId?: string }): PlanPhase;
@@ -371,7 +371,7 @@ export interface CreateTaskOptions {
 export interface LinksService {
   /**
    * Idempotent on (task, kind, url). Infers kind via classifyLink when omitted. An `agentSession` is one link per
-   * harness and session id; the board links sessions it starts itself (Autopilot's headless runs) the same way an
+   * harness and session id; the board links sessions it starts itself (Sail's headless runs) the same way an
    * agent links its own, and the folder may be anywhere, such as a worktree outside the project.
    */
   add(taskId: string, input: LinkInput, actor: string, opts?: AddLinkOptions): TaskLink;

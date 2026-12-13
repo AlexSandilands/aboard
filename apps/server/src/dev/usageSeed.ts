@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AUTOPILOT_FIX_PRS, EMPTY_TOKEN_USAGE, fixRunKeyPrefix, type TokenUsage } from "@repo/contracts";
+import { SAIL_FIX_PRS, EMPTY_TOKEN_USAGE, fixRunKeyPrefix, type TokenUsage } from "@repo/contracts";
 import type { Db } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
 import type { UsageRow } from "../db/repos/sessionUsage.ts";
@@ -190,8 +190,8 @@ export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } 
     const pr = s.links.add(task.id, { value: `https://github.com/acme/app/pull/${500 + i}`, kind: "pr" }, AGENT);
     for (let n = 0; n < i % 3; n++) {
       own("fix_prs", n, Number((0.3 + next() * 1.2).toFixed(2)));
-      const run = s.autopilot.record({
-        automation: AUTOPILOT_FIX_PRS,
+      const run = s.sail.record({
+        automation: SAIL_FIX_PRS,
         candidate: {
           dedupeKey: `${fixRunKeyPrefix(pr.id)}${n}:checks`,
           summary: "Fix the failing checks",
@@ -201,8 +201,8 @@ export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } 
         dryRun: false,
       });
       if (!run) continue;
-      s.autopilot.start(run.id);
-      s.autopilot.finish(run.id, { status: "succeeded" });
+      s.sail.start(run.id);
+      s.sail.finish(run.id, { status: "succeeded" });
     }
   });
   const models: Record<string, string[]> = {
@@ -237,7 +237,7 @@ export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } 
       );
     }
   }
-  // Autopilot's own runs with no session kept, for the overhead tile and the by-automation bars.
+  // Sail's own runs with no session kept, for the overhead tile and the by-automation bars.
   const purposes = ["review_prs", "fix_prs", "review", "improve", "digest"];
   for (let i = 0; i < 30; i++) {
     const purpose = purposes[Math.floor(next() * purposes.length)]!;
@@ -276,7 +276,7 @@ export function ageLinks(db: Db): void {
     )
     .all() as { id: string; taskId: string; sessionId: string; createdAt: string }[];
   const started = db.prepare(
-    `SELECT min(at) AS at FROM task_events
+    `SELECT min(at) AS at FROM logbook_entries
      WHERE task_id = ? AND type = 'status_changed' AND json_extract(payload_json, '$.to') = 'in_progress'`,
   );
   const setAt = db.prepare("UPDATE task_links SET created_at = ? WHERE id = ?");
@@ -290,9 +290,9 @@ export function ageLinks(db: Db): void {
     }
   }
   const builds = db
-    .prepare("SELECT id FROM autopilot_runs WHERE automation = 'start_planned' AND task_id IS NOT NULL ORDER BY id")
+    .prepare("SELECT id FROM sail_runs WHERE automation = 'start_planned' AND task_id IS NOT NULL ORDER BY id")
     .all() as { id: string }[];
-  const setModel = db.prepare("UPDATE autopilot_runs SET model_json = ? WHERE id = ?");
+  const setModel = db.prepare("UPDATE sail_runs SET model_json = ? WHERE id = ?");
   const models = ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-5.2-codex"];
   builds.forEach((run, i) => {
     const model = models[i % models.length]!;

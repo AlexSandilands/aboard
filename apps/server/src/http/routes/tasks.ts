@@ -78,18 +78,18 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       );
     }),
   );
-  // Handing a task to a connected machine and taking it back (remote-machines.md#held-tasks).
+  // Handing a task to a connected machine and taking it back (fleet.md#held-tasks).
   app.post(
     "/api/tasks/:id/hold",
     handle(async (c) => {
       const { machineId } = await parseBody(c, HandOverInput);
-      return c.json(await integrations.machineSync.handOver(taskId(c), machineId, actorOf(c)));
+      return c.json(await integrations.fleetSync.handOver(taskId(c), machineId, actorOf(c)));
     }),
   );
   app.delete(
     "/api/tasks/:id/hold",
     handle(async (c) =>
-      c.json(await integrations.machineSync.release(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
+      c.json(await integrations.fleetSync.release(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
     ),
   );
   app.post(
@@ -144,7 +144,7 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       return c.json(deleteTasks([taskId(c)], { withTasks }, actorOf(c)));
     }),
   );
-  // An archive, delete or move waiting for the task's machine, taken back (remote-machines.md#archiving-deleting-and-moving-a-held-task).
+  // An archive, delete or move waiting for the task's machine, taken back (fleet.md#archiving-deleting-and-moving-a-held-task).
   app.delete(
     "/api/tasks/:id/held-intents",
     handle((c) => {
@@ -157,14 +157,14 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     "/api/tasks/:id/held-intents/:intentId",
     handle((c) => c.json(services.heldIntents.cancel(taskId(c), c.req.param("intentId") ?? "", actorOf(c)))),
   );
-  // Taking a started task back from its machine, to carry on here (remote-machines.md#pulling-a-task-back).
+  // Taking a started task back from its machine, to carry on here (fleet.md#pulling-a-task-back).
   app.post(
     "/api/tasks/:id/pull-back",
     handle(async (c) =>
-      c.json(await integrations.machineSync.pullBack(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
+      c.json(await integrations.fleetSync.pullBack(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
     ),
   );
-  // Where the task runs (remote-machines.md#choosing-the-machine): set until it starts, by the user only. The panel's
+  // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. The panel's
   // pick also hands the task over (`handOver`, ADR 0023).
   app.put(
     "/api/tasks/:id/run-on",

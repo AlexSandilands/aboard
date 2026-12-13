@@ -29,7 +29,7 @@ import {
 import { acpTurnUsage } from "../runUsage.ts";
 import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.ts";
 
-// A headless driver that holds a conversation over the Agent Client Protocol (docs/features/autopilot.md#the-acp-driver):
+// A headless driver that holds a conversation over the Agent Client Protocol (docs/features/sail.md#the-acp-driver):
 // one agent process per run, with a config folder of its own that the profile fills so the agent asks before every tool
 // call; the board answers each request by the run's policy (runPolicy.ts), serves the run's tools (its folder, its
 // answer) over `/mcp/run`, and takes the answer when the turn ends. A read-only or no-tools run works in an empty folder

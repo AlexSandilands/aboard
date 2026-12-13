@@ -99,7 +99,7 @@ export function machineChoice(
   setUp?: { project: Project; checkout: MachineCheckoutLookup },
 ): string | null {
   if (runOn === null || runOn === RUN_HERE) return null;
-  const machine = repos.machines.get(runOn);
+  const machine = repos.fleet.get(runOn);
   if (!machine) throw new AppError("VALIDATION", `No connected machine has the id ${runOn}`);
   // Only a machine known to lack the project's folder is refused (ADR 0019): one that can't say yet is left to the
   // hand-over, which asks it then.
@@ -314,7 +314,7 @@ export function createProjectsService(
         // Which projects a custom automation still needs a variable in shows on its row.
         if (input.variables !== undefined) {
           next.variables = input.variables;
-          fx.autopilot();
+          fx.sail();
         }
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)

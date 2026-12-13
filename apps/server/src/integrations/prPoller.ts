@@ -58,7 +58,7 @@ export function createPrPoller(deps: {
   services: () => PrPollerServices;
   hosts: GitHosts;
   /**
-   * Whether a task's PRs are another server's to poll: a machine that holds the task and runs its Autopilot polls them
+   * Whether a task's PRs are another server's to poll: a machine that holds the task and runs its Sail polls them
    * with its own login, and sends what it read with the task, so there is one writer.
    */
   polledElsewhere?: (taskId: string) => boolean;

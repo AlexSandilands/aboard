@@ -579,7 +579,7 @@ export function createT3Integration(deps: {
   machine?: () => { id: string; name: string };
   /**
    * A runner's own way to find a project's T3 project, asked first: by folder, then the stored one, then another clone
-   * of the same repository, storing what it finds (integrations/machines/t3Projects.ts). Null leaves it to the stored
+   * of the same repository, storing what it finds (integrations/fleet/t3Projects.ts). Null leaves it to the stored
    * id and folder, as on a board.
    */
   findProject?: (project: Project, projects: readonly T3ShellProject[]) => Promise<T3ShellProject | null>;
@@ -1233,7 +1233,7 @@ export function createT3Integration(deps: {
     projectLaunchOptions: async (projectId, as) =>
       (await loadLaunchOptions({ projectId, ...(as ? { task: as.task } : {}) }, as?.choice)).options,
     modelCatalog,
-    // The public one is the card's launch dialog; launchTaskThread (MCP, Autopilot) starts threads internally.
+    // The public one is the card's launch dialog; launchTaskThread (MCP, Sail) starts threads internally.
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),
     startProjectThread,
     launchTaskThread,

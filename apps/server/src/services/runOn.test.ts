@@ -5,7 +5,7 @@ import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
 import { createTestHarness } from "../test/harness.ts";
 
-// Where a task runs (remote-machines.md#choosing-the-machine): the task's choice, the project's default, and the lock.
+// Where a task runs (fleet.md#choosing-the-machine): the task's choice, the project's default, and the lock.
 
 const routes: MachineRoute[] = [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }];
 
@@ -13,7 +13,7 @@ function setup() {
   const h = createTestHarness();
   const s = h.services;
   const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const engine = s.machines.add({ instanceId: randomUUID(), name: "engine", routes });
+  const engine = s.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Build it",
@@ -34,7 +34,7 @@ const codeOf = (fn: () => unknown): string | null => {
 };
 
 describe("where a task runs", () => {
-  it("sets a task's machine, says so in its activity, and clears it", () => {
+  it("sets a task's machine, says so in its Logbook, and clears it", () => {
     const { s, engine, task } = setup();
     expect(s.tasks.setRunOn(task.id, engine.id, "user").runOn).toBe(engine.id);
     expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "run_on", payload: { machine: "engine" } });
@@ -75,9 +75,7 @@ describe("where a task runs, in get_task", () => {
     const { s, task } = setup();
     const detail = s.tasks.detail(task.id);
     const text = renderTaskDetail(detail, undefined, { startsOn: { machineName: "engine", source: "project" } });
-    expect(text).toContain(
-      "Machine: engine (its project's default; Autopilot hands the task to it when it starts the task",
-    );
+    expect(text).toContain("Machine: engine (its project's default; Sail hands the task to it when it starts the task");
     expect(text).toContain(
       "Until then the board still holds it, so it can be changed on the board but not from engine",
     );

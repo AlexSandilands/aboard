@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { AUTOPILOT_REVIEW_PRS } from "@repo/contracts";
+import { SAIL_REVIEW_PRS } from "@repo/contracts";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -127,7 +127,7 @@ describe("local review loop over MCP", () => {
     const summary = h.services.tasks.summary(id);
     expect(summary.review).toMatchObject({ state: "clean", round: 2, open: { blocking: 0, nit: 1 } });
     expect(summary.attention).toEqual([]);
-    const final = await call(agent, "get_task", { task: taskRef, events: 20 });
+    const final = await call(agent, "get_task", { task: taskRef, logbook: 20 });
     expect(final.text).toContain("Local review: Reviewed");
     expect(final.text).toContain("Still open from earlier rounds:");
     expect(final.text).toContain("They hold records, not rows.");
@@ -170,16 +170,16 @@ describe("local review loop over MCP", () => {
     await call(agent, "unlink", { task: taskRef, value: pr });
 
     h.services.settings.update({ autoReview: true });
-    // Planned: Autopilot leaves the PR alone until the task starts, so the loop isn't what it waits for yet.
+    // Planned: Sail leaves the PR alone until the task starts, so the loop isn't what it waits for yet.
     await call(agent, "move_task", { task: taskRef, status: "planned" });
     const planned = await call(agent, "link", { task: taskRef, value: pr });
-    expect(planned.text).toContain("is in Planned, so Autopilot won't review or fix this PR until the task starts");
+    expect(planned.text).toContain("is in Planned, so Sail won't review or fix this PR until the task starts");
     expect(planned.text).not.toContain("before the review loop ended");
     await call(agent, "unlink", { task: taskRef, value: pr });
 
     await call(agent, "move_task", { task: taskRef, status: "in_progress" });
     const early = await call(agent, "link", { task: taskRef, value: pr });
-    expect(early.text).not.toContain("Autopilot won't review or fix");
+    expect(early.text).not.toContain("Sail won't review or fix");
     expect(early.text).toContain("Linked to");
     expect(early.text).toContain("this PR was opened before the review loop ended");
     expect(early.text).toContain("Finish the loop first");
@@ -314,11 +314,11 @@ describe("local review loop over MCP", () => {
     expect(before).toContain(atLimit);
     expect(before).not.toContain(onPr);
 
-    // Autopilot's PR review starts after the fix and comes back clean.
+    // Sail's PR review starts after the fix and comes back clean.
     const start = new Date(Date.now() + 60_000).toISOString();
-    createRepos(h.db).autopilotRuns.insert({
+    createRepos(h.db).sailRuns.insert({
       id: "run-1",
-      automation: AUTOPILOT_REVIEW_PRS,
+      automation: SAIL_REVIEW_PRS,
       taskId: id,
       projectId: h.services.tasks.summary(id).projectId,
       dedupeKey: "review:pr:l:abc",
@@ -385,7 +385,7 @@ describe("local review loop over MCP", () => {
     expect((await call(agent, "update_task", { task: taskRef, prReviewers: 9 })).isError).toBe(true);
   });
 
-  it("sets the task's Autopilot models through update_task, one operation at a time, and get_task says so", async () => {
+  it("sets the task's Sail models through update_task, one operation at a time, and get_task says so", async () => {
     const id = () => h.services.tasks.resolveId(taskRef);
     await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: "deep", prFix: "codex:gpt-5.5" } });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({
@@ -393,7 +393,7 @@ describe("local review loop over MCP", () => {
       prFix: { model: { provider: "codex", model: "gpt-5.5" } },
     });
     expect((await call(agent, "get_task", { task: taskRef })).text).toContain(
-      "Autopilot models: Start task on deep, Fix PR on codex:gpt-5.5 (set on this task)",
+      "Sail models: Start task on deep, Fix PR on codex:gpt-5.5 (set on this task)",
     );
     await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: null } });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({
@@ -401,7 +401,7 @@ describe("local review loop over MCP", () => {
     });
     await call(agent, "update_task", { task: taskRef, operationModels: null });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({});
-    expect((await call(agent, "get_task", { task: taskRef })).text).not.toContain("Autopilot models");
+    expect((await call(agent, "get_task", { task: taskRef })).text).not.toContain("Sail models");
     expect((await call(agent, "update_task", { task: taskRef, operationModels: { prReview: "deep" } })).isError).toBe(
       true,
     );

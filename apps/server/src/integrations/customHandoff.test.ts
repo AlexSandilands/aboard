@@ -10,7 +10,7 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { canonicalPath } from "../autopilot/worktrees.ts";
+import { canonicalPath } from "../sail/worktrees.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";

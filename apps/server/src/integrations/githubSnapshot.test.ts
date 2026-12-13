@@ -136,7 +136,7 @@ describe("mapPrSnapshot", () => {
         marked: false,
         commitOid: "head-1",
       },
-      // Autopilot's review, posted as the user: its header carries the mark.
+      // Sail's review, posted as the user: its header carries the mark.
       {
         id: 14,
         author: "me",
@@ -353,7 +353,7 @@ describe("mapPrSnapshot", () => {
     ]);
   });
 
-  it("reads what Autopilot's newest reply says, and whose review opened the thread, on the fresh read", () => {
+  it("reads what Sail's newest reply says, and whose review opened the thread, on the fresh read", () => {
     const details = mapReviewThreadDetails([
       thread(
         "T1",
@@ -375,7 +375,7 @@ Fixed in 8bbe435: renamed it.`,
 
 **A point**`,
       ),
-      // The user's own words without the mark aren't Autopilot's reply, nor is the mark in someone else's comment.
+      // The user's own words without the mark aren't Sail's reply, nor is the mark in someone else's comment.
       thread("T5", "fixed in abc1234"),
       { ...thread("T6", null), latest: { nodes: [{ body: prFixedReply("abc1234"), viewerDidAuthor: false }] } },
     ]);

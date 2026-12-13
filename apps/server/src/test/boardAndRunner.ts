@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { HandOverRequest, MACHINE_TASKS_PATH, type CopiedProject } from "@repo/contracts";
+import { HandOverRequest, FLEET_TASKS_PATH, type CopiedProject } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
@@ -51,8 +51,8 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
     runner.services.workingCopies.setCheckout(project, dir);
-    // As the set-up route does: a project new on the runner gets the board's Autopilot switches.
-    runner.services.runnerAutopilot.reapply();
+    // As the set-up route does: a project new on the runner gets the board's Sail switches.
+    runner.services.runnerSail.reapply();
   };
   const runner = createTestHarness({
     role: "runner",
@@ -80,7 +80,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     const url = new URL(input);
     net.sent.push({ path: url.pathname, method: init?.method ?? "GET" });
     const { signal: _signal, ...rest } = init ?? {};
-    if (options.autoSetUp !== false && url.pathname === MACHINE_TASKS_PATH && init?.method === "POST") {
+    if (options.autoSetUp !== false && url.pathname === FLEET_TASKS_PATH && init?.method === "POST") {
       // The board's own requests carry their body as a string.
       await setUpFor(HandOverRequest.parse(JSON.parse(init.body as string)).project);
     }
@@ -109,29 +109,29 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         ),
       log: { warn: () => {} },
       ...options.board,
-      machines: { ...options.board?.machines, fetch: fetchFn },
+      fleet: { ...options.board?.fleet, fetch: fetchFn },
     },
   });
-  const { machine } = await board.integrations.machines.connect({
+  const { machine } = await board.integrations.fleet.connect({
     via: "code",
     url: RUNNER_URL,
-    code: runner.services.machineAuth.createPairingCode().code,
+    code: runner.services.fleetAuth.createPairingCode().code,
   });
   if (!machine) throw new Error("the runner didn't pair");
-  await board.integrations.machines.check(machine.id);
+  await board.integrations.fleet.check(machine.id);
 
   /** One round of the board with the runner: edits out, log in, questions answered. */
-  const sync = () => board.integrations.machineSync.pump(machine.id);
+  const sync = () => board.integrations.fleetSync.pump(machine.id);
   /** Takes the link down or brings it back, telling the board's link to look again. */
   const link = async (up: boolean) => {
     net.up = up;
     // Past the client's memory of who answered, so the next request asks again.
     clock.now = new Date(clock.now.getTime() + 60_000);
-    await board.integrations.machines.check(machine.id).catch(() => {});
+    await board.integrations.fleet.check(machine.id).catch(() => {});
   };
   const stop = () => {
-    board.integrations.machines.stop();
-    board.integrations.machineSync.stop();
+    board.integrations.fleet.stop();
+    board.integrations.fleetSync.stop();
     // The fake fetch can't abort the runner's side of a held read of the log, which would wait out its 8 seconds while
     // the next test files run in this worker (as a tracked job: loopMonitor.test.ts).
     runner.integrations.runnerHost.bridge.wake();

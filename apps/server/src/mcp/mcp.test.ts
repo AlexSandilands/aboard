@@ -7,9 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { AppError } from "../errors.ts";
-import { ORCHESTRATE_BOARD_TOOLS } from "../autopilot/automations/orchestrate.ts";
-import { IMPROVE_BOARD_TOOLS } from "../autopilot/automations/improveAutomations.ts";
-import { CHECK_ITEM_BOARD_TOOLS } from "../autopilot/custom.ts";
+import { ORCHESTRATE_BOARD_TOOLS } from "../sail/automations/orchestrate.ts";
+import { IMPROVE_BOARD_TOOLS } from "../sail/automations/improveAutomations.ts";
+import { CHECK_ITEM_BOARD_TOOLS } from "../sail/custom.ts";
 import { START_TASK_SESSION } from "./runTools.ts";
 
 /** The board tools each run that reads untrusted text is served (its board slice, runTools.ts). */
@@ -22,7 +22,7 @@ const RUN_BOARD_SETS: Record<string, readonly string[]> = {
 /**
  * Board tools no run that reads untrusted text is ever served: none may hand it a way past the merge gate (a task
  * flagged for auto-merge, a PR link of its choosing, findings marked away), merge, close or reshape tasks, or start
- * agents outside Autopilot's limits. A tool the board adds is placed here or in a set above on purpose.
+ * agents outside Sail's limits. A tool the board adds is placed here or in a set above on purpose.
  */
 const NEVER_IN_A_RUN = new Set([
   "add_to_backlog",
@@ -128,7 +128,7 @@ describe("MCP endpoint", () => {
     const names = tools.map((t) => t.name);
     for (const name of [
       "board_overview",
-      "board_activity",
+      "board_logbook",
       "list_projects",
       "list_tasks",
       "get_task",
@@ -145,12 +145,12 @@ describe("MCP endpoint", () => {
       "request_attention",
       "link",
       "merge_task_pr",
-      "retry_autopilot_run",
+      "retry_sail_run",
     ]) {
       expect(names).toContain(name);
     }
-    // Autopilot is REST only, so an agent can't switch it on or lift its limits (ADR 0008).
-    expect(names.filter((n) => /autopilot|pause|resume/i.test(n))).toEqual(["retry_autopilot_run"]);
+    // Sail is REST only, so an agent can't switch it on or lift its limits (ADR 0008).
+    expect(names.filter((n) => /sail|pause|resume/i.test(n))).toEqual(["retry_sail_run"]);
     // An outputSchema makes structuredContent mandatory, which Claude Code would show instead of the text.
     expect(tools.filter((t) => t.outputSchema).map((t) => t.name)).toEqual([]);
     expect(client.getInstructions()).toContain("get_task");
@@ -536,7 +536,7 @@ describe("MCP endpoint", () => {
       expect(result.error).toBe(false);
       expect(result.body).toContain("Deleted 4 step(s): 1.1 a, 1.2 b, 2.1 c, 2.2 d.");
       expect(await planText()).toContain("1.1 [ ] c");
-      // The activity log keeps every deleted title, uncut, so the plan can be rebuilt.
+      // The Logbook keeps every deleted title, uncut, so the plan can be rebuilt.
       expect((await call("get_task", {})).body).toContain("deleted 4: 1.1 a, 1.2 b, 2.1 c, 2.2 d");
     });
 

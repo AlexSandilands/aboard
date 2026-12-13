@@ -3,6 +3,9 @@ import { BRAND, brandEnv } from "./brand.ts";
 import {
   ConnectMachineInput,
   ConnectMachineT3Input,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_PAIR_PATH,
+  FLEET_UPDATE_PATH,
   MachinePrefix,
   MachineT3Offer,
   machineT3Unavailable,
@@ -13,6 +16,16 @@ import {
   suggestMachinePrefix,
 } from "./fleet.ts";
 import { runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
+
+describe("the paths two protocols share", () => {
+  it("never move: a server of any version looks for them here", () => {
+    expect([FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH, FLEET_UPDATE_PATH]).toEqual([
+      "/machine/descriptor",
+      "/machine/pair",
+      "/machine/update",
+    ]);
+  });
+});
 
 describe("machine prefixes", () => {
   it("are one to three capitals or digits starting with a letter", () => {

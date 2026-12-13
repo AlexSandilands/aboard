@@ -73,7 +73,7 @@ describe("epic delivery over MCP", () => {
   beforeEach(async () => {
     repo = mkdtempSync(join(tmpdir(), "delivery-"));
     git = fakeGit(repo);
-    h = createTestHarness({ integrations: { autopilotGit: git.runGit } });
+    h = createTestHarness({ integrations: { sailGit: git.runGit } });
     agent = await connect(h);
   });
   afterEach(async () => {

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentSessionRef, AgentSessionSnapshot, AutopilotRun, TaskLink } from "@repo/contracts";
+import type { AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import {
@@ -676,24 +676,24 @@ describe("resuming a session", () => {
   });
 });
 
-describe("an Autopilot session through the services", () => {
+describe("a Sail session through the services", () => {
   it("is working while its run goes, then finished with when it ended, read from the stored run", async () => {
     const app = appWith();
     const s = app.services;
-    const run = s.autopilot.record({
+    const run = s.sail.record({
       automation: "test",
       candidate: { dedupeKey: "k", summary: "go", taskId: app.task.id, projectId: app.task.projectId },
       dryRun: false,
     })!;
-    s.autopilot.start(run.id);
-    s.autopilot.update(run.id, { runner: "headless", sessionId: A });
+    s.sail.start(run.id);
+    s.sail.update(run.id, { runner: "headless", sessionId: A });
     const l = app.link(claude(A, app.home.root));
-    expect(s.autopilot.runForSession(B)).toBeNull();
+    expect(s.sail.runForSession(B)).toBeNull();
 
     await app.integrations.refreshLink(l.id);
     expect(s.links.get(l.id)).toMatchObject({ snapshot: { status: "busy", inApp: false } });
 
-    const finished = s.autopilot.finish(run.id, {});
+    const finished = s.sail.finish(run.id, {});
     await app.integrations.refreshLink(l.id);
     expect(s.links.get(l.id)).toMatchObject({ snapshot: { status: "finished", endedAt: finished.finishedAt } });
   });
@@ -743,13 +743,13 @@ describe("Claude Code session titles", () => {
 
   it("prefers a live session's own name, but not one Claude only derived from the folder", async () => {
     const home = tempHome();
-    home.claudeFile(100, { sessionId: A, status: "busy", name: "Autopilot · Fix PRs", nameSource: "flag" });
+    home.claudeFile(100, { sessionId: A, status: "busy", name: "Sail · Fix PRs", nameSource: "flag" });
     home.claudeFile(200, { sessionId: B, status: "idle", name: "app-12", nameSource: "derived" });
     writeTranscript(home, A, "/w/app", [{ type: "ai-title", aiTitle: "Generated" }]);
     writeTranscript(home, B, "/w/app", [{ type: "ai-title", aiTitle: "Generated for B" }]);
     const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([100, 200]).probe });
     const out = await reader.read([claude(A, "/w/app"), claude(B, "/w/app")]);
-    expect(out.get(sessionKey(claude(A)))).toEqual({ status: "busy", inApp: false, title: "Autopilot · Fix PRs" });
+    expect(out.get(sessionKey(claude(A)))).toEqual({ status: "busy", inApp: false, title: "Sail · Fix PRs" });
     expect(out.get(sessionKey(claude(B)))).toEqual({ status: "idle", inApp: false, title: "Generated for B" });
   });
 
@@ -782,7 +782,7 @@ describe("the background poll", () => {
   ) {
     const links: TaskLink[] = [];
     const stored = new Map<string, AgentSessionSnapshot>();
-    const runs = new Map<string, Pick<AutopilotRun, "status" | "finishedAt" | "updatedAt"> & { runner?: string }>();
+    const runs = new Map<string, Pick<SailRun, "status" | "finishedAt" | "updatedAt"> & { runner?: string }>();
     const warnings: string[] = [];
     let listError: Error | null = null;
     const integration = createAgentSessionsIntegration({
@@ -797,7 +797,7 @@ describe("the background poll", () => {
             get: (id: string) => links.find((l) => l.id === id)!,
           },
           settings: { get: () => ({}) },
-          autopilot: { runForSession: (id: string) => runs.get(id) ?? null },
+          sail: { runForSession: (id: string) => runs.get(id) ?? null },
         }) as unknown as AgentSessionServices,
       bus: opts.bus ?? { size: 1 },
       dirs: home.dirs,
@@ -891,8 +891,8 @@ describe("the background poll", () => {
     });
   });
 
-  describe("a session Autopilot ran", () => {
-    const run = (status: AutopilotRun["status"], finishedAt: string | null = null) => ({
+  describe("a session Sail ran", () => {
+    const run = (status: SailRun["status"], finishedAt: string | null = null) => ({
       status,
       finishedAt,
       updatedAt: "2026-10-17T10:00:00.000Z",

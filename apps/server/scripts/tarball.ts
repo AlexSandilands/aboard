@@ -1,6 +1,6 @@
 /**
  * The headless server release: one tarball per platform holding the bundled server, a launcher and a pinned Node
- * runtime, so a remote machine needs only `curl` and `tar` to run it (docs/features/remote-machines.md). Built by
+ * runtime, so a remote machine needs only `curl` and `tar` to run it (docs/features/fleet.md). Built by
  * `pnpm --filter @repo/server bundle --tarballs [platform...]` after the bundle, into `apps/server/release/`.
  *
  * The server is plain JavaScript, so one bundle serves every platform; only the Node binary differs. Any machine with

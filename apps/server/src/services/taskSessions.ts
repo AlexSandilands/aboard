@@ -1,10 +1,10 @@
 import {
   agentAtWorkOn,
-  AUTOPILOT_ACTIVE_STATUSES,
-  AUTOPILOT_ACTOR,
-  AUTOPILOT_TASK_SESSIONS,
+  SAIL_ACTIVE_STATUSES,
+  SAIL_ACTOR,
+  SAIL_TASK_SESSIONS,
   taskLabel,
-  type AutopilotRun,
+  type SailRun,
   type MachineCapability,
   type Project,
   type TaskSummary,
@@ -22,7 +22,7 @@ export const TASK_SESSION_COOLDOWN_MS = 60 * 60_000;
 /** How long a request waits for its run (held by quiet hours, a cap, or the concurrency limit) before it is dropped. */
 export const TASK_SESSION_REQUEST_TTL_MS = 2 * 60 * 60_000;
 
-/** How long after a request its run can be retried (retry_autopilot_run frees its key, and the request runs again). */
+/** How long after a request its run can be retried (retry_sail_run frees its key, and the request runs again). */
 export const TASK_SESSION_RETRY_MS = 24 * 60 * 60_000;
 
 /** The longest note Orchestrate can hand a session. */
@@ -30,13 +30,13 @@ export const TASK_SESSION_NOTE_MAX = 4_000;
 
 /**
  * Why a new agent session can't start on the task now, or null when it can. The same rules refuse the tool and make
- * the run skip a request whose task moved on while it waited. `runs` are the task's Autopilot runs (without the run
+ * the run skip a request whose task moved on while it waited. `runs` are the task's Sail runs (without the run
  * asking, when one is), newest first.
  */
 export function sessionRefusal(
   task: TaskSummary,
   project: Pick<Project, "title" | "workspaceRoot" | "t3ProjectId">,
-  runs: readonly AutopilotRun[],
+  runs: readonly SailRun[],
   now: number,
 ): string | null {
   const ref = taskLabel(task);
@@ -44,7 +44,7 @@ export function sessionRefusal(
   if (task.manual) return `${ref} is a manual task, the user's own to-do: leave it alone`;
   if (task.archivedAt !== null) return `${ref} is archived`;
   if (task.status === "planned") {
-    return `${ref} is in Planned, which Start planned starts: if its start failed, retry_autopilot_run("${ref}", "start_planned")`;
+    return `${ref} is in Planned, which Start planned starts: if its start failed, retry_sail_run("${ref}", "start_planned")`;
   }
   if (task.status !== "in_progress" && task.status !== "review") {
     return `${ref} is in ${task.status === "done" ? "Done" : "Backlog"}: sessions start only on tasks In Progress or in Review`;
@@ -60,8 +60,8 @@ export function sessionRefusal(
       : `${ref} already has an agent session working on it`;
   }
   // A review or a fix going on may change what is left to do; the session would race it.
-  if (runs.some((r) => !r.dryRun && AUTOPILOT_ACTIVE_STATUSES.includes(r.status))) {
-    return `an Autopilot run is working on ${ref} now`;
+  if (runs.some((r) => !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status))) {
+    return `a Sail run is working on ${ref} now`;
   }
   return null;
 }
@@ -81,21 +81,21 @@ export interface RequestTaskSessionInput {
   requestedAt?: string;
 }
 
-/** The connected machine holding a task whose own Autopilot looks after it. */
+/** The connected machine holding a task whose own Sail looks after it. */
 export interface TaskHolder {
   id: string;
   name: string;
 }
 
 /**
- * Orchestrate's requests for a new agent session on a task (docs/features/autopilot.md#task-sessions). The tool records
- * one; the Task sessions automation turns each into one Autopilot run, under the engine's switches, pause, quiet hours
+ * Orchestrate's requests for a new agent session on a task (docs/features/sail.md#task-sessions). The tool records
+ * one; the Task sessions automation turns each into one Sail run, under the engine's switches, pause, quiet hours
  * and caps.
  */
 export interface TaskSessionsService {
   /**
    * Records a request, or throws CONFLICT with the reason the session can't start. On a task a machine holds whose
-   * own Autopilot looks after it, the request is passed to that machine (`passedTo`; services/heldEdits.ts queues the
+   * own Sail looks after it, the request is passed to that machine (`passedTo`; services/heldEdits.ts queues the
    * call for it), which replays it under the same id and runs it; one whose version can't is refused here.
    */
   request(input: RequestTaskSessionInput): TaskSessionRequest;
@@ -120,11 +120,11 @@ export interface TaskSessionsService {
    * forced or lost one the machine may have started them unseen, so they are forgotten with a note instead.
    */
   takeBack(taskId: string, machineId: string, opts: { forced: boolean }): void;
-  /** The connected machine holding the task whose own Autopilot looks after it, or null. */
+  /** The connected machine holding the task whose own Sail looks after it, or null. */
   holder(taskId: string): TaskHolder | null;
   /**
-   * The name of the connected machine holding the task whose own Autopilot looks after it, or null. The board doesn't
-   * run its automations on such a task (autopilot/placement.ts): the machine's Task sessions runs what was passed to
+   * The name of the connected machine holding the task whose own Sail looks after it, or null. The board doesn't
+   * run its automations on such a task (sail/placement.ts): the machine's Task sessions runs what was passed to
    * it, and a request the board took up itself would never run.
    */
   heldElsewhere(taskId: string): string | null;
@@ -135,8 +135,8 @@ export function createTaskSessionsService(
   deps: {
     tasks: () => TasksService;
     projects: ProjectsService;
-    runsForTask: (taskId: string) => AutopilotRun[];
-    /** The connected machine holding the task whose own Autopilot looks after it (boardPlacement's rule), or null. */
+    runsForTask: (taskId: string) => SailRun[];
+    /** The connected machine holding the task whose own Sail looks after it (boardPlacement's rule), or null. */
     holder: (taskId: string) => TaskHolder | null;
     /** Whether a machine said it can do `capability`; null while unknown (it hasn't answered yet). */
     machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
@@ -146,18 +146,14 @@ export function createTaskSessionsService(
   const dropRequest = (id: string, reason: string): boolean => {
     const dropped = core.write((fx) => {
       const done = repos.taskSessionRequests.drop(id, core.now().toISOString(), reason);
-      if (done) fx.autopilot();
+      if (done) fx.sail();
       return done;
     });
     const request = dropped ? repos.taskSessionRequests.get(id) : null;
     if (request && repos.tasks.get(request.taskId)) {
       deps
         .tasks()
-        .addNote(
-          request.taskId,
-          `Autopilot dropped Orchestrate's request for a new session: ${reason}.`,
-          AUTOPILOT_ACTOR,
-        );
+        .addNote(request.taskId, `Sail dropped Orchestrate's request for a new session: ${reason}.`, SAIL_ACTOR);
     }
     return dropped;
   };
@@ -166,15 +162,15 @@ export function createTaskSessionsService(
     if (!request) return;
     core.write((fx) => {
       repos.taskSessionRequests.delete(id);
-      fx.autopilot();
+      fx.sail();
     });
     if (!repos.tasks.get(request.taskId)) return;
     deps
       .tasks()
       .addNote(
         request.taskId,
-        `Autopilot dropped Orchestrate's request for a new session: ${reason}. Ask again if the task is still stalled.`,
-        AUTOPILOT_ACTOR,
+        `Sail dropped Orchestrate's request for a new session: ${reason}. Ask again if the task is still stalled.`,
+        SAIL_ACTOR,
       );
   };
   return {
@@ -233,7 +229,7 @@ export function createTaskSessionsService(
       core.write((fx) => {
         repos.taskSessionRequests.insert(request);
         // A pass picks it up.
-        if (!holder) fx.autopilot();
+        if (!holder) fx.sail();
       });
       // Through the task service, so a held task's note goes to its machine (with the request, when it is passed on:
       // the machine adds it as it replays the request, and its log replaces the one shown here).
@@ -251,17 +247,17 @@ export function createTaskSessionsService(
     take(id, runId) {
       return core.write((fx) => {
         const taken = repos.taskSessionRequests.take(id, runId);
-        if (taken) fx.autopilot();
+        if (taken) fx.sail();
         return taken;
       });
     },
     drop: (id, reason) => dropRequest(id, reason),
     forget,
     takeBack(taskId, machineId, { forced }) {
-      const name = repos.machines.get(machineId)?.name ?? "the machine";
+      const name = repos.fleet.get(machineId)?.name ?? "the machine";
       for (const request of repos.taskSessionRequests.passedTo(taskId, machineId)) {
         // The machine took it up: its run came back, and is what counts.
-        if (repos.autopilotRuns.exists(AUTOPILOT_TASK_SESSIONS, taskSessionKey(request.id), false)) continue;
+        if (repos.sailRuns.exists(SAIL_TASK_SESSIONS, taskSessionKey(request.id), false)) continue;
         if (forced) forget(request.id, `the task came back from ${name} before its session was known to start`);
         else if (core.now().getTime() - Date.parse(request.createdAt) > TASK_SESSION_REQUEST_TTL_MS) {
           // Past its two hours, the machine dropped it with a note already: closed here without another.
@@ -271,7 +267,7 @@ export function createTaskSessionsService(
         } else {
           core.write((fx) => {
             repos.taskSessionRequests.reopen(request.id);
-            fx.autopilot();
+            fx.sail();
           });
         }
       }
@@ -282,4 +278,4 @@ export function createTaskSessionsService(
 }
 
 /** The automation's dedupe key for a request: one run per request. */
-export const taskSessionKey = (requestId: string): string => `${AUTOPILOT_TASK_SESSIONS}:${requestId}`;
+export const taskSessionKey = (requestId: string): string => `${SAIL_TASK_SESSIONS}:${requestId}`;

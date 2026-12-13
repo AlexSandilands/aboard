@@ -30,8 +30,8 @@ const FinishRunInput = z.object({
 });
 
 /**
- * /api/demo: stands in for the GitHub poller and the Autopilot engine, which the sandbox turns off, so the README
- * demo (scripts/demo) can show PR checks changing and Autopilot runs without real `gh` calls or paid agent runs.
+ * /api/demo: stands in for the GitHub poller and the Sail engine, which the sandbox turns off, so the README
+ * demo (scripts/demo) can show PR checks changing and Sail runs without real `gh` calls or paid agent runs.
  * Registered only when the sandbox sets `demo` in the config. Each route makes the service call the poller or the
  * engine makes, so the board shows exactly what a real run shows.
  */
@@ -49,18 +49,18 @@ export function registerDemoRoutes(app: Hono, { services, integrations }: AppCon
       return c.json(services.links.get(link.id));
     }),
   );
-  // Lays what a machine reports over what it said (its logins, pushes, readiness, the ssh check), so the Machines
+  // Lays what a machine reports over what it said (its logins, pushes, readiness, the ssh check), so the Fleet
   // page's states show without a machine in each; null clears it. Not validated beyond the shape: it is the sandbox's.
   app.put(
-    "/api/demo/machines/:id/report",
+    "/api/demo/fleet/:id/report",
     handle(async (c) => {
       const report = await parseBody(c, DemoReport);
-      return c.json(integrations.machines.demoReport(c.req.param("id") ?? "", report));
+      return c.json(integrations.fleet.demoReport(c.req.param("id") ?? "", report));
     }),
   );
   // What the card's Fix shows for a machine (running, done, failed), with no machine to run it; null clears it.
   app.put(
-    "/api/demo/machines/:id/fixes",
+    "/api/demo/fleet/:id/fixes",
     handle(async (c) => {
       const { fixes } = await parseBody(c, z.object({ fixes: z.array(MachineFixProgress).nullable() }));
       integrations.machineFixes.demo(c.req.param("id") ?? "", fixes);
@@ -77,27 +77,27 @@ export function registerDemoRoutes(app: Hono, { services, integrations }: AppCon
       return noContent(c);
     }),
   );
-  // Records a run and starts it at once: the card shows the Autopilot badge until it is finished.
+  // Records a run and starts it at once: the card shows the Sail badge until it is finished.
   app.post(
-    "/api/demo/autopilot/runs",
+    "/api/demo/sail/runs",
     handle(async (c) => {
       const { automation, taskId, summary } = await parseBody(c, StartRunInput);
       const task = services.tasks.summary(services.tasks.resolveId(taskId));
-      // With its project, as the engine records it, so the lane's Autopilot pill spins too.
-      const run = services.autopilot.record({
+      // With its project, as the engine records it, so the lane's Sail pill spins too.
+      const run = services.sail.record({
         automation,
         candidate: { dedupeKey: `demo:${randomUUID()}`, summary, taskId: task.id, projectId: task.projectId },
         dryRun: false,
       });
       if (!run) throw new AppError("CONFLICT", "The run was already recorded");
-      return c.json(services.autopilot.start(run.id), 201);
+      return c.json(services.sail.start(run.id), 201);
     }),
   );
   app.post(
-    "/api/demo/autopilot/runs/:id/finish",
+    "/api/demo/sail/runs/:id/finish",
     handle(async (c) => {
       const result = await parseBody(c, FinishRunInput);
-      return c.json(services.autopilot.finish(c.req.param("id") ?? "", result));
+      return c.json(services.sail.finish(c.req.param("id") ?? "", result));
     }),
   );
 }

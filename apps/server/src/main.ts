@@ -1,6 +1,6 @@
 import { BRAND } from "@repo/contracts";
 import { loadConfig } from "./config.ts";
-import { RESTART_EXIT_CODE } from "./integrations/machines/selfUpdate.ts";
+import { RESTART_EXIT_CODE } from "./integrations/fleet/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
 

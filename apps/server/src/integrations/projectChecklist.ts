@@ -21,7 +21,7 @@ import { stackFingerprint } from "./stackFingerprint.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 // An agent reads a project's repository once and proposes the checks it needs on a machine
-// (docs/features/remote-machines.md#a-projects-checklist): the Project checklists operation's model, read-only and
+// (docs/features/fleet.md#a-projects-checklist): the Project checklists operation's model, read-only and
 // locked down as for text anyone can write (a repository's files are), in the board's checkout of the project, with a
 // small budget and timeout. What it returns is checked against the same rules as the user's own checks and kept as
 // drafts, which never run until the user accepts each one.
@@ -145,7 +145,7 @@ export function createChecklistGenerator(deps: {
   const executor = deps.executor ?? asHeadlessExecutor(deps.runAgent);
   const states = new Map<string, ChecklistGeneration>();
   const running = new Map<string, Promise<void>>();
-  const changed = () => deps.bus.publish({ type: "machines.changed" });
+  const changed = () => deps.bus.publish({ type: "fleet.changed" });
 
   const run = async (projectId: string, cwd: string): Promise<{ dropped: number; capped: number }> => {
     const services = deps.services();

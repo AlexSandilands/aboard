@@ -8,7 +8,7 @@ import {
   type UpdateHostedRunnerInput,
 } from "@repo/contracts";
 import type { AppContext } from "./app.ts";
-import { canonicalPath, isInside } from "./autopilot/worktrees.ts";
+import { canonicalPath, isInside } from "./sail/worktrees.ts";
 import { hostedRunnerConfig, hostedRunnerHome, type Config } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { addressKind } from "./http/addresses.ts";
@@ -17,7 +17,7 @@ import { withLogPrefix } from "./logging.ts";
 import { mainCheckoutOf } from "./services/projects.ts";
 import type { Services } from "./services/types.ts";
 
-// A board that also runs tasks for another board (docs/features/remote-machines.md#a-board-that-is-also-a-runner).
+// A board that also runs tasks for another board (docs/features/fleet.md#a-board-that-is-also-a-runner).
 // With "Let other machines run tasks here" on, the board's process starts a second server in the runner role: its
 // own data dir (`<board data dir>/runner`), database, port, pairing and tokens, so nothing it holds for the other
 // board is written to this board's tables, backups or stats. Agents on this machine still call the board's
@@ -203,7 +203,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
     status() {
       const setting = deps.boardServices().settings.hostedRunner();
       const services = server?.ctx.services ?? null;
-      const [pairing] = services?.machineAuth.pairings() ?? [];
+      const [pairing] = services?.fleetAuth.pairings() ?? [];
       const tailnet = server && runningBind === "private" ? tailnetAddress() : null;
       return {
         enabled: setting.enabled,
@@ -227,7 +227,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
       const runs = server?.ctx.integrations.runnerHost.workInFlight() ?? 0;
       const stops = server !== null && (!next.enabled || next.bind !== runningBind);
       if (stops && runs > 0 && !force) {
-        const owner = server!.ctx.services.machineAuth.pairings()[0]?.board.name ?? "another board";
+        const owner = server!.ctx.services.fleetAuth.pairings()[0]?.board.name ?? "another board";
         throw new AppError(
           "CONFLICT",
           `${runs} run${runs === 1 ? "" : "s"} for ${owner} ${runs === 1 ? "is" : "are"} going here, and ` +
@@ -246,13 +246,13 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
 
     pairingCode() {
       const services = runnerServices();
-      const { code, expiresAt } = services.machineAuth.createPairingCode();
+      const { code, expiresAt } = services.fleetAuth.createPairingCode();
       const status = this.status();
       return { code, expiresAt, url: status.url ?? `http://127.0.0.1:${port()}`, tailscaleUrl: status.tailscaleUrl };
     },
 
     unpair() {
-      runnerServices().machineAuth.revokeAll();
+      runnerServices().fleetAuth.revokeAll();
       deps.changed();
       return this.status();
     },
@@ -280,7 +280,7 @@ export function createHostedRunner(deps: HostedRunnerDeps): HostedRunner {
         const lines = both.map((ref) => {
           const here = deps.boardServices().tasks.summary(deps.boardServices().tasks.resolveId(ref));
           const there = services.tasks.summary(services.tasks.resolveId(ref));
-          const owner = services.machineAuth.pairings()[0]?.board.name ?? "another board";
+          const owner = services.fleetAuth.pairings()[0]?.board.name ?? "another board";
           const whose =
             services.workingCopies.role(there.id) === "held"
               ? `which this machine holds for ${owner}`

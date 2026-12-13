@@ -1,5 +1,5 @@
 import {
-  AUTOPILOT_ACTIVE_STATUSES,
+  SAIL_ACTIVE_STATUSES,
   ChangeLogFormatError,
   isRetried,
   isRunningSession,
@@ -12,7 +12,7 @@ import {
   type ChangesResponse,
   type CopiedEvent,
   type AgentSessionSnapshot,
-  type AutopilotRun,
+  type SailRun,
   type CopiedUsage,
   type HandOverRequest,
   type NotifyInput,
@@ -23,7 +23,7 @@ import {
   type TaskState,
 } from "@repo/contracts";
 import type { HeldEditRecord, HoldRecord } from "../db/repos/holds.ts";
-import type { MachineRecord } from "../db/repos/machines.ts";
+import type { MachineRecord } from "../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
@@ -40,17 +40,17 @@ import {
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService } from "./types.ts";
 
-// A board's side of held tasks (docs/features/remote-machines.md#held-tasks): which machine holds which task, how
+// A board's side of held tasks (docs/features/fleet.md#held-tasks): which machine holds which task, how
 // far each machine's change log has been applied, and the edits made here that a machine hasn't taken yet.
 
-/** How much of a task's activity goes with it, so an agent on the machine reads the same handover notes. */
+/** How much of a task's Logbook goes with it, so an agent on the machine reads the same handover notes. */
 const HANDOVER_EVENTS = 50;
-/** How many of a task's finished Autopilot runs go with it: Review PRs and Fix PRs count rounds and attempts by them. */
+/** How many of a task's finished Sail runs go with it: Review PRs and Fix PRs count rounds and attempts by them. */
 const HANDOVER_RUNS = 500;
-/** Who refuses an edit in the activity log: the board, on the machine's word. */
+/** Who refuses an edit in the Logbook: the board, on the machine's word. */
 const BOARD_ACTOR = "board";
 
-/** Where a task ran, as the task keeps it (remote-machines.md#where-a-task-ran). */
+/** Where a task ran, as the task keeps it (fleet.md#where-a-task-ran). */
 const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
   machineId: machine.id,
   name: machine.name,
@@ -129,8 +129,8 @@ export function createHoldsService(
     detail: (id: string) => TaskDetail;
     /** Keeps what a machine read of a held task's token usage, inside the write that applies its entry. */
     keepUsage: (machineId: string, taskId: string, rows: readonly CopiedUsage[]) => void;
-    /** Keeps a run the machine's own Autopilot made, inside the write that applies its entry. */
-    keepRun?: (run: AutopilotRun, machine: RunMachine) => void;
+    /** Keeps a run the machine's own Sail made, inside the write that applies its entry. */
+    keepRun?: (run: SailRun, machine: RunMachine) => void;
     /** Raises a notification the machine raised, by this board's switches. */
     notify?: (input: NotifyInput) => void;
     /** Marks read what the machine marked read. */
@@ -147,7 +147,7 @@ export function createHoldsService(
   const holds = repos.holds;
 
   const machineOf = (id: string): MachineRecord => {
-    const machine = repos.machines.get(id);
+    const machine = repos.fleet.get(id);
     if (!machine) throw notFound("Machine", id);
     return machine;
   };
@@ -159,13 +159,13 @@ export function createHoldsService(
 
   /** Gives a retried run its key back (the machine refused the retry), unless another run has taken it since. */
   const unretire = (runId: string): void => {
-    const run = repos.autopilotRuns.get(runId);
+    const run = repos.sailRuns.get(runId);
     if (!run || !isRetried(run.dedupeKey)) return;
     const dedupeKey = unretiredKey(run.dedupeKey);
-    if (repos.autopilotRuns.exists(run.automation, dedupeKey, run.dryRun)) return;
+    if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) return;
     // A failed run on a task was flagged until the retry lifted it; nothing redoes it now, so the flag stands again.
     const needsAttention = run.needsAttention || (run.status === "failed" && run.taskId !== null && !run.dismissedAt);
-    repos.autopilotRuns.update({ ...run, dedupeKey, needsAttention, updatedAt: core.now().toISOString() });
+    repos.sailRuns.update({ ...run, dedupeKey, needsAttention, updatedAt: core.now().toISOString() });
   };
 
   /**
@@ -192,7 +192,7 @@ export function createHoldsService(
     }
   };
 
-  /** Ends a hold inside a write, saying why in the task's activity. Its waiting edits become the task's own state. */
+  /** Ends a hold inside a write, saying why in the task's Logbook. Its waiting edits become the task's own state. */
   const dropHold = (
     taskId: string,
     machine: MachineRecord,
@@ -207,13 +207,13 @@ export function createHoldsService(
     deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
   };
 
-  /** Removes an edit whose outcome the board now has, with the activity it wrote when it showed the edit early. */
+  /** Removes an edit whose outcome the board now has, with the Logbook entries it wrote when it showed the edit early. */
   const finishEdit = (edit: HeldEditRecord): void => {
     holds.deleteEvents(edit.eventIds);
     holds.deleteEdit(edit.id);
   };
 
-  /** Writes a machine's state of a task over the board's, with the activity the machine logged. */
+  /** Writes a machine's state of a task over the board's, with the Logbook entries the machine logged. */
   const applyState = (
     task: TaskRecord,
     payload: { state: TaskState; events: CopiedEvent[]; usage?: CopiedUsage[] | undefined },
@@ -258,7 +258,7 @@ export function createHoldsService(
     if (taken) number = prefix ? repos.tasks.nextMachineNumber(prefix) : repos.tasks.nextNumber();
     if (prefix) {
       repos.tasks.raiseMachineCounter(prefix, number);
-      if (!machine.prefixFixed) repos.machines.update({ ...machine, prefixFixed: true });
+      if (!machine.prefixFixed) repos.fleet.update({ ...machine, prefixFixed: true });
     }
     const epic = entry.payload.epicId ? repos.tasks.get(entry.payload.epicId) : null;
     const parentId = epic?.kind === "epic" && epic.projectId === project.id && !epic.archivedAt ? epic.id : null;
@@ -348,19 +348,18 @@ export function createHoldsService(
       }
       const hold = holds.get(taskId);
       if (hold) {
-        const holder = repos.machines.get(hold.machineId)?.name ?? "a machine";
+        const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
         throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
       }
-      // A run going here would go on with the task held there, and its key no longer stops the machine's Autopilot
+      // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
       // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
-      const going = repos.autopilotRuns
+      const going = repos.sailRuns
         .forTask(taskId, HANDOVER_RUNS)
         .find(
-          (run) =>
-            !run.dryRun && !run.machine && run.id !== opts.forRun && AUTOPILOT_ACTIVE_STATUSES.includes(run.status),
+          (run) => !run.dryRun && !run.machine && run.id !== opts.forRun && SAIL_ACTIVE_STATUSES.includes(run.status),
         );
       if (going) {
-        const title = deps.automationTitle?.(going.automation) ?? "An Autopilot run";
+        const title = deps.automationTitle?.(going.automation) ?? "A Sail run";
         const what = going.status === "queued" ? "is queued" : "is running";
         throw new AppError("CONFLICT", `${title} ${what} for ${label}; hand it over once that finishes`);
       }
@@ -376,9 +375,9 @@ export function createHoldsService(
         },
         epicId: task.parentId,
         state,
-        events: repos.events.recent(taskId, HANDOVER_EVENTS).map(copiedEvent),
+        events: repos.logbook.recent(taskId, HANDOVER_EVENTS).map(copiedEvent),
         references: repos.tasks.getMany(referencedIds(task, state)).map(referenceOf),
-        runs: repos.autopilotRuns
+        runs: repos.sailRuns
           .forTask(taskId, HANDOVER_RUNS)
           .filter((run) => !run.dryRun && run.finishedAt !== null)
           .map(({ machine: _machine, ...run }) => run),
@@ -490,7 +489,7 @@ export function createHoldsService(
           // What the board showed early is taken back; the machine's next entry puts the task as it is there.
           finishEdit(edit);
           // A retry is the run's key, which no entry carries back: the run is put as it was.
-          if (edit.op === "autopilot.retry") unretire(String(edit.args[0]));
+          if (edit.op === "sail.retry") unretire(String(edit.args[0]));
           // A session the machine wouldn't start: the board's copy of the request goes, so it doesn't hold the
           // one-per-hour rule here for a session that never came.
           if (edit.op === "taskSessions.request" && edit.ids[0]) repos.taskSessionRequests.delete(edit.ids[0]);
@@ -511,7 +510,7 @@ export function createHoldsService(
       const first = [...held.values()][0];
       if (!first) return;
       const task = repos.tasks.getAny(first.taskId);
-      const machine = repos.machines.get(first.machineId)?.name ?? "a machine";
+      const machine = repos.fleet.get(first.machineId)?.name ?? "a machine";
       throw new AppError(
         "CONFLICT",
         `${task ? taskLabel(task) : "A task"} is held by ${machine}, so it can't be ${what}; take it back first`,

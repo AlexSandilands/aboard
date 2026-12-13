@@ -195,16 +195,16 @@ describe("dismissing flags", () => {
     expect(kinds()).toEqual(["blocked_step"]);
   });
 
-  it("dismisses everything at once: derived flags, the agent's request and Autopilot's runs", async () => {
+  it("dismisses everything at once: derived flags, the agent's request and Sail's runs", async () => {
     const { s, task, kinds, post, events } = flagged();
     s.attention.request(task.id, "Look", "claude-code");
-    const run = s.autopilot.record({
+    const run = s.sail.record({
       automation: "noop",
       candidate: { dedupeKey: "k", summary: "stuck", taskId: task.id },
       dryRun: false,
     });
-    s.autopilot.finish(run!.id, { status: "failed", error: "No runner", needsAttention: true });
-    expect(kinds()).toEqual(["agent_request", "autopilot", "blocked_step", "session_failed", "pr_checks_failing"]);
+    s.sail.finish(run!.id, { status: "failed", error: "No runner", needsAttention: true });
+    expect(kinds()).toEqual(["agent_request", "sail", "blocked_step", "session_failed", "pr_checks_failing"]);
     events.length = 0;
     const res = await post({});
     const body = (await res.json()) as TaskSummary;

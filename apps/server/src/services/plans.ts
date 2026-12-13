@@ -210,7 +210,7 @@ export function createPlans(
 
     for (const id of oldSteps.keys()) if (!keptSteps.has(id)) repos.plans.deleteStep(id);
     for (const id of oldPhases.keys()) if (!keptPhases.has(id)) repos.plans.deletePhase(id);
-    // Titles, so a plan wiped by mistake can be rebuilt from the activity log.
+    // Titles, so a plan wiped by mistake can be rebuilt from the Logbook.
     fx.log(task.id, actor, "plan_set", {
       phases: plan.phases.length,
       steps: stepCount,

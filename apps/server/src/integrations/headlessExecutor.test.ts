@@ -8,11 +8,11 @@ import {
   PR_REVIEW_OUTPUT_SCHEMA,
   type AgentHarness,
   type AskSettingsResult,
-  type AutopilotRun,
+  type SailRun,
   type ProjectChecklistView,
 } from "@repo/contracts";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAutopilotRunner } from "../autopilot/runner.ts";
+import { createSailRunner } from "../sail/runner.ts";
 import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -712,7 +712,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
             if (job.prompt.includes("find a setting")) {
               called.push("ask");
               return okOutcome({
-                output: { settingId: "autopilot.engine.quiet-hours", answer: "Use quiet hours." },
+                output: { settingId: "sail.engine.quiet-hours", answer: "Use quiet hours." },
                 costUsd: 0.003,
               });
             }
@@ -744,10 +744,10 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
         question: "How do I pause at night?",
         entries: [
           {
-            id: "autopilot.engine.quiet-hours",
+            id: "sail.engine.quiet-hours",
             title: "Quiet hours",
             description: "No agent runs start in this window.",
-            location: "Autopilot",
+            location: "Sail",
             keywords: [],
           },
         ],
@@ -755,7 +755,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     });
     expect((await askRes.json()) as AskSettingsResult).toEqual({
       ok: true,
-      settingId: "autopilot.engine.quiet-hours",
+      settingId: "sail.engine.quiet-hours",
       answer: "Use quiet hours.",
       costUsd: 0.003,
     });
@@ -771,7 +771,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     expect(called).toEqual(["ask", "checklist"]);
   });
 
-  it("Autopilot runner supports a run() driver with session callback, run tools, abort and timeout", async () => {
+  it("Sail runner supports a run() driver with session callback, run tools, abort and timeout", async () => {
     const h = createTestHarness();
     h.services.settings.update({
       providers: [
@@ -824,7 +824,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
         ),
     });
 
-    const runner = createAutopilotRunner({
+    const runner = createSailRunner({
       services: () => h.services,
       t3: {
         status: () => ({
@@ -850,7 +850,7 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       log: { warn: () => {} },
     });
 
-    const makeRun = (): AutopilotRun => ({
+    const makeRun = (): SailRun => ({
       id: randomUUID(),
       automation: "review-prs",
       taskId: task.id,

@@ -4,7 +4,7 @@ import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "
 import { createTestHarness } from "../test/harness.ts";
 
 const ORIGIN = { origin: "http://127.0.0.1:5317" };
-const URL = "/api/autopilot/custom/test-script";
+const URL = "/api/sail/custom/test-script";
 
 const ran = (patch: Partial<ScriptResult> = {}): ScriptResult => ({
   exitCode: 0,
@@ -38,7 +38,7 @@ function setup(script: (request: ScriptRequest) => Promise<ScriptResult> = async
   return { h, runs, project, post, body };
 }
 
-describe("POST /api/autopilot/custom/test-script", () => {
+describe("POST /api/sail/custom/test-script", () => {
   it("runs the script once in the project's folder and reports what it did", async () => {
     const s = setup(async () => ran({ exitCode: 3, stdout: "out\n", stderr: "err\n" }));
     const res = await s.post(s.body({ name: "Ping", inputs: { depth: "2" } }));

@@ -25,8 +25,8 @@ const thread = (overrides: Partial<T3ThreadSnapshot> = {}): T3ThreadSnapshot => 
 function setup(now: () => Date = () => new Date("2026-10-01T12:00:00")) {
   const h = createTestHarness({ integrations: { now } });
   const s = h.services;
-  // Autopilot updates are off by default; most of these tests use them as a plain kind.
-  s.settings.update({ notifications: { kinds: { autopilot_notice: true } } });
+  // Sail updates are off by default; most of these tests use them as a plain kind.
+  s.settings.update({ notifications: { kinds: { sail_notice: true } } });
   const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
@@ -51,7 +51,7 @@ describe("notify", () => {
   it("records one notification per dedupe key and tells open browsers", () => {
     const { s, task, created, inbox } = setup();
     const input = {
-      kind: "autopilot_notice",
+      kind: "sail_notice",
       taskId: task.id,
       title: "Stale",
       body: "#1 Ship it",
@@ -76,20 +76,20 @@ describe("notify", () => {
 
   it("sends no popup during quiet hours, but still records it", () => {
     const { s, created, inbox } = setup(() => new Date("2026-10-01T23:30:00"));
-    s.autopilot.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    s.notifications.notify({ kind: "autopilot_notice", title: "Digest", body: "", dedupeKey: "d1" });
+    s.sail.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
+    s.notifications.notify({ kind: "sail_notice", title: "Digest", body: "", dedupeKey: "d1" });
     expect(inbox()).toHaveLength(1);
     expect(created()[0]).toMatchObject({ popup: false });
 
     s.settings.update({ notifications: { muteInQuietHours: false } });
-    s.notifications.notify({ kind: "autopilot_notice", title: "Digest 2", body: "", dedupeKey: "d2" });
+    s.notifications.notify({ kind: "sail_notice", title: "Digest 2", body: "", dedupeKey: "d2" });
     expect(created()[1]).toMatchObject({ popup: true });
   });
 
   it("reads one or all, and counts unread across the whole inbox", () => {
     const { s, events } = setup();
     const make = (key: string) =>
-      s.notifications.notify({ kind: "autopilot_notice", title: key, body: "", dedupeKey: key })!;
+      s.notifications.notify({ kind: "sail_notice", title: key, body: "", dedupeKey: key })!;
     const a = make("a");
     make("b");
     make("c");
@@ -112,7 +112,7 @@ describe("notify", () => {
     const { s, events, task, request } = setup();
     const note = (key: string, taskId?: string) =>
       s.notifications.notify({
-        kind: "autopilot_notice",
+        kind: "sail_notice",
         ...(taskId ? { taskId } : {}),
         title: key,
         body: "",
@@ -139,24 +139,22 @@ describe("notify", () => {
   it("prunes after 30 days", () => {
     let now = new Date("2026-10-01T12:00:00");
     const { s } = setup(() => now);
-    s.notifications.notify({ kind: "autopilot_notice", title: "old", body: "", dedupeKey: "old" });
+    s.notifications.notify({ kind: "sail_notice", title: "old", body: "", dedupeKey: "old" });
     now = new Date("2026-10-20T12:00:00");
     expect(s.notifications.list().items).toHaveLength(1);
     now = new Date("2026-11-05T12:00:00");
     // Hidden at once; the row itself goes with the next notification.
     expect(s.notifications.list()).toEqual({ items: [], unread: 0 });
-    s.notifications.notify({ kind: "autopilot_notice", title: "new", body: "", dedupeKey: "new" });
+    s.notifications.notify({ kind: "sail_notice", title: "new", body: "", dedupeKey: "new" });
     expect(s.notifications.list().items.map((n) => n.title)).toEqual(["new"]);
     // The old key is free again.
-    expect(
-      s.notifications.notify({ kind: "autopilot_notice", title: "old", body: "", dedupeKey: "old" }),
-    ).not.toBeNull();
+    expect(s.notifications.notify({ kind: "sail_notice", title: "old", body: "", dedupeKey: "old" })).not.toBeNull();
   });
 
   it("leaves with its task", () => {
     const { s, task, events } = setup();
     s.tasks.update(task.id, { archived: true }, "user");
-    s.notifications.notify({ kind: "autopilot_notice", taskId: task.id, title: "x", body: "", dedupeKey: "x" });
+    s.notifications.notify({ kind: "sail_notice", taskId: task.id, title: "x", body: "", dedupeKey: "x" });
     events.length = 0;
     s.tasks.delete([task.id], {}, "user");
     s.tasks.purge([task.id], "user");
@@ -388,29 +386,29 @@ describe("producers", () => {
     expect(inbox().every((n) => n.readAt !== null)).toBe(true);
   });
 
-  it("notifies when an Autopilot run fails or asks for the user, not for a dry run", () => {
+  it("notifies when a Sail run fails or asks for the user, not for a dry run", () => {
     const { s, task, inbox } = setup();
     const run = (key: string, dryRun = false) => {
-      const queued = s.autopilot.record({
+      const queued = s.sail.record({
         automation: "start_planned",
         candidate: { dedupeKey: key, summary: "start it", taskId: task.id },
         dryRun,
       });
-      return queued && !dryRun ? s.autopilot.start(queued.id) : queued;
+      return queued && !dryRun ? s.sail.start(queued.id) : queued;
     };
-    s.autopilot.finish(run("ok")!.id, {});
+    s.sail.finish(run("ok")!.id, {});
     expect(inbox()).toEqual([]);
 
-    s.autopilot.finish(run("bad")!.id, { status: "failed", error: "No runner", needsAttention: true });
-    s.autopilot.finish(run("gave-up")!.id, {
+    s.sail.finish(run("bad")!.id, { status: "failed", error: "No runner", needsAttention: true });
+    s.sail.finish(run("gave-up")!.id, {
       status: "skipped",
       summary: "Gave up after 3 tries",
       needsAttention: true,
     });
     run("dry", true);
     expect(inbox().map((n: InboxNotification) => [n.kind, n.body])).toEqual([
-      ["autopilot_failed", `#${task.number} Ship it\nGave up after 3 tries`],
-      ["autopilot_failed", `#${task.number} Ship it\nNo runner`],
+      ["sail_failed", `#${task.number} Ship it\nGave up after 3 tries`],
+      ["sail_failed", `#${task.number} Ship it\nNo runner`],
     ]);
     expect(inbox()[0]!.title).toMatch(/needs you$/);
     expect(inbox()[1]!.title).toMatch(/failed$/);
@@ -420,7 +418,7 @@ describe("producers", () => {
 describe("REST", () => {
   it("lists, reads one and reads all", async () => {
     const { s, request } = setup();
-    const id = s.notifications.notify({ kind: "autopilot_notice", title: "A", body: "", dedupeKey: "a" })!.id;
+    const id = s.notifications.notify({ kind: "sail_notice", title: "A", body: "", dedupeKey: "a" })!.id;
     s.notifications.notify({ kind: "review_finished", title: "B", body: "", dedupeKey: "b" });
 
     const all = (await (await request("/api/notifications")).json()) as { items: InboxNotification[]; unread: number };
@@ -534,7 +532,7 @@ describe("clearing what is resolved", () => {
       plan: { phases: [{ title: "Build", steps: [{ title: "a" }] }] },
     });
     const note = (taskId: string, key: string) =>
-      s.notifications.notify({ kind: "autopilot_notice", taskId, title: key, body: "", dedupeKey: key });
+      s.notifications.notify({ kind: "sail_notice", taskId, title: key, body: "", dedupeKey: key });
     note(task.id, "a");
     note(task.id, "b");
     note(other.id, "c");
@@ -578,7 +576,7 @@ describe("what the inbox lists", () => {
     let now = new Date("2026-10-01T12:00:00");
     const { s } = setup(() => now);
     const make = (key: string) =>
-      s.notifications.notify({ kind: "autopilot_notice", title: key, body: "", dedupeKey: key })!;
+      s.notifications.notify({ kind: "sail_notice", title: key, body: "", dedupeKey: key })!;
     const old = make("old");
     make("unread");
 
@@ -593,37 +591,37 @@ describe("what the inbox lists", () => {
 });
 
 describe("defaults", () => {
-  it("turns Autopilot updates off and the rest on, until the user says otherwise, and keeps a saved switch across a later partial update", () => {
+  it("turns Sail updates off and the rest on, until the user says otherwise, and keeps a saved switch across a later partial update", () => {
     const h = setup();
     const s = h.s;
     const fresh = createTestHarness().services.settings.get().notifications.kinds;
     expect(fresh).toMatchObject({
-      autopilot_notice: false,
+      sail_notice: false,
       // News, not something that needs the user.
       task_unblocked: false,
-      autopilot_failed: true,
+      sail_failed: true,
       review_finished: true,
       thread_waited: true,
       task_quiet: true,
     });
-    expect(Object.values({ ...fresh, autopilot_notice: true, task_unblocked: true }).every(Boolean)).toBe(true);
+    expect(Object.values({ ...fresh, sail_notice: true, task_unblocked: true }).every(Boolean)).toBe(true);
 
     // Saving one switch stores only that one, so the other kinds keep following the defaults.
     s.settings.update({ notifications: { kinds: { suggestion: false } } });
     expect(createRepos(h.db).settings.all().get("notifications")).toEqual({
       muteInQuietHours: true,
-      kinds: { autopilot_notice: true, suggestion: false },
+      kinds: { sail_notice: true, suggestion: false },
     });
     expect(s.settings.get().notifications.kinds).toMatchObject({
       suggestion: false,
-      autopilot_notice: true,
+      sail_notice: true,
       thread_waiting: true,
     });
 
     s.settings.update({ notifications: { muteInQuietHours: false } });
     expect(s.settings.get().notifications).toMatchObject({
       muteInQuietHours: false,
-      kinds: { suggestion: false, autopilot_notice: true },
+      kinds: { suggestion: false, sail_notice: true },
     });
   });
 
@@ -635,7 +633,7 @@ describe("defaults", () => {
     });
     expect(h.services.settings.get().notifications).toMatchObject({
       muteInQuietHours: false,
-      kinds: { autopilot_notice: true, thread_waiting: true },
+      kinds: { sail_notice: true, thread_waiting: true },
     });
   });
 });

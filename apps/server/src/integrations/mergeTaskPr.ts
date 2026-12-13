@@ -6,7 +6,7 @@ import {
   type MergeMethod,
   type TaskSummary,
 } from "@repo/contracts";
-import { headSeenSince, isPrLink, notMergeable, type PrLink } from "../autopilot/mergeGate.ts";
+import { headSeenSince, isPrLink, notMergeable, type PrLink } from "../sail/mergeGate.ts";
 import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import type { GitHosts } from "./gitHosts.ts";
@@ -52,7 +52,7 @@ export function autoMergeVerdict(services: Services, task: TaskSummary, now: num
   if (task.integrationBranch) {
     return {
       kind: "yours",
-      reason: `its epic delivers through ${task.integrationBranch}, and Autopilot merges its pull request there`,
+      reason: `its epic delivers through ${task.integrationBranch}, and Sail merges its pull request there`,
       link: null,
     };
   }
@@ -85,7 +85,7 @@ export function autoMergeVerdict(services: Services, task: TaskSummary, now: num
     task,
     link,
     snapshot?.baseRef ?? "",
-    services.autopilot.runsForTask(task.id, 200),
+    services.sail.runsForTask(task.id, 200),
     timing,
   );
   if (reason) return { kind: "wait", reason, link };
@@ -106,7 +106,7 @@ export function autoMergeVerdict(services: Services, task: TaskSummary, now: num
 
 /**
  * merge_task_pr (docs/features/github-prs.md#merge_task_pr), and Merge ready PRs' Into main
- * (autopilot/automations/mergeEpicPrs.ts): merges a task's one open PR into the default branch, the only way the board
+ * (sail/automations/mergeEpicPrs.ts): merges a task's one open PR into the default branch, the only way the board
  * merges there without the user clicking. Only for a task the user flagged for auto-merge, and only once
  * autoMergeVerdict says it is ready. The host's fresh read then checks the PR still targets the default branch and
  * still has the head that was checked (`expectedHeadOid` when the caller checked one earlier). The merge moves the

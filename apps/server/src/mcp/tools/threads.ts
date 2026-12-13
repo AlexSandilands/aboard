@@ -87,7 +87,7 @@ function launchSummary(launch: TaskThreadLaunch): string {
   return `Model ${launch.modelSelection.model}${skipped}, access ${access}, in ${where}.`;
 }
 
-/** T3 Code tools for an orchestrating agent (an epic's, or Autopilot's Orchestrate): start_task_thread and message_task_thread. */
+/** T3 Code tools for an orchestrating agent (an epic's, or Sail's Orchestrate): start_task_thread and message_task_thread. */
 export const registerThreadTools: ToolRegistrar = (server, { services, ctx, actor }) => {
   server.registerTool(
     "start_task_thread",

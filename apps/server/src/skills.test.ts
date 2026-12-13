@@ -90,11 +90,10 @@ describe("skills", () => {
   it("names no T3 tool that no longer exists in anything shipped to agents", () => {
     const root = new URL("../../../", import.meta.url);
     const stale = ["t3_thread", "configuration"].join("_");
-    const files = ["skills", "packages/contracts/src", "apps/server/src/mcp", "apps/server/src/autopilot"].flatMap(
-      (dir) =>
-        readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
-          .filter((file) => /\.(ts|md)$/.test(file) && !file.endsWith(".test.ts"))
-          .map((file) => `${dir}/${file}`),
+    const files = ["skills", "packages/contracts/src", "apps/server/src/mcp", "apps/server/src/sail"].flatMap((dir) =>
+      readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
+        .filter((file) => /\.(ts|md)$/.test(file) && !file.endsWith(".test.ts"))
+        .map((file) => `${dir}/${file}`),
     );
     expect(files.length).toBeGreaterThan(50);
     expect(files.filter((file) => readFileSync(new URL(file, root), "utf8").includes(stale))).toEqual([]);

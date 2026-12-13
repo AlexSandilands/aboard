@@ -8,7 +8,7 @@ export type WorkingCopyRole = "held" | "reference";
 export interface WorkingCopyRecord {
   taskId: string;
   role: WorkingCopyRole;
-  /** The last activity entry already sent in a log entry. */
+  /** The last Logbook entry already sent in a log entry. */
   lastEventId: number;
   /** The state last logged, as JSON text. */
   loggedState: string | null;

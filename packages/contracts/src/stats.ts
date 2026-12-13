@@ -158,7 +158,7 @@ export type StatsModelComparison = z.infer<typeof StatsModelComparison>;
 
 /**
  * Where the period's work ran: one row for this board (`id` null) and one per connected machine. Empty when the board
- * has no machines set up, so a client shows no Machines section at all.
+ * has no machines set up, so a client shows no Fleet section at all.
  */
 export const StatsMachineRow = z.object({
   /**

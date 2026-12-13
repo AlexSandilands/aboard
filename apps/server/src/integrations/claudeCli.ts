@@ -8,7 +8,7 @@ import { killTree, liveGroups, POSIX_GROUPS } from "./processTree.ts";
 import { claudeRunUsage, type RunModelUsage } from "./runUsage.ts";
 
 // Running Claude Code headless (`claude -p`): finding the executable, spawning it on every platform, and reading
-// its JSON result. Shared by the board's reviewer, the issue import and Autopilot's headless runs.
+// its JSON result. Shared by the board's reviewer, the issue import and Sail's headless runs.
 
 export const VERSION_TIMEOUT_MS = 15_000;
 

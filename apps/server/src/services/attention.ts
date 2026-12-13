@@ -1,6 +1,6 @@
 import {
   taskLabel,
-  ATTENTION_AUTOPILOT_KEY,
+  ATTENTION_SAIL_KEY,
   ATTENTION_REQUEST_KEY,
   type AttentionReason,
   type TaskSummary,
@@ -21,7 +21,7 @@ export interface AttentionService {
   clear(taskId: string, actor: string): { cleared: boolean; task: TaskSummary };
   /**
    * The user dismissing one flag, named by its reason's key. It stays hidden while the state that raised it stands
-   * and comes back when that changes. An agent's request is cleared and an Autopilot flag dismisses its runs, as
+   * and comes back when that changes. An agent's request is cleared and a Sail flag dismisses its runs, as
    * their own actions do; those two can't be restored. Dismissing a flag already dismissed does nothing; throws
    * CONFLICT for a key the task isn't flagged for.
    */
@@ -83,10 +83,10 @@ export function createAttentionService(
         taskId: summary.id,
         kind: "review_finished",
       });
-    } else if (reason.key === ATTENTION_AUTOPILOT_KEY) {
+    } else if (reason.key === ATTENTION_SAIL_KEY) {
       deps.notifications.resolve({
         taskId: summary.id,
-        kind: "autopilot_failed",
+        kind: "sail_failed",
       });
     }
   };
@@ -118,9 +118,9 @@ export function createAttentionService(
           service.clear(taskId, actor);
           continue;
         }
-        if (reason.key === ATTENTION_AUTOPILOT_KEY) {
-          repos.autopilotRuns.dismissFlagged(taskId, at);
-          fx.autopilot();
+        if (reason.key === ATTENTION_SAIL_KEY) {
+          repos.sailRuns.dismissFlagged(taskId, at);
+          fx.sail();
         } else {
           repos.attentionDismissals.put(taskId, {
             key: reason.key,

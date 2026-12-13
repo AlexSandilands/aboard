@@ -1,12 +1,12 @@
 // Runs the server suite with the environment an agent on a runner service used to inherit: the service's own
-// variables and an Autopilot push guard that refuses every push. The vitest setup normally removes them
+// variables and a Sail push guard that refuses every push. The vitest setup normally removes them
 // (src/test/inheritedEnv.ts); this keeps them, so it proves the fixtures and wiring don't depend on that cleanup.
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
-import { folderGuardEnv } from "../src/autopilot/pushGuard.ts";
+import { folderGuardEnv } from "../src/sail/pushGuard.ts";
 import { KEEP_INHERITED_ENV } from "../src/test/inheritedEnv.ts";
 
 const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-hostile-env-`));

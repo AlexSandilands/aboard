@@ -11,8 +11,8 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../errors.ts";
 import { addressKind } from "../http/addresses.ts";
-import { EXTRA_PATH, machineCheckScript, parseMachineCheck } from "./machines/checkScript.ts";
-import { sshArgs, sshFailure, type SpawnSsh } from "./machines/ssh.ts";
+import { EXTRA_PATH, machineCheckScript, parseMachineCheck } from "./fleet/checkScript.ts";
+import { sshArgs, sshFailure, type SpawnSsh } from "./fleet/ssh.ts";
 import { shQuote } from "./terminal.ts";
 
 // A CLI session on a connected machine, opened in a terminal here (docs/features/agent-sessions.md#on-a-machine):
@@ -208,7 +208,7 @@ const t3Offer = (machineId: string): MachineT3Offer => ({ t3: "offer", machineId
 export function noSshRoute(machine: { id: string; name: string }): AppError {
   return new AppError(
     "VALIDATION",
-    `There's no SSH route to ${machine.name}: sessions there open over SSH. Add one under Settings → Integrations → Machines (or reach it over Tailscale), or start a T3 Code thread there instead.`,
+    `There's no SSH route to ${machine.name}: sessions there open over SSH. Add one under Settings → Integrations → Fleet (or reach it over Tailscale), or start a T3 Code thread there instead.`,
     t3Offer(machine.id),
   );
 }

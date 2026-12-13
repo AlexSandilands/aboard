@@ -130,7 +130,7 @@ export function createBackupService(
         : undefined;
       if (!bundle || !wanted) throw new AppError("NOT_FOUND", `Task #${number} is not in this backup`);
       const taskId = String(bundle.task.id);
-      const events = current.task_events.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
+      const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
 
       return core.write((fx) => {
         // Tasks closed against the one being replaced; deleting it nulls their pointer, so it's put back after.
@@ -178,7 +178,7 @@ export function createBackupService(
 
         insertRows(db, "tasks", [task]);
         for (const table of TASK_BUNDLE_TABLES) insertRows(db, table, bundle[table]);
-        insertRows(db, "task_events", events);
+        insertRows(db, "logbook_entries", events);
         // Only to tasks still on the board, and not where it would now close a loop.
         for (const r of relations) {
           const [blocker, blocked] = [String(r.blocker_id), String(r.blocked_id)];

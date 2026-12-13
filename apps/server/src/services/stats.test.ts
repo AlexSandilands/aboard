@@ -109,7 +109,7 @@ describe("stats.weekly", () => {
       total: null,
       previousTotal: null,
     });
-    expect(Object.keys(res.series)).toEqual(expect.arrayContaining(["prs_merged", "autopilot.cost_usd"]));
+    expect(Object.keys(res.series)).toEqual(expect.arrayContaining(["prs_merged", "sail.cost_usd"]));
     expect((await stats(52)).buckets).toHaveLength(52);
   });
 
@@ -290,18 +290,18 @@ describe("stats.weekly", () => {
     expect(await values("agent_sessions_started")).toMatchObject({ values: [0, 0, 1, 1], total: 2 });
   });
 
-  it("counts Autopilot runs per automation and status, retries and cost", async () => {
+  it("counts Sail runs per automation and status, retries and cost", async () => {
     const { s, alpha, clock, task, values } = setup();
     const t = task(alpha.id, "Work");
     clock(at(13, 9));
     const run = (key: string, status: "succeeded" | "failed", costUsd?: number) => {
-      const recorded = s.autopilot.record({
+      const recorded = s.sail.record({
         automation: "auto_archive",
         candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
         dryRun: false,
       })!;
-      s.autopilot.start(recorded.id);
-      s.autopilot.finish(recorded.id, { status, ...(costUsd ? { costUsd } : {}) });
+      s.sail.start(recorded.id);
+      s.sail.finish(recorded.id, { status, ...(costUsd ? { costUsd } : {}) });
     };
     // Runs are ordered by when they finished, and a tie falls to a random id, so each gets its own minute.
     run("1", "failed", 0.25);
@@ -310,12 +310,12 @@ describe("stats.weekly", () => {
     clock(at(13, 11));
     run("3", "succeeded");
 
-    expect(await values("autopilot.runs")).toMatchObject({ values: [0, 0, 0, 3], total: 3 });
-    expect((await values("autopilot.runs.auto_archive.succeeded")).total).toBe(2);
-    expect((await values("autopilot.runs.auto_archive.failed")).total).toBe(1);
+    expect(await values("sail.runs")).toMatchObject({ values: [0, 0, 0, 3], total: 3 });
+    expect((await values("sail.runs.auto_archive.succeeded")).total).toBe(2);
+    expect((await values("sail.runs.auto_archive.failed")).total).toBe(1);
     // Only the run right after the failed one retries it.
-    expect((await values("autopilot.retries")).total).toBe(1);
-    expect(await values("autopilot.cost_usd")).toMatchObject({ unit: "usd", total: 0.75 });
+    expect((await values("sail.retries")).total).toBe(1);
+    expect(await values("sail.cost_usd")).toMatchObject({ unit: "usd", total: 0.75 });
   });
 
   it("counts blocked and skipped steps, and attention requests, in the week they happened", async () => {
@@ -356,13 +356,13 @@ describe("stats.weekly", () => {
     let n = 0;
     const run = (automation: string, taskId: string, projectId: string, result: object, hour = 9, day = 13) => {
       clock(at(day, hour));
-      const recorded = s.autopilot.record({
+      const recorded = s.sail.record({
         automation,
         candidate: { dedupeKey: String(n++), summary: "run", projectId, taskId },
         dryRun: false,
       })!;
-      s.autopilot.start(recorded.id);
-      s.autopilot.finish(recorded.id, result);
+      s.sail.start(recorded.id);
+      s.sail.finish(recorded.id, result);
     };
     // The same task found stale twice in a week is one stall; found waiting too, a second kind.
     run("unstick", t.id, alpha.id, { summary: `${UNSTICK_STALE_PREFIX} 26h` }, 9, 8);
@@ -394,22 +394,22 @@ describe("stats.weekly", () => {
     s.notifications.notify({ kind: "thread_waited", taskId: t.id, title: "Waited", body: "Waited", dedupeKey: "w3" });
     // A run still going when the board restarted: recover() flags it too, but it counts as a restart only.
     clock(at(14, 10));
-    const stranded = s.autopilot.record({
+    const stranded = s.sail.record({
       automation: "auto_archive",
       candidate: { dedupeKey: "stranded", summary: "run", projectId: alpha.id, taskId: t.id },
       dryRun: false,
     })!;
-    s.autopilot.start(stranded.id);
+    s.sail.start(stranded.id);
     clock(at(14, 11));
-    expect(s.autopilot.recover().ended).toBe(1);
+    expect(s.sail.recover().ended).toBe(1);
 
     expect(await values("friction.stalls.stale")).toMatchObject({ values: [0, 0, 1, 2], total: 3 });
     expect(await values("friction.stalls.waiting")).toMatchObject({ values: [0, 0, 0, 2], total: 2 });
-    expect(await values("friction.autopilot_flags")).toMatchObject({ values: [0, 0, 0, 2], total: 2 });
+    expect(await values("friction.sail_flags")).toMatchObject({ values: [0, 0, 0, 2], total: 2 });
     expect(await values("friction.runs_restarted")).toMatchObject({ values: [0, 0, 0, 1], total: 1 });
     expect((await values("friction.stalls.stale", 4, beta.id)).total).toBe(1);
     expect((await values("friction.stalls.waiting", 4, beta.id)).total).toBe(1);
-    expect((await values("friction.autopilot_flags", 4, beta.id)).total).toBe(1);
+    expect((await values("friction.sail_flags", 4, beta.id)).total).toBe(1);
     expect((await values("friction.runs_restarted", 4, beta.id)).total).toBe(0);
   });
 
@@ -530,7 +530,7 @@ describe("stats.weekly", () => {
     expect((await values("open_tasks.review")).values).toEqual([0, 0, 0, 0]);
   });
 
-  it("takes how long merged PRs were open, and Autopilot's rounds and attempts on them", async () => {
+  it("takes how long merged PRs were open, and Sail's rounds and attempts on them", async () => {
     const { db, s, alpha, clock, task, values } = setup();
     const repos = createRepos(db);
     const t = task(alpha.id, "Work");
@@ -550,13 +550,13 @@ describe("stats.weekly", () => {
       extra: { status?: "succeeded" | "skipped"; output?: Record<string, unknown> } = {},
     ) => {
       clock(new Date(2026, 9, 13, 12, ++minute));
-      const recorded = s.autopilot.record({
+      const recorded = s.sail.record({
         automation,
         candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
         dryRun: false,
       })!;
-      s.autopilot.start(recorded.id);
-      s.autopilot.finish(recorded.id, {
+      s.sail.start(recorded.id);
+      s.sail.finish(recorded.id, {
         status: extra.status ?? "succeeded",
         ...(extra.output ? { output: extra.output } : {}),
       });
@@ -592,14 +592,14 @@ describe("stats.weekly", () => {
       previousTotal: null,
     });
     // Three PRs: the first went two review rounds and two fix attempts, the others none.
-    expect(await values("autopilot.pr_review_rounds_per_pr")).toMatchObject({ unit: "ratio", total: 2 / 3 });
-    expect(await values("autopilot.fix_attempts_per_pr")).toMatchObject({ unit: "ratio", total: 2 / 3 });
-    expect(await values("autopilot.gave_up")).toMatchObject({ values: [0, 0, 0, 2], total: 2 });
-    expect((await values("autopilot.gave_up.review_prs")).total).toBe(1);
-    expect((await values("autopilot.gave_up.fix_prs")).total).toBe(1);
+    expect(await values("sail.pr_review_rounds_per_pr")).toMatchObject({ unit: "ratio", total: 2 / 3 });
+    expect(await values("sail.fix_attempts_per_pr")).toMatchObject({ unit: "ratio", total: 2 / 3 });
+    expect(await values("sail.gave_up")).toMatchObject({ values: [0, 0, 0, 2], total: 2 });
+    expect((await values("sail.gave_up.review_prs")).total).toBe(1);
+    expect((await values("sail.gave_up.fix_prs")).total).toBe(1);
   });
 
-  it("counts a PR linked to two tasks once, open from its first link, with Autopilot's work on both", async () => {
+  it("counts a PR linked to two tasks once, open from its first link, with Sail's work on both", async () => {
     const { db, s, alpha, clock, task, values } = setup();
     const repos = createRepos(db);
     const url = "https://github.com/acme/app/pull/9";
@@ -612,13 +612,13 @@ describe("stats.weekly", () => {
     let minute = 0;
     const run = (taskId: string, automation: string, key: string, output?: Record<string, unknown>) => {
       clock(new Date(2026, 9, 13, 12, ++minute));
-      const recorded = s.autopilot.record({
+      const recorded = s.sail.record({
         automation,
         candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId },
         dryRun: false,
       })!;
-      s.autopilot.start(recorded.id);
-      s.autopilot.finish(recorded.id, { status: "succeeded", ...(output ? { output } : {}) });
+      s.sail.start(recorded.id);
+      s.sail.finish(recorded.id, { status: "succeeded", ...(output ? { output } : {}) });
     };
     const review = (linkId: string, round: number) => ({
       kind: "pr_review",
@@ -646,8 +646,8 @@ describe("stats.weekly", () => {
     // Open from the first link (Oct 8 10:00) to the merge (Oct 13 10:00).
     expect((await values("pr_open_to_merged")).total).toBe(5 * 24 * HOUR);
     // Two reviews of one link and one of the other; one fix attempt on each.
-    expect((await values("autopilot.pr_review_rounds_per_pr")).total).toBe(3);
-    expect((await values("autopilot.fix_attempts_per_pr")).total).toBe(2);
+    expect((await values("sail.pr_review_rounds_per_pr")).total).toBe(3);
+    expect((await values("sail.fix_attempts_per_pr")).total).toBe(2);
   });
 
   it("limits the flow series to one project", async () => {
@@ -879,7 +879,7 @@ describe("token usage", () => {
   const SESSION = "709f26ed-ce2f-4449-b7eb-3bb01f89f268";
   const tokens = (over: Partial<TokenUsage>): TokenUsage => ({ ...EMPTY_TOKEN_USAGE, ...over });
 
-  it("counts an automation's runs as Autopilot overhead, and the board's own runs apart", async () => {
+  it("counts an automation's runs as Sail overhead, and the board's own runs apart", async () => {
     const { values, db } = setup();
     const run = (sessionId: string, purpose: string, reportedCostUsd: number) => ({
       harness: "claude-code" as const,
@@ -894,7 +894,7 @@ describe("token usage", () => {
       tokens: tokens({ input: 10 }),
     });
     createRepos(db).sessionUsage.add([run("run-1", "improve", 0.75), run("run-2", "import", 0.25)]);
-    expect(await values("cost_usd.autopilot")).toMatchObject({ total: 0.75 });
+    expect(await values("cost_usd.sail")).toMatchObject({ total: 0.75 });
     expect(await values("cost_usd.estimated")).toMatchObject({ total: 1 });
   });
 
@@ -952,8 +952,8 @@ describe("token usage", () => {
     ]);
 
     expect(await values("cost_usd.estimated")).toMatchObject({ unit: "usd", total: 4.4, previousTotal: 3 });
-    // The board's reviewer is a board run, not Autopilot's: it stays out of Autopilot's overhead.
-    expect((await values("cost_usd.autopilot")).total ?? 0).toBe(0);
+    // The board's reviewer is a board run, not Sail's: it stays out of Sail's overhead.
+    expect((await values("cost_usd.sail")).total ?? 0).toBe(0);
     expect((await values("tokens.input")).total).toBe(1_000_010);
     expect((await values("tokens.cache_read")).total).toBe(3_000_000);
     expect((await values("tokens.unpriced")).total).toBe(500);
@@ -1008,30 +1008,25 @@ describe("model comparison", () => {
       clock(when);
       s.tasks.move(taskId, { status }, "agent");
     };
-    const run = (
-      automation: string,
-      taskId: string,
-      dedupeKey: string,
-      patch: Parameters<typeof s.autopilot.update>[1],
-    ) => {
-      const r = s.autopilot.record({
+    const run = (automation: string, taskId: string, dedupeKey: string, patch: Parameters<typeof s.sail.update>[1]) => {
+      const r = s.sail.record({
         automation,
         candidate: { dedupeKey, summary: "do it", projectId: alpha.id, taskId },
         dryRun: false,
       })!;
-      s.autopilot.start(r.id);
-      s.autopilot.update(r.id, patch);
-      s.autopilot.finish(r.id, { status: "succeeded" });
+      s.sail.start(r.id);
+      s.sail.update(r.id, patch);
+      s.sail.finish(r.id, { status: "succeeded" });
       return r;
     };
 
-    // A: planned by hand on Opus, built by Autopilot on Sonnet, reviewed, sent back and fixed.
+    // A: planned by hand on Opus, built by Sail on Sonnet, reviewed, sent back and fixed.
     clock(at(12, 8));
     const a = s.tasks.create({ projectId: alpha.id, title: "A", plan });
     s.tasks.update(a.id, { suggestedModel: { tier: "standard" } }, "user");
     session(a.id, ids.plan);
     clock(at(12, 9));
-    // Autopilot links the run's session before the task moves: the run, not the status, says it is the build.
+    // Sail links the run's session before the task moves: the run, not the status, says it is the build.
     run("start_planned", a.id, `start:${a.id}`, {
       sessionId: ids.build,
       model: { provider: "claude-code", model: "claude-sonnet-5-5", effort: null, source: "tier" },
@@ -1135,25 +1130,25 @@ describe("model comparison", () => {
     ]);
   });
 
-  it("counts a T3 thread Autopilot started as the build, its own model unrecorded", async () => {
+  it("counts a T3 thread Sail started as the build, its own model unrecorded", async () => {
     const { s, alpha, db, clock, finish, stats } = setup();
     const repos = createRepos(db);
     clock(at(12, 8));
     const t = s.tasks.create({ projectId: alpha.id, title: "D", plan });
     // The run's thread is linked while the task is still Planned, and the agent in it links its own session later.
-    const thread = s.links.add(t.id, { t3Thread: { environmentId: "env", threadId: "thread-d" } }, "autopilot");
-    const r = s.autopilot.record({
+    const thread = s.links.add(t.id, { t3Thread: { environmentId: "env", threadId: "thread-d" } }, "sail");
+    const r = s.sail.record({
       automation: "start_planned",
       candidate: { dedupeKey: `start:${t.id}`, summary: "start", projectId: alpha.id, taskId: t.id },
       dryRun: false,
     })!;
-    s.autopilot.start(r.id);
-    s.autopilot.update(r.id, {
+    s.sail.start(r.id);
+    s.sail.update(r.id, {
       runner: "t3",
       threadUrl: thread.url,
       model: { provider: "t3", model: "inherit", effort: null, source: "tier" },
     });
-    s.autopilot.finish(r.id, { status: "succeeded" });
+    s.sail.finish(r.id, { status: "succeeded" });
     clock(at(12, 9));
     s.tasks.move(t.id, { status: "in_progress" }, "agent");
     s.links.add(t.id, { agentSession: { harness: "claude-code", sessionId: ids.build, cwd: "/w" } }, "agent");
@@ -1231,15 +1226,15 @@ describe("model comparison", () => {
     const repos = createRepos(db);
     clock(at(12, 8));
     const t = s.tasks.create({ projectId: alpha.id, title: "E", plan });
-    const run = (automation: string, key: string, patch: Parameters<typeof s.autopilot.update>[1]) => {
-      const r = s.autopilot.record({
+    const run = (automation: string, key: string, patch: Parameters<typeof s.sail.update>[1]) => {
+      const r = s.sail.record({
         automation,
         candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
         dryRun: false,
       })!;
-      s.autopilot.start(r.id);
-      s.autopilot.update(r.id, patch);
-      s.autopilot.finish(r.id, { status: "succeeded" });
+      s.sail.start(r.id);
+      s.sail.update(r.id, patch);
+      s.sail.finish(r.id, { status: "succeeded" });
     };
     const model = (name: string) => ({ provider: "claude-code", model: name, effort: null, source: "tier" });
     // Built on Sonnet first, then built again on the tier's default, which recorded no generation.
@@ -1286,14 +1281,14 @@ describe("model comparison", () => {
     const pr = s.links.add(t.id, { value: "https://github.com/acme/app/pull/12", kind: "pr" }, "agent");
     clock(at(12, 12));
     // Fix PRs only messages the thread that exists, and records its URL.
-    const fix = s.autopilot.record({
+    const fix = s.sail.record({
       automation: "fix_prs",
       candidate: { dedupeKey: `fix:pr:${pr.id}:h:checks@h`, summary: "fix", projectId: alpha.id, taskId: t.id },
       dryRun: false,
     })!;
-    s.autopilot.start(fix.id);
-    s.autopilot.update(fix.id, { runner: "t3", threadUrl: thread.url });
-    s.autopilot.finish(fix.id, { status: "succeeded" });
+    s.sail.start(fix.id);
+    s.sail.update(fix.id, { runner: "t3", threadUrl: thread.url });
+    s.sail.finish(fix.id, { status: "succeeded" });
     repos.sessionUsage.setThreadSessions("thread-f", [{ harness: "claude-code", sessionId: ids.build }]);
     repos.sessionUsage.add([spent(ids.build, "claude-sonnet-5-5", 3)]);
     clock(at(13, 9));
@@ -1340,22 +1335,22 @@ describe("machines", () => {
   it("counts a task under the machine holding it when it finished, one handed back before under this board, and scopes by project", async () => {
     const { s, alpha, beta, task, finish, stats, clock, db } = setup();
     const repos = createRepos(db);
-    repos.machines.insert(machine("m1", "studio"));
-    repos.machines.insert(machine("m2", "laptop"));
+    repos.fleet.insert(machine("m1", "studio"));
+    repos.fleet.insert(machine("m2", "laptop"));
     const now = () => new Date().toISOString();
     clock(at(13, 9));
     const held = task(alpha.id, "Held");
     const back = task(alpha.id, "Back");
     const old = task(beta.id, "Named only");
     const local = task(beta.id, "Local");
-    repos.events.append(held.id, now(), "board", "handed_over", { machine: "studio" });
-    repos.events.append(back.id, now(), "board", "handed_over", { machine: "studio" });
-    repos.events.append(back.id, now(), "studio", "released", { machine: "studio" });
-    repos.events.append(old.id, now(), "board", "handed_over", { machine: "laptop" });
+    repos.logbook.append(held.id, now(), "board", "handed_over", { machine: "studio" });
+    repos.logbook.append(back.id, now(), "board", "handed_over", { machine: "studio" });
+    repos.logbook.append(back.id, now(), "studio", "released", { machine: "studio" });
+    repos.logbook.append(old.id, now(), "board", "handed_over", { machine: "laptop" });
     clock(at(13, 10));
     for (const t of [held, back, old, local]) finish(t.id);
     // Handed back after finishing: the finish still counts where it happened.
-    repos.events.append(held.id, now(), "studio", "released", { machine: "studio" });
+    repos.logbook.append(held.id, now(), "studio", "released", { machine: "studio" });
 
     const rows = (await stats()).machines;
     expect(rows.map((r) => [r.id, r.name, r.tasksFinished])).toEqual([
@@ -1371,7 +1366,7 @@ describe("machines", () => {
   it("counts a task a machine created and finished under that machine, with no hand-over logged", async () => {
     const { alpha, task, finish, stats, clock, db } = setup();
     const repos = createRepos(db);
-    repos.machines.insert(machine("m1", "studio"));
+    repos.fleet.insert(machine("m1", "studio"));
     clock(at(13, 9));
     // What a machine's `created` entry leaves: the task numbered with the machine's prefix, held from the start.
     const made = task(alpha.id, "Follow-up made on studio");
@@ -1386,7 +1381,7 @@ describe("machines", () => {
     // Created on studio, then given back before it finished: this board's.
     const back = task(alpha.id, "Handed back");
     repos.tasks.update({ ...repos.tasks.get(back.id)!, numberPrefix: "S" });
-    repos.events.append(back.id, new Date().toISOString(), "studio", "released", { machine: "studio" });
+    repos.logbook.append(back.id, new Date().toISOString(), "studio", "released", { machine: "studio" });
     clock(at(13, 10));
     for (const t of [made, gone, back]) finish(t.id);
 
@@ -1400,7 +1395,7 @@ describe("machines", () => {
   it("sums cost by the machine that read the usage and runs by the machine that made them, in the period only", async () => {
     const { s, alpha, task, stats, clock, db } = setup();
     const repos = createRepos(db);
-    repos.machines.insert(machine("m1", "studio"));
+    repos.fleet.insert(machine("m1", "studio"));
     const t = task(alpha.id, "Work");
     const usage = {
       harness: "claude-code" as const,
@@ -1418,14 +1413,14 @@ describe("machines", () => {
       { ...usage, sessionId: "c", day: "2026-09-10", reportedCostUsd: 7, ofTask: true },
     ]);
     const run = (key: string, status: "succeeded" | "failed", on: { id: string; name: string } | null) => {
-      const recorded = s.autopilot.record({
+      const recorded = s.sail.record({
         automation: "auto_archive",
         candidate: { dedupeKey: key, summary: "do it", projectId: alpha.id, taskId: t.id },
         dryRun: false,
       })!;
-      s.autopilot.start(recorded.id);
-      s.autopilot.finish(recorded.id, { status });
-      repos.autopilotRuns.update({ ...repos.autopilotRuns.get(recorded.id)!, machine: on });
+      s.sail.start(recorded.id);
+      s.sail.finish(recorded.id, { status });
+      repos.sailRuns.update({ ...repos.sailRuns.get(recorded.id)!, machine: on });
     };
     clock(at(13, 9));
     run("1", "failed", { id: "m1", name: "studio" });
@@ -1438,9 +1433,9 @@ describe("machines", () => {
     run("4", "failed", { id: "gone", name: "old box" });
 
     expect((await stats()).machines).toEqual([
-      { id: null, name: "This board", tasksFinished: 0, costUsd: 0.5, autopilotRuns: 1, failedRuns: 0 },
-      { id: "m1", name: "studio", tasksFinished: 0, costUsd: 2, autopilotRuns: 2, failedRuns: 1 },
-      { id: "gone", name: "old box", tasksFinished: 0, costUsd: 0, autopilotRuns: 1, failedRuns: 1 },
+      { id: null, name: "This board", tasksFinished: 0, costUsd: 0.5, sailRuns: 1, failedRuns: 0 },
+      { id: "m1", name: "studio", tasksFinished: 0, costUsd: 2, sailRuns: 2, failedRuns: 1 },
+      { id: "gone", name: "old box", tasksFinished: 0, costUsd: 0, sailRuns: 1, failedRuns: 1 },
     ]);
   });
 });

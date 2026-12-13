@@ -48,7 +48,7 @@ function seedFresh(scenario: ScenarioName) {
   });
   const tasks = ctx.services.tasks.summaries({ includeArchived: true });
   const details = tasks.map((t) => ctx.services.tasks.detail(t.id));
-  const runs = tasks.flatMap((t) => ctx.services.autopilot.runsForTask(t.id));
+  const runs = tasks.flatMap((t) => ctx.services.sail.runsForTask(t.id));
   const suggestions = ctx.services.suggestions.list();
   ctx.db.close();
   return { tasks, details, runs, suggestions };
@@ -149,7 +149,7 @@ describe("seed scenarios", () => {
     });
     const stats = await ctx.services.stats.weekly(12);
     // The run history page has Orchestrate and custom-automation runs with answers across projects to page through.
-    const agentRuns = ctx.services.autopilot.history({ automation: "orchestrate", limit: 100 });
+    const agentRuns = ctx.services.sail.history({ automation: "orchestrate", limit: 100 });
     ctx.db.close();
     expect(agentRuns.runs.length).toBeGreaterThan(30);
     expect(new Set(agentRuns.runs.map((r) => r.projectId)).size).toBeGreaterThan(1);
@@ -157,7 +157,7 @@ describe("seed scenarios", () => {
     const completed = stats.series.tasks_completed!;
     expect(completed.values.filter((n) => (n ?? 0) > 0).length).toBeGreaterThan(8);
     expect(stats.series["cycle_time.in_progress_to_done"]!.total).toBeGreaterThan(0);
-    expect(stats.series["autopilot.runs"]!.total).toBeGreaterThan(40);
+    expect(stats.series["sail.runs"]!.total).toBeGreaterThan(40);
     // Priced from the seeded LiteLLM list on disk, with nothing fetched.
     expect(stats.prices).toMatchObject({ source: "litellm", status: "cached" });
     // Finished tasks built by several models, in several tiers, with planning, review and fixes.
@@ -225,7 +225,7 @@ describe("seed scenarios", () => {
     const kinds = details.flatMap((t) => t.links.map((l) => l.kind));
     expect(kinds).toEqual(expect.arrayContaining(["pr", "t3_thread", "ticket"]));
     expect(details.some((t) => t.reviews.some((r) => r.findings.some((f) => f.severity === "blocking")))).toBe(true);
-    // The demo's epic: a blocker in progress freeing three Autopilot-flagged planned tasks.
+    // The demo's epic: a blocker in progress freeing three Sail-flagged planned tasks.
     const epic = tasks.find((t) => t.kind === "epic" && t.title === "One-page checkout")!;
     const children = tasks.filter((t) => t.parent?.id === epic.id);
     expect(new Set(children.map((t) => t.status))).toEqual(
@@ -237,7 +237,7 @@ describe("seed scenarios", () => {
     const freed = children.filter((t) => t.status === "planned");
     expect(freed).toHaveLength(3);
     for (const task of freed) {
-      expect(task).toMatchObject({ autopilot: true, blocked: true });
+      expect(task).toMatchObject({ sail: true, blocked: true });
       expect(task.blockedBy.map((b) => b.id)).toEqual([blocker.id]);
     }
     const next = children.find((t) => t.status === "backlog")!;
@@ -249,7 +249,7 @@ describe("seed scenarios", () => {
       ["builtin", "open", "same"],
       ["builtin", "rejected", null],
     ]);
-    // Autopilot history: a finished run, a failed one that needs attention, and a dry run.
+    // Sail history: a finished run, a failed one that needs attention, and a dry run.
     expect(runs.some((r) => r.status === "succeeded" && r.threadUrl && r.costUsd)).toBe(true);
     expect(runs.some((r) => r.status === "failed" && r.needsAttention && r.error)).toBe(true);
     expect(runs.some((r) => r.dryRun && r.status === "skipped")).toBe(true);

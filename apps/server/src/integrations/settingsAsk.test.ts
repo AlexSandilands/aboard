@@ -7,10 +7,10 @@ import { askPrompt } from "./settingsAsk.ts";
 
 const ENTRIES: AskSettingsInput["entries"] = [
   {
-    id: "autopilot.engine.quiet-hours",
+    id: "sail.engine.quiet-hours",
     title: "Quiet hours",
     description: "No agent runs start in this window.",
-    location: "Autopilot",
+    location: "Sail",
     keywords: ["night", "sleep"],
   },
   {
@@ -41,7 +41,7 @@ function setup(runAgent: RunAgent) {
   return h;
 }
 
-const ask = async (h: ReturnType<typeof setup>, question = "How do I stop Autopilot at night?") => {
+const ask = async (h: ReturnType<typeof setup>, question = "How do I stop Sail at night?") => {
   const res = await h.request("/api/settings/ask", { method: "POST", json: { question, entries: ENTRIES } });
   expect(res.status).toBe(200);
   return (await res.json()) as AskSettingsResult;
@@ -74,12 +74,12 @@ describe("settings Ask", () => {
     const jobs: AgentJob[] = [];
     const h = setup((job) => {
       jobs.push(job);
-      return Promise.resolve(cliResult({ settingId: "autopilot.engine.quiet-hours", answer: " Set quiet hours. " }));
+      return Promise.resolve(cliResult({ settingId: "sail.engine.quiet-hours", answer: " Set quiet hours. " }));
     });
     expect(await ask(h)).toEqual({
       ok: true,
       answer: "Set quiet hours.",
-      settingId: "autopilot.engine.quiet-hours",
+      settingId: "sail.engine.quiet-hours",
       costUsd: 0.004,
     });
     const [job] = jobs;
@@ -91,8 +91,8 @@ describe("settings Ask", () => {
     expect(args).toContain("--no-session-persistence");
     expect(Number(args[args.indexOf("--max-budget-usd") + 1])).toBeLessThanOrEqual(0.1);
     expect(job!.timeoutMs).toBeLessThanOrEqual(60_000);
-    expect(job!.prompt).toContain("autopilot.engine.quiet-hours | Quiet hours | Autopilot");
-    expect(job!.prompt).toContain("How do I stop Autopilot at night?");
+    expect(job!.prompt).toContain("sail.engine.quiet-hours | Quiet hours | Sail");
+    expect(job!.prompt).toContain("How do I stop Sail at night?");
   });
 
   it("takes an unknown or null setting id as no match, keeping the answer", async () => {
@@ -182,7 +182,7 @@ describe("settings Ask", () => {
 
   it("answers on Codex, read-only and isolated in its empty folder, naming Codex when it fails", async () => {
     const jobs: AgentJob[] = [];
-    let answer = JSON.stringify({ settingId: "autopilot.engine.quiet-hours", answer: "Pick a theme." });
+    let answer = JSON.stringify({ settingId: "sail.engine.quiet-hours", answer: "Pick a theme." });
     const h = setup((job) => {
       jobs.push(job);
       return Promise.resolve(

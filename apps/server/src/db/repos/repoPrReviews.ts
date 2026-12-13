@@ -1,7 +1,7 @@
 import type { EscalationReason, RepoPrOutcome } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
 
-/** What Autopilot last did on another person's PR (Review PRs' second source). */
+/** What Sail last did on another person's PR (Review PRs' second source). */
 export interface RepoPrReviewState {
   host: string;
   repo: string;
@@ -74,7 +74,7 @@ export function createRepoPrReviewsRepo(sql: Sql) {
       );
       return row ? toState(row) : null;
     },
-    /** The PRs of one repository Autopilot has state for. */
+    /** The PRs of one repository Sail has state for. */
     inRepo(host: string, repo: string): RepoPrReviewState[] {
       return sql
         .all<Row>("SELECT * FROM repo_pr_reviews WHERE host = ? AND repo = ? ORDER BY number", host, repo)

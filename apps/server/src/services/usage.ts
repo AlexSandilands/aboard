@@ -66,7 +66,7 @@ export interface RunUsageRecord {
  * One stored row as the stats count it (token-usage.md): the task it counts under (the session's first linking task,
  * or the run's own task), the harness bucket (a session behind any linked T3 thread counts as T3 threads, whichever
  * was linked first), the automation it was for
- * (a run's purpose, or the Autopilot run that owns its session) and its cost (null without a price).
+ * (a run's purpose, or the Sail run that owns its session) and its cost (null without a price).
  */
 export interface AttributedUsage {
   row: UsageRow;
@@ -75,14 +75,14 @@ export interface AttributedUsage {
   linkId: string | null;
   harness: string;
   purpose: string | null;
-  /** An Autopilot automation spent it, not a run the user started or the board's reviewer. */
-  autopilot: boolean;
+  /** A Sail automation spent it, not a run the user started or the board's reviewer. */
+  sail: boolean;
   costUsd: number | null;
   tokens: number;
 }
 
 /**
- * Purposes of the board's own runs that aren't Autopilot's: the local reviewer, issue import, Settings questions,
+ * Purposes of the board's own runs that aren't Sail's: the local reviewer, issue import, Settings questions,
  * project checklists.
  */
 export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask", "checklist"]);
@@ -107,7 +107,7 @@ export interface UsageService {
   sweep(): Promise<void>;
   /** A task's usage: every session and thread it links, in full, and its board runs. Null when there is none. */
   taskUsage(taskId: string): TaskUsage | null;
-  /** Every row used on the local days `[fromDay, toDay)`, attributed and priced once for stats and board_activity. */
+  /** Every row used on the local days `[fromDay, toDay)`, attributed and priced once for stats and board_logbook. */
   attributed(fromDay: string, toDay: string): AttributedUsage[];
   /** Where prices come from now: LiteLLM's fetched list or the built-in table. */
   prices(): PriceSource;
@@ -433,7 +433,7 @@ export function createUsageService(
         linkId: owner?.linkId ?? null,
         harness: row.harness === "t3" || owner?.viaThread ? "t3_thread" : row.harness,
         purpose,
-        autopilot: purpose !== null && !BOARD_RUN_PURPOSES.has(purpose),
+        sail: purpose !== null && !BOARD_RUN_PURPOSES.has(purpose),
         costUsd:
           row.source === "run_output" && row.reportedCostUsd !== null
             ? row.reportedCostUsd
@@ -625,7 +625,7 @@ export function createUsageService(
             threadTitle: null,
             purpose: rows[0]!.purpose,
             machine: rows[0]!.machineId
-              ? (repos.machines.get(rows[0]!.machineId)?.name ?? "a machine no longer connected")
+              ? (repos.fleet.get(rows[0]!.machineId)?.name ?? "a machine no longer connected")
               : null,
             sharedWith: [],
           },

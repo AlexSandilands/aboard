@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { StatusStay } from "./activity.ts";
+import type { StatusStay } from "./logbook.ts";
 import {
   compareModels,
   labelPhase,
@@ -22,7 +22,7 @@ const spend = (phase: PhaseSpend["phase"], model: string | null, costUsd: number
 const task = (over: Partial<ComparedTask>): ComparedTask => ({
   tier: "standard",
   recordedBuildModel: null,
-  builtByAutopilot: false,
+  builtBySail: false,
   spend: [],
   inProgressToDoneMs: null,
   reviewRounds: 0,
@@ -113,7 +113,7 @@ describe("compareModels", () => {
     const result = compareModels([
       task({
         recordedBuildModel: "claude-sonnet-5-5",
-        builtByAutopilot: true,
+        builtBySail: true,
         spend: [spend("build", "claude-opus-5-5", 9), spend("plan", "claude-opus-5-5", 1)],
       }),
       task({ spend: [spend("build", "claude-sonnet-5-5", 2), spend("build", "claude-haiku-5-5", 1)] }),

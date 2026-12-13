@@ -23,15 +23,15 @@ function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(at(8));
   const h = createTestHarness();
-  // Autopilot updates are off by default; these tests are about them.
-  h.services.settings.update({ notifications: { kinds: { autopilot_notice: true } } });
+  // Sail updates are off by default; these tests are about them.
+  h.services.settings.update({ notifications: { kinds: { sail_notice: true } } });
   const s = h.services;
   const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
   const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
   const task = (projectId: string, title: string) => s.tasks.create({ projectId, title, plan });
   const clock = (when: Date) => vi.setSystemTime(when);
   const run = (input: RunInput) => {
-    const recorded = s.autopilot.record({
+    const recorded = s.sail.record({
       automation: input.automation ?? "auto_archive",
       candidate: {
         dedupeKey: input.key,
@@ -41,8 +41,8 @@ function setup() {
       },
       dryRun: false,
     })!;
-    s.autopilot.start(recorded.id);
-    s.autopilot.finish(recorded.id, {
+    s.sail.start(recorded.id);
+    s.sail.finish(recorded.id, {
       status: input.status ?? "succeeded",
       ...(input.costUsd !== undefined ? { costUsd: input.costUsd } : {}),
       ...(input.error ? { error: input.error } : {}),
@@ -52,7 +52,7 @@ function setup() {
 }
 
 describe("digests.collect", () => {
-  it("groups the period's activity by project", () => {
+  it("groups the period's Logbook entries by project", () => {
     const { s, alpha, beta, task, clock, run } = setup();
     const a = task(alpha.id, "Add exports");
     const b = task(alpha.id, "Flaky");
@@ -74,7 +74,7 @@ describe("digests.collect", () => {
       dedupeKey: "checks:1",
     });
     // Failed runs have their own section, and a digest's own runs are left out.
-    s.notifications.notify({ kind: "autopilot_failed", taskId: b.id, title: "x", body: "", dedupeKey: "run:1" });
+    s.notifications.notify({ kind: "sail_failed", taskId: b.id, title: "x", body: "", dedupeKey: "run:1" });
     run({ projectId: alpha.id, taskId: b.id, key: "k1", costUsd: 0.5 });
     run({ projectId: alpha.id, taskId: b.id, key: "k2", status: "failed", costUsd: 0.25, error: "boom" });
     run({ projectId: alpha.id, key: "k3", automation: "digest", costUsd: 9 });
@@ -106,16 +106,16 @@ describe("digests.collect", () => {
     const { s, alpha, task, clock } = setup();
     const a = task(alpha.id, "Slow job");
     clock(at(9));
-    const slow = s.autopilot.record({
+    const slow = s.sail.record({
       automation: "auto_archive",
       candidate: { dedupeKey: "slow", summary: "work", projectId: alpha.id, taskId: a.id },
       dryRun: false,
     })!;
-    s.autopilot.start(slow.id);
+    s.sail.start(slow.id);
     // Still going at the end of the first period.
     expect(s.digests.collect(at(8), at(10)).projects[0]!.runs.total).toBe(0);
     clock(at(11));
-    s.autopilot.finish(slow.id, { status: "failed", error: "gave up" });
+    s.sail.finish(slow.id, { status: "failed", error: "gave up" });
     expect(s.digests.collect(at(10), at(12)).projects[0]!.runs).toMatchObject({
       total: 1,
       failed: 1,
@@ -147,8 +147,8 @@ describe("digests.collect", () => {
     s.projects.update(gamma.id, { archived: true });
     const a = task(alpha.id, "Add exports");
     const b = task(beta.id, "Fix build");
-    s.autopilot.setScope("board", null, "digest", { mode: "on" });
-    s.autopilot.setScope("project", beta.id, "digest", { mode: "off" });
+    s.sail.setScope("board", null, "digest", { mode: "on" });
+    s.sail.setScope("project", beta.id, "digest", { mode: "off" });
     clock(at(9));
     s.tasks.move(a.id, { status: "in_progress" }, "agent");
     s.tasks.move(b.id, { status: "in_progress" }, "agent");
@@ -193,9 +193,9 @@ describe("digests.create", () => {
     expect(digest).toMatchObject({ bodyMd: "body 1", readAt: null, mode: "plain", trigger: "manual" });
     expect(s.digests.list()).toMatchObject({ items: [{ id: digest.id }], unread: 1 });
     expect(s.notifications.list().items).toMatchObject([
-      { kind: "autopilot_notice", taskId: null, title: "Digest of what changed", body: "3 moved · 1 PR merged" },
+      { kind: "sail_notice", taskId: null, title: "Digest of what changed", body: "3 moved · 1 PR merged" },
     ]);
-    expect(events.some((e) => e.type === "autopilot.changed")).toBe(true);
+    expect(events.some((e) => e.type === "sail.changed")).toBe(true);
   });
 
   it("keeps the newest 30, newest first", () => {

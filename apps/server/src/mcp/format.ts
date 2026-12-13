@@ -20,7 +20,7 @@ import {
   type AgentHarness,
   attachmentIdsIn,
   TASK_STATUSES,
-  autopilotRunEventText,
+  sailRunEventText,
   awaitingBranchMerge,
   describeEpicRollup,
   describeRunModel,
@@ -41,7 +41,7 @@ import {
   type Project,
   type TaskDetail,
   type TaskTemplate,
-  type TaskEvent,
+  type LogbookEntry,
   type TaskLink,
   type TaskRelation,
   type TaskStatus,
@@ -149,7 +149,7 @@ function unansweredText(snapshot: PrSnapshot, trustedBots: readonly string[]): s
 }
 
 /**
- * On a PR that needs an approval, the unresolved threads the user's account answered last (Autopilot fixed or declined
+ * On a PR that needs an approval, the unresolved threads the user's account answered last (Sail fixed or declined
  * the point): ", 1 answered review thread waiting on the reviewer". A reviewer bot may hold its approval until it
  * resolves them, so they explain a PR that waits with nothing unanswered.
  */
@@ -298,7 +298,7 @@ export function renderTemplate(template: TaskTemplate, project: Project | undefi
   return lines.join("\n");
 }
 
-export function eventText(event: TaskEvent): string {
+export function eventText(event: LogbookEntry): string {
   const p = event.payload;
   const str = (k: string) => (typeof p[k] === "string" ? p[k] : undefined);
   let what: string;
@@ -421,8 +421,8 @@ export function eventText(event: TaskEvent): string {
     case "finding_resolved":
       what = `finding ${str("finding") ?? "?"} ${str("status") ?? "?"}${str("note") ? `: ${str("note")}` : ""}`;
       break;
-    case "autopilot_run":
-      what = autopilotRunEventText(p);
+    case "sail_run":
+      what = sailRunEventText(p);
       break;
     // An archive, delete or move waiting for the machine holding the task.
     case "intent_waiting":
@@ -593,17 +593,17 @@ export function suggestedModelHint(task: TaskDetail): string | null {
 }
 
 /**
- * A nudge, at planning moments, to ask the user whether to flag a planned task for Autopilot. Only worth saying when
+ * A nudge, at planning moments, to ask the user whether to flag a planned task for Sail. Only worth saying when
  * Start planned tasks is on for the task's scope, since the flag does nothing otherwise. The agent must ask: the
  * flag lets the board start an agent on the task unattended, so it is the user's call.
  */
-export function autopilotFlagHint(task: TaskDetail): string | null {
-  if (task.autopilot !== null || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
+export function sailFlagHint(task: TaskDetail): string | null {
+  if (task.sail !== null || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
   if (task.resolution || task.archivedAt || (task.status !== "backlog" && task.status !== "planned")) return null;
   return (
-    "Autopilot's Start planned tasks is on for this task, and only starts tasks flagged for Autopilot. " +
+    "Sail's Start planned tasks is on for this task, and only starts tasks flagged for Sail. " +
     "Ask the user whether to flag this one, and never set it without their answer. Once they decide, call " +
-    `update_task(task: "${taskLabel(task)}", autopilot: "on" | "off"). Autopilot's own settings are the user's alone.`
+    `update_task(task: "${taskLabel(task)}", sail: "on" | "off"). Sail's own settings are the user's alone.`
   );
 }
 
@@ -621,15 +621,15 @@ export function socialBreakHint(): string {
 
 /**
  * The question about an epic's delivery, for when deliveryHintApplies: its tasks build on each other, so running them
- * through an integration branch lets Autopilot carry the epic unattended. It changes where every task's pull request
- * goes and lets Autopilot merge into that branch, so it is the user's call.
+ * through an integration branch lets Sail carry the epic unattended. It changes where every task's pull request
+ * goes and lets Sail merge into that branch, so it is the user's call.
  */
 export function deliveryHint(epic: { number: number }): string {
   return (
     `Epic ${taskLabel(epic)}'s tasks look like they build on each other. Ask the user how to deliver them, and never ` +
     "choose without their answer. Pull requests to main (the default): each task opens a pull request to the default " +
     "branch, the user merges it, and a task waiting on it starts after that. Integration branch: the tasks start from " +
-    "a branch of the epic's own and open their pull requests against it, Autopilot merges each one there once it is " +
+    "a branch of the epic's own and open their pull requests against it, Sail merges each one there once it is " +
     "reviewed and green, and the user merges the epic's single pull request into the default branch at the end. " +
     `Once they decide, call update_task(task: "${taskLabel(epic)}", delivery: "integration" | "main").`
   );
@@ -737,8 +737,7 @@ function reviewLines(task: TaskDetail): string[] {
     "",
     `Local review: ${reviewBadgeLabel(r)} (round ${latest.round}, ${r.round} of ${r.maxRounds} this cycle, ${latest.status})`,
   ];
-  if (r.verifiedOnPr)
-    lines.push("  The fixes were re-reviewed on the pull request: Autopilot's PR review came back clean.");
+  if (r.verifiedOnPr) lines.push("  The fixes were re-reviewed on the pull request: Sail's PR review came back clean.");
   else if (reviewFixedAtLimit(r)) {
     lines.push("  The fixes were made in the last allowed round, so no round will re-review them.");
   }
@@ -770,8 +769,8 @@ function reviewLines(task: TaskDetail): string[] {
   return lines;
 }
 
-/** What an epic's overview knows about a child beyond its summary: its newest activity entry. */
-export type ChildActivity = ReadonlyMap<string, TaskEvent>;
+/** What an epic's overview knows about a child beyond its summary: its newest Logbook entry. */
+export type ChildLogbook = ReadonlyMap<string, LogbookEntry>;
 
 /**
  * An epic's children grouped by status, each with its summary line, then its live T3 thread, latest note and
@@ -780,7 +779,7 @@ export type ChildActivity = ReadonlyMap<string, TaskEvent>;
  */
 export function renderEpicChildren(
   epic: TaskDetail,
-  activity: ChildActivity = new Map(),
+  newest: ChildLogbook = new Map(),
   modelSettings?: ModelSettings,
 ): string {
   const lines = [`Tasks (${epic.rollup ? describeEpicRollup(epic.rollup) : "none"}):`];
@@ -809,7 +808,7 @@ export function renderEpicChildren(
             (text.length > 200 ? `${text.slice(0, 197)}...` : text),
         );
       }
-      const last = activity.get(child.id);
+      const last = newest.get(child.id);
       if (last && last.type !== "note") lines.push(`      last activity: ${eventText(last)}`);
     }
   }
@@ -828,7 +827,7 @@ export function deliveryLine(
   if (task.kind !== "epic") {
     return `Delivery: start from ${task.integrationBranch} and open your pull request against it, not the default branch`;
   }
-  const line = `Delivery: integration branch ${task.integrationBranch} (Autopilot merges its tasks' pull requests into it; the user merges it into the default branch)`;
+  const line = `Delivery: integration branch ${task.integrationBranch} (Sail merges its tasks' pull requests into it; the user merges it into the default branch)`;
   const state = mergeStateText(task);
   return state ? `${line}. ${state}` : line;
 }
@@ -905,7 +904,7 @@ export function renderTaskDetail(
   task: TaskDetail,
   project: Project | undefined,
   opts: {
-    events?: number;
+    logbook?: number;
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
     /** Asks for a screen capture step when a ui task's plan has none (captureStepHint). */
@@ -914,8 +913,8 @@ export function renderTaskDetail(
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
     selfLink?: SelfLinkAsk;
-    /** Whether Start planned tasks is on for the task's scope, which makes the Autopilot flag worth asking about. */
-    autopilotHint?: boolean;
+    /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
+    sailHint?: boolean;
     /** The epic delivery question (deliveryHint), when the caller found it applies. */
     deliveryHint?: string | null;
     /** Adds the "Plan progress" nudges; off for renderings that aren't for the implementing agent. */
@@ -923,7 +922,7 @@ export function renderTaskDetail(
     /** The task's effective auto-review setting, which decides whether a loop with rounds left is still going (PR hint). */
     autoReview?: boolean;
     /** For an epic: each child's newest activity, shown in its overview. */
-    childActivity?: ChildActivity;
+    childLogbook?: ChildLogbook;
     /** Images pasted into the task's text, with where they are on disk. */
     images?: ReadonlyArray<{ path: string; filename: string; size: number }>;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
@@ -1007,8 +1006,8 @@ export function renderTaskDetail(
     // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
     const goes =
       task.status === "backlog"
-        ? "a session the user starts on it from the board hands the task to it first, and Autopilot starts it there"
-        : "Autopilot hands the task to it when it starts the task";
+        ? "a session the user starts on it from the board hands the task to it first, and Sail starts it there"
+        : "Sail hands the task to it when it starts the task";
     lines.push(
       `Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Until then the board still holds it, so it can be ` +
         `changed on the board but not from ${opts.startsOn.machineName}; the user can hand it over now by picking ` +
@@ -1017,7 +1016,7 @@ export function renderTaskDetail(
   } else if (task.ranOn) {
     lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
   }
-  if (task.autopilot !== null) lines.push(`Autopilot: flagged ${task.autopilot ? "on" : "off"}`);
+  if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
   if (task.prReviewers) {
     const which =
       "count" in task.prReviewers
@@ -1032,16 +1031,16 @@ export function renderTaskDetail(
         ? `${choice.t3.label} in T3 Code`
         : `${modelChoiceText(choice.model)}${choice.runs ? ` (${choice.runs === "terminal" ? "in a terminal" : "headless"})` : ""}`;
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
-    lines.push(`Autopilot models: ${which.join(", ")} (set on this task)`);
+    lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
   if (task.autoMerge !== null) {
     lines.push(
-      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Autopilot's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,
+      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs with Into main on, may merge its PR)" : "off"}`,
     );
   }
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {
-    lines.push("Manual task: yes (a to-do for a person; agents and Autopilot leave it alone, so don't work on it)");
+    lines.push("Manual task: yes (a to-do for a person; agents and Sail leave it alone, so don't work on it)");
   }
   if (task.dueDate) lines.push(`Due: ${task.dueDate}`);
   if (task.progress.total > 0) lines.push(`Progress: ${task.progress.done}/${task.progress.total} steps`);
@@ -1091,7 +1090,7 @@ export function renderTaskDetail(
         (task.integrationBranch ? " and its integration branch has merged into the default branch" : "") +
         "). Plan, move and review the tasks instead.",
       "",
-      renderEpicChildren(task, opts.childActivity, opts.modelSettings),
+      renderEpicChildren(task, opts.childLogbook, opts.modelSettings),
     );
   } else if (task.phases.some((p) => p.steps.length > 0)) {
     lines.push("Plan:", formatPlanText(task.phases, task.currentStep));
@@ -1140,14 +1139,14 @@ export function renderTaskDetail(
   if (model) lines.push("", "Missing suggested model:", `- ${model}`);
   const capture = opts.captureHint ? captureStepHint(task) : null;
   if (capture) lines.push("", "Missing screen capture step:", `- ${capture}`);
-  const autopilot = opts.autopilotHint ? autopilotFlagHint(task) : null;
-  if (autopilot) lines.push("", "Autopilot flag not set:", `- ${autopilot}`);
+  const sail = opts.sailHint ? sailFlagHint(task) : null;
+  if (sail) lines.push("", "Sail flag not set:", `- ${sail}`);
   if (opts.deliveryHint) lines.push("", "Epic delivery not chosen:", `- ${opts.deliveryHint}`);
 
-  const limit = opts.events ?? 10;
+  const limit = opts.logbook ?? 10;
   if (limit > 0 && task.events.length) {
     const recent = [...task.events].sort((a, b) => b.id - a.id).slice(0, limit);
-    lines.push("", `Recent activity (newest first, ${recent.length} of ${task.events.length}):`);
+    lines.push("", `Logbook (newest first, ${recent.length} of ${task.events.length}):`);
     for (const e of recent) lines.push(`- ${eventText(e)}`);
   }
   return lines.join("\n");
@@ -1161,7 +1160,7 @@ export function renderTaskShort(
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
     captureHint?: boolean;
-    autopilotHint?: boolean;
+    sailHint?: boolean;
     deliveryHint?: string | null;
     progress?: { now: number; closing?: boolean };
     autoReview?: boolean;
@@ -1171,7 +1170,7 @@ export function renderTaskShort(
     selfLink?: SelfLinkAsk;
   } = {},
 ): string {
-  return renderTaskDetail(task, project, { ...opts, events: 0 });
+  return renderTaskDetail(task, project, { ...opts, logbook: 0 });
 }
 
 const spanText = (ms: number): string => {

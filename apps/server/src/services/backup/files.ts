@@ -15,6 +15,8 @@ import {
   attachmentExtension,
   BoardDump,
   isAttachmentPathId,
+  LEGACY_SAIL_BACKUP_FILE,
+  renamedDump,
   TASK_BUNDLE_TABLES,
   type BackupRow,
   type TaskBundle,
@@ -33,9 +35,9 @@ const ROOT_FILES = {
   task_relations: "relations.json",
   counters: "counters.json",
   task_templates: "templates.json",
-  autopilot_settings: "autopilot.json",
-  autopilot_recurring: "recurring.json",
-  autopilot_custom: "custom-automations.json",
+  sail_settings: "sail.json",
+  sail_recurring: "recurring.json",
+  sail_custom: "custom-automations.json",
   suggestions: "suggestions.json",
   task_transfers: "transfers.json",
   applied_transfers: "applied-transfers.json",
@@ -51,7 +53,13 @@ const EVENTS_DIR = "events";
 const ATTACHMENTS_DIR = "attachments";
 
 /** The names a dump puts at the top of its folder, so moving a flat dump into a machine folder takes all of it. */
-export const DUMP_ENTRIES: readonly string[] = [...Object.values(ROOT_FILES), TASKS_DIR, EVENTS_DIR, ATTACHMENTS_DIR];
+export const DUMP_ENTRIES: readonly string[] = [
+  ...Object.values(ROOT_FILES),
+  LEGACY_SAIL_BACKUP_FILE,
+  TASKS_DIR,
+  EVENTS_DIR,
+  ATTACHMENTS_DIR,
+];
 
 /** "2026-10" from an ISO timestamp; rows with no usable date share one folder. */
 const monthOf = (iso: unknown): string => {
@@ -95,9 +103,9 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.task_relations, rowsJson(dump.task_relations));
   add(ROOT_FILES.counters, rowsJson(dump.counters));
   add(ROOT_FILES.task_templates, rowsJson(dump.task_templates));
-  add(ROOT_FILES.autopilot_settings, rowsJson(dump.autopilot_settings));
-  add(ROOT_FILES.autopilot_recurring, rowsJson(dump.autopilot_recurring));
-  add(ROOT_FILES.autopilot_custom, rowsJson(dump.autopilot_custom));
+  add(ROOT_FILES.sail_settings, rowsJson(dump.sail_settings));
+  add(ROOT_FILES.sail_recurring, rowsJson(dump.sail_recurring));
+  add(ROOT_FILES.sail_custom, rowsJson(dump.sail_custom));
   add(ROOT_FILES.suggestions, rowsJson(dump.suggestions));
   add(ROOT_FILES.task_transfers, rowsJson(dump.task_transfers));
   add(ROOT_FILES.applied_transfers, rowsJson(dump.applied_transfers));
@@ -106,7 +114,7 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.session_usage_thread, rowsJson(dump.session_usage_thread));
   for (const bundle of dump.tasks) add(taskFilePath(bundle.task), taskJson(bundle));
   const months = new Map<string, BackupRow[]>();
-  for (const event of dump.task_events) {
+  for (const event of dump.logbook_entries) {
     const month = monthOf(event.at);
     months.set(month, [...(months.get(month) ?? []), event]);
   }
@@ -174,6 +182,8 @@ export function writeDumpDir(
     written.push(path);
   }
   const removed = [...filesUnder(dir, TASKS_DIR), ...filesUnder(dir, EVENTS_DIR)].filter((path) => !files.has(path));
+  // Where Sail's switches were until `sail.json`.
+  if (existsSync(join(dir, LEGACY_SAIL_BACKUP_FILE))) removed.push(LEGACY_SAIL_BACKUP_FILE);
   for (const path of removed) rmSync(join(dir, path));
   removeEmptyDirs(join(dir, TASKS_DIR));
   if (attachmentsDir) {
@@ -226,6 +236,7 @@ export function readDumpDir(dir: string): BoardDump {
   const root = (file: string) => readJson(join(dir, file));
   const tasks = filesUnder(dir, TASKS_DIR).map((path) => readJson(join(dir, path)) as TaskBundle);
   const events = filesUnder(dir, EVENTS_DIR).flatMap((path) => readJson(join(dir, path)) as BackupRow[]);
+  const sailFile = [ROOT_FILES.sail_settings, LEGACY_SAIL_BACKUP_FILE].find((file) => existsSync(join(dir, file)));
   return parseDump({
     manifest: root(ROOT_FILES.manifest),
     settings: root(ROOT_FILES.settings),
@@ -236,16 +247,10 @@ export function readDumpDir(dir: string): BoardDump {
     counters: root(ROOT_FILES.counters),
     // Folders written before templates existed have no such file.
     task_templates: existsSync(join(dir, ROOT_FILES.task_templates)) ? root(ROOT_FILES.task_templates) : [],
-    // Optional: folders written before Autopilot don't have it.
-    ...(existsSync(join(dir, ROOT_FILES.autopilot_settings))
-      ? { autopilot_settings: root(ROOT_FILES.autopilot_settings) }
-      : {}),
-    ...(existsSync(join(dir, ROOT_FILES.autopilot_recurring))
-      ? { autopilot_recurring: root(ROOT_FILES.autopilot_recurring) }
-      : {}),
-    ...(existsSync(join(dir, ROOT_FILES.autopilot_custom))
-      ? { autopilot_custom: root(ROOT_FILES.autopilot_custom) }
-      : {}),
+    // Optional: folders written before Sail don't have it.
+    ...(sailFile ? { sail_settings: root(sailFile) } : {}),
+    ...(existsSync(join(dir, ROOT_FILES.sail_recurring)) ? { sail_recurring: root(ROOT_FILES.sail_recurring) } : {}),
+    ...(existsSync(join(dir, ROOT_FILES.sail_custom)) ? { sail_custom: root(ROOT_FILES.sail_custom) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.suggestions)) ? { suggestions: root(ROOT_FILES.suggestions) } : {}),
     // Absent before moving tasks between machines.
     ...(existsSync(join(dir, ROOT_FILES.task_transfers)) ? { task_transfers: root(ROOT_FILES.task_transfers) } : {}),
@@ -259,7 +264,7 @@ export function readDumpDir(dir: string): BoardDump {
         .map((table) => [table, root(ROOT_FILES[table])]),
     ),
     tasks: tasks.sort((a, b) => Number(a.task?.number) - Number(b.task?.number)),
-    task_events: events.sort((a, b) => Number(a.id) - Number(b.id)),
+    logbook_entries: events.sort((a, b) => Number(a.id) - Number(b.id)),
   });
 }
 
@@ -299,7 +304,7 @@ export function readDump(path: string): BoardDump {
 }
 
 function parseDump(value: unknown): BoardDump {
-  const result = BoardDump.safeParse(value);
+  const result = BoardDump.safeParse(renamedDump(value));
   if (!result.success) {
     throw new AppError("VALIDATION", `Not a valid backup: ${result.error.issues[0]?.message ?? "unknown error"}`, {
       issues: result.error.issues.slice(0, 5),

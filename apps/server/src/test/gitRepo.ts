@@ -79,7 +79,7 @@ function buildTemplate(): string {
 /**
  * A repository to make worktrees from, using the machine's real git with its global and system config shut out:
  * a bare `origin` with `main` and a `feature` branch, and a clone of it as the user's checkout. `root` is a temp
- * folder holding both, plus `worktrees` for Autopilot's. Call `cleanup` when done (the template is removed after the file).
+ * folder holding both, plus `worktrees` for Sail's. Call `cleanup` when done (the template is removed after the file).
  *
  * Building the repositories takes a dozen git processes, which is most of a test's time on a loaded Windows
  * machine. They are built once per file, and each fixture is a copy with the clone's remote pointed at its own

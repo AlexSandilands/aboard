@@ -388,7 +388,7 @@ describe("usage service", () => {
     linkSession(b.id, S2);
     transcript(S2, message(S2, "m2", 5));
     await usage.scanSession({ harness: "claude-code", sessionId: S2 });
-    // A task-less Autopilot run that keeps a transcript.
+    // A task-less Sail run that keeps a transcript.
     transcript(S3, message(S3, "m3", 5));
     await usage.recordRun({
       harness: "claude-code",
@@ -437,20 +437,20 @@ describe("usage service", () => {
     usage.stop();
   });
 
-  it("puts a session an Autopilot run kept under that run's automation", async () => {
+  it("puts a session a Sail run kept under that run's automation", async () => {
     const { s, task, transcript, usage, linkSession, repos } = setup();
     const a = task("A");
     linkSession(a.id, S1);
     transcript(S1, message(S1, "m1", 5));
     await usage.scanSession({ harness: "claude-code", sessionId: S1 });
-    const run = s.autopilot.record({
+    const run = s.sail.record({
       automation: "start_planned",
       candidate: { dedupeKey: "k", summary: "start it", projectId: a.projectId, taskId: a.id },
       dryRun: false,
     })!;
-    repos.autopilotRuns.update({ ...repos.autopilotRuns.get(run.id)!, sessionId: S1.toUpperCase() });
+    repos.sailRuns.update({ ...repos.sailRuns.get(run.id)!, sessionId: S1.toUpperCase() });
     const [row] = usage.attributed("2000-01-01", "3000-01-01");
-    expect(row).toMatchObject({ taskId: a.id, harness: "claude-code", purpose: "start_planned", autopilot: true });
+    expect(row).toMatchObject({ taskId: a.id, harness: "claude-code", purpose: "start_planned", sail: true });
     expect(row!.costUsd).toBeGreaterThan(0);
     usage.stop();
   });

@@ -38,8 +38,8 @@ describe("Claude session titles", () => {
     const { transcript } = setup();
     const aiOnly = transcript("/w/a", `${noise(10)}${ai("First")}${noise(10)}${ai("Newer")}`);
     expect(readTranscriptTitle(aiOnly)).toBe("Newer");
-    const named = transcript("/w/b", `${ai("Generated")}${custom("Autopilot · Fix PRs")}${ai("Generated again")}`);
-    expect(readTranscriptTitle(named)).toBe("Autopilot · Fix PRs");
+    const named = transcript("/w/b", `${ai("Generated")}${custom("Sail · Fix PRs")}${ai("Generated again")}`);
+    expect(readTranscriptTitle(named)).toBe("Sail · Fix PRs");
     expect(readTranscriptTitle(transcript("/w/c", noise(10)))).toBeNull();
   });
 

@@ -52,12 +52,12 @@ const DETAIL_EVENT_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Who the scheduled purge acts as in the logs of tasks that pointed at a purged one. */
 const PURGE_ACTOR = "trash";
-const EPIC_AUTOPILOT_MESSAGE = "An epic isn't started by Autopilot; flag its tasks instead";
+const EPIC_SAIL_MESSAGE = "An epic isn't started by Sail; flag its tasks instead";
 const EPIC_DUE_DATE_MESSAGE = "An epic has no due date; set it on its tasks instead";
 const EPIC_PRIORITY_MESSAGE = "An epic has no card to put in the priority lane; mark its tasks instead";
 const EPIC_AUTO_MERGE_MESSAGE = "An epic has no pull request of its own to merge; flag its tasks instead";
 const EPIC_MANUAL_MESSAGE = "An epic can't be a manual task; mark its tasks instead";
-const MANUAL_AUTOPILOT_MESSAGE = "A manual task is for people, so Autopilot never starts it; make it a code task first";
+const MANUAL_SAIL_MESSAGE = "A manual task is for people, so Sail never starts it; make it a code task first";
 const MANUAL_AUTO_MERGE_MESSAGE = "A manual task has no pull request to merge; make it a code task first";
 
 /** Case-insensitive text match over title, description, "#number", ticket keys and labels. */
@@ -76,12 +76,12 @@ export function matchesQuery({ record, summary }: AssembledTask, query: string):
 }
 
 /**
- * The time to store as a task's `statusChangedAt`: `now`, or a millisecond past its latest Autopilot flag when that
+ * The time to store as a task's `statusChangedAt`: `now`, or a millisecond past its latest Sail flag when that
  * is not earlier. A flag stands only until the task changes status, and the two are told apart by their times, so a
  * run that fails and a move in the same millisecond must not tie (the flag would outlive the move).
  */
 function statusChangeTime(repos: Repos, taskId: string, now: string): string {
-  const flagged = repos.autopilotRuns.latestFlaggedAt(taskId);
+  const flagged = repos.sailRuns.latestFlaggedAt(taskId);
   return flagged !== null && flagged >= now ? new Date(Date.parse(flagged) + 1).toISOString() : now;
 }
 
@@ -454,7 +454,7 @@ export function createTasksService(
 
     summary: (id) => assembleOne(id).summary,
 
-    lastActivityAt: (id, exceptActors) => repos.events.lastAtExcept(id, exceptActors),
+    lastActivityAt: (id, exceptActors) => repos.logbook.lastAtExcept(id, exceptActors),
 
     detail(id): TaskDetail {
       const { record: task, summary, phases, reviews } = assembleOne(id);
@@ -463,7 +463,7 @@ export function createTasksService(
         description: task.description,
         planContext: task.planContext,
         phases,
-        events: repos.events.recent(id, DETAIL_EVENT_LIMIT),
+        events: repos.logbook.recent(id, DETAIL_EVENT_LIMIT),
         children:
           task.kind === "epic"
             ? [...assembleSummaries(repos, repos.tasks.childrenOf([id])).values()].map((c) => c.summary)
@@ -491,12 +491,12 @@ export function createTasksService(
           throw new AppError("VALIDATION", "An epic has no plan; create its child tasks with plans instead");
         }
         if (kind === "epic" && input.epicId) throw new AppError("VALIDATION", "Epics don't nest; an epic has no epic");
-        if (kind === "epic" && input.autopilot != null) throw new AppError("VALIDATION", EPIC_AUTOPILOT_MESSAGE);
+        if (kind === "epic" && input.sail != null) throw new AppError("VALIDATION", EPIC_SAIL_MESSAGE);
         if (kind === "epic" && input.priority) throw new AppError("VALIDATION", EPIC_PRIORITY_MESSAGE);
         if (kind === "epic" && input.autoMerge != null) throw new AppError("VALIDATION", EPIC_AUTO_MERGE_MESSAGE);
         if (kind === "epic" && input.manual) throw new AppError("VALIDATION", EPIC_MANUAL_MESSAGE);
         const manual = input.manual ?? false;
-        if (manual && input.autopilot) throw new AppError("VALIDATION", MANUAL_AUTOPILOT_MESSAGE);
+        if (manual && input.sail) throw new AppError("VALIDATION", MANUAL_SAIL_MESSAGE);
         if (manual && input.autoMerge) throw new AppError("VALIDATION", MANUAL_AUTO_MERGE_MESSAGE);
         if (kind === "epic" && input.sourceUrl) {
           throw new AppError("VALIDATION", "An epic can't be imported from an issue; give it a title");
@@ -602,7 +602,7 @@ export function createTasksService(
           prReviewers: null,
           operationModels: {},
           // A manual task's explicit Off is the same as Default, and it can't be flagged On (refused above).
-          autopilot: manual ? null : (input.autopilot ?? null),
+          sail: manual ? null : (input.sail ?? null),
           autoMerge: manual ? null : (input.autoMerge ?? null),
           priority: input.priority ?? false,
           manual,
@@ -678,8 +678,8 @@ export function createTasksService(
               ? "it is archived"
               : task.resolution !== null
                 ? "it is closed"
-                : task.autopilot !== null
-                  ? "it has an Autopilot flag"
+                : task.sail !== null
+                  ? "it has a Sail flag"
                   : task.priority
                     ? "it is a priority"
                     : task.dueDate
@@ -744,10 +744,7 @@ export function createTasksService(
           const models = applyTaskOperationModels(current.operationModels, input.operationModels);
           if (!sameTaskOperationModels(models, current.operationModels)) {
             if (current.kind === "epic" && Object.keys(models).length) {
-              throw new AppError(
-                "VALIDATION",
-                "Autopilot runs on an epic's tasks, not the epic: set models on its tasks.",
-              );
+              throw new AppError("VALIDATION", "Sail runs on an epic's tasks, not the epic: set models on its tasks.");
             }
             next.operationModels = models;
             changed.push("operationModels");
@@ -755,7 +752,7 @@ export function createTasksService(
         }
         if (current.kind === "epic" && input.manual) throw new AppError("VALIDATION", EPIC_MANUAL_MESSAGE);
         const manual = input.manual ?? current.manual;
-        if (manual && input.autopilot) throw new AppError("VALIDATION", MANUAL_AUTOPILOT_MESSAGE);
+        if (manual && input.sail) throw new AppError("VALIDATION", MANUAL_SAIL_MESSAGE);
         if (manual && input.autoMerge) throw new AppError("VALIDATION", MANUAL_AUTO_MERGE_MESSAGE);
         if (manual !== current.manual) {
           // Back to a code task outside Backlog, it would sit there with no plan, which the plan gate forbids.
@@ -774,21 +771,20 @@ export function createTasksService(
             repos.reviews.update({ ...round, status: "failed", error, updatedAt: now, completedAt: now });
             fx.log(id, actor, "review_status", { round: round.round, status: "failed", error });
           }
-          // Agents and Autopilot leave a manual task alone, so its flags for them go.
-          if (manual && current.autopilot !== null) {
-            next.autopilot = null;
-            changed.push("autopilot");
+          // Agents and Sail leave a manual task alone, so its flags for them go.
+          if (manual && current.sail !== null) {
+            next.sail = null;
+            changed.push("sail");
           }
           if (manual && current.autoMerge !== null) {
             next.autoMerge = null;
             changed.push("autoMerge");
           }
         }
-        if (current.kind === "epic" && input.autopilot != null)
-          throw new AppError("VALIDATION", EPIC_AUTOPILOT_MESSAGE);
-        if (input.autopilot !== undefined && !manual && input.autopilot !== current.autopilot) {
-          next.autopilot = input.autopilot;
-          changed.push("autopilot");
+        if (current.kind === "epic" && input.sail != null) throw new AppError("VALIDATION", EPIC_SAIL_MESSAGE);
+        if (input.sail !== undefined && !manual && input.sail !== current.sail) {
+          next.sail = input.sail;
+          changed.push("sail");
         }
         if (current.kind === "epic" && input.priority) throw new AppError("VALIDATION", EPIC_PRIORITY_MESSAGE);
         if (input.priority !== undefined && input.priority !== current.priority) {
@@ -914,7 +910,7 @@ export function createTasksService(
         const hold = repos.holds.get(id);
         // A task pulled back from its machine stays here (`afterStart`); otherwise a started task keeps its place.
         if (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold }))) {
-          const where = hold ? (repos.machines.get(hold.machineId)?.name ?? "a machine") : "this machine";
+          const where = hold ? (repos.fleet.get(hold.machineId)?.name ?? "a machine") : "this machine";
           throw new AppError(
             "CONFLICT",
             `${label} has started on ${where}, and stays there` +
@@ -929,7 +925,7 @@ export function createTasksService(
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
         fx.log(id, actor, "run_on", {
-          machine: next === null ? null : next === RUN_HERE ? RUN_HERE : repos.machines.get(next)!.name,
+          machine: next === null ? null : next === RUN_HERE ? RUN_HERE : repos.fleet.get(next)!.name,
         });
       });
       return service.detail(id);
@@ -1151,7 +1147,7 @@ export function createTasksService(
         repos.tasks.update({ ...task, updatedAt: now });
         fx.task(id);
         if (endQuietNotice(repos, id, actor, now)) fx.notificationsChanged();
-        return repos.events.append(id, now, actor, "note", { text: body });
+        return repos.logbook.append(id, now, actor, "note", { text: body });
       });
     },
 

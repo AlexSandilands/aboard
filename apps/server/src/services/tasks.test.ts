@@ -355,7 +355,7 @@ describe("events", () => {
       expect(s.tasks.summary(blocked.id).blockedBy.map((t) => t.id)).toEqual([blocker.id]);
     });
 
-    it("restores a task to the end of its lane with its plan, links and activity, logging both", () => {
+    it("restores a task to the end of its lane with its plan, links and Logbook, logging both", () => {
       const { s, project, events } = setup();
       const task = s.tasks.create({
         projectId: project.id,
@@ -489,7 +489,7 @@ describe("events", () => {
   });
 
   describe("purge", () => {
-    it("removes a trashed task with its plan, links and activity", () => {
+    it("removes a trashed task with its plan, links and Logbook", () => {
       const { s, project, db } = setup();
       const task = s.tasks.create({
         projectId: project.id,
@@ -503,7 +503,7 @@ describe("events", () => {
       s.tasks.purge([task.id], "user");
       expect(s.tasks.trash()).toEqual([]);
       expectCode(() => s.tasks.restore([task.id], "user"), "NOT_FOUND");
-      for (const table of ["tasks", "plan_phases", "plan_steps", "task_links", "task_events"]) {
+      for (const table of ["tasks", "plan_phases", "plan_steps", "task_links", "logbook_entries"]) {
         const column = table === "tasks" ? "id" : "task_id";
         const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).get(task.id) as { n: number };
         expect({ table, n: row.n }).toEqual({ table, n: 0 });
@@ -705,7 +705,7 @@ describe("events", () => {
   });
 });
 
-describe("priority, due date and the auto-merge and Autopilot flags", () => {
+describe("priority, due date and the auto-merge and Sail flags", () => {
   // onCreate is empty for a field create doesn't take; an epic keeps only the cleared value.
   const fields = [
     {
@@ -736,7 +736,7 @@ describe("priority, due date and the auto-merge and Autopilot flags", () => {
       epicAccepted: null,
     },
     {
-      field: "autopilot",
+      field: "sail",
       initial: null,
       onCreate: [true],
       set: false,
@@ -806,23 +806,20 @@ describe("manual tasks", () => {
     expect(s.tasks.detail(task.id).progress.total).toBe(0);
   });
 
-  it("refuse the Autopilot and auto-merge flags, and turning manual clears them", () => {
+  it("refuse the Sail and auto-merge flags, and turning manual clears them", () => {
     const { s, project } = setup();
-    expectCode(
-      () => s.tasks.create({ projectId: project.id, title: "M", manual: true, autopilot: true }),
-      "VALIDATION",
-    );
+    expectCode(() => s.tasks.create({ projectId: project.id, title: "M", manual: true, sail: true }), "VALIDATION");
     expectCode(
       () => s.tasks.create({ projectId: project.id, title: "M", manual: true, autoMerge: true }),
       "VALIDATION",
     );
-    const flagged = s.tasks.create({ projectId: project.id, title: "F", autopilot: true, autoMerge: true });
+    const flagged = s.tasks.create({ projectId: project.id, title: "F", sail: true, autoMerge: true });
     const manual = s.tasks.update(flagged.id, { manual: true }, "user");
-    expect(manual).toMatchObject({ manual: true, autopilot: null, autoMerge: null });
+    expect(manual).toMatchObject({ manual: true, sail: null, autoMerge: null });
     expect(manual.events.findLast((e) => e.type === "updated")?.payload).toEqual({
-      fields: ["manual", "autopilot", "autoMerge"],
+      fields: ["manual", "sail", "autoMerge"],
     });
-    expectCode(() => s.tasks.update(flagged.id, { autopilot: true }, "user"), "VALIDATION");
+    expectCode(() => s.tasks.update(flagged.id, { sail: true }, "user"), "VALIDATION");
     expectCode(() => s.tasks.update(flagged.id, { autoMerge: true }, "user"), "VALIDATION");
   });
 

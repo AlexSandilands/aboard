@@ -3,9 +3,9 @@ import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi } from "./githubApi.ts";
 
-// GitHub's side of Review PRs' other-people's-PRs source (docs/features/autopilot.md#other-peoples-prs): the open PRs of
+// GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
 // a repository, one PR read in full (history, threads, checks), whether a push changed anything the author wrote, and
-// the comments Autopilot posts and edits. Everything is mapped to the host-neutral RepoPr in gitHost.ts.
+// the comments Sail posts and edits. Everything is mapped to the host-neutral RepoPr in gitHost.ts.
 
 const OPEN_PRS_QUERY = `query RepoOpenPullRequests($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {

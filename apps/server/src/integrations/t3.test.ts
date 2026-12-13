@@ -1071,11 +1071,11 @@ describe("T3 thread launch", () => {
     });
     await t3.launchTaskThread(
       "task-1",
-      { prompt: "x", commandId: "c", work: true, baseRef: "main", title: "Autopilot · Start planned · #9" },
+      { prompt: "x", commandId: "c", work: true, baseRef: "main", title: "Sail · Start planned · #9" },
       "orch",
     );
     expect(socket.sent.find((f) => f.tag === "orchestration.launchThread")!.payload).toMatchObject({
-      title: "Autopilot · Start planned · #9",
+      title: "Sail · Start planned · #9",
     });
   });
 
@@ -1393,11 +1393,11 @@ describe("T3 thread launch", () => {
 
   it("asks T3 to prepare a failed run's workspace again", async () => {
     const { t3, socket } = setup((frame) => success(frame.id, { sequence: 1 }));
-    await t3.retryPreparation(threadLink("l1", "th-wt") as ThreadLink, "run-1", "autopilot-r1-retry");
+    await t3.retryPreparation(threadLink("l1", "th-wt") as ThreadLink, "run-1", "sail-r1-retry");
     expect(socket.sent.map((f) => f.tag)).toEqual(["orchestration.dispatchCommand"]);
     expect(socket.sent[0]!.payload).toEqual({
       type: "prepared-run.retry",
-      commandId: "autopilot-r1-retry",
+      commandId: "sail-r1-retry",
       threadId: "th-wt",
       runId: "run-1",
     });

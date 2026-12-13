@@ -31,7 +31,7 @@ import {
 } from "../format.ts";
 import {
   boardUrl,
-  childActivity,
+  childLogbook,
   epicBranchOf,
   findProject,
   hasProjectRef,
@@ -45,15 +45,15 @@ import {
   type ToolRegistrar,
 } from "../shared.ts";
 import { openRoundPointer } from "./reviews.ts";
-import { renderActivity } from "../activityFormat.ts";
+import { renderLogbook } from "../logbookFormat.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
-import { fixPrsTrustedBots } from "../../autopilot/automations/fixPrs.ts";
+import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
 import type { Services } from "../../services/types.ts";
 
 const HOUR_MS = 3_600_000;
 
-/** A time for board_activity: "7d" or "36h" before now, or an ISO date or time (UTC unless it has an offset). */
-function parseActivityTime(text: string, field: string, now: number): Date {
+/** A time for board_logbook: "7d" or "36h" before now, or an ISO date or time (UTC unless it has an offset). */
+function parseLogbookTime(text: string, field: string, now: number): Date {
   const relative = /^(\d+)\s*([hd])$/i.exec(text.trim());
   if (relative) {
     const unit = relative[2]!.toLowerCase() === "d" ? 24 * HOUR_MS : HOUR_MS;
@@ -147,12 +147,12 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
   );
 
   server.registerTool(
-    "board_activity",
+    "board_logbook",
     {
-      title: "Board activity",
+      title: "Board Logbook",
       description:
         "What happened on the board over a period, in one read-only call: tasks finished (time in each status, " +
-        "review rounds, steps blocked or skipped), review findings by severity and area, Autopilot runs per automation " +
+        "review rounds, steps blocked or skipped), review findings by severity and area, Sail runs per automation " +
         "with failures (including ones the board's restart cut short), retries and give-ups, stalls (quiet tasks, " +
         "threads waiting for input), the notes agents left, and spend (estimated token cost by task, model, harness and " +
         "automation). Each section is capped, with task numbers to drill " +
@@ -174,16 +174,16 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     (args) =>
       run(() => {
         const now = Date.now();
-        const from = parseActivityTime(args.since, "since", now);
-        const to = args.until ? parseActivityTime(args.until, "until", now) : new Date(now);
+        const from = parseLogbookTime(args.since, "since", now);
+        const to = args.until ? parseLogbookTime(args.until, "until", now) : new Date(now);
         if (from >= to) throw new AppError("VALIDATION", "since must be before until");
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
           const project = findProject(services, args);
-          if (!project) return textResult(`No activity for ${args.workspacePath ?? args.projectId}: no such project.`);
+          if (!project) return textResult(`No Logbook for ${args.workspacePath ?? args.projectId}: no such project.`);
           projectId = project.id;
         }
-        return textResult(renderActivity(services.activity.between(from, to, projectId)));
+        return textResult(renderLogbook(services.logbook.between(from, to, projectId)));
       }),
   );
 
@@ -300,19 +300,19 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
       title: "Get task",
       description:
         "The 'where was I' call. Full task detail: description, plan context, every phase/step with its status " +
-        "and id (1.2 [x] ...), the current step, links with live PR/thread state, and recent activity including " +
+        "and id (1.2 [x] ...), the current step, links with live PR/thread state, and recent Logbook entries including " +
         "handover notes. ALWAYS call this before resuming work on an existing task, then act on any 'Missing links' " +
         "it lists (the task's ticket and, if you're working on it, your own session or thread). Images the user pasted into the text (a screenshot of a bug) " +
         "are listed under 'Images' with their absolute file paths: open them with your file tools.",
       inputSchema: {
         task: taskField,
-        events: z
+        logbook: z
           .number()
           .int()
           .min(0)
           .max(100)
           .optional()
-          .describe("How many recent activity entries to show (default 10)."),
+          .describe("How many recent Logbook entries to show (default 10)."),
       },
       annotations: { readOnlyHint: true },
     },
@@ -320,7 +320,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
       run(() => {
         const task = services.tasks.detail(services.tasks.resolveId(args.task));
         const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
-          events: args.events ?? 10,
+          logbook: args.logbook ?? 10,
           labelsInUse: services.labels.usage(),
           sessionHarness: harnessOfClient(client()),
           progress: { now: Date.now() },
@@ -331,7 +331,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
           startsOn: startsOnOf(services, task),
-          ...(task.kind === "epic" ? { childActivity: childActivity(services, task) } : {}),
+          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));
       }),
@@ -371,7 +371,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         const hint = epicDeliveryHint(services, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(
-          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childActivity(services, epic), services.settings.get())}${ask}`,
+          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic), services.settings.get())}${ask}`,
         );
       }),
   );

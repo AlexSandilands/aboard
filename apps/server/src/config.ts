@@ -31,7 +31,7 @@ export interface Config {
   /** Disable background pollers (tests). */
   pollers: boolean;
   /**
-   * Registers /api/demo, which sets PR checks and pretend Autopilot runs so the README demo can be recorded with
+   * Registers /api/demo, which sets PR checks and pretend Sail runs so the README demo can be recorded with
    * the pollers off. Only the isolated sandbox sets it.
    */
   demo?: boolean;
@@ -41,7 +41,7 @@ export interface Config {
   harnessHomes: HarnessHomes;
   /** Where Claude Code and Copilot CLI keep their running sessions, for linked sessions' status. */
   sessionDirs: SessionDirs;
-  /** Where Autopilot's headless runs get their git worktrees. */
+  /** Where Sail's headless runs get their git worktrees. */
   worktreesDir: string;
   /** Where pasted images are stored, one folder per task. */
   attachmentsDir: string;

@@ -19,8 +19,8 @@ import { openRoundInstructions } from "./reviews.ts";
 import {
   actorField,
   autoMergeField,
-  autopilotField,
-  autopilotValue,
+  sailField,
+  sailValue,
   reviewModelField,
   reviewModelValue,
   operationModelsField,
@@ -159,9 +159,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "document to update, something to review), pass general: true instead: it files the task in the General " +
         "project. Pass the ticket key in links if there is one, " +
         "epic when it is part of a larger feature, blockedBy when other tasks must finish first, and, if you are " +
-        "filing work you will do in T3 Code, your thread id in links. Set autopilot only if the user has said whether Autopilot may start it, autoMerge " +
+        "filing work you will do in T3 Code, your thread id in links. Set sail only if the user has said whether Sail may start it, autoMerge " +
         "only if the user has said its PR may be merged without them, and priority only if the user has asked for it. Pass " +
-        "manual: true for a to-do a person does rather than code (agents and Autopilot leave it alone). Pass " +
+        "manual: true for a to-do a person does rather than code (agents and Sail leave it alone). Pass " +
         "template (a name from list_templates, such as Bug or Spike) to start from the user's template: its " +
         "description, labels and plan are copied, and the task stays in Backlog.",
       inputSchema: {
@@ -181,7 +181,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         blockedBy: blockedByField.optional(),
         links: linksField,
         labels: labelsField.optional(),
-        autopilot: autopilotField.optional(),
+        sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
@@ -204,8 +204,8 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
           ...(links.length ? { links } : {}),
           ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.autopilot ? { autopilot: autopilotValue(args.autopilot) } : {}),
-          ...(args.autoMerge ? { autoMerge: autopilotValue(args.autoMerge) } : {}),
+          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
           actor: actor(args.actor),
@@ -231,8 +231,8 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "user can jump back to your thread. Tag it with labels for the kind of work (ui, backend, ...) and set " +
         "suggestedModel to the tier its implementation needs, epic when it is part of a larger feature, and " +
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
-        "instead of workspacePath. When the result asks about the Autopilot flag, ask the user " +
-        "before setting autopilot; set autoMerge and priority only if the user has asked for them. With template (a name from list_templates, such as Bug or Spike) the plan is " +
+        "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
+        "before setting sail; set autoMerge and priority only if the user has asked for them. With template (a name from list_templates, such as Bug or Spike) the plan is " +
         "optional: the template's plan is copied, and a plan you give replaces it. A manual task (manual: true, a " +
         "to-do for a person rather than code) needs no plan either. " +
         "For something you are not doing now, use add_to_backlog instead.",
@@ -251,7 +251,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         ...planInputFields,
         links: linksField,
         labels: labelsField.optional(),
-        autopilot: autopilotField.optional(),
+        sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
@@ -277,8 +277,8 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(plan ? { plan } : {}),
           ...(links.length ? { links } : {}),
           ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.autopilot ? { autopilot: autopilotValue(args.autopilot) } : {}),
-          ...(args.autoMerge ? { autoMerge: autopilotValue(args.autoMerge) } : {}),
+          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
           actor: actor(args.actor),
@@ -420,7 +420,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           // The PR was opened before the loop (the old order): it can be reviewed on GitHub while the loop runs.
           const early =
             review && summary.links.some((l) => l.kind === "pr")
-              ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Autopilot holds off its own review of the PR."
+              ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Sail holds off its own review of the PR."
               : null;
           // Only the move into Review: the capture is checked before the PR, not on every later move.
           const screenshots =
@@ -488,9 +488,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     {
       title: "Update task fields",
       description:
-        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Autopilot or auto-merge flag, due date, manual flag, or archive/unarchive it. " +
-        "The Autopilot flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr (or " +
-        "Autopilot's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, and dueDate (YYYY-MM-DD, null clears it) only when the user gives a date. To move the task to a different " +
+        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, due date, manual flag, or archive/unarchive it. " +
+        "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr (or " +
+        "Sail's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, and dueDate (YYYY-MM-DD, null clears it) only when the user gives a date. To move the task to a different " +
         "project pass moveToProjectId or moveToWorkspacePath (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
@@ -535,7 +535,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         operationModels: operationModelsField.nullable().optional(),
         labels: labelsField.optional().describe("Replaces the whole label list; [] clears it."),
         suggestedModel: suggestedModelField.nullable().optional().describe("null clears it."),
-        autopilot: autopilotField.optional(),
+        sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
@@ -577,8 +577,8 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
               : {}),
             ...(args.labels !== undefined ? { labels: args.labels } : {}),
             ...(args.suggestedModel !== undefined ? { suggestedModel: args.suggestedModel } : {}),
-            ...(args.autopilot !== undefined ? { autopilot: autopilotValue(args.autopilot) } : {}),
-            ...(args.autoMerge !== undefined ? { autoMerge: autopilotValue(args.autoMerge) } : {}),
+            ...(args.sail !== undefined ? { sail: sailValue(args.sail) } : {}),
+            ...(args.autoMerge !== undefined ? { autoMerge: sailValue(args.autoMerge) } : {}),
             ...(args.priority !== undefined ? { priority: args.priority } : {}),
             ...(args.manual !== undefined ? { manual: args.manual } : {}),
             ...(args.dueDate !== undefined ? { dueDate: args.dueDate } : {}),
@@ -600,7 +600,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     {
       title: "Add a progress/handover note",
       description:
-        "Append a free-form note to the task's activity log. Use it at the end of a session as a handover: what " +
+        "Append a free-form note to the task's Logbook. Use it at the end of a session as a handover: what " +
         "you did, what's left, gotchas, and the exact next action, so the next agent (or you, later) can resume " +
         "from get_task. Also good for decisions and discoveries worth keeping.",
       inputSchema: {

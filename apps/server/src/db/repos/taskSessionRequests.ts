@@ -14,7 +14,7 @@ export interface TaskSessionRequest {
   droppedAt: string | null;
   droppedReason: string | null;
   /**
-   * The machine the request was passed to (a held task's, whose own Autopilot looks after it): the board keeps it for
+   * The machine the request was passed to (a held task's, whose own Sail looks after it): the board keeps it for
    * the cooldown and never runs it.
    */
   passedTo: string | null;

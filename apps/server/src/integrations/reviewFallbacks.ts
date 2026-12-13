@@ -157,7 +157,7 @@ export function createReviewFallbacks(deps: {
           taskNumber: taskNumberValue(task),
           round: round.round,
           taskText: renderTaskDetail(s.tasks.detail(task.id), project, {
-            events: 0,
+            logbook: 0,
             ticketSystems: s.settings.get().ticketSystems,
             images,
           }),

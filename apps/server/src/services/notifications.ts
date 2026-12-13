@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  AUTOPILOT_ACTOR,
+  SAIL_ACTOR,
   inQuietHours,
   type InboxNotification,
   type NotificationKind,
@@ -12,7 +12,7 @@ import {
 import { parseJson } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { notFound } from "../errors.ts";
-import { loadAutopilotEngine } from "./autopilot.ts";
+import { loadSailEngine } from "./sail.ts";
 import type { Core } from "./core.ts";
 import { loadSettings } from "./settings.ts";
 
@@ -26,11 +26,11 @@ const daysAgo = (now: Date, days: number): string => new Date(now.getTime() - da
 const cutoff = (now: Date): string => daysAgo(now, NOTIFICATION_RETENTION_DAYS);
 
 /**
- * Activity by anyone but Autopilot on a task ends the quiet period a "gone quiet" notice told the user about, so the
- * notice is read (every route that adds a task_events row calls this). True when something was read.
+ * Activity by anyone but Sail on a task ends the quiet period a "gone quiet" notice told the user about, so the
+ * notice is read (every route that adds a logbook_entries row calls this). True when something was read.
  */
 export function endQuietNotice(repos: Repos, taskId: string, actor: string, at: string): boolean {
-  return actor !== AUTOPILOT_ACTOR && repos.notifications.markTaskKindRead(taskId, "task_quiet", at) > 0;
+  return actor !== SAIL_ACTOR && repos.notifications.markTaskKindRead(taskId, "task_quiet", at) > 0;
 }
 
 /** How many notifications are unread, among those kept. Also what the SSE events carry. */
@@ -68,7 +68,7 @@ export function createNotificationsService(
   deps: {
     /**
      * Every notification asked for, before this server's own switches decide: a runner passes them to its board,
-     * whose switches are the ones that count (remote-machines.md#autopilot-on-the-machine).
+     * whose switches are the ones that count (fleet.md#sail-on-the-machine).
      */
     raised?: (input: NotifyInput) => void;
     /** Every resolve, with how many it marked read here: a runner passes them to its board too. */
@@ -112,7 +112,7 @@ export function createNotificationsService(
         repos.notifications.insert(notification, input.dedupeKey);
         const quiet =
           settings.muteInQuietHours &&
-          inQuietHours(loadAutopilotEngine(repos).quietHours, now.getHours() * 60 + now.getMinutes());
+          inQuietHours(loadSailEngine(repos).quietHours, now.getHours() * 60 + now.getMinutes());
         fx.notified(notification, !quiet);
         return notification;
       });

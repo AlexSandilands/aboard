@@ -8,7 +8,7 @@ import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
 
-// Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-sail-engine.md).
+// Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
 
 /** The actor on Logbook entries the engine writes and on changes its actions make. */
 export const SAIL_ACTOR = "sail";
@@ -663,7 +663,7 @@ export const SailOverview = z.object({
 export type SailOverview = z.infer<typeof SailOverview>;
 
 /**
- * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause all,
+ * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause Sail,
  * quiet hours at the slot, a daily cap reached, nothing to look at, or nothing new since its last look
  * (`orchestrateChanged`).
  */

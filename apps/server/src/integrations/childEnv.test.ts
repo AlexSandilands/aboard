@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { folderGuardEnv } from "../autopilot/pushGuard.ts";
+import { folderGuardEnv } from "../sail/pushGuard.ts";
 import { RUN_TOKEN_ENV } from "../mcp/runTokens.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { childEnvironment } from "./childEnv.ts";

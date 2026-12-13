@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { AUTOPILOT_ACTOR, BRAND, parseReviewMarker, prReviewMarker, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, parseReviewMarker, prReviewMarker, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -141,8 +141,8 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
   );
 }
 
-/** Whether a comment is one of Autopilot's on another person's PR (its marker, or the header it starts with). */
-const isAutopilotPost = (body: string): boolean =>
+/** Whether a comment is one of Sail's on another person's PR (its marker, or the header it starts with). */
+const isSailPost = (body: string): boolean =>
   parseReviewMarker(body) !== null || body.trimStart().startsWith(prReviewMarker());
 
 /**
@@ -160,7 +160,7 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
       title: "The pull request's review threads",
       description:
         "Read every review thread on the pull request, resolved or not, with each comment's numeric id, author and " +
-        "text, and the file and line it is on. A thread whose first comment is Autopilot's is marked as yours: those " +
+        "text, and the file and line it is on. A thread whose first comment is Sail's is marked as yours: those " +
         "are the ones you may say are fixed or answer in a dispute, by the id of their first comment. Long lists are paged.",
       inputSchema: { page: pageField },
       annotations: readOnly,
@@ -172,9 +172,9 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         if (pr.threads.length === 0) return textResult("No review threads.");
         const blocks = pr.threads.map((t) => {
           const first = t.comments[0];
-          const yours = first && first.author === pr.viewer && isAutopilotPost(first.body);
+          const yours = first && first.author === pr.viewer && isSailPost(first.body);
           const at = first?.path ? ` on ${first.path}${first.line ? `:${first.line}` : ""}` : "";
-          const head = `[thread ${first?.id ?? "?"}${at}, ${t.resolved ? "resolved" : "unresolved"}${yours ? ", yours (Autopilot's)" : ""}]`;
+          const head = `[thread ${first?.id ?? "?"}${at}, ${t.resolved ? "resolved" : "unresolved"}${yours ? ", yours (Sail's)" : ""}]`;
           return {
             lines: [
               head,
@@ -246,12 +246,12 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         "Ask for a new agent session on a task In Progress or in Review that has stalled with no agent on it: no " +
         "live T3 thread to message, and nothing Fix PRs or a retry would cover. The session starts with the task's " +
         "hand-off prompt and your note, on the runner and provider the user set for task runs (T3 Code or a headless " +
-        "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Autopilot " +
-        `pass, as an Autopilot run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
-        "hours; on a task a connected machine holds, that machine's Autopilot starts it, and the result says so. " +
+        "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Sail " +
+        `pass, as a Sail run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
+        "hours; on a task a connected machine holds, that machine's Sail starts it, and the result says so. " +
         "Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
         "Backlog or Done, a blocked task, one with a T3 thread or agent session working on it (message the thread " +
-        "instead), one an Autopilot run is working on, one outside this project, and one a session was already " +
+        "instead), one a Sail run is working on, one outside this project, and one a session was already " +
         "asked for on in the last hour.",
       inputSchema: {
         task: taskField,
@@ -272,7 +272,7 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         const request = services.taskSessions.request({
           taskId: services.tasks.resolveId(task),
           note,
-          actor: AUTOPILOT_ACTOR,
+          actor: SAIL_ACTOR,
           projectId,
           requestedByRunId: grant.runId,
         });
@@ -280,11 +280,11 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         const ref = `${taskLabel(summary)} "${summary.title}"`;
         const machine = request.passedTo ? services.taskSessions.heldElsewhere(request.taskId) : null;
         const where = machine
-          ? `Queued for ${machine}, which holds the task: its Autopilot's Task sessions starts it on a later pass ` +
+          ? `Queued for ${machine}, which holds the task: its Sail's Task sessions starts it on a later pass ` +
             "once it has the request (at once if it is connected, else when it reconnects)"
-          : "Autopilot's Task sessions starts it on a later pass";
+          : "Sail's Task sessions starts it on a later pass";
         return textResult(
-          `Asked for a new agent session on ${ref}. ${where}, as an Autopilot run under the user's limits (it may ` +
+          `Asked for a new agent session on ${ref}. ${where}, as a Sail run under the user's limits (it may ` +
             `wait up to ${hours} hours for room, and is dropped after). Don't message the task's thread or ask again ` +
             `this run: look at ${taskLabel(summary)} again on a later run, and mention it in your handover.`,
         );
@@ -367,7 +367,7 @@ function describeGrant(grant: RunGrant, app: AppContext): string {
         : "work through the board",
     );
   }
-  return `Tools for one ${BRAND.name} Autopilot run. They ${parts.join("; they ") || "do nothing"}.`;
+  return `Tools for one ${BRAND.name} Sail run. They ${parts.join("; they ") || "do nothing"}.`;
 }
 
 function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | null): McpServer {

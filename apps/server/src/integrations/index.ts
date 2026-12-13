@@ -13,7 +13,7 @@ import {
   taskLabel,
   epicBranchName,
   planningSessionLabel,
-  type AutopilotRun,
+  type SailRun,
   type StartSessionInput,
   type Project,
   type T3ThreadRef,
@@ -23,12 +23,12 @@ import {
   type T3LaunchOptions,
   type TaskLink,
 } from "@repo/contracts";
-import { createWorktreeCleanup } from "../autopilot/cleanup.ts";
-import { ensureEpicBranch } from "../autopilot/epicBranch.ts";
-import { createDigestGenerator } from "../autopilot/digest.ts";
-import { createAutopilotEngine } from "../autopilot/engine.ts";
-import { createAutopilotRunner } from "../autopilot/runner.ts";
-import type { Automation, Runner } from "../autopilot/types.ts";
+import { createWorktreeCleanup } from "../sail/cleanup.ts";
+import { ensureEpicBranch } from "../sail/epicBranch.ts";
+import { createDigestGenerator } from "../sail/digest.ts";
+import { createSailEngine } from "../sail/engine.ts";
+import { createSailRunner } from "../sail/runner.ts";
+import type { Automation, Runner } from "../sail/types.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { RunScript } from "./scriptRunner.ts";
 import type { EventBus } from "../bus.ts";
@@ -37,7 +37,7 @@ import { tasksToPlan } from "../services/planning.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
 import { createAgentSessionsIntegration, type ProcessProbe } from "./agentSessions.ts";
-import { createRepoGate, gateFetches } from "../autopilot/repoGate.ts";
+import { createRepoGate, gateFetches } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createBackupSetup } from "./backupSetup.ts";
@@ -55,45 +55,45 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
 import type { RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
-import { createMachineClient } from "./machineClient.ts";
-import { createMachineSecrets, createMemoryMachineSecrets } from "./machineSecrets.ts";
-import { createBridgeChannel } from "./machines/bridgeChannel.ts";
-import { createCheckouts, type CloneRepo } from "./machines/checkouts.ts";
-import { createMachinesIntegration } from "./machines/index.ts";
-import { ALWAYS_SETTLED, createHeldFreshness } from "./machines/freshness.ts";
-import { createMachineSync } from "./machines/sync.ts";
-import { createAutopilotSync } from "./machines/autopilotSync.ts";
-import { createRunnerRelease } from "./machines/runnerRelease.ts";
-import { createStuckStarts } from "./machines/stuckStarts.ts";
-import { handOverFirst } from "./machines/startOn.ts";
-import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./machines/launchOn.ts";
+import { createFleetClient } from "./fleetClient.ts";
+import { createFleetSecrets, createMemoryFleetSecrets } from "./fleetSecrets.ts";
+import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
+import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
+import { createFleetIntegration } from "./fleet/index.ts";
+import { ALWAYS_SETTLED, createHeldFreshness } from "./fleet/freshness.ts";
+import { createFleetSync } from "./fleet/sync.ts";
+import { createSailSync } from "./fleet/sailSync.ts";
+import { createRunnerRelease } from "./fleet/runnerRelease.ts";
+import { createStuckStarts } from "./fleet/stuckStarts.ts";
+import { handOverFirst } from "./fleet/startOn.ts";
+import { createLaunchHandOver, noLaunchHandOver, type LaunchHandOver } from "./fleet/launchOn.ts";
 import { taskRunsOn } from "../services/runOn.ts";
-import { createMachineJobs } from "./machines/jobs.ts";
-import { createReattacher } from "./machines/reattach.ts";
-import { createMachineFixes } from "./machines/fixes.ts";
-import { createMachineProjects } from "./machines/projects.ts";
-import { createProjectChecks } from "./machines/projectChecks.ts";
+import { createMachineJobs } from "./fleet/jobs.ts";
+import { createReattacher } from "./fleet/reattach.ts";
+import { createMachineFixes } from "./fleet/fixes.ts";
+import { createMachineProjects } from "./fleet/projects.ts";
+import { createProjectChecks } from "./fleet/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
-import { createRemoteWork } from "./machines/remoteWork.ts";
-import { createRunnerInteractive } from "./machines/runnerInteractive.ts";
-import { withMachineThreads } from "./machines/remoteT3.ts";
+import { createRemoteWork } from "./fleet/remoteWork.ts";
+import { createRunnerInteractive } from "./fleet/runnerInteractive.ts";
+import { withMachineThreads } from "./fleet/remoteT3.ts";
 import {
   agentMcpBlocker,
   createMachineRunner,
   createRunnerWork,
   createT3Blocker,
   isOwnThread,
-} from "./machines/runnerWork.ts";
-import { fixOperations } from "./machines/fixOperations.ts";
-import { machineOperations, type MachineOperation } from "./machines/operations.ts";
-import type { FolderRules } from "./machines/projectFolders.ts";
-import { boardPlacement, runnerPlacement } from "../autopilot/placement.ts";
+} from "./fleet/runnerWork.ts";
+import { fixOperations } from "./fleet/fixOperations.ts";
+import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
+import type { FolderRules } from "./fleet/projectFolders.ts";
+import { boardPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
 import { runShellCommand } from "./shellCommand.ts";
-import { createLoginDetector, type LoginProbes } from "./machines/logins.ts";
-import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./machines/readiness.ts";
-import { createSelfUpdater, type SelfUpdateDeps } from "./machines/selfUpdate.ts";
-import { createRouteOpener, type TunnelDeps } from "./machines/tunnel.ts";
+import { createLoginDetector, type LoginProbes } from "./fleet/logins.ts";
+import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "./fleet/readiness.ts";
+import { createSelfUpdater, type SelfUpdateDeps } from "./fleet/selfUpdate.ts";
+import { createRouteOpener, type TunnelDeps } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
@@ -103,7 +103,7 @@ import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
 import { createSettingsAsker } from "./settingsAsk.ts";
 import { createT3Integration, type FetchFn, type T3ShellProject } from "./t3.ts";
-import { createRunnerT3Projects } from "./machines/t3Projects.ts";
+import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
 import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
@@ -120,7 +120,7 @@ export interface IntegrationDeps {
   > &
     Partial<Pick<Config, "token" | "webDist" | "role" | "releaseUrl" | "hostedBy">> & {
       /** `<data dir>/machine-tokens.json`; null keeps the tokens in memory (an in-memory board). */
-      machineSecretsPath?: string | null;
+      fleetSecretsPath?: string | null;
       /** `<data dir>/repos`: where a runner clones the board's projects. */
       reposDir: string;
       /** This board's id (instance.ts), which owns its folder in the backup repo. */
@@ -163,17 +163,17 @@ export interface IntegrationOverrides {
   spawnTerminal?: SpawnTerminal;
   /** What run tools read instead of the git host (its CI too, when the fake has it). */
   gitHost?: RunHost;
-  /** Carries out Autopilot's agent actions; replaces the T3 and headless runners entirely. */
-  autopilotRunner?: Runner;
-  /** Git for Autopilot's worktrees (the runner and their cleanup). */
-  autopilotGit?: RunGit;
-  /** Runs one headless Autopilot agent (`claude -p`) to the end. */
+  /** Carries out Sail's agent actions; replaces the T3 and headless runners entirely. */
+  sailRunner?: Runner;
+  /** Git for Sail's worktrees (the runner and their cleanup). */
+  sailGit?: RunGit;
+  /** Runs one headless Sail agent (`claude -p`) to the end. */
   runAgent?: RunAgent;
   /** Replaces the shared headless executor used by every headless call site (tests). */
   headlessExecutor?: HeadlessExecutor;
   /** Overrides which driver handles a harness in the shared headless executor (tests). */
   driverFor?: (harness: AgentHarness) => HeadlessDriver;
-  /** Replaces the Autopilot catalogue (read by the services, see createContext). */
+  /** Replaces the Sail catalogue (read by the services, see createContext). */
   automations?: readonly Automation[];
   /** Runs custom automations' shell commands (read by the services, see createContext). */
   runShell?: RunShell;
@@ -182,7 +182,7 @@ export interface IntegrationOverrides {
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
   /** Reaching connected machines: `ssh`, the tunnel's ports, the network and name lookups. */
-  machines?: TunnelDeps & {
+  fleet?: TunnelDeps & {
     fetch?: typeof fetch;
     resolve?: (hostname: string) => Promise<string[]>;
     /** Check each machine's ssh login in the background with pollers off, for a test of that schedule. */
@@ -208,7 +208,7 @@ export interface IntegrationOverrides {
   acpTempDir?: string | null;
 }
 
-/** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Autopilot. */
+/** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
   const github = createGithubHost({
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
@@ -222,7 +222,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     polledElsewhere: (taskId) => {
       if (deps.config.role === "runner") return false;
       const hold = deps.services().holds.get(taskId);
-      return hold !== null && machines.can(hold.machineId, "autopilot") !== false;
+      return hold !== null && fleet.can(hold.machineId, "sail") !== false;
     },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
@@ -262,7 +262,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.openSocket ? { openSocket: overrides.openSocket } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
     ...(isRunner ? { always: true, machine: thisMachine } : {}),
-    // A board's own runner keeps its own clones and offers no Add (remote-machines.md#its-project-in-t3-code).
+    // A board's own runner keeps its own clones and offers no Add (fleet.md#its-project-in-t3-code).
     ...(isRunner && !deps.config.hostedBy
       ? {
           // Built with the runner host below; only called once a launch is under way.
@@ -278,7 +278,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ? ownT3
     : withMachineThreads(ownT3, {
         remote: () => remoteWork,
-        sync: () => machineSync,
+        sync: () => fleetSync,
         services: deps.services,
         ...(overrides.log ? { log: overrides.log } : {}),
       });
@@ -287,7 +287,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3,
     executor: headless,
     // Unknown until the machine has answered once: then it is taken to, as every machine on this version does.
-    reviewsThere: (machineId) => machines.can(machineId, "runs") !== false,
+    reviewsThere: (machineId) => fleet.can(machineId, "runs") !== false,
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
@@ -358,7 +358,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     } catch {
       return null;
     }
-    const holder = task.hold ? s.machines.list().find((m) => m.id === task.hold!.machineId) : undefined;
+    const holder = task.hold ? s.fleet.list().find((m) => m.id === task.hold!.machineId) : undefined;
     // A machine the board no longer has can't be told apart: left as it is.
     if (task.hold && !holder) return null;
     if (!leftBehind(task, link, holder?.instanceId ?? null)) return null;
@@ -375,10 +375,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     always: deps.config.role === "runner",
     ...(isRunner ? {} : { movedAway: (link: Extract<TaskLink, { kind: "agent_session" }>) => sessionMovedAway(link) }),
     machine: (instanceId) => {
-      const record = deps.services().machines.byInstance(instanceId);
+      const record = deps.services().fleet.byInstance(instanceId);
       return record ? { id: record.id, name: record.name, routes: record.routes } : null;
     },
-    ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     ...(overrides.processProbe ? { probe: overrides.processProbe } : {}),
     ...(overrides.terminalHost ? { host: overrides.terminalHost } : {}),
     ...(overrides.spawnTerminal ? { spawn: overrides.spawnTerminal } : {}),
@@ -397,7 +397,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     host: overrides.terminalHost ?? systemTerminalHost,
     spawn: overrides.spawnTerminal ?? spawnTerminal,
-    runGit: overrides.autopilotGit ?? defaultRunGit,
+    runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
@@ -407,9 +407,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           launchTarget: (taskId: string, moveTo?: string | null) => launchOn.target(taskId, moveTo),
           moves: (taskId: string, moveTo: string) => launchOn.move(taskId, moveTo) !== null,
         }),
-    ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     sessionAvailability: (machineId, harness) => {
-      const machine = machines.list().machines.find((m) => m.id === machineId);
+      const machine = fleet.list().machines.find((m) => m.id === machineId);
       return machine ? cliSessionAvailability(machine, harness) : { state: "unknown", reason: null };
     },
     linked: (linkId) => {
@@ -486,27 +486,27 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     onChange: providersRechecked,
     ...(overrides.providerProbes ? { probes: overrides.providerProbes } : {}),
   });
-  // An Autopilot session's state comes from its run, which changes without the harness's files changing.
+  // A Sail session's state comes from its run, which changes without the harness's files changing.
   const refreshSession = (sessionId: string) => {
     sessions.refreshSession(sessionId).catch((error: unknown) => {
       (overrides.log ?? console).warn(`[sessions] couldn't refresh ${sessionId}: ${messageOf(error)}`);
     });
   };
-  // An Autopilot run ended: its headless session shows it at once.
-  const runEnded = (run: AutopilotRun) => {
+  // A Sail run ended: its headless session shows it at once.
+  const runEnded = (run: SailRun) => {
     if (run.sessionId) refreshSession(run.sessionId);
   };
   // One `git fetch` per repository at a time, across the runner's worktrees and the engine's own reads.
   const repoGate = createRepoGate();
   const localRunner =
-    overrides.autopilotRunner ??
-    createAutopilotRunner({
+    overrides.sailRunner ??
+    createSailRunner({
       services: deps.services,
       t3,
       worktreesDir: deps.config.worktreesDir,
       gate: repoGate,
       executor: headless,
-      ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
+      ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
       userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
       // A runner has no terminal anyone sees: its board sends it terminal runs headless.
@@ -529,7 +529,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     const task = s.tasks.summary(taskId);
     const root = s.projects.get(task.projectId).workspaceRoot;
     if (task.kind === "epic" || !task.integrationBranch || !root) return;
-    await ensureEpicBranch(overrides.autopilotGit ?? defaultRunGit, root, task.integrationBranch);
+    await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, root, task.integrationBranch);
   };
   // Built with the runner host below; only called once a run starts.
   const t3Blocker = createT3Blocker({
@@ -540,7 +540,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // A board's own runner's agents reach it through its board's MCP, which passes their calls on (hostedForward).
     ...(deps.config.hostedBy ? {} : { agentMcp: () => agentMcpBlocker(() => providers.current()) }),
   });
-  // On a runner, every run goes through this, whoever started it (remote-machines.md#work-on-the-machine).
+  // On a runner, every run goes through this, whoever started it (fleet.md#work-on-the-machine).
   const machineRunner = createMachineRunner({
     services: deps.services,
     local: localRunner,
@@ -548,8 +548,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ownThread: (link) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId),
   });
   // A board sends the agent work of a task a machine holds to that machine, handing a task set to run on a machine to
-  // it as it starts (remote-machines.md#choosing-the-machine); a runner does its work as a runner does (from origin,
-  // in its own T3 Code or headless), whether its board sent it or its own Autopilot started it.
+  // it as it starts (fleet.md#choosing-the-machine); a runner does its work as a runner does (from origin,
+  // in its own T3 Code or headless), whether its board sent it or its own Sail started it.
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
@@ -562,8 +562,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           handOverFirst(
             {
               services: deps.services,
-              sync: machineSync,
-              runsAutopilot: (machineId) => machines.can(machineId, "autopilot"),
+              sync: fleetSync,
+              runsSail: (machineId) => fleet.can(machineId, "sail"),
             },
             remoteWork.runner(localRunner),
           ).start(request, update),
@@ -573,12 +573,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
   const heldFreshness = isRunner ? ALWAYS_SETTLED : createHeldFreshness(overrides.now);
   // Each project folder's `origin`, cached: Review PRs reads it on every pass for other people's PRs.
-  const repoUrls = createRepoUrls(overrides.autopilotGit ?? defaultRunGit);
-  const autopilot = createAutopilotEngine({
+  const repoUrls = createRepoUrls(overrides.sailGit ?? defaultRunGit);
+  const sail = createSailEngine({
     services: deps.services,
     bus: deps.bus,
     runner,
-    runGit: gateFetches(overrides.autopilotGit ?? defaultRunGit, repoGate),
+    runGit: gateFetches(overrides.sailGit ?? defaultRunGit, repoGate),
     gitHosts: gitHostActions(hosts, merges, {
       mergeAutoMergeTask: (taskId, input, actor) =>
         mergeTaskPr({ services: deps.services(), merges, hosts }, taskId, input, actor),
@@ -594,13 +594,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
-    // Each candidate is one server's: a runner's Autopilot acts on the tasks it holds (remote-machines.md).
+    // Each candidate is one server's: a runner's Sail acts on the tasks it holds (fleet.md).
     placement: isRunner
       ? runnerPlacement(deps.services, deps.config.instanceId, bridge)
       : boardPlacement(
           deps.services,
-          (machineId) => machines.can(machineId, "autopilot"),
-          (taskId) => machineSync.handingOver(taskId),
+          (machineId) => fleet.can(machineId, "sail"),
+          (taskId) => fleetSync.handingOver(taskId),
         ),
     reminders: !isRunner,
     freshness: heldFreshness,
@@ -613,7 +613,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const worktrees = createWorktreeCleanup({
     services: deps.services,
-    ...(overrides.autopilotGit ? { runGit: overrides.autopilotGit } : {}),
+    ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const modelPrices = createModelPriceService({
@@ -623,23 +623,23 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const machineSecrets = deps.config.machineSecretsPath
-    ? createMachineSecrets(deps.config.machineSecretsPath)
-    : createMemoryMachineSecrets();
-  const machines = createMachinesIntegration({
+  const fleetSecrets = deps.config.fleetSecretsPath
+    ? createFleetSecrets(deps.config.fleetSecretsPath)
+    : createMemoryFleetSecrets();
+  const fleet = createFleetIntegration({
     services: deps.services,
     bus: deps.bus,
-    secrets: machineSecrets,
-    client: createMachineClient({
-      secrets: machineSecrets,
+    secrets: fleetSecrets,
+    client: createFleetClient({
+      secrets: fleetSecrets,
       board: () => ({ instanceId: deps.config.instanceId, name: deps.services().settings.get().machineName }),
-      ...(overrides.machines?.fetch ? { fetch: overrides.machines.fetch } : {}),
-      ...(overrides.machines?.resolve ? { resolve: overrides.machines.resolve } : {}),
+      ...(overrides.fleet?.fetch ? { fetch: overrides.fleet.fetch } : {}),
+      ...(overrides.fleet?.resolve ? { resolve: overrides.fleet.resolve } : {}),
     }),
-    open: createRouteOpener(overrides.machines),
-    ...(overrides.machines?.spawn ? { spawnSsh: overrides.machines.spawn } : {}),
+    open: createRouteOpener(overrides.fleet),
+    ...(overrides.fleet?.spawn ? { spawnSsh: overrides.fleet.spawn } : {}),
     // Not with pollers off (tests, the sandbox), unless a test asks for it; the card and menus still check on demand.
-    backgroundSshChecks: deps.config.pollers || overrides.machines?.backgroundSshChecks === true,
+    backgroundSshChecks: deps.config.pollers || overrides.fleet?.backgroundSshChecks === true,
     releaseUrl: deps.config.releaseUrl ?? null,
     // Runs failed while the machine couldn't be reached are read again once it is, and corrected by how their jobs
     // ended.
@@ -648,15 +648,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   remoteWork = createRemoteWork({
     services: deps.services,
-    machines,
+    fleet,
     runGit: overrides.runGit ?? defaultRunGit,
     // Built below; only called once a job has ended.
-    pump: (machineId) => machineSync.pump(machineId),
+    pump: (machineId) => fleetSync.pump(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
     services: deps.services,
-    machines,
+    fleet,
     work: remoteWork,
     generator: createChecklistGenerator({
       services: deps.services,
@@ -669,7 +669,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const machineProjects = createMachineProjects({
     services: deps.services,
-    machines,
+    fleet,
     work: remoteWork,
     checks: projectChecks,
     bus: deps.bus,
@@ -678,7 +678,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const machineFixes = createMachineFixes({
     services: deps.services,
-    machines,
+    fleet,
     work: remoteWork,
     bus: deps.bus,
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -687,17 +687,17 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   let restartRunner: (() => void) | null = null;
   const stuckStarts = createStuckStarts({
     services: deps.services,
-    runsAutopilot: (machineId) => machines.can(machineId, "autopilot"),
+    runsSail: (machineId) => fleet.can(machineId, "sail"),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const machineSync = createMachineSync({
+  const fleetSync = createFleetSync({
     services: deps.services,
-    machines,
+    fleet,
     work: remoteWork,
-    autopilot: {
-      sync: (machineId) => autopilotSync.sync(machineId),
-      observe: (machineId, held) => autopilotSync.observe(machineId, held),
+    sail: {
+      sync: (machineId) => sailSync.sync(machineId),
+      observe: (machineId, held) => sailSync.observe(machineId, held),
     },
     // Where a task not held yet would run (its own choice, then its project's): dependents set to the same machine
     // go with a flagged task, so the machine can start them while the board is off.
@@ -715,36 +715,36 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ? noLaunchHandOver
     : createLaunchHandOver({
         services: deps.services,
-        machines: () => machines,
-        sync: () => machineSync,
+        fleet: () => fleet,
+        sync: () => fleetSync,
         remote: () => remoteWork,
-        runGit: overrides.autopilotGit ?? defaultRunGit,
+        runGit: overrides.sailGit ?? defaultRunGit,
         ...(overrides.log ? { log: overrides.log } : {}),
       });
   // Runs a restart left going on a machine: here, where both the job reads and the machine's log are in reach.
   const reattacher = createReattacher({
     services: deps.services,
     work: remoteWork,
-    pump: (machineId) => machineSync.pump(machineId),
-    comingUp: (machineId) => machines.comingUp(machineId),
+    pump: (machineId) => fleetSync.pump(machineId),
+    comingUp: (machineId) => fleet.comingUp(machineId),
     runEnded,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const autopilotSync = createAutopilotSync({
+  const sailSync = createSailSync({
     services: deps.services,
-    machines,
+    fleet,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const jobs = createMachineJobs();
-  const workInFlight = () => deps.services().autopilot.status().active.length + jobs.inFlight((kind) => kind !== "run");
+  const workInFlight = () => deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run");
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
     // The runner's own: its data dir (its database, the old clones in `repos/`) and its worktrees.
     forbidden: [dirname(deps.config.reposDir), deps.config.worktreesDir],
-    runGit: overrides.autopilotGit ?? defaultRunGit,
+    runGit: overrides.sailGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
@@ -780,7 +780,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     release: createRunnerRelease({
       services: deps.services,
       jobs,
-      runGit: overrides.autopilotGit ?? defaultRunGit,
+      runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
@@ -830,13 +830,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       t3: ownT3,
       t3Status: () => runnerHost.interactive.t3Status(),
-      runGit: overrides.autopilotGit ?? defaultRunGit,
+      runGit: overrides.sailGit ?? defaultRunGit,
       home: folders.home,
     }),
     interactive: createRunnerInteractive({
       services: deps.services,
       t3: ownT3,
-      runGit: overrides.autopilotGit ?? defaultRunGit,
+      runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
       ...(deps.config.hostedBy ? { hosted: true } : {}),
@@ -865,10 +865,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     prAgentHints: (pr) => hosts.agentHints(pr),
     runTools,
     modelPrices,
-    machines,
-    machineSync,
+    fleet,
+    fleetSync,
     heldFreshness,
-    autopilotSync,
+    sailSync,
     runnerHost,
     remoteWork,
     machineProjects,
@@ -888,15 +888,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       reviews.start();
       backup.start();
       sessions.start();
-      autopilot.start();
+      sail.start();
       worktrees.start();
       usageSweep.start();
       modelPrices.start();
       // A runner connects to no machines: it is one.
       if (deps.config.role !== "runner") {
-        machines.start();
-        machineSync.start();
-        autopilotSync.start();
+        fleet.start();
+        fleetSync.start();
+        sailSync.start();
         projectChecks.start();
       }
       providers.seedFromDetection().catch((error: unknown) => {
@@ -914,13 +914,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       reviews.stop();
       backup.stop();
       sessions.stop();
-      autopilot.stop();
+      sail.stop();
       worktrees.stop();
       usageSweep.stop();
       modelPrices.stop();
-      machines.stop();
-      machineSync.stop();
-      autopilotSync.stop();
+      fleet.stop();
+      fleetSync.stop();
+      sailSync.stop();
       projectChecks.stop();
       runnerHost.updater.stop();
       // A board's read of the log held open here ends now, rather than when its wait runs out on a closed database.
@@ -977,7 +977,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       }
       const branch = epicBranchName(epic);
       try {
-        await ensureEpicBranch(overrides.autopilotGit ?? defaultRunGit, project.workspaceRoot, branch);
+        await ensureEpicBranch(overrides.sailGit ?? defaultRunGit, project.workspaceRoot, branch);
       } catch (error) {
         throw new AppError("VALIDATION", `Couldn't make the epic's branch ${branch}: ${messageOf(error)}`);
       }
@@ -1068,8 +1068,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
     startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
-    autopilotPass() {
-      if (started) void autopilot.pass();
+    sailPass() {
+      if (started) void sail.pass();
     },
     generateDigest: () => digests.generate(),
     digestsIdle: () => digests.idle(),

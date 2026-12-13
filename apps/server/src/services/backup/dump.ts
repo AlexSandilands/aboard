@@ -54,22 +54,14 @@ export function dumpBoard(db: Db): BoardDump {
     const counters = rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
     const templates = rowsOf(db, "task_templates", "SELECT * FROM task_templates ORDER BY id");
     const relations = rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
-    const autopilot = rowsOf(
-      db,
-      "autopilot_settings",
-      "SELECT * FROM autopilot_settings ORDER BY scope_kind, scope_id, automation",
-    );
-    const recurring = rowsOf(
-      db,
-      "autopilot_recurring",
-      "SELECT * FROM autopilot_recurring ORDER BY project_id, created_at, id",
-    );
-    const custom = rowsOf(db, "autopilot_custom", "SELECT * FROM autopilot_custom ORDER BY created_at, id");
+    const sail = rowsOf(db, "sail_settings", "SELECT * FROM sail_settings ORDER BY scope_kind, scope_id, automation");
+    const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
+    const custom = rowsOf(db, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
     const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
     const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
     const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
     const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
-    const events = rowsOf(db, "task_events", "SELECT * FROM task_events ORDER BY id");
+    const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
     const usage = rowsOf(
       db,
       "session_usage",
@@ -109,14 +101,14 @@ export function dumpBoard(db: Db): BoardDump {
       counters: counters.length,
       task_templates: templates.length,
       task_relations: relations.length,
-      autopilot_settings: autopilot.length,
-      autopilot_recurring: recurring.length,
-      autopilot_custom: custom.length,
+      sail_settings: sail.length,
+      sail_recurring: recurring.length,
+      sail_custom: custom.length,
       suggestions: suggestions.length,
       task_transfers: transfers.length,
       applied_transfers: applied.length,
       tasks: tasks.length,
-      task_events: events.length,
+      logbook_entries: events.length,
       session_usage: usage.length,
       session_usage_cursor: cursors.length,
       session_usage_thread: threads.length,
@@ -141,14 +133,14 @@ export function dumpBoard(db: Db): BoardDump {
       counters,
       task_templates: templates,
       task_relations: relations,
-      autopilot_settings: autopilot,
-      autopilot_recurring: recurring,
-      autopilot_custom: custom,
+      sail_settings: sail,
+      sail_recurring: recurring,
+      sail_custom: custom,
       suggestions,
       task_transfers: transfers,
       applied_transfers: applied,
       tasks: [...bundles.values()],
-      task_events: events,
+      logbook_entries: events,
       session_usage: usage,
       session_usage_cursor: cursors,
       session_usage_thread: threads,

@@ -171,7 +171,7 @@ describe("social network over MCP", () => {
       ["by nothing", null],
     ]);
     expect(feed.posts[0]!.sessionId).toBe(sessionId);
-    // Nothing about a post goes into the task's activity, which agents read with get_task.
+    // Nothing about a post goes into the task's Logbook, which agents read with get_task.
     expect(s.tasks.detail(task.id).events.some((e) => e.type.includes("social"))).toBe(false);
   });
 

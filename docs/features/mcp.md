@@ -16,14 +16,14 @@ transport, with no session id, and the reply is plain JSON because no tool strea
 
 The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum up the workflow: orient,
 `get_task` before resuming, plan before leaving Backlog (with a suggested model tier, and suggest labels if
-the task has none, and whether to flag it for Autopilot), keep
+the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
 
 ### Tools
 
 | File               | Tools                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
-| `tools/read.ts`    | `board_overview`, `board_activity`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
+| `tools/read.ts`    | `board_overview`, `board_logbook`, `list_projects`, `list_templates`, `list_tasks`, `get_task`, `epic_overview`, `get_handoff_prompt` (all read-only) |
 | `tools/tasks.ts`   | `add_to_backlog`, `create_task`, `create_epic`, `move_task`, `close_task`, `update_task`, `add_note`, `request_attention` |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
 | `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
@@ -31,18 +31,18 @@ steps current, group large features into epics, link the task's ticket and the T
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: T3 Code threads for a task, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
-| `tools/autopilot.ts` | `retry_autopilot_run`: hands a task's failed or skipped Autopilot run back to the engine (see [autopilot.md](autopilot.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([autopilot.md](autopilot.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [autopilot.md](autopilot.md#drafts)) |
+| `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)); `draft_automation`: keeps a custom automation, or with `replaces` a new version of one, as a draft for the user to import or apply (see [sail.md](sail.md#drafts)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
 
 A task is named by `"#42"`, `"42"` or its uuid, and one a connected machine numbered by `"#E7"` or `"E7"`
 ([numbering](task-lifecycle.md#numbering)); results print numbers with `taskLabel`, so they read `#E7` too. A task
 a machine holds says so in its header (`Held by: engine (…)`, with how many of the board's edits are waiting), and
 a change made to it through the board's tools goes through that machine
-([remote machines](remote-machines.md#edits-from-the-board)).
+([the Fleet](fleet.md#edits-from-the-board)).
 
 On a runner the same tools are served, wrapped by `mcp/runnerTools.ts`: they act on the tasks the runner holds,
 pass a read of anything else to the board, and refuse a change to anything else
-([remote machines](remote-machines.md#tools-on-a-machine)). A tool added here needs a place there: a read that the
+([the Fleet](fleet.md#tools-on-a-machine)). A tool added here needs a place there: a read that the
 board may run for a machine goes in `RUNNER_READ_TOOLS`, one that only makes sense on the board in
 `BOARD_ONLY_TOOLS`; anything else is taken to act on the task its `task` argument names. There, `link` with an
 `agentSession` also records the tmux session the board opened the session in, found by its `launch` token, or by a
@@ -57,19 +57,19 @@ counts. See [labels.md](labels.md).
 implementing the task. `set_plan` keeps the current one when it's omitted; `update_task` clears it with
 `null`. See [agent-handoff.md](agent-handoff.md#suggested-model).
 
-`add_to_backlog`, `create_task` and `update_task` take `autopilot: "default" | "on" | "off"`, the task's
-Autopilot flag (stored as null, 1 or 0). Agents may set it, but only after the user has said so, and no tool
-changes Autopilot's own settings. See [autopilot.md](autopilot.md#the-per-task-flag).
+`add_to_backlog`, `create_task` and `update_task` take `sail: "default" | "on" | "off"`, the task's
+Sail flag (stored as null, 1 or 0). Agents may set it, but only after the user has said so, and no tool
+changes Sail's own settings. See [sail.md](sail.md#the-per-task-flag).
 
 `add_to_backlog`, `create_task` and `update_task` take `priority: true | false`, which puts the task in the board's
-priority lane and makes Autopilot start it first ([board-layout.md](board-layout.md#the-priority-lane)). Agents set it
+priority lane and makes Sail start it first ([board-layout.md](board-layout.md#the-priority-lane)). Agents set it
 only when the user asks. `get_task` shows a "Priority: yes" line. An epic can't be priority.
 
 `add_to_backlog`, `create_task` and `update_task` take `manual: true | false`, which makes a manual task: a to-do for a
 person that needs no plan (so `create_task` takes no plan with it, and lands it in Planned) and that agents and
-Autopilot leave alone ([task-lifecycle.md](task-lifecycle.md#manual-tasks)). `get_task` shows a "Manual task: yes"
+Sail leave alone ([task-lifecycle.md](task-lifecycle.md#manual-tasks)). `get_task` shows a "Manual task: yes"
 line and `list_tasks` tags it `[manual]`. Its results drop the hints for an agent working on it (Plan progress,
-the Autopilot flag, the suggested model, and every Missing link but ticket keys), and `get_handoff_prompt`,
+the Sail flag, the suggested model, and every Missing link but ticket keys), and `get_handoff_prompt`,
 `start_task_thread`, `start_review` and an `agentSession` or `t3Thread` link are refused on it.
 
 `update_task` takes `dueDate` (`YYYY-MM-DD`, `null` clears it; [board-layout.md](board-layout.md#the-due-date)). Agents set it
@@ -77,14 +77,14 @@ only when the user gives a date. `get_task` shows a "Due:" line and `list_tasks`
 
 `update_task` takes `prReviewers`: a number (that many of Review PRs' reviewers, from the top) or a list of models
 (each a tier, a custom model's id or `provider:model`, run exactly), `null` to follow Review PRs' own setting
-([autopilot.md](autopilot.md#several-reviewers)). Agents set it only when the user asks; `get_task` shows a "PR reviewers:"
+([sail.md](sail.md#several-reviewers)). Agents set it only when the user asks; `get_task` shows a "PR reviewers:"
 line when it is set.
 
-`update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Autopilot runs Start task, Fix PR
+`update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Sail runs Start task, Fix PR
 and custom automations on for this task (each a tier, a custom model's id or `provider:model`; `null` for one follows
 the automation's and then the board's setting, `null` for the whole field clears them all; an unknown operation is
-refused). Operations left out stay as they are ([autopilot.md](autopilot.md#per-task-models)). Agents set it only when
-the user asks; `get_task` shows an "Autopilot models:" line when any is set.
+refused). Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
+the user asks; `get_task` shows a "Sail models:" line when any is set.
 
 `update_task` takes `reviewModel`: a tier name (`light`, `standard`, `deep`) or a model id for the model that reviews the
 task, `null` to follow the project's and then the board's ([local-review.md](local-review.md#the-reviewer-model)).
@@ -131,7 +131,7 @@ made again if needed). It is refused together with a path or id, and omitting bo
 ### Who did it
 
 Each write is logged with an actor, resolved in this order: the `ACTOR_HEADER` header when the caller sends one (it pins
-the actor, whatever the agent passes: Autopilot's task-less runs use it, so what a run wrote can be told from the
+the actor, whatever the agent passes: Sail's task-less runs use it, so what a run wrote can be told from the
 rest), the tool's `actor` argument, the client name
 from `initialize`, the first meaningful product token of the User-Agent (generic HTTP clients are
 ignored), then `agent`. The User-Agent step exists because a stateless server doesn't see the
@@ -143,11 +143,11 @@ ignored), then `agent`. The User-Agent step exists because a stateless server do
 Results are plain text, with no `structuredContent`: Claude Code shows `structuredContent` instead of the
 text when both are present.
 
-- Most mutating tools return a headline plus the full task render without the activity log: status,
+- Most mutating tools return a headline plus the full task render without the Logbook: status,
   labels, progress, current step, description, plan context, the plan with step ids
   (`1.2 [x] Title  (id: …)   <- current`), step notes, review state, links and **Missing links**. `add_to_backlog`, `link` and `add_note`
   return one line; `start_review` and `submit_review` return the review brief or result.
-- `get_task` returns the same render plus recent activity (`events`, default 10) and a pointer when a
+- `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a
   review round is waiting. An open PR's link line ends with its unanswered review threads, who spoke last on them and
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:
   @stranger)"; `unansweredThreads`, with Fix PRs' trusted bots in the task's scope counted as having access), since
@@ -205,11 +205,11 @@ text when both are present.
   the epic, and in `epic_overview`, while `deliveryHintApplies` holds for the epic (no delivery chosen, and its
   open tasks block each other or three or more are Planned). It explains both deliveries in a sentence each and tells
   the agent to ask the user, then `update_task(epic, delivery)`; never to choose unasked (`deliveryHint`).
-- **Autopilot flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
+- **Sail flag not set** appears in `set_plan` and `create_task` results for a backlog or planned task
   with a plan, when Start planned tasks resolves On for its project and the flag is still Default. It tells the
-  agent to ask the user, then `update_task(autopilot)`, and never to set it unasked. Epics, started and closed
+  agent to ask the user, then `update_task(sail)`, and never to set it unasked. Epics, started and closed
   tasks and tasks already flagged On or Off don't get it, and neither does `get_task`. The task render shows
-  `Autopilot: flagged on|off` once set.
+  `Sail: flagged on|off` once set.
 - **Social break** is one optional line on the `add_note` result, only while the social network setting is on and the task looks finished
   (`socialBreakHint`). See [social.md](social.md#what-agents-see).
 - `list_tasks` and `board_overview` print one line per task (`summaryLine`), labels after the title:
@@ -223,9 +223,9 @@ text when both are present.
 
 ### Run tools
 
-A second, separate server: `POST /mcp/run` serves one headless Autopilot run the tools of its grant's slices, each
+A second, separate server: `POST /mcp/run` serves one headless Sail run the tools of its grant's slices, each
 bound to its target, with a run token as its credential (`mcp/runTools.ts`, [ADR 0013](../decisions/0013-board-served-run-tools.md),
-[autopilot.md](autopilot.md#run-tools)). A pull request slice is the PR review set: `pr_overview`, `pr_files`, `pr_diff`
+[sail.md](sail.md#run-tools)). A pull request slice is the PR review set: `pr_overview`, `pr_files`, `pr_diff`
 and `pr_comments`, read-only and paged, and for another person's PR the same plus `pr_threads` and `repo_issue`. A
 board slice is some of the board's own tools, registered as `/mcp` registers them and filtered by name, with the
 run's writes pinned to its actor: Orchestrate's, Improve's and an untrusted check item's sets. A host slice is
@@ -233,45 +233,45 @@ Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci
 a `pr` argument). An Orchestrate run's board slice also has `start_task_session(task, note)`, which asks the board for a new agent
 session on a stalled task In Progress or in Review and is refused, with the reason, for manual, Planned, blocked or
 busy tasks, tasks in other projects, and a second ask within the hour; the board's Task sessions automation runs it,
-or, on a task a connected machine holds, that machine's ([autopilot.md](autopilot.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). The run
+or, on a task a connected machine holds, that machine's ([sail.md](sail.md#task-sessions), [ADR 0018](../decisions/0018-run-tools-may-ask-the-board.md)). The run
 tools of the PR and host slices and `start_task_session` are not in the board's `/mcp` server, so no other agent sees
 them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a driver whose CLI
 refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
 `git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
 `mcp/workspaceTools.ts`) and the result slice (`submit_result`, whose input schema is the run's output schema;
 `mcp/resultTool.ts`). A hook slice answers nothing over MCP: it is the run's policy, which `POST /mcp/run/hook` answers
-an ACP agent's lockdown hook by ([autopilot.md](autopilot.md#the-permission-policy)). See
-[autopilot.md](autopilot.md#folder-tools). A run tool's schema has no regex pattern with a
+an ACP agent's lockdown hook by ([sail.md](sail.md#the-permission-policy)). See
+[sail.md](sail.md#folder-tools). A run tool's schema has no regex pattern with a
 lookaround or backreference: agy compiles patterns with Go's RE2 and refuses the whole server over one it can't.
 Their descriptions follow the rules below, and the prompts that use them (`reviewPrompt`, `repoPrPrompt` for other
 people's PRs, `orchestratePrompt`) are the places that tell agents about them. See
-[autopilot.md](autopilot.md#run-tools).
+[sail.md](sail.md#run-tools).
 
-### board_activity
+### board_logbook
 
-`board_activity(since, until?, projectId? | workspacePath?)` is the look-back counterpart of `board_overview`:
+`board_logbook(since, until?, projectId? | workspacePath?)` is the look-back counterpart of `board_overview`:
 read-only text over a window `[since, until)`, for the improvement automation, an orchestrator, or anyone asking
 "how did this week go?". `since` and `until` are ISO dates or times (UTC without an offset) or a time ago
-(`24h`, `7d`); `until` defaults to now. Nothing new is stored: `services/activity.ts` reads `task_events`,
-`task_reviews` and `review_findings`, `autopilot_runs` and `thread_waiting` and `session_waiting` notifications, and
-`mcp/activityFormat.ts` renders it. Sections, each cut to a cap in `ACTIVITY_CAPS` with "(N more)":
+(`24h`, `7d`); `until` defaults to now. Nothing new is stored: `services/logbook.ts` reads `logbook_entries`,
+`task_reviews` and `review_findings`, `sail_runs` and `thread_waiting` and `session_waiting` notifications, and
+`mcp/logbookFormat.ts` renders it. Sections, each cut to a cap in `LOGBOOK_CAPS` with "(N more)":
 
 - **Tasks finished:** tasks moved to Done or closed in the window (epics follow their tasks and are left out),
-  with the time each spent in Backlog, Planned, In Progress and Review, its local review rounds, Autopilot PR
+  with the time each spent in Backlog, Planned, In Progress and Review, its local review rounds, Sail PR
   review rounds, and steps that went blocked or skipped.
 - **Review findings:** local rounds opened in the window (failed and stalled counted), the findings raised in it by
-  severity, status and directory, the most severe titles, and each Autopilot PR review's counts (its run only
+  severity, status and directory, the most severe titles, and each Sail PR review's counts (its run only
   keeps counts, not titles).
-- **Autopilot runs:** real runs that finished in the window, per automation: outcomes, retries (a run right after a
+- **Sail runs:** real runs that finished in the window, per automation: outcomes, retries (a run right after a
   failed run of the same automation on the same task; review and fix rounds are not), "gave up", and failures with
   their reason. A run the board's restart failed is marked `(board restarted)`.
 - **Stalls:** the `task_quiet`, `thread_waited`, `thread_waiting` and `session_waiting` notifications (and the runs of the retired Unstick automation), once per task and kind.
-- **Latest note per task:** the last note anyone but Autopilot wrote on each task, newest first (usually its
+- **Latest note per task:** the last note anyone but Sail wrote on each task, newest first (usually its
   handover). Notes have no "needs the user" flag; what needs the user shows as a run's `needsAttention` or an
   attention reason on the task.
 - **Spend:** tokens and API-equivalent cost used on the window's local days, attributed as on the stats page (each
   session once, under the task that linked it first): the total, unpriced tokens, cost by model, harness and
-  automation, what Autopilot's runs reported themselves, and the top tasks by cost
+  automation, what Sail's runs reported themselves, and the top tasks by cost
   ([token-usage.md](token-usage.md)).
 
 Task refs (`#42`) let the agent open one with `get_task`.
@@ -287,7 +287,7 @@ Descriptions are written for agents, and they are most of what an agent knows ab
   points to `update_plan`, because agents grabbed it for bulk updates when nothing else did that.
 - Explain the gate where it bites (`create_task`, `move_task`), and point to the cheap path
   (`add_to_backlog`, `close_task`).
-- Put guidance agents must act on in **results** too (Missing links, Missing labels, the Autopilot flag, review loop
+- Put guidance agents must act on in **results** too (Missing links, Missing labels, the Sail flag, review loop
   instructions): agents follow a result they just got more reliably than instructions read once. Show
   it only where it applies, or agents learn to skip it. **Link your work**, on `set_plan` and `move_task` to
   `in_progress`, is the case in point: it comes when an agent starts work, not when it reads a task
@@ -368,7 +368,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | ------------------------------------- | -------------------------------------------------------------------- |
 | `apps/server/src/mcp/server.ts`       | `registerMcp`, transport, `INSTRUCTIONS`, actor resolution           |
 | `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
-| `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `autopilotFlagHint`, `renderTranscript` |
+| `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

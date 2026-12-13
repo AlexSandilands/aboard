@@ -53,7 +53,7 @@ export type MachineCustomAutomation = z.infer<typeof MachineCustomAutomation>;
 
 /**
  * `PUT /fleet/sail`. The board's switches and config by its own project ids, which the runner maps to its
- * own; the engine settings with this machine's limits laid in; the custom automations; and Pause all. `revision`
+ * own; the engine settings with this machine's limits laid in; the custom automations; and Pause Sail. `revision`
  * names what was sent, and the runner answers with it once it has taken it, so the board can tell what has arrived.
  */
 export const MachineSailConfig = z.object({
@@ -106,9 +106,9 @@ export const SailMachine = z.object({
   limits: SailLimits,
   /** False while it goes by the board's own limits. */
   ownLimits: z.boolean(),
-  /** It has taken everything the board last changed: switches, automations, limits and Pause all. */
+  /** It has taken everything the board last changed: switches, automations, limits and Pause Sail. */
   synced: z.boolean(),
-  /** Whether Pause all, as it stands on the board, has reached it; null until it has answered since the board started. */
+  /** Whether Pause Sail, as it stands on the board, has reached it; null until it has answered since the board started. */
   pauseDelivered: z.boolean().nullable(),
   /** Its runs going now and started today, as the board has seen them. */
   activeRuns: z.number().int(),

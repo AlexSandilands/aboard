@@ -33,7 +33,7 @@ import {
 import { PROVIDERS_DETECT_SEED_KEY } from "../db/codeMigrations.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
-import { AUTOPILOT_ENGINE_KEY } from "./autopilot.ts";
+import { SAIL_ENGINE_KEY } from "./sail.ts";
 import type { Core } from "./core.ts";
 import { GENERAL_PROJECT_KEY } from "./projects.ts";
 import type { SettingsService } from "./types.ts";
@@ -91,11 +91,11 @@ const DEFAULTS: StoredSettings = {
  * Settings written to a backup, as an allow-list so a new key (a secret, a machine-specific path) stays out until
  * someone decides otherwise. Left out: the T3 token, and the terminal, backup (with the machine's name) and skill sync (services/skillSync.ts)
  * settings, which describe this machine; and the social network's switch, which goes with its posts (never backed up). A forced restore keeps them
- * from the database it replaces. Autopilot's engine settings are stored beside
- * these (services/autopilot.ts) and exported too; its pause is not, so a restore can't lift Pause all.
+ * from the database it replaces. Sail's engine settings are stored beside
+ * these (services/sail.ts) and exported too; its pause is not, so a restore can't lift Pause Sail.
  */
 export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
-  AUTOPILOT_ENGINE_KEY,
+  SAIL_ENGINE_KEY,
   // Goes with the projects, so a restore doesn't make a second General.
   GENERAL_PROJECT_KEY,
   ...([
@@ -131,7 +131,8 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
 /**
  * Settings older versions exported that a migration since converted (036_ticket_systems_settings turns the Jira ones
  * into a ticket system, 039_review_model renames headlessReviewModel, 040_providers_settings moves the CLI paths into
- * providers, 041_operation_models moves reviewModel and issueImportModel into operationModels). A restore loads them with an old backup so that migration sees them; they never reach a
+ * providers, 041_operation_models moves reviewModel and issueImportModel into operationModels,
+ * 069_sail_fleet_logbook_values renames autopilotEngine). A restore loads them with an old backup so that migration sees them; they never reach a
  * database at the current schema.
  */
 export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
@@ -143,6 +144,7 @@ export const RETIRED_EXPORTED_SETTINGS: ReadonlySet<string> = new Set([
   "codexCli",
   "reviewModel",
   "issueImportModel",
+  "autopilotEngine",
 ]);
 
 /**
@@ -465,7 +467,7 @@ export function createSettingsService(core: Core): SettingsService {
         if (input.automationVariables !== undefined) {
           repos.settings.set("automationVariables", input.automationVariables);
           // Which projects a custom automation still needs a variable in shows on its row.
-          fx.autopilot();
+          fx.sail();
         }
         if (input.notifications !== undefined) {
           const current = load().notifications;

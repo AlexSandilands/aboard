@@ -12,7 +12,7 @@ import { childEnvironment } from "./childEnv.ts";
 import { claudeFailure, readClaudeResult, runClaude } from "./claudeCli.ts";
 import { RUN_SERVER_NAME, type HookSlice, type ResultBox } from "../mcp/runTokens.ts";
 
-// Autopilot's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
+// Sail's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
 // Unlike the board's reviewer it keeps its session, so the user can resume it with `claude --resume <id>`, and it
 // keeps the user's own MCP servers, with the board that started it in place of their registration of it (`ownMcp`).
 
@@ -60,7 +60,7 @@ export const EDIT_TOOLS = [
 ];
 
 /**
- * Git and gh commands no Autopilot agent may run, whatever it was allowed: force-pushes, pushes that delete or
+ * Git and gh commands no Sail agent may run, whatever it was allowed: force-pushes, pushes that delete or
  * mirror refs, pushes to the default branch, and merging pull requests (docs/decisions/0008-autopilot-engine.md).
  * Deny rules win over allow rules. They match the command as written, so they are a guard rail, not a sandbox:
  * the prompt says the same, and the worktree's branch never tracks the default branch.
@@ -225,7 +225,7 @@ export function mcpWaitEnv(
   return userServer ? { MCP_CONNECTION_NONBLOCKING: "false" } : {};
 }
 
-/** `claude -p` arguments for an Autopilot agent run. The prompt goes over stdin. */
+/** `claude -p` arguments for a Sail agent run. The prompt goes over stdin. */
 export function agentArgs(input: AgentArgsInput): string[] {
   const readOnly = input.access === "read-only";
   const none = input.access === "none";

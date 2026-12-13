@@ -2,7 +2,7 @@
 import { join } from "node:path/posix";
 import { BRAND } from "@repo/contracts";
 
-// The runner's background service: what gets written where, for each OS (docs/features/remote-machines.md#the-service).
+// The runner's background service: what gets written where, for each OS (docs/features/fleet.md#the-service).
 // Pure, so tests can check the files without installing anything.
 
 /** The systemd user unit's name. */

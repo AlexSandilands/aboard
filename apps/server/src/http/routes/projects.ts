@@ -66,7 +66,7 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       return c.json(services.projects.get(id));
     }),
   );
-  // The project's checklist on each machine (docs/features/remote-machines.md#a-projects-checklist). Only these
+  // The project's checklist on each machine (docs/features/fleet.md#a-projects-checklist). Only these
   // routes write it: no MCP tool does, since what runs on a user's machines is theirs to choose.
   app.get(
     "/api/projects/:id/checklist",

@@ -1,3 +1,4 @@
+import { BRAND, TASK_BUNDLE_TABLES } from "@repo/contracts";
 import type { Db } from "../db/database.ts";
 
 /** The last schema with Autopilot, Machines and the activity log under those names (migration 069 renamed them). */
@@ -203,4 +204,50 @@ export function seedBoardBeforeSail(db: Db, workspaceRoot: string | null = null)
     at: AT,
     payload_json: json({ state: { task: { autopilot: true } } }),
   });
+}
+
+/** The single-file backup (`dumpFileJson`) the last version before the rename wrote of the board in `db`. */
+export function dumpBeforeSail(db: Db): Record<string, unknown> {
+  const rows = (sql: string) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  const board = Object.fromEntries(
+    [
+      "projects",
+      "label_colors",
+      "counters",
+      "task_templates",
+      "task_relations",
+      "autopilot_settings",
+      "autopilot_recurring",
+      "autopilot_custom",
+      "suggestions",
+      "task_transfers",
+      "applied_transfers",
+      "task_events",
+      "session_usage",
+      "session_usage_cursor",
+      "session_usage_thread",
+    ].map((table) => [table, rows(`SELECT * FROM ${table}`)]),
+  );
+  // Like `EXPORTED_SETTINGS`: Autopilot's pause and dismissed hints stayed on the machine.
+  const settings = rows("SELECT * FROM settings WHERE key IN ('autopilotEngine', 'notifications', 'savedViews')");
+  const perTask = TASK_BUNDLE_TABLES.map((table) => [table, rows(`SELECT * FROM ${table}`)] as const);
+  const tasks = rows("SELECT * FROM tasks ORDER BY number").map((task) => {
+    const { ran_on_machine_id: _left, ...kept } = task;
+    return {
+      task: kept,
+      ...Object.fromEntries(perTask.map(([table, all]) => [table, all.filter((row) => row.task_id === task.id)])),
+    };
+  });
+  const counted = { ...board, settings, tasks, ...Object.fromEntries(perTask) };
+  const counts = Object.fromEntries(Object.entries(counted).map(([table, all]) => [table, all.length]));
+  return {
+    manifest: { format: 1, app: BRAND.id, appVersion: "1.0.0", schemaVersion: SCHEMA_BEFORE_SAIL, counts },
+    settings,
+    ...board,
+    tasks,
+  };
 }

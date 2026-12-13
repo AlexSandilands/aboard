@@ -553,7 +553,7 @@ describe("starting a session in a new worktree", { timeout: PROCESS_TEST_TIMEOUT
       };
       expect(options.isRepo).toBe(true);
       expect(options.branches).toEqual(expect.arrayContaining(["main", "origin/main", "origin/feature"]));
-      // Origin's copy, which Autopilot's worktrees start from too: the local branch can be behind.
+      // Origin's copy, which Sail's worktrees start from too: the local branch can be behind.
       expect(options.defaultBaseRef).toBe("origin/main");
 
       const { body } = await app.start({ workspace: { mode: "new_worktree", baseRef: "origin/feature" } });

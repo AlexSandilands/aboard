@@ -13,7 +13,7 @@ import { harnessHomesFrom } from "./services/skillSync.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { DISK_TEST_TIMEOUT } from "./test/timeouts.ts";
 
-// A board that also runs tasks for another board (docs/features/remote-machines.md#a-board-that-is-also-a-runner),
+// A board that also runs tasks for another board (docs/features/fleet.md#a-board-that-is-also-a-runner),
 // with real servers: board A hosts the runner, board B pairs with it and hands it a task.
 
 const dirs: string[] = [];
@@ -120,7 +120,7 @@ async function pairedBoards() {
 
   const b = await startBoard();
   const { machine } = await json<{ machine: { id: string; name: string } }>(
-    send(`${b.url}/api/machines`, "POST", { via: "code", url: code.url, code: code.code }),
+    send(`${b.url}/api/fleet`, "POST", { via: "code", url: code.url, code: code.code }),
   );
   return { a, b, machineId: machine.id, runnerUrl: status.url! };
 }
@@ -335,7 +335,7 @@ describe("a board that also runs tasks for another board", { timeout: DISK_TEST_
     const a = await startBoard();
     await json(send(`${a.url}/api/runner`, "PATCH", { enabled: true }));
     const code = await json<HostedRunnerPairingCode>(send(`${a.url}/api/runner/pairing`, "POST"));
-    const res = await send(`${a.url}/api/machines`, "POST", { via: "code", url: code.url, code: code.code });
+    const res = await send(`${a.url}/api/fleet`, "POST", { via: "code", url: code.url, code: code.code });
     expect(res.status).toBe(409);
     expect(JSON.stringify(await res.json())).toContain("board's own machine");
   });
@@ -370,7 +370,7 @@ function stubServices(tasks: StubTask[], projects: string[] = []): Services {
       summary: (id: string) => ({ ...find(id)!, numberPrefix: null }),
     },
     workingCopies: { role: (id: string) => find(id)?.role ?? null, heldIds: () => [] },
-    machineAuth: { pairings: () => [{ board: { name: "desk" } }] },
+    fleetAuth: { pairings: () => [{ board: { name: "desk" } }] },
     projects: { list: () => projects.map((id) => ({ id })) },
     settings: {
       hostedRunner: () => setting,

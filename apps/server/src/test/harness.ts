@@ -7,7 +7,7 @@ import { BRAND, type BoardEvent } from "@repo/contracts";
 import { GhError } from "../integrations/gh.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
-import type { SpawnSsh } from "../integrations/machines/ssh.ts";
+import type { SpawnSsh } from "../integrations/fleet/ssh.ts";
 import type { Config } from "../config.ts";
 
 /** In-memory server context + app for tests. `events` collects everything published on the bus. */
@@ -61,7 +61,7 @@ export function withoutProcesses(integrations: IntegrationOverrides = {}): Integ
       ...integrations.runnerHost,
       logins: { ...NO_LOGINS, ...integrations.runnerHost?.logins },
     },
-    machines: { spawn: NO_SSH, ...integrations.machines },
+    fleet: { spawn: NO_SSH, ...integrations.fleet },
   };
 }
 

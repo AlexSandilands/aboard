@@ -1,12 +1,12 @@
 import {
-  AUTOPILOT_FIX_PRS,
-  AUTOPILOT_REVIEW_PRS,
-  AUTOPILOT_START_PLANNED,
+  SAIL_FIX_PRS,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
   FIX_GAVE_UP_KEY_PREFIX,
   fixRunKeyPrefix,
   prReviewOutput,
   reviewRunGaveUp,
-  type AutopilotRun,
+  type SailRun,
   type Project,
   type StatsBreakdown,
   type StatsMachineRow,
@@ -14,14 +14,14 @@ import {
   type StatsResponse,
   type StatsSeries,
   type StatsUnit,
-  type TaskEvent,
+  type LogbookEntry,
 } from "@repo/contracts";
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import { notFound } from "../errors.ts";
 import { localDay } from "../integrations/usageFiles.ts";
 import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
 import type { RunGit } from "../integrations/backup.ts";
-import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./activity.ts";
+import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./logbook.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";
 import {
@@ -38,7 +38,7 @@ import {
 import type { AttributedUsage, UsageService } from "./usage.ts";
 
 /**
- * Weekly trends over the board's history, read from the activity log, reviews, Autopilot runs and links, and from git
+ * Weekly trends over the board's history, read from the Logbook, reviews, Sail runs and links, and from git
  * for commits.
  */
 export interface StatsService {
@@ -80,7 +80,7 @@ const NOT_DELIVERED = new Set(["wont_do", "duplicate"]);
 /** Usage rows are read from every day there is, for the whole cost of finished tasks. */
 const ALL_DAYS = ["0000-00-00", "9999-99-99"] as const;
 
-/** The newest runs read per task when counting what Autopilot did on its merged PRs; older ones are not counted. */
+/** The newest runs read per task when counting what Sail did on its merged PRs; older ones are not counted. */
 const RUNS_PER_TASK = 2000;
 
 /** The series that exist even on an empty board, so a client can chart them without checking. */
@@ -94,18 +94,18 @@ const COUNT_SERIES = [
   "review_findings.minor",
   "review_findings.nit",
   "agent_sessions_started",
-  "autopilot.runs",
-  "autopilot.retries",
+  "sail.runs",
+  "sail.retries",
   "friction.steps_blocked",
   "friction.steps_skipped",
   "friction.attention_requests",
-  "friction.autopilot_flags",
+  "friction.sail_flags",
   "friction.stalls.stale",
   "friction.stalls.waiting",
   "friction.runs_restarted",
-  "autopilot.gave_up",
-  "autopilot.gave_up.review_prs",
-  "autopilot.gave_up.fix_prs",
+  "sail.gave_up",
+  "sail.gave_up.review_prs",
+  "sail.gave_up.fix_prs",
   "commits",
 ];
 
@@ -136,7 +136,7 @@ const localDayOf = (d: Date): string => localDay(d.toISOString())!;
  * When a finished task's last cycle began: its first move to In Progress since it was last finished before `done`. A
  * task that was finished and reopened starts again. Null when it never went to In Progress.
  */
-function lastStart(moves: readonly TaskEvent[], done: string): string | null {
+function lastStart(moves: readonly LogbookEntry[], done: string): string | null {
   let started: string | null = null;
   for (const m of moves) {
     const finishes = m.type === "closed" || m.payload.to === "done";
@@ -148,8 +148,8 @@ function lastStart(moves: readonly TaskEvent[], done: string): string | null {
 }
 
 /** A Fix PRs attempt on the PR link `linkId`. A skipped attempt did nothing; conflict-only ones are attempts too. */
-const isFixAttempt = (run: AutopilotRun, linkId: string): boolean =>
-  run.automation === AUTOPILOT_FIX_PRS && run.status !== "skipped" && run.dedupeKey.startsWith(fixRunKeyPrefix(linkId));
+const isFixAttempt = (run: SailRun, linkId: string): boolean =>
+  run.automation === SAIL_FIX_PRS && run.status !== "skipped" && run.dedupeKey.startsWith(fixRunKeyPrefix(linkId));
 
 function reduce(aggregate: Aggregate, xs: readonly number[]): number | null {
   if (aggregate === "sum") return sum(xs);
@@ -199,10 +199,10 @@ export function createStatsService(
    */
   const machineRows = (input: {
     finished: Array<{ id: string; finishId: number } & Pick<TaskRecord, "numberPrefix" | "ranOn">>;
-    runs: AutopilotRun[];
+    runs: SailRun[];
     cost: ReadonlyMap<string | null, number>;
   }): StatsMachineRow[] => {
-    const configured = repos.machines.all();
+    const configured = repos.fleet.all();
     if (configured.length === 0) return [];
     const byName = new Map(configured.map((m) => [m.name, m.id]));
     // Where a task a machine created started: the machine with its number's prefix, else the one it ran on when that
@@ -219,7 +219,7 @@ export function createStatsService(
     const rowOf = (id: string | null, name?: string): StatsMachineRow => {
       let row = rows.get(id);
       if (!row) {
-        row = { id, name: name ?? "Removed machine", tasksFinished: 0, costUsd: 0, autopilotRuns: 0, failedRuns: 0 };
+        row = { id, name: name ?? "Removed machine", tasksFinished: 0, costUsd: 0, sailRuns: 0, failedRuns: 0 };
         rows.set(id, row);
       }
       return row;
@@ -227,8 +227,8 @@ export function createStatsService(
     rowOf(null, "This board");
     for (const m of configured) rowOf(m.id, m.name);
 
-    const holdsOf = new Map<string, TaskEvent[]>();
-    for (const e of repos.events.ofTypes(
+    const holdsOf = new Map<string, LogbookEntry[]>();
+    for (const e of repos.logbook.ofTypes(
       input.finished.map((t) => t.id),
       ["handed_over", "released"],
     )) {
@@ -250,7 +250,7 @@ export function createStatsService(
     }
     for (const run of input.runs) {
       const row = rowOf(run.machine?.id ?? null, run.machine?.name || undefined);
-      row.autopilotRuns += 1;
+      row.sailRuns += 1;
       if (run.status === "failed") row.failedRuns += 1;
     }
     for (const [id, cost] of input.cost) rowOf(id).costUsd += cost;
@@ -290,7 +290,7 @@ export function createStatsService(
       };
       const count = (name: string, at: string) => add(name, "count", "sum", at);
       for (const name of COUNT_SERIES) series(name, "count", "sum");
-      series("autopilot.cost_usd", "usd", "sum");
+      series("sail.cost_usd", "usd", "sum");
       for (const name of [
         "tokens.input",
         "tokens.output",
@@ -304,13 +304,13 @@ export function createStatsService(
       for (const harness of ["claude-code", "codex", "copilot-cli", "t3_thread"]) {
         series(`cost_usd.harness.${harness}`, "usd", "sum");
       }
-      series("cost_usd.autopilot", "usd", "sum");
+      series("cost_usd.sail", "usd", "sum");
       series("cycle_time.in_progress_to_done", "ms", "median");
       series("cycle_time.created_to_done", "ms", "median");
       series("review_rounds_per_task", "ratio", "mean");
       series("pr_open_to_merged", "ms", "median");
-      series("autopilot.pr_review_rounds_per_pr", "ratio", "mean");
-      series("autopilot.fix_attempts_per_pr", "ratio", "mean");
+      series("sail.pr_review_rounds_per_pr", "ratio", "mean");
+      series("sail.fix_attempts_per_pr", "ratio", "mean");
       for (const status of OPEN_STATUSES) {
         series(`time_in_status.${status}.average`, "ms", "mean");
         series(`time_in_status.${status}.median`, "ms", "median");
@@ -325,13 +325,13 @@ export function createStatsService(
       };
 
       // Tasks created. Epics only group tasks, so they aren't work of their own.
-      for (const e of repos.events.between(["created"], start, end)) {
+      for (const e of repos.logbook.between(["created"], start, end)) {
         if (inScope(e.projectId) && e.payload.kind !== "epic") count("tasks_created", e.at);
       }
 
       // Tasks finished: the last move to Done or close of each, as the board's activity report reads it.
       const lastFinish = new Map<string, { id: number; at: string; resolution: unknown }>();
-      for (const e of repos.events.between(["status_changed", "closed"], start, end)) {
+      for (const e of repos.logbook.between(["status_changed", "closed"], start, end)) {
         if (!inScope(e.projectId)) continue;
         if (e.type === "status_changed" && e.payload.to !== "done") continue;
         if (e.payload.fromChildren) continue;
@@ -341,8 +341,8 @@ export function createStatsService(
         .getMany([...lastFinish.keys()])
         .filter((t) => t.kind !== "epic" && !NOT_DELIVERED.has(String(lastFinish.get(t.id)!.resolution)));
       const finishedIds = finished.map((t) => t.id);
-      const movesOf = new Map<string, TaskEvent[]>();
-      for (const m of repos.events.ofTypes(finishedIds, ["status_changed", "closed"])) {
+      const movesOf = new Map<string, LogbookEntry[]>();
+      for (const m of repos.logbook.ofTypes(finishedIds, ["status_changed", "closed"])) {
         movesOf.set(m.taskId, [...(movesOf.get(m.taskId) ?? []), m]);
       }
       const rounds = new Map<string, number>();
@@ -369,8 +369,8 @@ export function createStatsService(
           ? repos.tasks.list({ projectId: chosen[0]!.id, includeArchived: true })
           : repos.tasks.list({ includeArchived: true }).filter((t) => inScope(t.projectId))
       ).filter((t) => t.kind !== "epic");
-      const movesByTask = new Map<string, TaskEvent[]>();
-      for (const m of repos.events.ofTypes(
+      const movesByTask = new Map<string, LogbookEntry[]>();
+      for (const m of repos.logbook.ofTypes(
         flowTasks.map((t) => t.id),
         ["status_changed", "closed"],
       )) {
@@ -398,7 +398,7 @@ export function createStatsService(
       }
 
       // PRs merged, by when the board saw the merge. One PR linked to several tasks is one PR. It was open from the
-      // first of its links. Autopilot works each link on its own, so what it did on the PR is the sum over its links: the
+      // first of its links. Sail works each link on its own, so what it did on the PR is the sum over its links: the
       // reviews of a link number from 1 (its highest round is how many it had), and every fix attempt happened.
       const mergedPrs = new Map<
         string,
@@ -413,12 +413,12 @@ export function createStatsService(
           seen.links.push(pr);
         }
       }
-      const realRuns = new Map<string, AutopilotRun[]>();
-      const realRunsOf = (taskId: string): AutopilotRun[] => {
+      const realRuns = new Map<string, SailRun[]>();
+      const realRunsOf = (taskId: string): SailRun[] => {
         if (!realRuns.has(taskId)) {
           realRuns.set(
             taskId,
-            repos.autopilotRuns.forTask(taskId, RUNS_PER_TASK).filter((r) => !r.dryRun),
+            repos.sailRuns.forTask(taskId, RUNS_PER_TASK).filter((r) => !r.dryRun),
           );
         }
         return realRuns.get(taskId)!;
@@ -438,8 +438,8 @@ export function createStatsService(
           }
           reviewRounds += linkRounds;
         }
-        add("autopilot.pr_review_rounds_per_pr", "ratio", "mean", pr.at, reviewRounds);
-        add("autopilot.fix_attempts_per_pr", "ratio", "mean", pr.at, fixAttempts);
+        add("sail.pr_review_rounds_per_pr", "ratio", "mean", pr.at, reviewRounds);
+        add("sail.fix_attempts_per_pr", "ratio", "mean", pr.at, fixAttempts);
       }
 
       // Agent sessions, by when they were first linked to a task, in that task's project.
@@ -455,36 +455,36 @@ export function createStatsService(
         if (inScope(projectOfTask(f.taskId))) count(`review_findings.${f.severity}`, f.createdAt);
       }
 
-      // Autopilot runs count in the period they finished in. A run that follows a failed run of the same automation on
+      // Sail runs count in the period they finished in. A run that follows a failed run of the same automation on
       // the same task is a retry; review and fix rounds run on a task again and again by design, and aren't.
       const lastOnTask = new Map<string, string>();
-      const periodRuns = repos.autopilotRuns.between(start, end, []);
-      const runInScope = (run: AutopilotRun): boolean =>
+      const periodRuns = repos.sailRuns.between(start, end, []);
+      const runInScope = (run: SailRun): boolean =>
         inScope(run.projectId ?? (run.taskId ? projectOfTask(run.taskId) : null));
       for (const run of periodRuns) {
         if (!runInScope(run)) continue;
         const at = run.finishedAt ?? run.updatedAt;
-        count("autopilot.runs", at);
-        count(`autopilot.runs.${run.automation}.${run.status}`, at);
-        if (run.costUsd) add("autopilot.cost_usd", "usd", "sum", at, run.costUsd);
+        count("sail.runs", at);
+        count(`sail.runs.${run.automation}.${run.status}`, at);
+        if (run.costUsd) add("sail.cost_usd", "usd", "sum", at, run.costUsd);
         // Review PRs says so in its verdict; Fix PRs records a run of its own, under a dedupe key made for it.
         const gaveUp =
-          run.automation === AUTOPILOT_REVIEW_PRS
+          run.automation === SAIL_REVIEW_PRS
             ? reviewRunGaveUp(run)
-            : run.automation === AUTOPILOT_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX);
+            : run.automation === SAIL_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX);
         if (gaveUp) {
-          count("autopilot.gave_up", at);
-          count(`autopilot.gave_up.${run.automation}`, at);
+          count("sail.gave_up", at);
+          count(`sail.gave_up.${run.automation}`, at);
         }
         if (run.taskId) {
           const key = `${run.automation}:${run.taskId}`;
-          if (lastOnTask.get(key) === "failed") count("autopilot.retries", at);
+          if (lastOnTask.get(key) === "failed") count("sail.retries", at);
           lastOnTask.set(key, run.status);
         }
       }
 
       // Friction: steps an agent marked blocked or skipped, and requests for the user to look at a task.
-      for (const e of repos.events.between(["step_updated", "attention_requested"], start, end)) {
+      for (const e of repos.logbook.between(["step_updated", "attention_requested"], start, end)) {
         if (!inScope(e.projectId)) continue;
         if (e.type === "attention_requested") count("friction.attention_requests", e.at);
         else if (e.payload.to === "blocked") count("friction.steps_blocked", e.at);
@@ -503,9 +503,9 @@ export function createStatsService(
       for (const run of periodRuns) {
         if (!runInScope(run)) continue;
         const at = run.finishedAt ?? run.updatedAt;
-        // A restart flags the runs it strands, but that is the board's doing, not Autopilot asking: count it once.
+        // A restart flags the runs it strands, but that is the board's doing, not Sail asking: count it once.
         if (wasRestarted(run)) count("friction.runs_restarted", at);
-        else if (run.needsAttention) count("friction.autopilot_flags", at);
+        else if (run.needsAttention) count("friction.sail_flags", at);
         const kind = stallKind(run);
         if (kind) stall(run.taskId!, kind, at);
       }
@@ -582,7 +582,7 @@ export function createStatsService(
         // Every day, not only the period's: a task finished in the period is compared by all it cost.
         for (const entry of deps.usage.attributed(ALL_DAYS[0], ALL_DAYS[1])) {
           if (entry.taskId) usageOfFinished.get(entry.taskId)?.push(entry);
-          const { row, taskId, harness, purpose, autopilot, costUsd: cost, tokens } = entry;
+          const { row, taskId, harness, purpose, sail, costUsd: cost, tokens } = entry;
           if (row.day < firstDay || row.day >= lastDay) continue;
           const task = taskId ? ownerTask(taskId) : null;
           // A session no live task links any more, or a task-less run, only counts on the whole board.
@@ -601,7 +601,7 @@ export function createStatsService(
           add("cost_usd.estimated", "usd", "sum", iso, cost);
           if (at >= boundary)
             machineCost.set(row.machineId ?? null, (machineCost.get(row.machineId ?? null) ?? 0) + cost);
-          if (autopilot) add("cost_usd.autopilot", "usd", "sum", iso, cost);
+          if (sail) add("cost_usd.sail", "usd", "sum", iso, cost);
           add(`cost_usd.harness.${harness}`, "usd", "sum", iso, cost);
           usageEntries.model!.push({ key: row.model || null, at, value: cost });
           usageEntries.harness!.push({ key: harness, at, value: cost });
@@ -668,19 +668,19 @@ export function createStatsService(
           // Oldest first, so a session or thread maps to the run that started it, not a later one that went back to it
           // (Fix PRs resumes the build's session or messages its thread).
           const runs = [...realRunsOf(task.id)].reverse();
-          const runsBySession = new Map<string, AutopilotRun[]>();
-          const runsByThread = new Map<string, AutopilotRun[]>();
-          const push = (map: Map<string, AutopilotRun[]>, key: string, run: AutopilotRun) =>
+          const runsBySession = new Map<string, SailRun[]>();
+          const runsByThread = new Map<string, SailRun[]>();
+          const push = (map: Map<string, SailRun[]>, key: string, run: SailRun) =>
             map.set(key, [...(map.get(key) ?? []), run]);
           for (const run of runs) {
             const keys = [run.sessionId, run.id].flatMap((key) => (key ? [key.toLowerCase()] : []));
             for (const key of new Set(keys)) push(runsBySession, key, run);
             if (run.threadUrl) push(runsByThread, run.threadUrl, run);
           }
-          // A run started a linked session or thread only if it began before the link: Autopilot links what it starts
+          // A run started a linked session or thread only if it began before the link: Sail links what it starts
           // as it starts it. A later run only went back to it (Fix PRs nudging the thread the user started from the
           // hand-off menu), so the link's own rules decide.
-          const starter = (candidates: readonly AutopilotRun[] | undefined, link: LinkRow | undefined) =>
+          const starter = (candidates: readonly SailRun[] | undefined, link: LinkRow | undefined) =>
             candidates?.find((run) => !link || Date.parse(run.createdAt) <= Date.parse(link.created_at));
           const phaseOf = (entry: AttributedUsage): PhaseSpend["phase"] => {
             const link = entry.linkId ? linkById.get(entry.linkId) : undefined;
@@ -697,14 +697,14 @@ export function createStatsService(
             const began = purpose === null ? link?.created_at : (run?.startedAt ?? run?.createdAt ?? link?.created_at);
             return began ? linkPhase(stays, began, label) : "other";
           };
-          const builds = runs.filter((r) => r.automation === AUTOPILOT_START_PLANNED && r.status === "succeeded");
+          const builds = runs.filter((r) => r.automation === SAIL_START_PLANNED && r.status === "succeeded");
           // The last build's model, or none: an older build's model says nothing about what built it last.
           const lastBuild = builds.at(-1);
           const started = lastStart(moves, done);
           return {
             tier: task.suggestedModel?.tier ?? null,
             recordedBuildModel: lastBuild ? recordedModel(lastBuild.model?.model) : null,
-            builtByAutopilot: builds.length > 0,
+            builtBySail: builds.length > 0,
             spend: (usageOfFinished.get(task.id) ?? []).map((entry) => ({
               phase: phaseOf(entry),
               model: modelKey(entry.row.model),

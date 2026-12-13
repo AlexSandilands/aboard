@@ -149,7 +149,7 @@ describe("templates over MCP", () => {
     expect(h.services.projects.list()).toHaveLength(2);
   });
 
-  it("shows the template in the task's activity", async () => {
+  it("shows the template in the task's Logbook", async () => {
     await call(agent, "add_to_backlog", { title: "Upload fails", workspacePath, template: "Bug" });
     const got = await call(agent, "get_task", { task: "#1" });
     expect(got.text).toContain('created in Backlog from template "Bug"');

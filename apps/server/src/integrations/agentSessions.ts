@@ -14,7 +14,7 @@ import {
   type AgentHarness,
   type AgentSessionSnapshot,
   type AgentSessionStatus,
-  type AutopilotRun,
+  type SailRun,
   type MachineRoute,
   type ResumeCommand,
   type ResumeMode,
@@ -27,11 +27,11 @@ import {
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
 import { AppError } from "../errors.ts";
-import type { AutopilotService } from "../services/autopilot.ts";
+import type { SailService } from "../services/sail.ts";
 import type { LinksService, SettingsService } from "../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
-import { spawnSsh, type SpawnSsh } from "./machines/ssh.ts";
+import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";
 import {
   noSshRoute,
   remotePreflight,
@@ -497,17 +497,17 @@ const EXAMPLE_SESSION_ID = "00000000-0000-4000-8000-000000000000";
 export interface AgentSessionServices {
   links: Pick<LinksService, "listByKind" | "setSnapshot" | "get" | "setWindow">;
   settings: Pick<SettingsService, "get">;
-  autopilot: Pick<AutopilotService, "runForSession">;
+  sail: Pick<SailService, "runForSession">;
   /** Optional so tests that fake the services needn't; the board's own always has it. */
   usage?: Pick<UsageService, "scanSession">;
 }
 
 /**
- * What an Autopilot run says of the headless session it made: working while the run is going, then finished or
+ * What a Sail run says of the headless session it made: working while the run is going, then finished or
  * failed. The process behind it isn't one anyone can read from the harness's files while it runs. A run that never
  * started (skipped, a dry run) has no session, so only queued, running, failed and succeeded come here.
  */
-export function runSnapshot(run: Pick<AutopilotRun, "status" | "finishedAt" | "updatedAt">): AgentSessionSnapshot {
+export function runSnapshot(run: Pick<SailRun, "status" | "finishedAt" | "updatedAt">): AgentSessionSnapshot {
   if (run.status === "queued" || run.status === "running") return { status: "busy", inApp: false };
   return {
     status: run.status === "failed" ? "failed" : "finished",
@@ -516,7 +516,7 @@ export function runSnapshot(run: Pick<AutopilotRun, "status" | "finishedAt" | "u
   };
 }
 
-const runIsGoing = (run: Pick<AutopilotRun, "status">): boolean => run.status === "queued" || run.status === "running";
+const runIsGoing = (run: Pick<SailRun, "status">): boolean => run.status === "queued" || run.status === "running";
 
 const withTimeout = <T>(work: Promise<T>, ms: number): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -531,7 +531,7 @@ export interface AgentSessionsIntegration {
   pollLive(): Promise<void>;
   /** Refreshes one link. False when it isn't an agent session. */
   refresh(link: TaskLink): Promise<boolean>;
-  /** Refreshes the link of this session, if the board has one: its Autopilot run was linked or ended. */
+  /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
   refreshSession(sessionId: string): Promise<void>;
   /** What to paste to resume by hand, for the shell "Open in terminal" would use. */
   resumeCommand(linkId: string, mode: ResumeMode): ResumeCommand;
@@ -592,14 +592,14 @@ export function createAgentSessionsIntegration(deps: {
       .filter((l): l is SessionLink => l.kind === "agent_session" && here(l));
 
   /**
-   * Reads and stores each link's status. A headless session Autopilot ran takes it from the run: working while the run
+   * Reads and stores each link's status. A headless session Sail ran takes it from the run: working while the run
    * goes, finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
    */
   const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
     const s = deps.services();
     const runs = new Map(
       links.flatMap((l) => {
-        const run = s.autopilot.runForSession(l.ref.sessionId);
+        const run = s.sail.runForSession(l.ref.sessionId);
         // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
         return run && run.runner !== "terminal" ? [[l.id, run] as const] : [];
       }),

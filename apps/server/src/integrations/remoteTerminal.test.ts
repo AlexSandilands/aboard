@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SpawnSsh } from "./machines/ssh.ts";
+import type { SpawnSsh } from "./fleet/ssh.ts";
 import {
   loginShellQuote,
   ownMcpArgs,

@@ -4,7 +4,7 @@ import type { AgentArgsInput, HeadlessDriver, RunAgent } from "./headlessAgent.t
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 
 // One run on a headless driver that answers in a schema: the board reviewer, Ask and issue import, on whichever
-// provider their operation resolved to (docs/features/autopilot.md#headless-drivers).
+// provider their operation resolved to (docs/features/sail.md#headless-drivers).
 
 export interface StructuredRun<T> {
   driver: HeadlessDriver;

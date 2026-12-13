@@ -1,7 +1,7 @@
 import {
   CHANGE_LOG_FORMAT,
   taskLabel,
-  autopilotSessionName,
+  sailSessionName,
   BOARD_REVIEWER,
   epicBranchName,
   type AgentHarness,
@@ -565,8 +565,8 @@ const threads: Scenario = (s, opts) => {
   session("Claude session idle", "claude-code", { status: "idle", inApp: false }, 2);
   session("Claude session not running", "claude-code", { status: "not_running", inApp: false }, 3);
   const ended = new Date(Date.now() - 12 * 60_000).toISOString();
-  session("Autopilot session finished", "claude-code", { status: "finished", inApp: false, endedAt: ended }, 7);
-  session("Autopilot session failed", "claude-code", { status: "failed", inApp: false, endedAt: ended }, 8);
+  session("Sail session finished", "claude-code", { status: "finished", inApp: false, endedAt: ended }, 7);
+  session("Sail session failed", "claude-code", { status: "failed", inApp: false, endedAt: ended }, 8);
   session("Copilot session running", "copilot-cli", { status: "running", inApp: false }, 4);
   // agy waiting on the user: working first, as a poll would see it, so the move into waiting notifies.
   const asked = new Date(Date.now() - 4 * 60_000).toISOString();
@@ -649,11 +649,11 @@ const threads: Scenario = (s, opts) => {
     AGENT,
   );
   s.links.setSnapshot(machineOnlySession.id, { status: "busy", inApp: false });
-  // Runs Engine's own Autopilot made on these tasks, as the board keeps them from its log: they name the machine and
+  // Runs Engine's own Sail made on these tasks, as the board keeps them from its log: they name the machine and
   // the folder there, one of them deep enough to be cut short. And one of the board's, in the project's folder here.
   const ranAt = new Date(Date.now() - 20 * 60_000).toISOString();
   const engineRun = (id: string, taskId: string, automation: string, summary: string, checkoutPath: string) =>
-    s.autopilot.keepFromMachine(
+    s.sail.keepFromMachine(
       {
         id,
         automation,
@@ -692,14 +692,14 @@ const threads: Scenario = (s, opts) => {
     "Reviewed the pull request",
     "/home/engine/clients/acme/storefront-monorepo-with-a-long-name",
   );
-  const boardRun = s.autopilot.record({
+  const boardRun = s.sail.record({
     automation: "start_planned",
     candidate: { dedupeKey: `start:${sessionsOnly}`, summary: "start the cart here", taskId: sessionsOnly },
     dryRun: false,
   });
   if (boardRun) {
-    s.autopilot.start(boardRun.id);
-    s.autopilot.finish(boardRun.id, { summary: "Started a Claude Code session", runner: "headless" });
+    s.sail.start(boardRun.id);
+    s.sail.finish(boardRun.id, { summary: "Started a Claude Code session", runner: "headless" });
   }
   const hereSession = s.links.add(
     sessionsOnly,
@@ -724,7 +724,7 @@ const threads: Scenario = (s, opts) => {
   });
 
   // Tasks with many sessions, for the panel's Sessions and Links groups: without a T3 thread every session is a
-  // row; beside one, its Claude Code sessions fold into the thread's menu and Autopilot's stay rows.
+  // row; beside one, its Claude Code sessions fold into the thread's menu and Sail's stay rows.
   let manyN = 100;
   const manySession = (taskId: string, label: string | null, snapshot: AgentSessionSnapshot) => {
     const sessionId = `00000000-0000-4000-8000-${String(manyN++).padStart(12, "0")}`;
@@ -736,7 +736,7 @@ const threads: Scenario = (s, opts) => {
     s.links.setSnapshot(link.id, snapshot);
   };
   // How a run on the task names its session: the task first, then the automation.
-  const apName = (taskId: string, what: string) => autopilotSessionName(what, s.tasks.summary(taskId));
+  const apName = (taskId: string, what: string) => sailSessionName(what, s.tasks.summary(taskId));
   const manyLinks = [
     "SHOP-31",
     "https://example.com/spec",
@@ -887,21 +887,21 @@ const showcase: Scenario = (s, opts) => {
   s.reviews.openRound(rounding, { trigger: "manual", actor: AGENT, force: true });
   s.reviews.submit(rounding, { summary: "Rounding is correct for every currency now.", findings: [] }, AGENT);
 
-  // Autopilot history. A run still going can't be seeded: the server fails runs a restart left running.
-  const autopilotRun = (
+  // Sail history. A run still going can't be seeded: the server fails runs a restart left running.
+  const sailRun = (
     taskId: string,
     automation: string,
     key: string,
     summary: string,
-    result: Parameters<typeof s.autopilot.finish>[1],
+    result: Parameters<typeof s.sail.finish>[1],
     dryRun = false,
   ) => {
-    const run = s.autopilot.record({ automation, candidate: { dedupeKey: key, summary, taskId }, dryRun });
+    const run = s.sail.record({ automation, candidate: { dedupeKey: key, summary, taskId }, dryRun });
     if (!run || dryRun) return;
-    s.autopilot.start(run.id);
-    s.autopilot.finish(run.id, result);
+    s.sail.start(run.id);
+    s.sail.finish(run.id, result);
   };
-  autopilotRun(drawer, "start_planned", `start:${drawer}`, `start ${s.tasks.summary(drawer).title}`, {
+  sailRun(drawer, "start_planned", `start:${drawer}`, `start ${s.tasks.summary(drawer).title}`, {
     summary: "Started a T3 Code thread",
     runner: "t3",
     threadUrl: "t3code://threads/sandbox-env/showcase-1",
@@ -909,13 +909,13 @@ const showcase: Scenario = (s, opts) => {
   });
   // Earlier rounds, so the task panel's run list is long enough to cap and fold.
   for (const round of [1, 2, 3, 4]) {
-    autopilotRun(rounding, "fix_pr_findings", `fix:${rounding}:${round}`, "fix the open findings on the pull request", {
+    sailRun(rounding, "fix_pr_findings", `fix:${rounding}:${round}`, "fix the open findings on the pull request", {
       summary: `Fixed the findings from review round ${round}`,
       runner: "headless",
       costUsd: 0.12 + round / 100,
     });
   }
-  autopilotRun(rounding, "review_prs", `review:${rounding}:1`, "review the pull request", {
+  sailRun(rounding, "review_prs", `review:${rounding}:1`, "review the pull request", {
     status: "failed",
     error: "The review agent exited with code 1 before submitting findings",
     runner: "headless",
@@ -923,7 +923,7 @@ const showcase: Scenario = (s, opts) => {
     costUsd: 0.07,
     needsAttention: true,
   });
-  autopilotRun(
+  sailRun(
     drawer,
     "fix_pr_findings",
     `fix:${drawer}`,
@@ -933,7 +933,7 @@ const showcase: Scenario = (s, opts) => {
   );
 
   // An epic for the README demo (scripts/demo): its blocker is In Progress with its last two steps open, so they
-  // can tick off live; finishing it frees three Autopilot-flagged tasks, two of which hold up a fourth.
+  // can tick off live; finishing it frees three Sail-flagged tasks, two of which hold up a fourth.
   const checkout = s.tasks.create({
     projectId: shop.id,
     title: "One-page checkout",
@@ -979,7 +979,7 @@ const showcase: Scenario = (s, opts) => {
       ],
     },
   });
-  // The three tasks the blocker frees, all flagged for Autopilot, so finishing it starts all three at once.
+  // The three tasks the blocker frees, all flagged for Sail, so finishing it starts all three at once.
   const freed = [
     ["Save cards for next time", "backend", ["Vault the card token", "Pick a saved card at checkout", "Remove a card"]],
     [
@@ -997,7 +997,7 @@ const showcase: Scenario = (s, opts) => {
       epicId: checkout,
       plan: steps(title, [...stepTitles]),
     });
-    s.tasks.update(id, { autopilot: true, addBlockedBy: [paymentForm] }, "user");
+    s.tasks.update(id, { sail: true, addBlockedBy: [paymentForm] }, "user");
     return id;
   });
   // A second level for Shift: reorder waits on saved cards and express checkout.
@@ -1249,7 +1249,7 @@ const stats: Scenario = (s, opts) => {
 
 /**
  * Gives a freshly seeded board a history: each task's events are moved back in time (the first furthest, so the task
- * took a few days to finish) and Autopilot runs are added across the weeks, so the stats page has trends to draw.
+ * took a few days to finish) and Sail runs are added across the weeks, so the stats page has trends to draw.
  * Rows are rewritten directly because the services stamp everything with the current time.
  */
 function spreadOverWeeks(db: Db): void {
@@ -1259,8 +1259,8 @@ function spreadOverWeeks(db: Db): void {
     id: string;
     projectId: string;
   }[];
-  const events = db.prepare("SELECT id, at FROM task_events WHERE task_id = ? ORDER BY id");
-  const setEvent = db.prepare("UPDATE task_events SET at = ? WHERE id = ?");
+  const events = db.prepare("SELECT id, at FROM logbook_entries WHERE task_id = ? ORDER BY id");
+  const setEvent = db.prepare("UPDATE logbook_entries SET at = ? WHERE id = ?");
   const setTask = db.prepare("UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = ?");
   tasks.forEach((task, i) => {
     // Uneven but steady, and deterministic: a task finishes 0 to 83 days ago and took one to six days.
@@ -1279,7 +1279,7 @@ function spreadOverWeeks(db: Db): void {
   });
 
   const insertRun = db.prepare(
-    `INSERT INTO autopilot_runs (id, automation, task_id, project_id, dedupe_key, status, summary, dry_run, cost_usd,
+    `INSERT INTO sail_runs (id, automation, task_id, project_id, dedupe_key, status, summary, dry_run, cost_usd,
        created_at, started_at, finished_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
   );
@@ -1312,11 +1312,11 @@ function spreadOverWeeks(db: Db): void {
     id: string;
     title: string;
   }[];
-  const custom = db.prepare("SELECT id FROM autopilot_custom ORDER BY created_at LIMIT 1").get() as
+  const custom = db.prepare("SELECT id FROM sail_custom ORDER BY created_at LIMIT 1").get() as
     | { id: string }
     | undefined;
   const insertAgentRun = db.prepare(
-    `INSERT INTO autopilot_runs (id, automation, task_id, project_id, dedupe_key, status, summary, dry_run, cost_usd,
+    `INSERT INTO sail_runs (id, automation, task_id, project_id, dedupe_key, status, summary, dry_run, cost_usd,
        error, output_json, created_at, started_at, finished_at, updated_at)
      VALUES (?, ?, NULL, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
   );
@@ -1486,21 +1486,21 @@ const huge: Scenario = (s, opts) => {
 };
 
 /**
- * The showcase board with Autopilot set up, for Settings → Autopilot: the agent automations in Preview (so the
+ * The showcase board with Sail set up, for Settings → Sail: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
  * draft to review, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
  * change to that one, and recurring rules in three projects.
  */
-const autopilot: Scenario = (s, opts) => {
+const sail: Scenario = (s, opts) => {
   showcase(s, opts);
-  s.autopilot.updateEngine({ dailySpendCapUsd: 5, quietHours: { enabled: true } });
+  s.sail.updateEngine({ dailySpendCapUsd: 5, quietHours: { enabled: true } });
   for (const key of ["start_planned", "review_prs", "fix_prs", "digest"]) {
-    s.autopilot.setScope("board", null, key, { mode: "preview" });
+    s.sail.setScope("board", null, key, { mode: "preview" });
   }
-  s.autopilot.setScope("board", null, "auto_archive", { mode: "on" });
+  s.sail.setScope("board", null, "auto_archive", { mode: "on" });
   const [planned] = s.tasks.summaries({ status: "planned" });
   for (const n of [1, 2, 3]) {
-    s.autopilot.record({
+    s.sail.record({
       automation: "start_planned",
       candidate: { dedupeKey: `seed-preview:${n}`, summary: `start a planned task (${n})`, taskId: planned?.id },
       dryRun: true,
@@ -1515,14 +1515,13 @@ const autopilot: Scenario = (s, opts) => {
       check: { language: "node", body: "// Reads the last week of CI runs; prints nothing in the sandbox.\n" },
     },
   });
-  s.autopilot.setScope("board", null, "fix_prs", { config: { resolveThreads: false } });
+  s.sail.setScope("board", null, "fix_prs", { config: { resolveThreads: false } });
   // Review PRs' other people's PRs: on with nobody listed in one project (its row asks for people), and in another a colleague's PR
   // it found clean but left for the user to approve (Needs you).
   const [first, second] = s.projects.list();
-  if (second)
-    s.autopilot.setScope("project", second.id, "review_prs", { config: { otherPrs: true, otherAuthors: "" } });
+  if (second) s.sail.setScope("project", second.id, "review_prs", { config: { otherPrs: true, otherAuthors: "" } });
   if (first) {
-    s.autopilot.setScope("project", first.id, "review_prs", { config: { otherPrs: true, otherAuthors: "mara-k" } });
+    s.sail.setScope("project", first.id, "review_prs", { config: { otherPrs: true, otherAuthors: "mara-k" } });
     const now = new Date().toISOString();
     s.repoPrReviews.record({
       host: "github.com",
@@ -1546,7 +1545,7 @@ const autopilot: Scenario = (s, opts) => {
   }
   // Merge ready PRs (Into main off): an epic delivering through a branch of its own, and Review tasks flagged
   // Auto-merge, the last held by something only the user can settle (an account that can't merge).
-  s.autopilot.setScope("board", null, "merge_epic_prs", { mode: "on" });
+  s.sail.setScope("board", null, "merge_epic_prs", { mode: "on" });
   const epic = s.tasks.summaries({}).find((t) => t.kind === "epic");
   if (epic) s.tasks.setDelivery(epic.id, "integration", epicBranchName(epic), "user");
   const flagged = s.tasks
@@ -1556,7 +1555,7 @@ const autopilot: Scenario = (s, opts) => {
   for (const t of flagged) s.tasks.update(t.id, { autoMerge: true }, "user");
   const held = flagged.at(-1);
   if (held) {
-    const run = s.autopilot.record({
+    const run = s.sail.record({
       automation: "merge_epic_prs",
       candidate: {
         dedupeKey: `main-hold:${held.id}:seed`,
@@ -1566,10 +1565,10 @@ const autopilot: Scenario = (s, opts) => {
       dryRun: false,
     });
     if (run) {
-      s.autopilot.start(run.id);
-      s.autopilot.finish(run.id, {
+      s.sail.start(run.id);
+      s.sail.finish(run.id, {
         status: "skipped",
-        summary: `Ready to merge into main, but Autopilot won't merge ${taskLabel(held)} by itself: the signed-in account can't merge it. Merge it yourself, or fix that.`,
+        summary: `Ready to merge into main, but Sail won't merge ${taskLabel(held)} by itself: the signed-in account can't merge it. Merge it yourself, or fix that.`,
         needsAttention: true,
       });
     }
@@ -1628,20 +1627,15 @@ const autopilot: Scenario = (s, opts) => {
   // board no longer has.
   const tasks = s.tasks.summaries({}).filter((t) => t.kind !== "epic" && t.archivedAt === null);
   const shopTasks = tasks.filter((t) => t.projectId === tasks[0]!.projectId);
-  const finished = (
-    automation: string,
-    key: string,
-    taskId: string,
-    result: Parameters<typeof s.autopilot.finish>[1],
-  ) => {
-    const run = s.autopilot.record({
+  const finished = (automation: string, key: string, taskId: string, result: Parameters<typeof s.sail.finish>[1]) => {
+    const run = s.sail.record({
       automation,
       candidate: { dedupeKey: key, summary: "act", taskId, projectId: s.tasks.summary(taskId).projectId },
       dryRun: false,
     });
     if (!run) return;
-    s.autopilot.start(run.id);
-    s.autopilot.finish(run.id, result);
+    s.sail.start(run.id);
+    s.sail.finish(run.id, result);
   };
   finished("review_prs", "seed-deferred", shopTasks[1]!.id, {
     status: "skipped",
@@ -1697,9 +1691,9 @@ const autopilot: Scenario = (s, opts) => {
   });
 };
 
-/** Autopilot's board on more projects than Where it runs lists without a search box, so its rows scroll and it shows the search. */
+/** Sail's board on more projects than Where it runs lists without a search box, so its rows scroll and it shows the search. */
 const crowded: Scenario = (s, opts) => {
-  autopilot(s, opts);
+  sail(s, opts);
   const names = ["billing-service", "auth-gateway", "admin-console", "search-indexer", "data-pipeline", "ios-widgets"];
   const more = ["android-app", "design-system", "marketing-site", "infra-terraform", "notifications", "analytics-etl"];
   const rest = ["partner-portal", "support-bot", "cli-tools", "billing-web", "ledger", "warehouse-sync"];
@@ -1857,12 +1851,12 @@ const machine: Scenario = (s, opts) => {
 
 /**
  * Held tasks and one a machine handed back, for the card's number and the panel's chip
- * (docs/features/remote-machines.md#where-a-task-ran). The machine is made up, so it never connects: held tasks show it
+ * (docs/features/fleet.md#where-a-task-ran). The machine is made up, so it never connects: held tasks show it
  * as away.
  */
 const handback: Scenario = (s) => {
   const project = s.projects.create({ title: "Shop", workspaceRoot: "/nonexistent/shop" });
-  const engine = s.machines.add({
+  const engine = s.fleet.add({
     instanceId: "00000000-0000-4000-8000-00000000e001",
     name: "Engine",
     prefix: "E",
@@ -1937,7 +1931,7 @@ export const SCENARIOS = {
   stats,
   dense,
   huge,
-  autopilot,
+  sail,
   crowded,
 } satisfies Record<string, Scenario>;
 export type ScenarioName = keyof typeof SCENARIOS;

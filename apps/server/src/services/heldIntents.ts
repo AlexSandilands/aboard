@@ -5,16 +5,16 @@ import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { Services } from "./types.ts";
 
-// Archive, delete and move on a task a machine holds (docs/features/remote-machines.md#archiving-deleting-and-moving-a-held-task).
+// Archive, delete and move on a task a machine holds (docs/features/fleet.md#archiving-deleting-and-moving-a-held-task).
 // Only the board can do them, and doing them under the machine would take the task out from under it, so they wait:
-// the board takes the task back once nothing works on it there (integrations/machines/sync.ts), then carries them out
+// the board takes the task back once nothing works on it there (integrations/fleet/sync.ts), then carries them out
 // here, in the order they were asked. Taking it back by hand, by force too, carries them out the same way.
 //
 // A project's archive or delete waits the same way, for each of its held tasks: one row per held task, in one group,
 // with the task as its target and the project in `args.projectId`. So it needed no migration: `target_id` still names
 // a task (its foreign key and cascade hold), and the last task back carries it out as for an epic.
 
-/** Who carries out a waiting action, when the activity log names nobody. */
+/** Who carries out a waiting action, when the Logbook names nobody. */
 const BOARD_ACTOR = "board";
 
 /** The actions done to a project rather than to the task they wait for. */
@@ -52,7 +52,7 @@ export interface HeldIntentsService {
   deleting(targetIds: readonly string[]): string[];
   /**
    * Carries out what waited for tasks no machine holds any more, in the order it was asked. One that can't be done
-   * any more (the epic got an open task since, say) says why in the target's activity. Never throws.
+   * any more (the epic got an open task since, say) says why in the target's Logbook. Never throws.
    */
   applyDue(): void;
 }
@@ -71,7 +71,7 @@ export function createHeldIntentsService(core: Core, services: () => Services): 
 
   const machineOf = (taskId: string): string => {
     const hold = repos.holds.get(taskId);
-    return (hold && repos.machines.get(hold.machineId)?.name) || "its machine";
+    return (hold && repos.fleet.get(hold.machineId)?.name) || "its machine";
   };
 
   /**

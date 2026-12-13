@@ -1,9 +1,9 @@
 import {
-  AUTOPILOT_ACTIVE_STATUSES,
+  SAIL_ACTIVE_STATUSES,
   BOARD_HISTORY,
   CHANGE_LOG_FORMAT,
   taskLabel,
-  type AutopilotRun,
+  type SailRun,
   type NotifyInput,
   type ChangesResponse,
   type CopiedProject,
@@ -36,7 +36,7 @@ import type { ResolveMatch } from "./notifications.ts";
 import type { RequestTaskSessionInput } from "./taskSessions.ts";
 import type { ProjectsService, Services } from "./types.ts";
 
-// A runner's side of held tasks (docs/features/remote-machines.md#held-tasks): the working copies it holds for its
+// A runner's side of held tasks (docs/features/fleet.md#held-tasks): the working copies it holds for its
 // board, and the ordered log of every change to them. A held task lives in the runner's own tables under the
 // board's ids, so every service and tool works on it as on a board; `working_copies` says which rows those are.
 
@@ -50,7 +50,7 @@ const BOARD_ACTOR = "board";
 const SETTINGS_REVISION_KEY = "settings_revision";
 
 export interface WorkingCopiesService {
-  /** On a runner: the revision of the board's settings it last took (`PUT /machine/settings`); null when it never did. */
+  /** On a runner: the revision of the board's settings it last took (`PUT /fleet/settings`); null when it never did. */
   settingsRevision(): string | null;
   setSettingsRevision(revision: string | null): void;
   /** What a task row is on this runner; null on a board, or for a task this database doesn't have. */
@@ -110,10 +110,10 @@ export interface WorkingCopiesService {
   /** Calls `listener` after each write that added to the log. */
   onAppended(listener: () => void): void;
   /**
-   * Logs a run of this machine's own Autopilot as it now stands, inside the write that changed it, under the board's
+   * Logs a run of this machine's own Sail as it now stands, inside the write that changed it, under the board's
    * id for its project. Nothing on a board.
    */
-  logRun(run: AutopilotRun): void;
+  logRun(run: SailRun): void;
   /**
    * Brings the tasks held ones point at up to date with the board, those this runner already has as references;
    * one that changed column is marked changed, so the engine looks at what it blocks.
@@ -216,7 +216,7 @@ export function createWorkingCopiesService(
       const state = stateOf(task);
       const usage = deps.usageOf(id);
       const json = loggedText(state, usage);
-      const events = repos.events.after(id, copy?.lastEventId ?? 0);
+      const events = repos.logbook.after(id, copy?.lastEventId ?? 0);
       if (!copy) {
         const references = repos.tasks.getMany(referencedIds(task, state)).map(referenceOf);
         append("created", id, {
@@ -289,7 +289,7 @@ export function createWorkingCopiesService(
 
   /** The service call an edit names, with its arguments as the board made it. */
   const dispatch = (request: HeldEditRequest): void => {
-    const { tasks, plans, links, attention, reviews, autopilot, taskSessions } = deps.services();
+    const { tasks, plans, links, attention, reviews, sail, taskSessions } = deps.services();
     // The arguments were this version's own on the board; an edit this runner can't make sense of throws and is
     // refused like any other.
     const call = (fn: (...args: never[]) => unknown): void => void fn(...(request.args as never[]));
@@ -336,10 +336,10 @@ export function createWorkingCopiesService(
         return call(reviews.submit.bind(reviews));
       case "reviews.resolveFinding":
         return call(reviews.resolveFinding.bind(reviews));
-      case "autopilot.retry":
-        return call(autopilot.retry.bind(autopilot));
-      case "autopilot.dismiss":
-        return call(autopilot.dismiss.bind(autopilot));
+      case "sail.retry":
+        return call(sail.retry.bind(sail));
+      case "sail.dismiss":
+        return call(sail.dismiss.bind(sail));
       case "taskSessions.request": {
         // The board named its own project; here the task is in this machine's copy of it.
         const [input] = request.args as [RequestTaskSessionInput];
@@ -476,13 +476,13 @@ export function createWorkingCopiesService(
               `${machine} holds ${held.length === 1 ? "a task" : `${held.length} tasks`} of ${project.title}; take ${held.length === 1 ? "it" : "them"} back before choosing another folder`,
             );
           }
-          const running = repos.autopilotRuns
-            .withStatus(AUTOPILOT_ACTIVE_STATUSES)
+          const running = repos.sailRuns
+            .withStatus(SAIL_ACTIVE_STATUSES)
             .some((run) => run.projectId === mapping.projectId);
           if (running) {
             throw new AppError(
               "CONFLICT",
-              `Autopilot is running something for ${project.title} on ${machine}; choose another folder once it ends`,
+              `Sail is running something for ${project.title} on ${machine}; choose another folder once it ends`,
             );
           }
           // The board's id is recorded whichever way it was found: by remote, it may be a project an agent made here.
@@ -543,25 +543,22 @@ export function createWorkingCopiesService(
         );
         // The board's word on the task, activity included: a copy left here from a hold the board ended by force
         // is replaced, not added to.
-        if (existing) repos.events.deleteForTask(saved.id);
+        if (existing) repos.logbook.deleteForTask(saved.id);
         for (const event of request.events) {
-          repos.events.append(saved.id, event.at, event.actor, event.type, event.payload);
+          repos.logbook.append(saved.id, event.at, event.actor, event.type, event.payload);
         }
-        // What Autopilot did on the task so far, as history the engine here counts (a head already reviewed, rounds
+        // What Sail did on the task so far, as history the engine here counts (a head already reviewed, rounds
         // used). Not logged back: the board has them.
         for (const run of request.runs ?? []) {
-          if (
-            repos.autopilotRuns.get(run.id) ||
-            repos.autopilotRuns.exists(run.automation, run.dedupeKey, run.dryRun)
-          ) {
+          if (repos.sailRuns.get(run.id) || repos.sailRuns.exists(run.automation, run.dedupeKey, run.dryRun)) {
             continue;
           }
-          repos.autopilotRuns.insert({ ...run, taskId: saved.id, projectId: project.id, machine: BOARD_HISTORY });
+          repos.sailRuns.insert({ ...run, taskId: saved.id, projectId: project.id, machine: BOARD_HISTORY });
         }
         copies.upsert({
           taskId: saved.id,
           role: "held",
-          lastEventId: repos.events.lastId(),
+          lastEventId: repos.logbook.lastId(),
           loggedState: loggedText(stateOf(saved), deps.usageOf(saved.id)),
           createdAt: now,
         });
@@ -575,7 +572,7 @@ export function createWorkingCopiesService(
         const copy = copies.get(taskId);
         const task = repos.tasks.getAny(taskId);
         if (copy?.role !== "held" || !task) return;
-        const events = repos.events.after(taskId, copy.lastEventId);
+        const events = repos.logbook.after(taskId, copy.lastEventId);
         append("released", taskId, {
           state: stateOf(task),
           events: events.map(copiedEvent),

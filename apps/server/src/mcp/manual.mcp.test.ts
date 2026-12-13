@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { AUTOPILOT_START_PLANNED, startPlanned } from "../autopilot/automations/startPlanned.ts";
+import { SAIL_START_PLANNED, startPlanned } from "../sail/automations/startPlanned.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -61,7 +61,7 @@ describe("manual tasks over MCP", () => {
 
   it("tags it in list_tasks and leaves out the hints meant for an agent working on it", async () => {
     const project = h.services.projects.resolve({ workspacePath }, { autoCreate: true });
-    h.services.autopilot.setScope("project", project.id, AUTOPILOT_START_PLANNED, { mode: "on" });
+    h.services.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on" });
     await call("create_task", {
       title: "Sign off",
       workspacePath,
@@ -74,7 +74,7 @@ describe("manual tasks over MCP", () => {
     const detail = await call("get_task", { task: "#1" });
     expect(detail).not.toContain("Missing links:");
     expect(detail).not.toContain("Plan progress:");
-    expect(detail).not.toContain("Autopilot flag not set:");
+    expect(detail).not.toContain("Sail flag not set:");
   });
 
   it("refuses the hand-off prompt, a thread, session or thread links, and a review round", async () => {
@@ -101,8 +101,8 @@ describe("manual tasks over MCP", () => {
     }
   });
 
-  it("refuses the Autopilot flag", async () => {
-    const { text, error } = await raw("add_to_backlog", { title: "M", workspacePath, manual: true, autopilot: "on" });
+  it("refuses the Sail flag", async () => {
+    const { text, error } = await raw("add_to_backlog", { title: "M", workspacePath, manual: true, sail: "on" });
     expect(error).toBe(true);
     expect(text).toContain("manual task");
   });

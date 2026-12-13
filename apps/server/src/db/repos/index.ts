@@ -1,20 +1,20 @@
 import type { Db } from "../database.ts";
 import { createAttachmentsRepo } from "./attachments.ts";
 import { createAttentionDismissalsRepo } from "./attentionDismissals.ts";
-import { createAutopilotAutoPausesRepo } from "./autopilotAutoPauses.ts";
-import { createAutopilotCustomRepo } from "./autopilotCustom.ts";
-import { createAutopilotDraftsRepo } from "./autopilotDrafts.ts";
-import { createAutopilotDigestsRepo } from "./autopilotDigests.ts";
-import { createAutopilotRecurringRepo } from "./autopilotRecurring.ts";
-import { createAutopilotRunsRepo } from "./autopilotRuns.ts";
-import { createAutopilotSettingsRepo } from "./autopilotSettings.ts";
-import { createEventsRepo } from "./events.ts";
+import { createSailAutoPausesRepo } from "./sailAutoPauses.ts";
+import { createSailCustomRepo } from "./sailCustom.ts";
+import { createSailDraftsRepo } from "./sailDrafts.ts";
+import { createSailDigestsRepo } from "./sailDigests.ts";
+import { createSailRecurringRepo } from "./sailRecurring.ts";
+import { createSailRunsRepo } from "./sailRuns.ts";
+import { createSailSettingsRepo } from "./sailSettings.ts";
+import { createLogbookRepo } from "./logbook.ts";
 import { createHoldsRepo } from "./holds.ts";
 import { createImportsRepo } from "./imports.ts";
 import { createLabelsRepo } from "./labels.ts";
 import { createLinksRepo } from "./links.ts";
-import { createMachineAuthRepo } from "./machineAuth.ts";
-import { createMachinesRepo } from "./machines.ts";
+import { createFleetAuthRepo } from "./fleetAuth.ts";
+import { createFleetRepo } from "./fleet.ts";
 import { createNotificationsRepo } from "./notifications.ts";
 import { createPlansRepo } from "./plans.ts";
 import { createProjectsRepo } from "./projects.ts";
@@ -41,28 +41,28 @@ export function createRepos(db: Db) {
     attachments: createAttachmentsRepo(sql),
     attentionDismissals: createAttentionDismissalsRepo(sql),
     links: createLinksRepo(sql),
-    events: createEventsRepo(sql),
+    logbook: createLogbookRepo(sql),
     imports: createImportsRepo(sql),
     labels: createLabelsRepo(sql),
     relations: createRelationsRepo(sql),
     reviews: createReviewsRepo(sql),
     settings: createSettingsRepo(sql),
     templates: createTemplatesRepo(sql),
-    autopilotSettings: createAutopilotSettingsRepo(sql),
-    autopilotRuns: createAutopilotRunsRepo(sql),
-    autopilotRecurring: createAutopilotRecurringRepo(sql),
-    autopilotCustom: createAutopilotCustomRepo(sql),
-    autopilotDigests: createAutopilotDigestsRepo(sql),
-    autopilotDrafts: createAutopilotDraftsRepo(sql),
-    autopilotAutoPauses: createAutopilotAutoPausesRepo(sql),
+    sailSettings: createSailSettingsRepo(sql),
+    sailRuns: createSailRunsRepo(sql),
+    sailRecurring: createSailRecurringRepo(sql),
+    sailCustom: createSailCustomRepo(sql),
+    sailDigests: createSailDigestsRepo(sql),
+    sailDrafts: createSailDraftsRepo(sql),
+    sailAutoPauses: createSailAutoPausesRepo(sql),
     notifications: createNotificationsRepo(sql),
     social: createSocialRepo(sql),
     suggestions: createSuggestionsRepo(sql),
     repoPrReviews: createRepoPrReviewsRepo(sql),
     taskSessionRequests: createTaskSessionRequestsRepo(sql),
     sessionUsage: createSessionUsageRepo(sql),
-    machineAuth: createMachineAuthRepo(sql),
-    machines: createMachinesRepo(sql),
+    fleetAuth: createFleetAuthRepo(sql),
+    fleet: createFleetRepo(sql),
     holds: createHoldsRepo(sql),
     workingCopies: createWorkingCopiesRepo(sql),
   };
