@@ -11,7 +11,7 @@
  *   node scripts/demo/director.ts [--out .github/assets/demo.gif] [--panel .github/assets/task-panel.png]
  *     [--take <dir>] [--shots] [--keep-sandbox]
  */
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,11 +22,10 @@ import { click, endCard, glide, installOverlay, pointOf, showKeys } from "./over
 import { startRecording, type Recording } from "./recorder.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-  displayName: string;
-  description: string;
-};
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { displayName: string };
 const VIEWPORT = { width: 1600, height: 960, scale: 2 };
+/** Taller than the take's viewport, so the panel shows everything down to the whole plan. */
+const PANEL_HEIGHT = 1200;
 /** The app's default favicon, from index.html: the page's own icon link carries the unread badge. */
 const DEFAULT_ICON = /<link rel="icon"[^>]*href="([^"]+)"/.exec(
   readFileSync(join(root, "apps/web/index.html"), "utf8"),
@@ -43,6 +42,9 @@ const takeDir = flag("take") ?? join(tmpdir(), "demo-take");
 /** Saves a screenshot after each beat, for checking the beats without encoding. */
 const shots = args.includes("--shots");
 const keepSandbox = args.includes("--keep-sandbox");
+
+/** The storefront project's folder for the take: its path shows in the new-task palette and the session dialog. */
+const STOREFRONT_DIR = "/tmp/demo/storefront";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -110,8 +112,25 @@ async function stubAgentLaunch(call: Api, sandbox: Sandbox): Promise<void> {
   chmodSync(stub, 0o755);
   await call("PATCH", "/api/settings", {
     terminal: { kind: "custom", template: "true {command}" },
-    headlessReviewCli: stub,
+    providers: [{ id: "claude-code", enabled: true, cliPath: stub }],
   });
+}
+
+/**
+ * The seed gives storefront this checkout as its folder, a real path that would show in the take. A throwaway repo
+ * takes its place, with a commit, so the session dialog still offers This checkout.
+ */
+async function stubStorefrontRepo(call: Api): Promise<void> {
+  rmSync(STOREFRONT_DIR, { recursive: true, force: true });
+  mkdirSync(STOREFRONT_DIR, { recursive: true });
+  const git = (...argv: string[]) => execFileSync("git", argv, { cwd: STOREFRONT_DIR, stdio: "ignore" });
+  git("init", "-b", "main");
+  const config = ["user.name=Demo", "user.email=demo@example.com", "commit.gpgsign=false"].flatMap((c) => ["-c", c]);
+  git(...config, "commit", "--allow-empty", "-m", "Initial commit");
+  const projects = await call<{ id: string; title: string }[]>("GET", "/api/projects");
+  const storefront = projects.find((p) => p.title === "storefront");
+  if (!storefront) throw new Error("no storefront project in the showcase seed");
+  await call("PATCH", `/api/projects/${storefront.id}`, { workspaceRoot: STOREFRONT_DIR });
 }
 
 /** The board's tasks by title, and the ids the beats need. */
@@ -143,6 +162,8 @@ const card = (page: Page, task: TaskInfo) => page.locator(`[data-task-card="${ta
 async function rectOf(...targets: Locator[]): Promise<Rect> {
   const boxes = await Promise.all(targets.map((t) => t.boundingBox()));
   const valid = boxes.filter((b): b is NonNullable<typeof b> => !!b);
+  // With none, the infinities below would become a zoom into the top-left corner.
+  if (!valid.length) throw new Error(`nothing to zoom onto: ${targets.join(", ")} has no box`);
   const x = Math.min(...valid.map((b) => b.x));
   const y = Math.min(...valid.map((b) => b.y));
   return {
@@ -195,6 +216,7 @@ async function typeQuickly(page: Page, text: string) {
 async function record(sandbox: Sandbox): Promise<Timeline> {
   const call = api(sandbox);
   await stubAgentLaunch(call, sandbox);
+  await stubStorefrontRepo(call);
   const ids = await lookUp(call);
 
   // Full Chromium in its new headless mode, with the scale forced: otherwise the screencast sends frames at CSS
@@ -212,10 +234,12 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   const page = await context.newPage();
   await installOverlay(page);
   // The task panel screenshot first, while the board is as seeded: the PR task, with its failing checks and findings.
+  await page.setViewportSize({ width: VIEWPORT.width, height: PANEL_HEIGHT });
   await page.goto(new URL(`?task=${ids.webhooks.id}`, sandbox.url).href);
   await page.getByRole("heading", { name: ids.webhooks.title }).waitFor();
   await sleep(1200);
   await page.screenshot({ path: panelOut, scale: "css" });
+  await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height });
   await page.goto(sandbox.url);
   await card(page, ids.blocker).waitFor();
   // Fonts, icons and the first SSE snapshot settle before the first frame.
@@ -237,7 +261,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
 
   // Beat 1: the task panel. Click the epic's In Progress task; the panel slides in, scrolls to the plan, opens the
   // finished phase, and the current phase's last two steps tick off live.
-  const band = page.locator("header[data-task-card]").first().locator("..");
+  const band = page.locator('section[aria-label^="Epic "]').first();
   await sleep(400);
   zoomTo(await rectOf(band), 800);
   await click(page, card(page, ids.blocker), 700, 0.45, 0.35);
@@ -377,7 +401,7 @@ async function record(sandbox: Sandbox): Promise<Timeline> {
   await sleep(1000);
   await endCard(page, {
     name: pkg.displayName,
-    tagline: pkg.description.split(":")[0]!,
+    tagline: "Mission control for your coding agents",
     detail: "A local kanban board your agents update over MCP",
     // The page's icon link carries the unread badge by now; the end card wants the plain mark.
     icon: new URL(DEFAULT_ICON, sandbox.url).href,
@@ -399,5 +423,8 @@ try {
   writeFileSync(join(takeDir, "timeline.json"), JSON.stringify(timeline, null, 2));
   encode(takeDir, { ...DEFAULT_ENCODE, out });
 } finally {
-  if (!keepSandbox) pnpm("sandbox", "stop");
+  if (!keepSandbox) {
+    pnpm("sandbox", "stop");
+    rmSync(STOREFRONT_DIR, { recursive: true, force: true });
+  }
 }
