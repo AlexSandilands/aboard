@@ -163,7 +163,8 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
 - Other people's PRs are reviewed by the first reviewer only.
 - Review PRs' run rows (in its This week list, the Runs page and the task's Autopilot section) show which provider and
-  model each review ran on, and the hand-off run how many reviewers it gathered.
+  model each review ran on, and the hand-off run how many reviewers it gathered: "1 of 2 reviewers" when one
+  failed or stopped, with who and why in its summary.
 
 ### Other people's PRs
 

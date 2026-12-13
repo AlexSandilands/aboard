@@ -17,6 +17,7 @@ import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BRAND } from "@repo/contracts";
 import {
+  FAKE_GEMINI_DIR,
   FAKE_SESSION_ID,
   fakeAcpEnv,
   startRunToolsServer,
@@ -46,6 +47,9 @@ const SCHEMA = {
 } as const;
 
 const RUN = "mcp_aboard-run_";
+/** Whether a run's folder links the user's files; on Windows it copies them (antigravity.ts linkTo). */
+const FILES_LINKED = process.platform !== "win32";
+
 /** ACP's extension field on session/new. */
 const META = "_meta";
 
@@ -779,6 +783,113 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     });
   });
 
+  describe("the login agy keeps in a file", () => {
+    const LOGIN = "antigravity-oauth-token";
+    const TOKEN = '{"refresh_token":"not-a-real-one"}';
+    let home = "";
+    let login = "";
+
+    beforeEach(() => {
+      // A ~/.gemini with more in it than the login, none of which may reach the run.
+      home = mkdtempSync(join(base, "login-home-"));
+      const gemini = join(home, ".gemini");
+      for (const dir of ["antigravity-cli/conversations", "config/skills"]) {
+        mkdirSync(join(gemini, dir), { recursive: true });
+      }
+      writeFileSync(join(gemini, "GEMINI.md"), "their rules");
+      writeFileSync(join(gemini, "antigravity-cli", "settings.json"), '{"toolPermission":"turbo"}');
+      writeFileSync(join(gemini, "config", "mcp_config.json"), "{}");
+      login = join(gemini, "antigravity-cli", LOGIN);
+      writeFileSync(login, TOKEN);
+    });
+
+    const runAtHome = async (plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}) => {
+      const log = join(base, `log-${++n}.jsonl`);
+      const outcome = await createHeadlessExecutor({ runTools: server.minter, userHome: home }).run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: repo,
+        prompt: "Review it.",
+        input: input(extra),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv(plan, log),
+      });
+      const lines = readLog(log);
+      const start = lines.find((e) => e.event === "start") as {
+        argv: string[];
+        geminiDir: {
+          entries: Record<string, boolean>;
+          config: Record<string, boolean>;
+          cli: Record<string, boolean>;
+        };
+      };
+      return { outcome, log: lines, start, configDir: start.argv[start.argv.indexOf("--gemini-dir") + 1]! };
+    };
+    const noTools = { access: "none", untrusted: false } as const;
+
+    it("gives a read-only and a no-tools run the login, and nothing else of the user's", async () => {
+      for (const extra of [{}, noTools]) {
+        const { outcome, start } = await runAtHome({ turns: [[{ say: "ok" }]] }, extra);
+        expect(outcome).toMatchObject({ ok: true, result: "ok" });
+        expect(start.geminiDir).toMatchObject({
+          entries: { "antigravity-cli": false, config: false },
+          cli: { "settings.json": false, [LOGIN]: FILES_LINKED },
+        });
+        expect(Object.keys(start.geminiDir.entries)).toHaveLength(2);
+        expect(Object.keys(start.geminiDir.cli)).toHaveLength(2);
+        expect(start.geminiDir.config).toEqual({ "hooks.json": false });
+      }
+    });
+
+    it("starts without one where agy uses a keyring, or the file is a dead link", async () => {
+      rmSync(login);
+      const { outcome, start } = await runAtHome({ turns: [[{ say: "ok" }]] });
+      expect(outcome).toMatchObject({ ok: true, result: "ok" });
+      expect(start.geminiDir.cli).toEqual({ "settings.json": false });
+      // A file link needs rights on Windows.
+      if (!FILES_LINKED) return;
+      symlinkSync(join(home, "gone"), login);
+      const dead = await runAtHome({ turns: [[{ say: "ok" }]] });
+      expect(dead.outcome).toMatchObject({ ok: true });
+      expect(dead.start.geminiDir.cli).toEqual({ "settings.json": false });
+    });
+
+    it("refuses to read the login through the run's folder and where it is, in the hook and when asked", async () => {
+      for (const path of [`${FAKE_GEMINI_DIR}/antigravity-cli/${LOGIN}`, login]) {
+        // Refused both as the link it starts as and as the file a refresh leaves in its place.
+        for (const refresh of [[], [{ refreshLogin: "fresh" }]]) {
+          const { log } = await runAtHome({
+            turns: [
+              [
+                ...refresh,
+                { hook: { name: "read_file", args: { Path: path } } },
+                { ask: { name: "read_file", kind: "read", path } },
+                { say: "never said" },
+              ],
+            ],
+          });
+          expect(events(log, "hook").map((e) => (e.decision as { decision?: string } | null)?.decision)).toEqual([
+            "deny",
+          ]);
+          expect(events(log, "permission").map((e) => e.allowed)).toEqual([false]);
+        }
+      }
+    });
+
+    it("leaves the user's login as it was once the run's folder is gone, refreshed or not", async () => {
+      const before = statSync(login).mtimeMs;
+      for (const refresh of [[], [{ refreshLogin: "fresh" }]]) {
+        const { outcome, log, configDir } = await runAtHome({ turns: [[...refresh, { say: "ok" }]] });
+        expect(outcome).toMatchObject({ ok: true });
+        expect(events(log, "login")).toEqual(
+          refresh.length > 0 ? [{ event: "login", before: TOKEN, after: "fresh", linked: false }] : [],
+        );
+        expect(existsSync(configDir)).toBe(false);
+        expect(readFileSync(login, "utf8")).toBe(TOKEN);
+        expect(statSync(login).mtimeMs).toBe(before);
+      }
+    });
+  });
+
   describe("the lockdown hook's check", () => {
     /** Runs a job whose hook asks `hookUrl` (the run's tools are the real ones); returns the error and the agent's log. */
     async function runWithHookAt(hookUrl: string) {
@@ -892,9 +1003,6 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
           .filter(Boolean)
           .map((l) => JSON.parse(l) as Record<string, unknown>)
       : [];
-
-  /** Whether the run folder links the user's files; on Windows it copies them (antigravity.ts linkTo). */
-  const FILES_LINKED = process.platform !== "win32";
 
   /** Runs one edit on the fake agent; returns the outcome, what the agent logged and the session ids it streamed. */
   async function runEdit(plan: FakeAcpPlan, extra: Partial<AgentArgsInput> = {}, opts: { board?: boolean } = {}) {

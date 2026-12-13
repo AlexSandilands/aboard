@@ -799,8 +799,10 @@ applies to each.
 - **The hand-off run.** Once there is a combined verdict, Review PRs makes one more run with no agent
   (`review:handoff:<linkId>:<headOid>:<key>`, output `ReviewHandoffOutput`). With several reviewers it writes the
   task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was carried
-  or a conflict resolution review, its counts and a link to its review; a stopped one says it stopped and the PR
-  can't merge until it reviews). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
+  or a conflict resolution review, its counts and a link to its review; a stopped one says whether its run failed or
+  stopped, why, and that the PR can't merge until it reviews). When not every reviewer finished, the run's summary, the
+  note and the thread message say how many did ("1 of 2 reviews") and name each that didn't with its run's reason
+  (`ReviewerAtHead.stop`; the thread message leaves out a stopped run's, which tells the user what they can do), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
   review runs then write no note and flag nothing, and one of several on its last round with points open isn't a
   give-up. With one reviewer everything is as before (the review run writes its note and flags), and a hand-off run
   is only made when it might message the task's thread (Tell the task's thread on, a thread on the task, a verdict
@@ -836,7 +838,8 @@ applies to each.
   reviewer**), reading Review PRs' config where the server does: the task's epic, else its project. It is a popover,
   not a menu, so the stepper and the pickers inside it work. Switching starts from who reviews now. Review PRs' run rows (This week,
   the Runs page, the task's section) name the reviewer with its provider's mark (`runReviewer`: the review's
-  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered. The sentence says
+  `reviewer`, else the run's recorded model), and a hand-off run how many reviewers it gathered ("1 of 2 reviewers" when some failed or stopped; runs
+  from before `finished` was kept show only the total). The sentence says
   "have N independent reviewers review it" when more than one reviews each task PR.
 
 #### Other people's PRs
@@ -2349,10 +2352,18 @@ and keeps every server on an edit run; it runs such automations anyway, with the
     `integrations/fixtures/antigravity/acp-*.jsonl`. What was seen:
     - Run tools work. `session/new` takes `mcpServers` (`{type: "http", name, url, headers}`, so the token goes in a
       header), and agy calls the endpoint as `mcp_<server>_<tool>`. The user's own servers load too unless
-      `--gemini-dir` names a fresh folder. The login still works from an empty one, so the board writes no config or
-      conversation under `~/.gemini` (agy still writes its own log to `~/.gemini/antigravity-cli/log/`). Every MCP call asks the client first (`session/request_permission`), even for a tool marked
+      `--gemini-dir` names a fresh folder, so the board writes no config or conversation under `~/.gemini` (agy still
+      writes its own log to `~/.gemini/antigravity-cli/log/`). Every MCP call asks the client first (`session/request_permission`), even for a tool marked
       `readOnlyHint`; the request's `rawInput` is the arguments plus an agy-added `toolSummary`, which agy strips
       before the call.
+    - The login works from a fresh folder only where agy keeps it in the system keyring. Where it can't use one (a
+      headless machine, say), the login is the file `~/.gemini/antigravity-cli/antigravity-oauth-token`, and from an empty
+      folder `session/new` fails with `Authentication required`. Seen on a headless Linux machine on agy 1.5.29 on
+      2026-12-13 (#338): with that file linked into the folder's `antigravity-cli/`, the session started and a turn
+      answered, with an expired access token too. On a refresh agy replaced the link with a file of its own and left the
+      original as it was. Once, a plain `agy acp` over SSH on the user's own folder also said `Authentication required`, its
+      log showing `token refresh failed: context canceled` with an expired token; it wasn't seen again, and nothing
+      works around it.
     - Writes and commands can be refused. With the default settings, `write_file` and `edit_file` write inside the
       workspace without asking; deny rules in that folder's `settings.json` have no effect over ACP, and agy never
       calls the client's `fs/*` methods. With `{"toolPermission": "strict", "agentMode": ""}` in that folder's
@@ -2497,11 +2508,16 @@ they can reopen ([Edits](#acp-edits)).
   (`mcp_<server>_<tool>`), where its extra instructions go, how model and effort are set, and how it reports an
   error in its reply. Only Antigravity's profile exists; there is no setting for a custom ACP agent.
 - **One process per run**, with two temp folders the driver removes after the process has exited: a `--gemini-dir`
-  (`<brand>-acp-<pid>-*`) so none of the user's MCP servers, settings or conversations load (the login still works), and
+  (`<brand>-acp-<pid>-*`) so none of the user's MCP servers, settings or conversations load, and
   an empty workspace (`<brand>-acp-cwd-<pid>-*`) as the session's `cwd`, so a checkout's own `.agents/hooks.json` never
   runs (an edit's differ: [Edits](#acp-edits)). The checkout is reached by absolute path. The profile writes `{"toolPermission": "strict", "agentMode": ""}`
   to `antigravity-cli/settings.json` (every file, shell and MCP call asks first) and a `PreToolUse` hook to
   `config/hooks.json` ([The permission policy](#the-permission-policy)).
+- **The login.** agy finds it in the system keyring by itself. Where it keeps it in a file instead
+  (`~/.gemini/antigravity-cli/antigravity-oauth-token`), the profile links that one file into a read-only or no-tools
+  run's `antigravity-cli/` (`linkLogin`; a copy on Windows). Without the file nothing is linked. The run can't read it: the policy
+  resolves links, and neither the run's folder nor the user's is one it may read. A refresh replaces the link with agy's
+  own file, which goes with the folder, so the user's is never written or removed.
 - **Folders a restart left behind.** A board that restarts mid-run never reaches the `finally` that removes them, so
   the names carry the id of the process that made them (`<pid>`), and at startup, before any run starts,
   `sweepStaleAcpDirs` (`acp/driver.ts`, called from `startServer`) removes the ones whose process is gone. That also

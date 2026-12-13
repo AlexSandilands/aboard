@@ -382,13 +382,15 @@ export const PrReviewRunOutput = z.object({
 });
 export type PrReviewRunOutput = z.infer<typeof PrReviewRunOutput>;
 
-/** What Review PRs' hand-off run leaves once every reviewer has finished at a head: the combined verdict. */
+/** What Review PRs' hand-off run leaves once no reviewer is still to finish at a head: the combined verdict. */
 export const ReviewHandoffOutput = z.object({
   kind: z.literal("review_handoff"),
   linkId: z.string(),
   headOid: z.string(),
   handoff: PrReviewHandoff,
   reviewers: z.number().int().positive(),
+  /** How many of `reviewers` finished; the rest failed or stopped. Left out by runs from before it was kept. */
+  finished: z.number().int().nonnegative().optional(),
   /**
    * What the hand-off took Fix PRs to do with the points when it told the task's thread: nudge that thread itself
    * (`thread`), or fix them in a run of its own (`own`), which Fix PRs then keeps to. Left out when nothing was decided.
@@ -516,6 +518,33 @@ export interface ReviewerAtHead {
   state: "done" | "pending" | "stopped";
   review: PrReviewRunOutput | null;
   rounds: ReviewerRounds;
+  /** Why it is `stopped`; null in any other state. */
+  stop: ReviewerStop | null;
+}
+
+/** How a stopped reviewer's newest run at the head ended. */
+export interface ReviewerStop {
+  /** Its run failed; otherwise it stopped for the user (rounds or conflict reviews used up). */
+  failed: boolean;
+  /** What it ran on or, when it stopped before running anything, what it last reviewed on; null when neither is known. */
+  reviewer: Pick<PrReviewer, "provider" | "model"> | null;
+  /** The run's own words, on one short line without its full stop; null when it left none. */
+  reason: string | null;
+}
+
+const STOP_REASON_CHARS = 160;
+
+/** The first line of a run's error or summary, cut to fit in a sentence. */
+function stopReason(text: string | null): string | null {
+  const line = (text ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean);
+  if (!line) return null;
+  if (line.length <= STOP_REASON_CHARS) return line.replace(/\.$/, "");
+  // Between words, unless the line is one long one.
+  const cut = line.lastIndexOf(" ", STOP_REASON_CHARS);
+  return `${line.slice(0, cut > 0 ? cut : STOP_REASON_CHARS)}…`;
 }
 
 /** The reviewers' verdicts at one head, read as one. */
@@ -560,7 +589,7 @@ const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
  * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
  */
 export function prReviewsAtHead(
-  runs: readonly KeyedReviewRun[],
+  runs: ReadonlyArray<KeyedReviewRun & Pick<AutopilotRun, "model" | "error" | "summary">>,
   linkId: string,
   headOid: string | null | undefined,
   slots: readonly ResolvedReviewer[],
@@ -595,6 +624,13 @@ export function prReviewsAtHead(
       state: review ? "done" : stopped ? "stopped" : "pending",
       review,
       rounds,
+      stop: stopped
+        ? {
+            failed: newest.status === "failed",
+            reviewer: newest.model ?? (newest.status === "skipped" ? (latest?.reviewer ?? null) : null),
+            reason: stopReason(newest.status === "failed" ? newest.error : newest.summary),
+          }
+        : null,
       atHead: review !== null || stopped || inFlight,
       roundsLeft: rounds.used < rounds.maxRounds,
       openBefore: (latest?.actionable ?? 0) > 0,
@@ -606,7 +642,7 @@ export function prReviewsAtHead(
   const anyLeft = states.some((s) => s.roundsLeft);
   const reviewers: ReviewerAtHead[] = states
     .filter((s, i) => s.atHead || s.roundsLeft || s.forPerson || (!anyLeft && (i === 0 || s.openBefore)))
-    .map(({ slot, state, review, rounds }) => ({ slot, state, review, rounds }));
+    .map(({ slot, state, review, rounds, stop }) => ({ slot, state, review, rounds, stop }));
   const pending = reviewers.filter((r) => r.state === "pending");
   const stopped = reviewers.filter((r) => r.state === "stopped");
   const reviews = reviewers.flatMap((r) => (r.review ? [r.review] : []));

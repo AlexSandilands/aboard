@@ -14,7 +14,10 @@ import { createRunTokens, type RunTokens } from "../mcp/runTokens.ts";
 // (FAKE_ACP_PLAN). Each turn's actions ask the client's permission, call the run's MCP server over HTTP as agy would,
 // run the PreToolUse hook the profile wrote, speak, exit or hang. What it saw goes to FAKE_ACP_LOG, one JSON per line.
 
-/** One thing the fake agent does in a turn. */
+/** Stands for the run's own `--gemini-dir` in a plan's paths, which are fixed before that folder exists. */
+export const FAKE_GEMINI_DIR = "<gemini-dir>";
+
+/** One thing the fake agent does in a turn. A path may start with FAKE_GEMINI_DIR. */
 export type FakeAcpAction =
   | { say: string }
   /** A permission request for a tool call, as agy sends one (`rawInput`: a command's `CommandLine`, say). */
@@ -25,6 +28,8 @@ export type FakeAcpAction =
   | { hook: { name: string; args: Record<string, unknown> } }
   /** A `session/update` as agy sends one (a tool call's status, say), sent as given. */
   | { update: Record<string, unknown> }
+  /** Signs in again as agy does when its access token has expired: a login file of its own replaces what is there. */
+  | { refreshLogin: string }
   | { exit: number }
   | { hang: true };
 
@@ -48,16 +53,16 @@ export interface FakeAcpPlan {
 export const FAKE_SESSION_ID = "0f7c3746-5644-46b3-a2c8-4bd990393950";
 
 const SCRIPT = `#!/usr/bin/env node
-import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-const plan = JSON.parse(process.env.FAKE_ACP_PLAN ?? '{"turns":[]}');
+const startDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
+const plan = JSON.parse(process.env.FAKE_ACP_PLAN ?? '{"turns":[]}', (_, v) => typeof v === "string" ? v.replace("${FAKE_GEMINI_DIR}", () => startDir) : v);
 const logFile = process.env.FAKE_ACP_LOG;
 const log = (entry) => { if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\\n"); };
-const startDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
 // What the gemini dir holds as the agent starts: each entry, and whether it is a link, and the config it would read.
 const links = (dir) => existsSync(dir) ? Object.fromEntries(readdirSync(dir).map((e) => [e, lstatSync(dir + "/" + e).isSymbolicLink()])) : {};
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
-log({ event: "start", argv: process.argv.slice(2), cwd: process.cwd(), geminiDir: { entries: links(startDir), config: links(startDir + "/config"), mcpConfig: readJson(startDir + "/config/mcp_config.json"), hooks: readJson(startDir + "/config/hooks.json") } });
+log({ event: "start", argv: process.argv.slice(2), cwd: process.cwd(), geminiDir: { entries: links(startDir), config: links(startDir + "/config"), cli: links(startDir + "/antigravity-cli"), mcpConfig: readJson(startDir + "/config/mcp_config.json"), hooks: readJson(startDir + "/config/hooks.json") } });
 if (plan.readyFile) writeFileSync(plan.readyFile, "ready");
 if (plan.exitAtStart !== undefined) { process.stderr.write("fatal: fake agent told to exit\\n"); process.exit(plan.exitAtStart); }
 const geminiDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
@@ -100,6 +105,13 @@ async function runTurn(actions) {
       log({ event: "mcp", tool: a.mcp.tool, ...(await mcp(a.mcp.tool, a.mcp.args)) });
     } else if ("hook" in a) log({ event: "hook", name: a.hook.name, decision: hook(a.hook.name, a.hook.args) });
     else if ("update" in a) update(a.update);
+    else if ("refreshLogin" in a) {
+      const login = startDir + "/antigravity-cli/antigravity-oauth-token";
+      const before = readFileSync(login, "utf8");
+      writeFileSync(login + ".tmp", a.refreshLogin);
+      renameSync(login + ".tmp", login);
+      log({ event: "login", before, after: readFileSync(login, "utf8"), linked: lstatSync(login).isSymbolicLink() });
+    }
     else if ("exit" in a) process.exit(a.exit);
     else if ("hang" in a) return new Promise(() => {});
   }
