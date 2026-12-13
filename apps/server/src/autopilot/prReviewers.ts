@@ -2,9 +2,11 @@ import {
   AUTOPILOT_REVIEW_PRS,
   prReviewsAtHead,
   resolvePrReviewers,
+  reviewerLabel,
   type AutopilotRun,
   type PrReviewsAtHead,
   type ResolvedReviewer,
+  type ReviewerAtHead,
   type TaskSummary,
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
@@ -36,4 +38,15 @@ export function taskPrReviewsAtHead(
   headOid: string | null | undefined,
 ): PrReviewsAtHead {
   return prReviewsAtHead(runs, linkId, headOid, taskPrReviewers(services, task));
+}
+
+/**
+ * What a reviewer at a head ran on, else what a pending one is set to run on; null when that isn't known, so the caller
+ * names it by its slot. A tier or a custom model isn't resolved here, and a stopped run's model is only what it recorded.
+ */
+export function reviewerAtHeadLabel(at: ReviewerAtHead): string | null {
+  const ran = reviewerLabel(at.review?.reviewer ?? at.stop?.reviewer);
+  if (ran) return ran;
+  const { model } = at.slot;
+  return at.state === "pending" && typeof model === "object" && "provider" in model ? reviewerLabel(model) : null;
 }

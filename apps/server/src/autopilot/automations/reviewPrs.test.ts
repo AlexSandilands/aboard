@@ -1541,6 +1541,12 @@ describe("review PRs: several reviewers", () => {
     reviewerCount: 2,
   });
   const reviewOf = (run: Parameters<typeof prReviewOutput>[0]) => prReviewOutput(run);
+  /** What the merge gate says about the task's PR now, its checks long since passed. */
+  const gateOn = ({ s, task }: ReturnType<typeof setup>, runs = s.autopilot.runsForTask(task.id)) => {
+    const summary = s.tasks.summary(task.id);
+    const link = summary.links.find(isPrLink)!;
+    return notMergeable(s, summary, link, "main", runs, { now: Date.now() + 3_600_000, headSince: 0 });
+  };
   const isCodex = (request: RunnerRequest) =>
     (request.options.modelChoice as { provider?: string } | undefined)?.provider === "codex";
 
@@ -1698,26 +1704,58 @@ describe("review PRs: several reviewers", () => {
   });
 
   it("holds the merge until every reviewer has reviewed the head and found nothing", async () => {
-    const { setPr, pass, turnOn, answerWith, engineSettings, s, task, runs } = setup();
+    const h = setup();
+    const { setPr, pass, turnOn, answerWith, engineSettings, s, task, runs } = h;
     engineSettings({ maxConcurrent: 1 });
     turnOn(twoReviewers());
     answerWith(() => ({ summary: "ok", issues: [] }));
     setPr({ baseRef: "main" });
     s.tasks.move(task.id, { status: "review" }, "agent");
-    const gate = () => {
-      const summary = s.tasks.summary(task.id);
-      const link = summary.links.find(isPrLink)!;
-      return notMergeable(s, summary, link, "main", s.autopilot.runsForTask(task.id), {
-        now: Date.now() + 3_600_000,
-        headSince: 0,
-      });
-    };
     // One reviewer done, the other still to come.
     await pass();
     expect(runs().filter((r) => r.status === "succeeded")).toHaveLength(1);
-    expect(gate()).toMatch(/hasn't reviewed PR #7 at its head yet \(waiting on /);
+    expect(gateOn(h)).toBe("Review PRs hasn't reviewed PR #7 at its head yet (waiting on Codex · gpt-5.5)");
     await pass();
-    expect(gate()).toBeNull();
+    expect(gateOn(h)).toBeNull();
+  });
+
+  it("names a stopped reviewer in the merge gate by what it ran on, else its slot", async () => {
+    const h = setup();
+    const { setPr, pass, turnOn, answerWith, engineSettings, s, task } = h;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    answerWith((request) => {
+      if (isCodex(request)) throw new Error("Authentication required");
+      return { summary: "ok", issues: [] };
+    });
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    expect(gateOn(h)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run, or merge it yourself");
+    // A run that stopped before recording a model doesn't borrow the one its slot is set to.
+    const unrecorded = s.autopilot.runsForTask(task.id).map((r) => (r.status === "failed" ? { ...r, model: null } : r));
+    expect(gateOn(h, unrecorded)).toBe(
+      "Review PRs' reviewer codex stopped at PR #7's head: retry its run, or merge it yourself",
+    );
+  });
+
+  it("names a pending reviewer by the model it is set to, and by its slot when that is a tier or inherit", () => {
+    const h = setup();
+    const { setPr, turnOn, s, task } = h;
+    turnOn({
+      reviewers: [
+        { id: "codex", model: CODEX, rounds: null },
+        { id: "deep", model: { tier: "deep" }, rounds: null },
+        { id: "same", model: "inherit", rounds: null },
+      ],
+      reviewerCount: 3,
+    });
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    expect(gateOn(h)).toBe(
+      "Review PRs hasn't reviewed PR #7 at its head yet (waiting on Codex · gpt-5.5, reviewer deep, reviewer same)",
+    );
   });
 
   it("tells the task's thread what the reviews add up to, and whether Fix PRs is on them", () => {

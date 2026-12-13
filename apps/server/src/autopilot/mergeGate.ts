@@ -3,7 +3,6 @@ import {
   AUTOPILOT_FIX_PRS,
   AUTOPILOT_REVIEW_PRS,
   reviewsTaskPrs,
-  reviewerLabel,
   reviewIsInProgress,
   type AutopilotRun,
   type PrChanges,
@@ -13,7 +12,7 @@ import {
 } from "@repo/contracts";
 import { describeUnresolved } from "../integrations/prMerge.ts";
 import type { Services } from "../services/types.ts";
-import { taskPrReviewsAtHead } from "./prReviewers.ts";
+import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 
 // The gate every board-made merge passes: Autopilot's into an epic's branch (automations/mergeEpicPrs.ts) and
 // merge_task_pr's into the default branch (mcp/tools/merge.ts).
@@ -129,7 +128,7 @@ export function notMergeable(
     const at = taskPrReviewsAtHead(services, task, runs, link.id, snapshot.headOid);
     const several = at.reviewers.length > 1;
     const names = (list: typeof at.reviewers) =>
-      list.map((r) => reviewerLabel(r.review?.reviewer) ?? `reviewer ${r.slot.id}`).join(", ");
+      list.map((r) => reviewerAtHeadLabel(r) ?? `reviewer ${r.slot.id}`).join(", ");
     if (several && at.stopped.length > 0) {
       return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run, or merge it yourself`;
     }
