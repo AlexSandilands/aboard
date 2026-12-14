@@ -675,7 +675,10 @@ export const SailOverview = z.object({
   automations: z.array(SailAutomation),
   /** Automations that are part of one in `automations` and so aren't listed there. */
   parts: z.array(SailAutomationPart).default([]),
-  /** Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. */
+  /**
+   * Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. On a cloud
+   * server, what its machines' runs come to, for it starts none itself.
+   */
   today: z.object({ agentRuns: z.number().int(), spendUsd: z.number() }),
   /** Failed runs (newest first), PRs waiting for the user's approval (oldest first), drafts, then setup gaps. */
   needsYou: z.array(SailNeed),

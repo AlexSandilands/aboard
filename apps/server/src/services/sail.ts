@@ -1174,12 +1174,19 @@ export function createSailService(
         .filter((a) => a.needsAgent)
         .map((a) => a.key);
       const { started, spendUsd } = usage(agents, startOfDay(core.now()));
+      // A cloud server starts none itself, so what it says of today is what its machines did. Each one's caps are its own.
+      const everywhere = [null, ...(repos.inCloud ? repos.fleet.all().map((m) => m.id) : [])].map((id) =>
+        usage(agents, startOfDay(core.now()), id),
+      );
       return {
         paused: loadSailStatus(repos).paused,
         engine,
         automations,
         parts,
-        today: { agentRuns: started, spendUsd },
+        today: {
+          agentRuns: everywhere.reduce((sum, u) => sum + u.started, 0),
+          spendUsd: everywhere.reduce((sum, u) => sum + u.spendUsd, 0),
+        },
         needsYou: needsYou(automations),
         autoPaused: autoPaused(),
         hints: hints({ agentRuns: started, spendUsd }),

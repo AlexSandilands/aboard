@@ -197,6 +197,8 @@ describe("Orchestrate from a cloud server", () => {
       },
     ]);
     expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id, { own: true })).toBe("Watching the stall");
+    // A cloud server starts no agent itself, so its count for today is its machines'.
+    expect(board.services.sail.overview().today.agentRuns).toBe(1);
 
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, null));
     expect(state().hold).toBe("machine");
