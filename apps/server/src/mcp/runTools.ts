@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, CallToolReply, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -14,6 +14,7 @@ import { registerWorkspaceTools } from "./workspaceTools.ts";
 import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
+import { messageOf } from "../integrations/util.ts";
 import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
@@ -330,6 +331,28 @@ function boundToProject(server: McpServer, services: Services, projectId: string
 }
 
 /**
+ * Sends every call of the tools registered on `server` after this to the cloud server the run came from, naming only
+ * the run: what it may call, on which project, and whether it is still going are the server's to judge (ADR 0032).
+ */
+function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void {
+  const { bridge } = app.integrations.runnerHost;
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown) =>
+    register(name, config, async (args: Record<string, unknown>) => {
+      try {
+        const asked = { runId: grant.runId, name, arguments: args ?? {} };
+        const reply = CallToolReply.parse(await bridge.request("callRunTool", asked));
+        return reply.isError ? errorResult(reply.text) : textResult(reply.text);
+      } catch (error) {
+        // The answer may be what was lost, not the call.
+        return errorResult(
+          `CONFLICT: ${messageOf(error)}. If ${name} changes anything, read the task again before you repeat it.`,
+        );
+      }
+    })) as typeof server.registerTool;
+}
+
+/**
  * The board slice: the board's own tools named in it, registered as `/mcp` registers them (so held tasks, a runner's
  * refusals and every description behave the same), with its writes pinned to the slice's actor.
  */
@@ -337,6 +360,15 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
   const slice = grant.board!;
   const allowed = new Set(slice.tools);
   const tc: ToolContext = { ctx: app, services: app.services, actor: () => slice.actor, client: () => undefined };
+  if (slice.onServer) {
+    askingServer(server, grant, app);
+    onlyNamed(server, allowed);
+    registerBoardTools(server, tc);
+    if (allowed.has(START_TASK_SESSION) && slice.projectId) {
+      registerStartTaskSession(server, grant, slice.projectId, app.services);
+    }
+    return;
+  }
   // Outermost last: a name filter, then the project's bounds, then a runner's refusals, then the tool.
   if (app.config.role === "runner") guardRunnerTools(server, tc);
   if (slice.projectId) boundToProject(server, app.services, slice.projectId);
@@ -378,7 +410,10 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
     if (grant.pr.threadsAndIssues) registerRepoPrReviewTools(server, grant, grant.pr, prHost);
     else registerPrReviewTools(server, grant, grant.pr, prHost);
   }
-  if (grant.host) registerHostSlice(server, grant, grant.host, app.services, app.integrations.runTools.gitHost);
+  if (grant.host) {
+    const { runTools, runnerHost } = app.integrations;
+    registerHostSlice(server, grant, grant.host, app.services, runTools.gitHost, runnerHost.bridge);
+  }
   if (grant.workspace) registerWorkspaceTools(server, grant.workspace);
   if (grant.result) registerResultTool(server, grant.result);
   // Last: the board slice wraps registerTool, which must not reach the slices above.

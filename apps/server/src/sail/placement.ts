@@ -75,14 +75,19 @@ export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsA
 
 /**
  * The automations a cloud server has switches for though it starts no agent: a machine runs them over the tasks it
- * holds. Orchestrate and Task sessions aren't among them, since the board's own look over a project starts the first.
+ * holds, and Orchestrate's look over a project, which the server decides on, on the one the project runs on.
  */
 const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_START_PLANNED,
   SAIL_REVIEW_PRS,
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
+  SAIL_ORCHESTRATE,
+  SAIL_TASK_SESSIONS,
 ]);
+
+/** What a cloud server does of these is give the task to its machine, whose own Sail then starts the agent. */
+const HANDS_OVER: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_TASK_SESSIONS]);
 
 /** Whether an automation can be switched on at a cloud server: it runs there, or on the machines it hands tasks to. */
 export const runsFromCloud = (automation: Pick<Automation, "key" | "needsAgent">): boolean =>
@@ -151,8 +156,9 @@ export function boardPlacement(
 
 /**
  * A cloud server's (fleet.md#choosing-a-machine-on-cortex): a board's, less what starts an agent on it. Start planned
- * only hands tasks over, and only ones whose machine can take them now (`canTake`). One with no machine, or whose
- * machine is away, isn't a candidate yet, so it spends no attempt: the pass after its machine is back starts it.
+ * and Task sessions only hand tasks over, and only ones whose machine can take them now (`canTake`). One with no
+ * machine, or whose machine is away, isn't a candidate yet, so it spends no attempt: the pass after its machine is back
+ * starts it. Orchestrate's slots are decided here, and its agent runs on the machine its project's work goes to.
  */
 export function cloudPlacement(
   onBoard: Placement,
@@ -166,6 +172,11 @@ export function cloudPlacement(
   /** The machine work no machine holds a task for is sent to; undefined for what isn't sent, null without a machine. */
   const destination = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();
+    if (automation.key === SAIL_ORCHESTRATE) {
+      if (!candidate.projectId) return null;
+      const { machineId, machineName } = s.workPlaces.placeOf(automation.key, candidate.projectId);
+      return machineId ? { id: machineId, name: machineName ?? "" } : null;
+    }
     if (!candidate.taskId || !customOf(s, automation.key)) return undefined;
     // Held by a machine whose version runs no Sail: the run follows the hold, as a board's does.
     return s.holds.get(candidate.taskId) ? undefined : s.workPlaces.machineForTask(candidate.taskId);
@@ -177,11 +188,16 @@ export function cloudPlacement(
       const custom = customOf(deps.services(), automation.key);
       // A schedule is a machine's own to keep: it runs while this server is out of reach.
       if (custom) return custom.trigger.kind !== "schedule";
-      return runsWithoutComputer(automation) || automation.key === SAIL_START_PLANNED;
+      return runsWithoutComputer(automation) || HANDS_OVER.has(automation.key) || automation.key === SAIL_ORCHESTRATE;
     },
     owns(candidate, automation) {
       if (!onBoard.owns(candidate, automation)) return false;
-      if (automation.key === SAIL_START_PLANNED) return candidate.taskId != null && canTake(candidate.taskId);
+      if (HANDS_OVER.has(automation.key)) {
+        if (candidate.taskId == null) return false;
+        // Still owned here though held: its machine runs no Sail, so it is sent the session as any run.
+        const held = automation.key === SAIL_TASK_SESSIONS && deps.services().holds.get(candidate.taskId) !== null;
+        return held || canTake(candidate.taskId);
+      }
       const to = destination(candidate, automation);
       if (to === undefined) return true;
       // Unrecorded while it has no machine, or its machine can't take it: it isn't a failed run, and goes once it can.

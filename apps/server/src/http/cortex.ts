@@ -11,7 +11,6 @@ const REFUSED: readonly (readonly [methods: string[], path: string, feature: str
   [["GET", "POST"], "/api/skill-sync", "Installing the board's skill into agent apps"],
   [["GET", "POST"], "/api/skill-sync/*", "Installing the board's skill into agent apps"],
   [["GET"], "/api/tasks/:id/review-prompt", "Local review"],
-  [["POST"], "/api/sail/orchestrate/:id/run", "Running Orchestrate"],
 ];
 
 /** Registered before the API routes, so these answer in their place. */

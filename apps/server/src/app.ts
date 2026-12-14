@@ -8,6 +8,7 @@ import { registerSse } from "./sse.ts";
 import { registerApiRoutes } from "./http/routes.ts";
 import { createMachineToolCaller, registerMcp } from "./mcp/server.ts";
 import { registerRunMcp } from "./mcp/runTools.ts";
+import { createRunCaller } from "./mcp/sentRunTools.ts";
 import { guard } from "./http/guard.ts";
 import { deviceOf } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
@@ -89,5 +90,7 @@ export function createApp(ctx: AppContext): Hono {
   registerRunMcp(app, ctx);
   // A machine holding tasks for this board reads the others through it.
   if (ctx.config.role !== "runner") ctx.integrations.fleetSync.setToolCaller(createMachineToolCaller(app, ctx));
+  // So does a run this server sent to one, for the tools it has here.
+  if (ctx.config.role === "cortex") ctx.integrations.fleetSync.setRunCaller(createRunCaller(app, ctx));
   return app;
 }

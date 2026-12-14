@@ -7,6 +7,7 @@ import {
   resolveTimeZone,
   sameTimeZone,
   startOfDayIn,
+  minutesSlotsIn,
 } from "./timeZone.ts";
 
 describe("sameTimeZone", () => {
@@ -50,5 +51,38 @@ describe("a machine's clock", () => {
     expect(startOfDayIn("Europe/London", new Date("2026-10-25T12:00:00Z")).toISOString()).toBe(
       "2026-10-24T23:00:00.000Z",
     );
+  });
+});
+
+describe("the slots of an every-N-minutes schedule on a zone's clock", () => {
+  const slots = (zone: string, every: number, at: string) => {
+    const { latest, next } = minutesSlotsIn(zone, every, new Date(at));
+    return [latest.toISOString().slice(0, 16), next.toISOString().slice(0, 16)];
+  };
+
+  it("counts from the zone's midnight", () => {
+    // 05:30 ahead of UTC: 13:40 there.
+    expect(slots("Asia/Kolkata", 60, "2026-01-05T08:10:00Z")).toEqual(["2026-01-05T07:30", "2026-01-05T08:30"]);
+    expect(slots("Asia/Kolkata", 60, "2026-01-05T07:30:00Z")).toEqual(["2026-01-05T07:30", "2026-01-05T08:30"]);
+    // The last slot of the day ends with it.
+    expect(slots("Europe/London", 420, "2026-01-05T22:00:00Z")).toEqual(["2026-01-05T21:00", "2026-01-06T00:00"]);
+  });
+
+  it("has each slot once when the clock skips an hour, and twice when it repeats one", () => {
+    const walk = (zone: string, every: number, from: string, hours: number) => {
+      const seen = [new Date(from)];
+      const end = seen[0]!.getTime() + hours * 3_600_000;
+      while (seen.at(-1)!.getTime() < end) {
+        const { next } = minutesSlotsIn(zone, every, seen.at(-1)!);
+        expect(next.getTime()).toBeGreaterThan(seen.at(-1)!.getTime());
+        expect(minutesSlotsIn(zone, every, next).latest).toEqual(next);
+        expect(minutesSlotsIn(zone, every, new Date(next.getTime() - 1)).latest).toEqual(seen.at(-1));
+        seen.push(next);
+      }
+      return seen.length - 1;
+    };
+    // London: forward on 29 March, back on 25 October.
+    expect(walk("Europe/London", 30, "2026-03-29T00:00:00Z", 4)).toBe(8);
+    expect(walk("Europe/London", 30, "2026-10-25T00:00:00Z", 4)).toBe(8);
   });
 });

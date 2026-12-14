@@ -62,6 +62,7 @@ import { createRelations, type RelationsModule } from "./relations.ts";
 import { createRecurringService } from "./recurring.ts";
 import { createRepoPrReviewsService } from "./repoPrReviews.ts";
 import { createTaskSessionsService } from "./taskSessions.ts";
+import { taskRunsOn } from "./runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
@@ -422,6 +423,8 @@ export function createServices(deps: ServiceDeps): Services {
       tasks: () => all!.tasks,
       projects,
       runsForTask: (taskId) => all!.sail.runsForTask(taskId, 20),
+      self: () => all!.taskSessions,
+      ...(inCloud ? { machineOf: (taskId: string) => taskRunsOn(all!, taskId).machineId } : {}),
       // As boardPlacement: a machine whose answer is unknown counts as running Sail itself.
       holder: (taskId) => {
         const hold = all!.holds.get(taskId);

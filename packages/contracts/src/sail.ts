@@ -8,6 +8,7 @@ import { isLegacySailSessionName } from "./legacyNames.ts";
 import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
+import { WorkWait } from "./workPlace.ts";
 
 // Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
 
@@ -691,10 +692,10 @@ export type SailOverview = z.infer<typeof SailOverview>;
 
 /**
  * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause Sail,
- * quiet hours at the slot, a daily cap reached, nothing to look at, or nothing new since its last look
- * (`orchestrateChanged`).
+ * no machine that can take it (a cloud server's; `OrchestrateState.wait` says why), quiet hours at the slot, a daily cap
+ * reached, nothing to look at, or nothing new since its last look (`orchestrateChanged`).
  */
-export const OrchestrateHold = z.enum(["off", "paused", "quiet_hours", "daily_cap", "idle", "unchanged"]);
+export const OrchestrateHold = z.enum(["off", "paused", "machine", "quiet_hours", "daily_cap", "idle", "unchanged"]);
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
@@ -858,8 +859,16 @@ export function orchestrateSeenStuck(last: readonly string[] | null, entry: stri
 export const OrchestrateState = z.object({
   enabled: z.boolean(),
   everyMinutes: z.number().int(),
-  /** The next slot (`nextMinutesSlot`): when the next check is due, not a promise of a run. */
+  /** The next slot (`minutesSlotsIn`): when the next check is due, not a promise of a run. */
   nextSlotAt: z.string(),
+  /** Whose clock the slots go by: the machine's it runs on from a cloud server, else the board's own. */
+  timeZone: z.string().optional(),
+  /** The machine it runs on, on a cloud server; null without one, and on a board at home. */
+  machineName: z.string().nullish(),
+  /** Why that machine can't take a look now; null when it can, and on a board at home. */
+  wait: WorkWait.nullish(),
+  /** When quiet hours end where it runs ("07:00"), by that clock. */
+  quietUntil: z.string().optional(),
   /** Why that slot won't run; null when it will, if there is still something to look at by then. */
   hold: OrchestrateHold.nullable(),
   /** A run is queued or running in the project. */

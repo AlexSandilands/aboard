@@ -127,3 +127,27 @@ export const startOfDayIn = (zone: string, at: Date): Date => {
   const shown = shownAt(zone, at.getTime());
   return new Date(instantOf(zone, Math.floor(shown / DAY_MS) * DAY_MS));
 };
+
+/**
+ * The slots of an every-N-minutes schedule around `at`, counted from midnight on the zone's clock: the latest one at or
+ * before it, and the first one after it. As instants, so the hour a clock repeats has its slots twice, and the one it
+ * skips has none.
+ */
+export function minutesSlotsIn(zone: string, everyMinutes: number, at: Date): { latest: Date; next: Date } {
+  const step = everyMinutes * 60_000;
+  const slotOf = (shown: number): { start: number; end: number } => {
+    const midnight = Math.floor(shown / DAY_MS) * DAY_MS;
+    const start = midnight + Math.floor((shown - midnight) / step) * step;
+    return { start, end: Math.min(start + step, midnight + DAY_MS) };
+  };
+  const now = at.getTime();
+  const shown = shownAt(zone, now);
+  const { start, end } = slotOf(shown);
+  // Counted from now, which is right unless the clock changed in between: then the slot is found by what it shows.
+  const before = now - (shown - start);
+  const latest = shownAt(zone, before) === start ? before : instantOf(zone, start);
+  const after = now + (end - shown);
+  const shownAfter = shownAt(zone, after);
+  const next = slotOf(shownAfter).start === shownAfter ? after : instantOf(zone, end);
+  return { latest: new Date(latest), next: new Date(next) };
+}

@@ -36,7 +36,7 @@ export function machineWorkWait(
   if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) return wait;
   // Until it has answered, what it can do isn't known: its connection is said to be the reason above.
   if (fleet.can(machineId, "projectWork") === false) {
-    return { reason: "update", detail: `${services.fleet.get(machineId).name} needs an update first` };
+    return { reason: "update", detail: "it needs an update first" };
   }
   return null;
 }

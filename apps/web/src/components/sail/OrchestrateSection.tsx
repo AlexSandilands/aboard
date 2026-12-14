@@ -5,12 +5,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNow } from "~/hooks/useNow";
 import { cn } from "~/lib/utils";
 import { useRunOrchestrateNow } from "~/state/mutations";
-import { useSailOverview, useOrchestrateState } from "~/state/queries";
+import { useOrchestrateState } from "~/state/queries";
 import { lastRunText, orchestrateLine } from "./orchestrate.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { ScopeCard } from "./ScopeRow";
 import { WhereRow } from "./WhereRow";
-import { useInCloud } from "~/state/queries";
 
 /**
  * Orchestrate's card at the top of a project's Sail popover: its row, then one line with the next check (or why
@@ -26,12 +25,10 @@ export function OrchestrateSection({
   title: string;
   projectId: string;
 }) {
-  const overview = useSailOverview();
   const state = useOrchestrateState(projectId);
   const run = useRunOrchestrateNow(projectId);
   const now = useNow(1_000);
-  const inCloud = useInCloud();
-  const line = state.data ? orchestrateLine(state.data, overview.data?.engine, now) : null;
+  const line = state.data ? orchestrateLine(state.data, now) : null;
   const going = line?.kind === "running" || line?.kind === "requested" || run.isPending;
   return (
     <ScopeCard>
@@ -61,11 +58,11 @@ export function OrchestrateSection({
           <span className="flex-1" />
         )}
         <RunHistoryLink automation={automation.key} project={projectId} fromSettings={false} label="History" />
-        {state.data?.enabled && !inCloud ? (
+        {state.data?.enabled ? (
           <Button
             size="compact"
             variant="outline"
-            disabled={going}
+            disabled={going || state.data.hold === "machine"}
             aria-label={`Run ${automation.title} in ${title} now`}
             onClick={() => run.mutate()}
           >

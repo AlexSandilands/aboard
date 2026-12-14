@@ -14,6 +14,7 @@ import {
   DueDate,
   EpicDelivery,
   LinkKind,
+  PrRef,
   StepStatus,
   TaskKind,
   TaskResolution,
@@ -536,7 +537,7 @@ export const LogPosition = z.object({ head: z.number().int().nonnegative() });
 export type LogPosition = z.infer<typeof LogPosition>;
 
 /** What a runner may ask of its board, carried back on the board's own poll, also over a connection the runner opened. */
-export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool"]);
+export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool", "callRunTool", "findRunPr"]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
 export const BridgeRequest = z.object({
@@ -565,6 +566,25 @@ export type CallToolParams = z.infer<typeof CallToolParams>;
 
 export const CallToolReply = z.object({ text: z.string(), isError: z.boolean() });
 export type CallToolReply = z.infer<typeof CallToolReply>;
+
+/**
+ * A call to one of the board tools of a run a cloud server sent here for no held task (ADR 0032). It says only which
+ * run: what that run may do, and in which project, is the server's to know.
+ */
+export const CallRunToolParams = z.object({
+  runId: z.string(),
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()),
+});
+export type CallRunToolParams = z.infer<typeof CallRunToolParams>;
+
+/** Asks which pull request `pr` names, of those the tasks of the run's project link. */
+export const FindRunPrParams = z.object({ runId: z.string(), pr: z.string() });
+export type FindRunPrParams = z.infer<typeof FindRunPrParams>;
+
+/** A pull request a run may read, and the task that links it. */
+export const RunPr = z.object({ ref: PrRef, url: z.string(), task: z.string() });
+export type RunPr = z.infer<typeof RunPr>;
 
 /** `GET /fleet/changes?after=<id>&wait=<ms>`: the query. */
 export const ChangesQuery = z.object({

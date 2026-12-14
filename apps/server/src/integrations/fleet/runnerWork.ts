@@ -31,6 +31,7 @@ import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { T3Integration } from "../t3.ts";
 import type { RunShell, ShellRequest } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
+import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
@@ -245,6 +246,16 @@ const ScriptParams = z.object({
 
 /** The update of a `project-run` job that carries its agent's session, for the server to link on the run's task. */
 export const SESSION_UPDATE = "agentSession";
+
+/**
+ * The tools of a run a cloud server sent, as this machine serves them: what reads or changes the board is asked of the
+ * server, and pull requests are read here, with this machine's own sign-in to the git host.
+ */
+const toolsHere = (tools: RunToolScope, projectId: string): RunToolScope => ({
+  ...tools,
+  ...(tools.board ? { board: { ...tools.board, projectId, onServer: true } } : {}),
+  ...(tools.host ? { host: { projectId, onServer: true } } : {}),
+});
 
 export interface RunnerWork {
   /**
@@ -486,6 +497,7 @@ export function createRunnerWork(deps: {
             run: adopted,
             // The folder is this machine's, for a run that is told of one; the server has none.
             ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
+            ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
             ...(task
               ? { unheldTask: task, onSession: (session: AgentSessionRef) => update({ [SESSION_UPDATE]: session }) }
               : {}),

@@ -24,7 +24,7 @@ import {
   refuseSentTaskCall,
 } from "./runnerTools.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
-import type { ToolContext } from "./shared.ts";
+import { toolReply, type ToolContext } from "./shared.ts";
 import { registerSailTools } from "./tools/sail.ts";
 import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
@@ -176,14 +176,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
     const res = await app.request(
       asInternal(request, changes ? machineRequester(ctx.services.fleet.get(machineId)) : null),
     );
-    const body = (await res.json().catch(() => null)) as {
-      result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean };
-      error?: { message?: string };
-    } | null;
-    if (!body?.result)
-      return { text: `INTERNAL: ${body?.error?.message ?? `the board answered ${res.status}`}`, isError: true };
-    const text = (body.result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
-    return { text, isError: body.result.isError === true };
+    return toolReply(res);
   };
 }
 

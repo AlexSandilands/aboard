@@ -3,6 +3,7 @@ import {
   DismissHintInput,
   ResumeAutoPauseInput,
   ListSailRunsQuery,
+  SAIL_ORCHESTRATE,
   SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
@@ -79,16 +80,20 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
     ),
   );
 
+  /** Why the machine Orchestrate runs on from a cloud server can't take it now. */
+  const waitOf = (projectId: string) =>
+    integrations.sailPlaces().find((p) => p.automation === SAIL_ORCHESTRATE && p.projectId === projectId)?.wait ?? null;
+
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second
   // later; the pass started here doesn't wait for that.
   app.get(
     "/api/sail/orchestrate/:id",
-    handle((c) => c.json(orchestrateState(services, idParam(c), new Date()))),
+    handle((c) => c.json(orchestrateState(services, idParam(c), new Date(), waitOf(idParam(c))))),
   );
   app.post(
     "/api/sail/orchestrate/:id/run",
     handle((c) => {
-      const state = requestOrchestrateRun(services, idParam(c), new Date());
+      const state = requestOrchestrateRun(services, idParam(c), new Date(), waitOf(idParam(c)));
       integrations.sailPass();
       return c.json(state, 202);
     }),

@@ -98,12 +98,14 @@ export function machineAgentHold(s: Services, machineId: string, at: Date): Agen
 
 /**
  * The daily cap reached on `at`'s day, or null. Apart from agentHold, so a full concurrency slot doesn't hide it: a
- * request made then would otherwise wait for a slot and start once the cap resets at midnight.
+ * request made then would otherwise wait for a slot and start once the cap resets at midnight. With `machineId`, by the
+ * machine's own runs and day.
  */
 export function dailyCapHold(
   s: Services,
-  engine: SailEngineSettings,
+  limits: SailLimits,
   at: Date,
+  machineId: string | null = null,
 ): "daily run cap" | "daily spend cap" | null {
-  return capHold(engine, usageAt(s, at));
+  return capHold(limits, usageAt(s, at, machineId));
 }

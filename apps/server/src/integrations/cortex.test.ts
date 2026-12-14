@@ -1,4 +1,11 @@
-import { SAIL_DIGEST, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
+import {
+  SAIL_DIGEST,
+  SAIL_FIX_PRS,
+  SAIL_IMPROVE,
+  SAIL_ORCHESTRATE,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+} from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
@@ -157,14 +164,14 @@ describe("a cloud server's services", () => {
   it("takes the switches of what its machines run, and blocks what nothing would run", async () => {
     const { services, project } = withTask();
     const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    for (const key of [SAIL_DIGEST, SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS]) {
+    for (const key of [SAIL_DIGEST, SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE]) {
       expect(await codeOf(() => on(key))).toBeUndefined();
     }
-    expect(await codeOf(() => on(SAIL_ORCHESTRATE))).toBe("NEEDS_RUNNER");
-    expect(await codeOf(() => services.sail.requestRun(SAIL_ORCHESTRATE, project.id))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => on(SAIL_IMPROVE))).toBe("NEEDS_RUNNER");
+    expect(await codeOf(() => services.sail.requestRun(SAIL_IMPROVE, project.id))).toBe("NEEDS_RUNNER");
     // Each says so on its own row; none of them asks the user to set something up.
     const overview = services.sail.overview();
-    expect(overview.automations.find((a) => a.key === SAIL_ORCHESTRATE)?.blocked).toContain("needs a runner");
+    expect(overview.automations.find((a) => a.key === SAIL_IMPROVE)?.blocked).toContain("needs a runner");
     expect(overview.needsYou).toEqual([]);
   });
 });
