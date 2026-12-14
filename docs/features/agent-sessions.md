@@ -547,6 +547,15 @@ Not done: bringing back a named Windows Terminal window for a session on a machi
 images, and finding again the fork of a CLI that can't be given its id. tmux itself was not run in the tests: the
 scripts run against a stand-in `tmux` that answers as one would.
 
+### Ending a session
+
+`end(link)` (`integrations/agentSessions.ts`) ends a CLI session's process on this machine, for
+[a task that has to stop here](fleet.md#stopping-a-running-task): it is asked to end, then killed after 5 seconds. The
+process is found by what the status reader uses: Claude Code's session file, or who holds the session's lock. A Codex or
+Antigravity process counts as the session's only when it runs in the session's folder, as an app's server may have other
+sessions open; that folder is read from `/proc`, so on macOS and Windows such a session is reported as an app's and left. One
+that T3 Code or the Agent SDK runs is never ended this way. Nothing in the UI ends a session.
+
 ### Names
 
 A session's name is, in order:

@@ -276,6 +276,8 @@ a runner with different protocol versions still say to each other, so that the o
 | `POST /machine/update`     | yes   | The board asking the runner to update to a version ([below](#updates))      |
 | `POST /fleet/tasks`      | yes   | The board handing a task over ([held tasks](#held-tasks))                   |
 | `DELETE /fleet/tasks/:id` | yes  | The board taking a task back                                                |
+| `POST /fleet/tasks/:id/stop` | yes | Ends what works on a held task there; the task stays ([below](#stopping-a-running-task)) |
+| `POST /fleet/tasks/:id/give-up` | yes | The task is leaving the machine without a release: stop, push what is left, say what was done ([below](#the-old-machine-gives-up)); `DELETE` when it stays after all |
 | `GET /fleet/changes`     | yes   | The board's poll: the log entries it hasn't applied, and what the runner asks of it |
 | `POST /fleet/edits`      | yes   | An edit made on the board to a task the runner holds                        |
 | `POST /fleet/replies`    | yes   | The board's answer to something the runner asked                            |
@@ -532,14 +534,18 @@ session's transcript and a pasted image, stay far below it.
    ◄── welcome {board, protocolVersion}               (or refused {message})
    ◄── request GET /fleet/status, POST /fleet/tasks …
  response ────────────────────────────────────────►
+ heartbeat {status: "ready"}, every minute ───────►
 ```
 
 - **The runner answers through its own app** (`asConnected` in `http/guard.ts`), so no route exists twice. It serves
   `/fleet/*`, the descriptor and the update and nothing else (`servedOverConnection`), and before `welcome` the
   descriptor alone.
 - **Both ends ping** every 30 seconds and drop a connection that doesn't answer. The runner opens another, after 2
-  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once. When a
-  machine counts as gone, and what happens to its work, is the same as for the other routes.
+  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once.
+- **The runner says it is there** once it is welcomed and every minute after (`heartbeat {status: "ready"}`,
+  `HEARTBEAT_EVERY_MS`): online and ready for work. A ping is answered by the socket alone; this comes from the server,
+  so one that hangs goes quiet. It is the one message that answers nothing, and it asks for nothing. What follows when
+  it stops is the same as for the other routes ([disconnected machines](#disconnected-machines)).
 - **A credential belongs to the first machine that uses it** (`admit` and `joined` in `integrations/fleet/index.ts`).
   Refused: another machine with it; a machine the board knows only over SSH or an address, until it is removed there; a
   machine whose earlier credential still works. Revoked, it can be replaced by a new one, and the machine stays the same
@@ -975,11 +981,15 @@ since, 200 entries at a time. The loop runs for every connected machine whether 
   the board's by id, else by repository ([below](#projects-on-a-machine)), else General.
 - An answer from another `epoch` starts again from the beginning, and gives back the tasks the runner no longer
   lists as held (`released`, `lost: true`).
-- An entry for a task the board doesn't have that machine holding is skipped: it was taken back by force. So is
-  an entry from before the hold began (`task_holds.after_log_id`, the log's head when the machine took the task),
+- An entry for a task the machine lost (it was taken back by force, or reassigned) isn't applied but
+  [written in the Logbook](#late-updates). For any other task the board doesn't have that machine holding it is skipped,
+  and so is an entry from before the hold began (`task_holds.after_log_id`, the log's head when the machine took the task),
   which a task taken back by force and handed to the same machine again would otherwise bring back.
+- A machine may log a task before the board has recorded the hold, as the read of its log is open all along. Entries
+  of a task on its way to that machine wait until the hand-over has ended either way (`arriving` in `sync.ts`), or
+  they would be skipped for good.
 - Once the board has read the whole log, and only then, a task the runner lists as held that the board didn't hand
-  it is one to drop, and the runner is told to. Before that the task may be one made on the machine whose `created`
+  it is one to drop, and the runner is told to (one it lost, to [give it up](#the-old-machine-gives-up)). Before that the task may be one made on the machine whose `created`
   entry is still to come.
 - An entry the board can't read stops replay there. The loop then waits as for a machine it can't reach (2 seconds,
   doubling to 30) before asking again, and says so in the log once.
@@ -1148,7 +1158,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts ("Run on
   devbox", dashed while this board still holds the task; a menu of the project's default and this machine, then the machines under **Ready** with the project's
   folder there, **Needs setting up** ("Not set up · Set up…") and **Can't be reached**) and, once held, is the hold
-  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back in its popover. While a pick hands the task over it reads
+  ("On devbox", "On devbox · 2 waiting", "devbox · offline") with Pull back and
+  [Reassign](#reassigning-a-task) in its popover. While a pick hands the task over it reads
   "Handing over to devbox…". Before the hold its tooltip says this board holds the task and that picking the machine
   again hands it over; the popover says whether a held task has started there (`heldSinceText`). The tooltip also names the
   folder the task works in there: the project's checkout as the machine last reported it (`useMachineProjects`), or
@@ -1167,7 +1178,8 @@ machine), then this machine. A machine the board no longer has counts as no choi
   app shell) and is saved once the machine reports the folder ready; a clone that fails or is cancelled drops it with
   a toast. Closing the tab before then drops it too.
 - **A machine that can't be reached** greys the chip and the card's prefix, and the panel says since when, with Try
-  now (`POST /api/fleet/:id/check`). It is not an attention flag: the agent there carries on.
+  now (`POST /api/fleet/:id/check`). The agent there carries on, so this alone is no attention flag; after five
+  minutes it is ([disconnected machines](#disconnected-machines)).
 - **What agents see.** `get_task` says `Machine: devbox (…)` for a task that will start on one (for a Backlog task, that
   a session the user starts on it from the board hands it there first; that the board holds it until then, so devbox
   can't change it, and that the user can hand it over from the panel), `Held by: devbox (…)` once it has (and that it
@@ -1248,8 +1260,8 @@ action, REST, and MCP (`update_task(archived | moveToProjectId)`), since `servic
   its [hand-back pass](#handing-a-finished-task-back), with `ifIdle`: while the machine is online that is within a
   pass, once nothing works on the task there; while it is offline, after it is back. A **pull-back by hand**, by force
   too, does it right after the release: deleting a task whose machine is offline offers **Take it back without
-  <machine> and delete now**, which deletes, then takes it back by force (with the usual warning that the machine's
-  unsent changes are lost).
+  <machine> and delete now**, which deletes, then takes it back by force. With the task goes its Logbook, so there the
+  machine's unsent changes are lost, which the warning says.
 - **Not carried out.** A task moved to another board while held drops its intents with its hold
   (`transfers.applyTransfer`). Like `task_holds`, `held_intents` isn't in a backup, and a restore clears it.
 - **Seeing and cancelling.** `TaskHold.intents` lists them on the held task; an epic waiting for held tasks of it
@@ -1306,12 +1318,126 @@ the machine is removed; a backup leaves out only the machine's id, which means n
 `DELETE /api/tasks/:id/hold` sends the edits still waiting, then asks the runner to release. The runner appends
 `released` with the last state, turns its copy into a reference (or drops it, when no held task points at it), and
 the board ends the hold when it applies that entry, after everything before it. With `{"force": true}` the board
-doesn't wait: the hold ends at once, the queued edits stay as the task's state, and whatever the machine changed
-since it was last read is lost; the machine drops its copy when it is next reached. Removing a machine takes back
+doesn't wait: the hold ends at once, the queued edits stay as the task's state, and the machine has lost the task: what
+it changed since it was last read goes in the Logbook ([late updates](#late-updates)), and it
+[gives its copy up](#the-old-machine-gives-up), now or when it is next reached. Removing a machine takes back
 its tasks by force, each logging its own `released` event with `forced: true` (actor `user`), before the machine is
-forgotten. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
+forgotten; nothing is heard from it after that, so there its unsent changes are lost. A held task is in the `busyTaskIds` its board publishes with its backup, and in `heldBy` with
 its machine's name, so another board won't [move it](backup.md#moving-tasks-between-machines) and says which machine
 to take it back from.
+
+### Disconnected machines
+
+A machine the board hears nothing from for five minutes (`DISCONNECT_AFTER_MS`) is **disconnected**
+([ADR 0028](../decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)). `integrations/fleet/contact.ts` keeps when
+each was last heard from, whichever route it uses: its heartbeat, the answer to any call (the open read of its log ends
+every 8 seconds), a check of its link. It looks every 15 seconds.
+
+- **In memory.** A board that starts has heard from nobody, so every machine gets the five minutes again. So it does
+  when a look comes over a minute late: the board's own computer slept, not the machines.
+- **What follows** (`services/disconnects.ts`, one write): `fleet.disconnected_at` is set, and each unfinished task the
+  machine holds gets a `machine_disconnected` attention reason ("devbox is disconnected", dismissed for as long as that
+  disconnect lasts), Sail turned off (an ordinary [edit](#edits-from-the-board), which waits for the machine) and a
+  `machine_disconnected` Logbook entry. The panel's callout adds that Sail is off and what the user can do.
+- **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
+  [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back).
+- **When it is heard from again** the flags go and `machine_reconnected` is logged. The log's replay catches up as after
+  any outage. Sail stays off until the user turns it on.
+- **No notification.** Contact is lost whenever a laptop sleeps, so there is the card's flag and no more.
+
+### Reassigning a task
+
+`POST /api/tasks/:id/reassign {machineId}` (`fleetSync.reassign`) moves a held task to another machine. In the panel it
+is **Reassign to <machine>…** in the held chip's popover, with one entry per other machine (off with why, as in the
+Run on menu) and a confirmation. Only the user does it: no tool and no automation.
+
+```text
+ board                          old machine                    new machine
+ checks the new machine
+ POST …/give-up  ─────────────► stops, pushes what is left        (only when it answers)
+ reads its log to the end ◄───
+ POST /fleet/tasks {fork} ──────────────────────────────────► makes the fresh branch on origin, takes the task
+ the hold moves, in one write ◄─────────────────────────────
+ POST …/give-up, DELETE ──────► drops its copy                    (or with its next read, once it is back)
+```
+
+- **Refused before anything is stopped**: a finished task, one no machine holds, a hand-over already going, and a new
+  machine that isn't connected, can't take a fork (the `reassign` capability), hasn't the project set up, or
+  hasn't given up this same task from an earlier time.
+- **An old machine that answers** finishes first, so the new one starts from all its work. If it can't let go, the
+  reassign is refused and the task stays. One that goes away in the middle is treated as away from the start.
+- **An old machine that is away, or too old for the call**, isn't waited for.
+- **The hold moves in the write that confirms the new one** (`holds.confirm` with `from`), so the task is never
+  unheld. The old machine's loss is noted in the same write (`lost_holds`), its runs for the task end on the board, and the Logbook gets
+  `reassigned`. The task runs on the new machine from then on (`run_on`).
+- **When the new machine can't take it**, the task stays where it was, and an old one that had stopped is told it keeps
+  the task (`DELETE …/give-up`).
+- **Sail's flag isn't touched.** After a disconnect it is off, so the user turns it on, or starts a session, for the
+  work to go on.
+
+### Handover branches
+
+Two machines never write to one branch. The hand-over of a reassign carries a `fork` (`HandoverFork`): the branches the
+work may be on, likeliest first, and the task's open pull requests.
+
+- **Which branch.** Open pull requests' heads, then the branch the task was last seen on at the old machine, then what
+  else its links name. The board asks a connected machine every 3 minutes which branch each unfinished task is on
+  (`readBranches`, `task_holds.branch`), since an away one can't be asked. The default branch and an epic's integration branch are bases and are never forked or pushed to.
+- **The fork** (`integrations/fleet/handoverFork.ts`). The new machine takes the first of them that origin has, as it is
+  there now, and pushes a new branch at that commit: `<old branch>-<machine>`, with a number when that is taken. The push
+  is a plain one. If origin can't be read or refuses it, the hand-over fails and the task stays.
+- **Nothing pushed yet.** There is nothing to fork: the next agent starts a new branch from the task's usual base.
+- **The working branch** is on the task (`working_branch_json`, `WorkingBranch`): its name, where it was made from and the
+  branches it replaces (`retired`). It travels in the task's state. Agents read it as `Branch:` in `get_task` and in the
+  hand-off prompt, with the old ones they must not push to, and the hand-off dialogs
+  [offer it first](agent-handoff.md#the-tasks-branches) and leave the old ones out.
+- **The pull request follows.** For each open one from the old branch the new machine opens one from the new branch, with the
+  same base, title, text and draft state (`GitHost.continuePr`), and links it in the old one's place. The old one stays
+  open on the host and is named in the Logbook, but isn't the task's any more, so nothing merges or fixes it. One
+  that can't be opened is a note for the next agent. It happens after the task is taken, so a slow host holds nothing up.
+- **The old branch stays as it is**, a record only its own machine adds to. The Logbook has `branch_forked`.
+
+### The old machine gives up
+
+A machine that loses a task without a [release](#taking-a-task-back) is told with `POST /fleet/tasks/:id/give-up`, then
+to drop its copy: at once when it is connected, else as the board next reads its log, which names the task as held
+there. Asked twice it answers the same (`GaveUp`, by its id), so a lost answer costs nothing.
+
+1. **Nothing new starts on the task** there (`working_copies`' leaving mark), and what is going is
+   [stopped](#stopping-a-running-task).
+2. **What wasn't pushed is** (`integrations/fleet/leftovers.ts`): in each worktree made for the task, uncommitted work is
+   committed as `wip: what <machine> had left`, and commits origin doesn't have go to the branch they were on. Past the
+   project's hooks, which check finished work. Never by force, and never to the default or an integration branch.
+3. **What can't be pushed stays on the machine**, and is named with its folder and why: the branch on origin has
+   other commits, a merge was half done, a worktree is on no branch, origin refuses. New files that look like a secret
+   (`.env`, a key) or are over 5 MiB are never committed. A worktree somebody made by hand, and the project's own
+   checkout, are the user's: work there is named, never committed.
+
+The board writes the report down as `machine_gave_up`: what was stopped, what couldn't be, each branch with the commits
+pushed, and what was kept. With nothing to say, it writes nothing.
+
+### Late updates
+
+Until it has given a task up, a machine may go on logging changes to it, and it may have hours of them from while it was away.
+None are applied. `lost_holds` has the task as the board knew it when the machine lost it, and each late entry is compared
+with that, then with the one before it (`services/lateUpdates.ts`). The differences go in the Logbook as
+`late_update_refused`: steps marked, and in full the notes, descriptions and handover it wrote. `get_task` shows them
+uncut to the next agent, as it is the only place they are. Usage still counts, and the machine's Sail runs are kept, without their flag. The row
+goes with the machine's `released` entry, or once the machine no longer lists the task.
+
+### Stopping a running task
+
+`integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
+(`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
+(`fleetSync.stopHeld` on the board; no button calls it yet).
+
+| What | How it is stopped |
+| ---- | ----------------- |
+| A Sail run, the board's or the machine's own | Its process is ended, and the run ends as stopped |
+| A command, script or job | Cancelled, as from the board |
+| A T3 Code thread in this machine's T3 Code | Interrupted; the thread and its worktree stay |
+| A CLI session in a worktree made for an agent | Its process is ended ([agent sessions](agent-sessions.md#ending-a-session)) |
+| A session in any other folder, or one an app runs | Left, and named: it may be the user's own |
 
 ### Projects on a machine
 
@@ -2229,6 +2355,9 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
   same checkout there. It replaced mapping projects by remote and cloning on demand, which the hosted runner keeps.
 - **A machine may open the connection, and the board's calls still go one way over it**
   ([ADR 0027](../decisions/0027-runners-connect-outward.md)), so the protocol, its replay and its refusals stay single.
+- **A lost machine's tasks wait for the user, and go on elsewhere on a fresh branch**
+  ([ADR 0028](../decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)). What the old machine did after that is
+  written down, never applied.
 - **The same bundle in another role, not a second program.** Spawning agents, worktrees, session status and the
   usage readers already work in the server, so the runner gets them unchanged, and agents keep calling
   `127.0.0.1`. The cost is a runner carrying code it doesn't use, such as the board's routes.
@@ -2403,7 +2532,12 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/services/heldEdits.ts` | The wrapper that queues edits to a held task, and what a held task refuses |
 | `apps/server/src/services/taskState.ts` | Reading a task's state out of a database and writing it into one     |
 | `apps/server/src/integrations/fleet/sync.ts` | Hand-over, release, the poll loop, sending edits, answering the runner, handing finished tasks back |
-| `apps/server/src/integrations/fleet/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees |
+| `apps/server/src/integrations/fleet/runnerRelease.ts` | A runner giving a task back: refusing while it is busy there, cleaning up its worktrees; giving one up |
+| `apps/server/src/integrations/fleet/contact.ts`, `services/disconnects.ts` | When a machine counts as disconnected, and what that does to its tasks |
+| `apps/server/src/integrations/fleet/handoverFork.ts` | On the new machine: the fresh branch, and the pull requests from it |
+| `apps/server/src/integrations/fleet/leftovers.ts` | On the old machine: committing and pushing what wasn't, and what it leaves alone |
+| `apps/server/src/services/lateUpdates.ts` | What a machine changed on a task it had lost, in words                 |
+| `apps/server/src/integrations/stopTask.ts` | Stopping what works on a task on this computer                       |
 | `apps/server/src/integrations/fleet/freshness.ts` | Whether the board's copy of a machine's held tasks is current after a wake |
 | `apps/server/src/integrations/fleet/bridgeChannel.ts` | A runner's questions to its board, and whether it is away |
 | `apps/server/src/integrations/fleet/checkouts.ts` | A board's own runner's clones of the board's projects      |
@@ -2432,8 +2566,7 @@ result line. Setting the board's own CLI path to `/bin/false` keeps the board fr
 | `apps/server/src/sail/placement.ts` | Which engine acts on which candidate: the board's or a machine's            |
 | `apps/server/src/integrations/fleet/sailSync.ts` | The board sending its Sail to each machine, and what each has taken |
 | `apps/server/src/services/runnerSail.ts` | A runner taking the board's Sail as its own                   |
-| `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`                              |
-| `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `PUT …/run-on` |
+| `apps/server/src/http/routes/tasks.ts`  | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on` |
 | `packages/contracts/src/runOn.ts`       | `RUN_HERE`, `resolveRunOn`, `runOnLocked`                             |
 | `apps/server/src/services/runOn.ts`     | `taskRunsOn`: where a task runs, read on the server                   |
 | `apps/server/src/integrations/fleet/startOn.ts` | Handing a task to its machine when Start planned starts it  |

@@ -82,7 +82,7 @@ open it. A machine that needs something from you opens by itself.
 | The row says       | What it means                                                                          |
 | ------------------ | -------------------------------------------------------------------------------------- |
 | Connected          | The board can talk to it. It also says which route is in use and how many runs are going |
-| Can't be reached   | No route works right now. The board keeps trying, and **Try now** tries at once. The machine carries on with its tasks meanwhile |
+| Can't be reached   | No route works right now. The board keeps trying, and **Try now** tries at once. The machine carries on with its tasks meanwhile. After five minutes its tasks [need you](#when-a-machine-disconnects) |
 | Needs updating     | It runs a version the board can't talk to. Nothing is exchanged until it has updated   |
 | Not paired         | It no longer accepts this board. Run `aboard-server pair` on it and enter the new code |
 
@@ -254,7 +254,7 @@ checks the machine with the task's code:
 - Commits there that aren't pushed, or changes that aren't committed: push them first, then start again.
 - An agent or a Sail run still at work on the task there: wait for it to finish, or stop it.
 - The machine can't be reached: the line offers **Take back without Engine…**, which brings the task here without
-  asking it. What it hasn't sent is lost; commits it pushed are kept.
+  asking it. Commits it pushed are kept, and what it hasn't sent is written in the Logbook once it is back.
 
 Sending then pulls the task back from its machine, hands it to the one you picked, and starts the session there, from
 the task's branch as it is on origin. Plan with me and follow-ups don't move a task: they run where it is. A session
@@ -361,8 +361,38 @@ happen here from then on. While Sail is running something for the task on the ma
 popover says so.
 
 Pulling back needs the machine, so its last changes come with the task. While it can't be reached the popover also
-offers **Take back without devbox…**, which brings the task back at once and loses what the machine did since the
-board last heard from it (commits it pushed are kept).
+offers **Take back without devbox…**, which brings the task back at once. Commits devbox pushed are kept. What it did
+since the board last heard from it isn't applied; once devbox is back, it stops its agent, pushes what was left to the branch
+it was on, and the task's Logbook says what it did meanwhile.
+
+### When a machine disconnects
+
+A machine the board hears nothing from for five minutes counts as disconnected. It may be off, asleep or only off the
+network, with its agent still at work, so **the board never gives its tasks away by itself**. Each unfinished task it
+holds:
+
+- shows **devbox is disconnected** under **Needs attention**;
+- has **Sail turned off**, so nothing new starts on it. Turn it on again yourself when you want it.
+
+Then you choose. **Wait**: when devbox is back, the flag goes and everything it did arrives. **Reassign the task** to
+another machine. Or **take it back** to this one.
+
+### Reassigning a task
+
+Click **On devbox** in the task's panel and choose **Reassign to laptop…**, then **Reassign**. It works while devbox is
+connected too. The machine you pick has to be connected, with the project set up on it.
+
+- **If devbox answers**, it stops its agent and pushes its work first, so laptop starts from all of it. **If it
+  doesn't**, laptop starts from what devbox had pushed.
+- **Laptop works on a new branch**, named after the old one (`fix-login-laptop`). An open pull request gets a new one from that
+  branch, linked to the task in the old one's place. The old branch and its pull request stay as they are on GitHub; close
+  that pull request when you no longer need it.
+- **When devbox comes back** it stops its agent and pushes what was left to the old branch, never over anything. The
+  Logbook lists what it stopped and pushed, with what couldn't be pushed and where it is: files that
+  look like secrets, for one, stay on devbox.
+- **What devbox changed on the task meanwhile isn't applied**, so it can't undo laptop's work. It is in the
+  Logbook in full: the steps it marked, its notes and its handover.
+- If Sail was turned off, turn it on to have laptop start, or start a session yourself.
 
 ## Let this machine run another board's tasks
 

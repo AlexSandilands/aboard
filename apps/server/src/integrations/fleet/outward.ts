@@ -223,7 +223,7 @@ export function createOutward(deps: OutwardDeps): Outward {
 
   /**
    * Says once a minute that this machine is online and ready for work, for as long as `ws` is open. A ping only shows the
-   * socket is; this comes from the server itself, so one that hangs goes quiet (docs/features/fleet.md#disconnected).
+   * socket is; this comes from the server itself, so one that hangs goes quiet (docs/features/fleet.md#disconnected-machines).
    */
   function beat(ws: WebSocket): void {
     const say = () => {

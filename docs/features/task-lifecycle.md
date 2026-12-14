@@ -210,6 +210,7 @@ agent's request, which is stored on the task. A task needs attention when it has
 - an open or draft PR with failing checks, changes requested, or conflicts;
 - an agent session waiting for input or approval, or failed (see [Sessions](#sessions-any-provider));
 - a local review that stalled, got stuck, failed, or was reviewed by the board with nobody fixing it;
+- a machine holding it that the board has lost contact with, until it is Done ([Fleet](fleet.md#disconnected-machines));
 - a standing request from an agent (`request_attention`, see [notifications](notifications.md#agent-requests)).
 
 These drive the card's ring and the sidebar's **Needs attention** list. Every task keeps its own reasons (and its
